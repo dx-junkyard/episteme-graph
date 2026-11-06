@@ -106,6 +106,14 @@ ACTIONS: list[Action] = [
        note="第 25 周 第 7 周 H43: 画面の操作ではない（ハーネスの確認）。scope_record_raw は根拠・理由を既定値で埋めた有効な body を"
             "送るので、権限 → 入力の順（IK-0999）は当たらない。こちらは根拠（evidence_quote）を空のまま送り、入力の不足より権限が"
             "先に効くか（403 / 404）・入力の不足が先か（422）を見る"),
+    _a("admin.doubt.evidence_line_record", "「根拠の線を追加」して記帳する", "admin", "doubt-atlas.evidence-line-add",
+       ("POST", _DOUBT + "/ledger/{target_type}/{target_id}/evidence-lines"),
+       args={"line_kind": "str?", "reason": "str?", "evidence_ids": "list[str]?", "claim_ids": "list[str]?",
+             "equation_ids": "list[str]?"}, extra_api=(_LEDGER,), precondition="台帳の詳細を開いている",
+       manual=_TD + "evidence-line-add",
+       note="sim-sandbox E-0012: line_kind は 観測 | 導出 | 外部文献 | 整合性（キーでも可。省くと画面の選択肢の先頭＝観測）。"
+            "ID の欄はカンマ区切りの文字列か列。「この主張」「この対象」は開いている台帳の対象の ID を写す（画面の台帳は ID を"
+            "出さないので、写したことを観察に注記する）。理由・ID が空でも画面は送り、サーバの 422 の文をフォームの下に出す"),
     _a("admin.doubt.scope_candidate_decide", "AI のスコープ候補を確定・却下する", "admin", "doubt-atlas.record-scope",
        ("POST", _DOUBT + "/ledger/{target_type}/{target_id}/scope-candidates/{candidate_id}/confirm"),
        args={"decision": "str", "pick": "str?"}, extra_api=(

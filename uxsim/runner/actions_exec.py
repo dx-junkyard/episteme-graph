@@ -1833,8 +1833,26 @@ def _node_chat(ctx: _Ctx) -> None:
                    "screen_context": screen}, overrides={"session_id": sid})
 
 
+def claim_hint_candidates(session: PersonaSession) -> list[dict]:
+    """``claim_hint`` で指せる主張（sim-sandbox E-0012）: 検証シミュレーションの観測系の主張（overview の
+    ``observation_targets``）と、直前に開いた主張の台帳（``doubt_target``）。純関数。"""
+    rows = [{"claim_id": str(t.get("claim_id")), "label": str(t.get("label") or "")}
+            for t in session.scratch.get("sim_targets") or [] if isinstance(t, dict) and t.get("claim_id")]
+    t = session.scratch.get("doubt_target")
+    if isinstance(t, dict) and t.get("target_type") == "claim" and t.get("target_id"):
+        rows.append({"claim_id": str(t["target_id"]), "label": str(t.get("label") or "")})
+    return rows
+
+
 def _approve_claim(ctx: _Ctx) -> None:
-    cid = ctx.args.get("claim_id") or ctx.session.latest("claims")
+    cid = ctx.args.get("claim_id")
+    hint = str(ctx.args.get("claim_hint") or "").strip().casefold()
+    if not cid and hint:
+        hit = next((r for r in claim_hint_candidates(ctx.session) if hint in r["label"].casefold()), None)
+        if hit is None:
+            return ctx.missing("claim_hint")
+        cid = hit["claim_id"]
+    cid = cid or ctx.session.latest("claims")
     if not cid:
         return ctx.missing("claim_id")
     ctx.main(json={"review_status": str(ctx.args.get("review_status") or "teacher_approved")},

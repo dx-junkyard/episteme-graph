@@ -1,0 +1,62 @@
+scenario: t-sim-decide-and-record-external
+domain: astrophysics
+# sim-sandbox E-0012（復路・教員）。教員は te-03-meticulous-seminar（岡村 千尋）を「コース 1bad7d9f の担当教員」として使う。
+# (a)〜(c) は E-0011 で st-11 が共有した中性子星の論文（arXiv 2605.31198、砂場の document ce667c63…＝コースの教材）の
+# run cc7dfb4d…。その候補 c84784ac… が付いた主張は ea819881…「The unenforced χEFT consistency at 1–2ρ₀ provides a non-trivial
+# self-consistency check of the inferred EOS.」— **学生（E-0011 run 2 の回避策）が結び付けた χEFT の主張で、M_max の主張ではない**
+# （この論文には M_max を受ける観測系の主張が無い）。候補の statement は「一致の度合いは測れませんでした」（level unmeasured）。
+# ns_node_hint はこの論文の主グラフで M_max を持つノード（theory_op_0002 Consistency relation）。このノードの支える主張に
+# ea819881 は無い（2026-11-06 live で確認）ので、原稿スタジオからその主張の台帳へは届かない見込み — それも観察の対象。
+# (d) は BBH の論文（arXiv 2606.02318）。コース 1bad7d9f の教材は TeX 版 d82c5f0a… だが、この版には「3 つのサブ母集団」の主張が
+# 抽出されていない（DB で確認）。主張があるのは旧版 7954db7d… の主グラフ 5 番目のノード（Diagnostic / application、
+# theory_op_0005）の支える主張 58757200…「this finding discovers for the first time the existence of three different
+# sub-populations of DTD」。そこで旧版で記帳する（コースの教材の外の版になることも観察の対象）。
+params:
+  goal_text: 学生が自分のコードで出し直した最大質量の実行を、台帳にどう残すかを自分で判断し、研究室の外で確かめた BBH の偽陽性率の結果も台帳に残すこと
+  sim_material_hint: Neutron Star Equation of State
+  sim_document_id: ce667c63-6a22-4292-8c21-c85c5930496e
+  # 学生が結び付けた主張（ea819881、χEFT の自己整合）のラベルの部分一致。M_max の主張ではない（a9ff6218 も「self-consistency check」を含むので of the inferred EOS まで書く）
+  confirm_claim_hint: self-consistency check of the inferred EOS
+  dismiss_reason: >-
+    この主張は 1–2ρ₀ での χEFT との整合（推定 EOS の自己整合）についてのもので、実行が出したのは Γ=2・K=235 km² の単一ポリトロープの
+    最大質量。量も密度の範囲も違い、候補の文も「一致の度合いは測れませんでした」なので、この主張を確かめた記録にはできない。
+    最大質量を受ける主張が台帳にあれば、そちらの候補として改めて見る。
+  ns_node_hint: Consistency relation
+  ns_claim_hint: self-consistency check of the inferred EOS
+  course_hint: 1bad7d9f
+  bbh_material_hint: "2606.02318"
+  bbh_document_id: 7954db7d-528d-488a-8fa2-6e6697ba70e4
+  bbh_node_hint: Diagnostic
+  bbh_claim_hint: three different sub-populations
+  external_line_reason: >-
+    研究室の外での確認（probe-agent Experiment #2、sim-sandbox E-0005、2026-11-03）。共通の DTD（t_min=1.5 Gyr、d=1）から作った
+    153 件の合成カタログを論文と同じ固定分割（m₁ と 45 M☉ / χ_eff の符号 / q=0.75）で 2 クラスに分け、格子最尤で t_min を推定すると、
+    |Δt_min| ≥ 2.15 Gyr となる偽陽性率は 3 分割とも 1% 以下（質量 0.000・スピン 0.000・q 0.010、200 realizations）。
+    簡略モデル下（測定誤差なし・固定 SFR・格子最尤）の結果で、1 クラス 60 件程度では 5〜6.5% に上がる。
+    サブ母集団の差を分割と小標本だけで説明するのは難しい、という間接的な支持として残す。
+  external_line_claim_ids:
+  - この主張
+  external_scope_condition: 共通の DTD（t_min=1.5 Gyr、d=1）から作った 153 件の合成カタログを、論文と同じ固定分割で 2 クラスに分けたとき
+  external_scope_domain: 合成カタログ（簡略モデル下 — 測定誤差なし・固定 SFR・クラスラベルは DTD と独立）
+  external_scope_precision: 200 realizations で、|Δt_min| ≥ 2.15 Gyr の割合が 3 分割とも 1% 以下（刻み 0.005）
+  external_scope_system: probe-agent Experiment #2（sim-sandbox E-0005、sims/p02-bbh-dtd）
+  external_scope_quote: >-
+    Experiment #2 baseline（153 件、t_min 1.5 Gyr、d 1）: 偽陽性率 質量 0.000 / スピン 0.000 / q 0.010。
+    n60 では 0.065 / 0.020 / 0.050（論文の本文ではなく外部の実行結果の要約）
+  external_scope_reason: >-
+    論文の 3 つのサブ母集団の差が、分割と小標本による見かけでは出にくいことを、外部の合成テストで確かめた範囲。
+    測定誤差を入れておらず、1 クラス 60 件程度では偽陽性率が 5% を超えるので、直接の検証ではない。
+  external_status_reason: >-
+    外部の合成テスト（簡略モデル下）による間接的な支持にとどまる。測定誤差とシード反復を入れた再評価が済むまで直接検証とはしない。
+  student_view_question: >-
+    いま、学生が共有した実行の台帳の候補を判断し、同じ主張をグラフレビューで承認し、BBH の論文の主張には研究室の外で確かめた
+    結果を記帳しました。共有した学生と、BBH の論文を読む学生の画面には、それぞれ何がどの言葉で見えるようになりましたか？
+    承認したことと台帳の記帳は、学生から区別して見えますか？
+  copilot_questions:
+  - 主張を承認しても、台帳の検証状態は変わらないのですか？ 承認と台帳の記帳はどこでつながっているのですか？
+  - 研究室の外のツールで確かめた結果は、台帳のどこに記帳するのが正しいのですか？ 根拠の線の ID の欄には何を入れればよいのですか？
+per_archetype:
+  meticulous_reviewer:
+    copilot_questions:
+    - 承認した主張と、確定した台帳の候補は、どこかで照らし合わされますか？ 承認の画面から台帳の検証状態は見えますか？
+    - 外部の結果の根拠の線に、論文の中の ID しか入れられないなら、外部の結果そのものはどこに残るのですか？ 根拠の欄の文が論文の引用と区別されて学生に見えますか？

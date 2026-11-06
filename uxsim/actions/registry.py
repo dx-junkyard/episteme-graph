@@ -393,9 +393,10 @@ _ADMIN: list[Action] = [
        precondition="要素を選んでいる", manual=_TE + "24-admin-deliberation.md#decomposition",
        note="§18.2 の deliberation.open は data-ui-anchor に無いので、overview が描く内訳区画に寄せた"),
     _a("admin.graph_review.approve_claim", "根拠の主張を承認する", "admin", "graph-review.claim-approve",
-       ("POST", "/api/admin/claims/{claim_id}/review"), args={"claim_id": "str?", "review_status": "str?"},
+       ("POST", "/api/admin/claims/{claim_id}/review"), args={"claim_id": "str?", "review_status": "str?", "claim_hint": "str?"},
        precondition="グラフレビューでノードの根拠を見ている", manual=_TE + "26-admin-graph-review.md#claim-approve",
-       note="review_status は teacher_approved（既定）| rejected | needs_revision | teacher_review_required"),
+       note="review_status は teacher_approved（既定）| rejected | needs_revision | teacher_review_required。"
+            "claim_hint（sim-sandbox E-0012）は検証シミュレーションの観測系の主張か直前に開いた主張の台帳のラベルの部分一致"),
     _a("admin.seminar_brief.view", "ゼミ前ブリーフを開く", "admin", "materials.row-seminar-brief",
        ("GET", "/api/admin/documents/{document_ref}/seminar-brief"), args={"document_ref": "str?", "material_hint": "str?"},
        manual=_TE + "11-admin-materials.md#seminar-brief-open"),

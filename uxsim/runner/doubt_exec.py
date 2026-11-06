@@ -1202,6 +1202,45 @@ def scope_record(ctx) -> None:
         ctx.session.scratch.setdefault("doubt_written", []).append({**t, "what": "scope"})
 
 
+#: sim-sandbox E-0012: doubt-atlas.js bindEvidenceLineForm（根拠の線。人間の記帳専用・AI 候補の区画なし）
+EVIDENCE_LINE_422_FALLBACK = "種類・理由と、いずれかのIDが必要です"
+EVIDENCE_LINE_SELF_TOKENS = ("この主張", "この対象", "self")
+EVIDENCE_LINE_SELF_NOTE = ("ハーネス: 「{field}」の欄の「{token}」は、開いている台帳の対象の ID を写したもの（画面の台帳は対象の ID を"
+                           "表示していない。教員が ID をどこから得るかは画面からは分からない）。これは画面の文ではない")
+_EVIDENCE_ID_FIELDS = (("evidence_ids", "根拠のID"), ("claim_ids", "主張のID"), ("equation_ids", "式のID"))
+
+
+def evidence_id_list(value: Any) -> list[str]:
+    """``splitIdList``（カンマ区切り・空白除去・空を捨てる）。列も受ける。純関数。"""
+    items = value if isinstance(value, list) else str(value or "").replace("、", ",").split(",")
+    return [str(x).strip() for x in items if str(x or "").strip()]
+
+
+def evidence_line_record(ctx) -> None:
+    t = _need_target(ctx)
+    if not t:
+        return
+    # 画面の select は既定で先頭の選択肢（観測）
+    kind = _word(ctx.args.get("line_kind"), EVIDENCE_LINE_KIND_LABELS,
+                 {"外部": "external_reference", "文献": "external_reference", "導出": "derivation", "整合": "consistency"}) \
+        or "observation"
+    body: dict[str, Any] = {"line_kind": kind, "reason": str(ctx.args.get("reason") or "").strip()}
+    for field, word in _EVIDENCE_ID_FIELDS:
+        ids = []
+        for x in evidence_id_list(ctx.args.get(field)):
+            if x in EVIDENCE_LINE_SELF_TOKENS:
+                ids.append(str(t.get("target_id") or ""))
+                ctx.session.scratch.setdefault("observation_notes", []).append(
+                    EVIDENCE_LINE_SELF_NOTE.format(field=word, token=x))
+            else:
+                ids.append(x)
+        body[field] = [i for i in ids if i]
+    note_scenario_material(ctx.session, body)
+    status, _ = _ledger_post(ctx, "POST", "/evidence-lines", body, EVIDENCE_LINE_422_FALLBACK)
+    if _status_ok(status):
+        ctx.session.scratch.setdefault("doubt_written", []).append({**t, "what": "evidence_line", "line_kind": kind})
+
+
 def scope_candidate_decide(ctx) -> None:
     t = _need_target(ctx)
     if not t:
@@ -2274,6 +2313,7 @@ HANDLERS: dict[str, Callable[[Any], None]] = {
     "admin.doubt.scope_record": scope_record,
     "admin.doubt.scope_record_raw": scope_record_raw,  # 第 25 周 H30（画面を経ない確認）
     "admin.doubt.scope_record_raw_incomplete": scope_record_raw_incomplete,  # 第 25 周 第 7 周 H43
+    "admin.doubt.evidence_line_record": evidence_line_record,  # sim-sandbox E-0012
     "admin.doubt.scope_candidate_decide": scope_candidate_decide,
     "admin.doubt.verification_status": verification_status,
     "admin.doubt.challenge_record": challenge_record,
