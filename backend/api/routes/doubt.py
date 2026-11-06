@@ -62,6 +62,8 @@ from core.doubt.schema import (
     CHALLENGE_STATUS_LABELS,
     PROPOSAL_STATUS_LABELS,
     EVIDENCE_LINE_KINDS,
+    EXTERNAL_REF_KEYS,
+    EXTERNAL_REF_REQUIRED_KEYS,
     ChallengeStatus,
     ChallengeType,
     FALSIFICATION_KIND_LABELS,
@@ -668,7 +670,49 @@ def _evidence_line_out(line: dict) -> dict:
         "recorded_by": str(line.get("recorded_by") or ""),
         "reason": str(line.get("reason") or ""),
         "recorded_at": str(line.get("recorded_at") or ""),
+        # 外部検証の参照は常に 6 キーで返す（無いキーは空文字。画面が分岐せずに描ける）。
+        "external_ref": _external_ref_out(line.get("external_ref")),
     }
+
+
+def _external_ref_out(value: Any) -> dict:
+    """``external_ref`` の教員向け表現（:data:`EXTERNAL_REF_KEYS` の 6 キー・文字列）。"""
+    raw = value if isinstance(value, dict) else {}
+    return {key: str(raw.get(key) or "") for key in EXTERNAL_REF_KEYS}
+
+
+def _normalize_external_ref(value: Any) -> dict:
+    """``external_ref`` を検証して保存形（空でない値だけ・前後空白なし）に整える。
+
+    想定外のキー・文字列でない値は 422（黙って捨てない — 記帳した人が書いたつもりの
+    内容が消えるのを防ぐ）。``url`` は http(s) だけ（画面がリンクとして描くため）。
+    """
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=422, detail="external_ref はオブジェクトで渡してください")
+    unknown = [str(k) for k in value if k not in EXTERNAL_REF_KEYS]
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"external_ref に使えないキーがあります: {', '.join(sorted(unknown))}",
+        )
+    normalized: dict[str, str] = {}
+    for key in EXTERNAL_REF_KEYS:
+        raw = value.get(key)
+        if raw is None:
+            continue
+        if not isinstance(raw, str):
+            raise HTTPException(status_code=422, detail=f"external_ref.{key} は文字列で渡してください")
+        text = raw.strip()
+        if text:
+            normalized[key] = text
+    url = normalized.get("url")
+    if url and not (url.startswith("http://") or url.startswith("https://")):
+        raise HTTPException(
+            status_code=422, detail="external_ref.url は http:// か https:// で始めてください",
+        )
+    return normalized
 
 
 def _validate_evidence_line_fields(
@@ -677,23 +721,41 @@ def _validate_evidence_line_fields(
     evidence_ids: list[str],
     claim_ids: list[str],
     equation_ids: list[str],
-) -> None:
+    external_ref: Any = None,
+) -> dict:
     """根拠の線（手動記帳 / 訂正）に共通する必須項目の検証（P4-5）。
 
     ``line_kind`` は語彙内・``reason`` は非空・根拠 ID は 3 系統のいずれか 1 つ以上。
     「経路が分からない」を根拠なしで記帳できてしまうと、検証記録の不在
     （空配列 = 発見）と区別が付かなくなる（SL-1 の not_formulable と同じ理由で、
     こちらは**空の記帳を許さない**側に倒す）。
+
+    外部検証（``external_verification``）の線は ``external_ref`` の
+    tool / run_ref / conditions / result_summary が必須で、これが根拠の代わりになる
+    （ID 群は空でもよい）。他の種別で ``external_ref`` を持たせるのは 422
+    （外部文献の引用と外部での実行結果を混ぜない）。戻り値は保存形の ``external_ref``。
     """
     if line_kind not in EVIDENCE_LINE_KINDS:
         raise HTTPException(status_code=422, detail=f"invalid line_kind: {line_kind}")
     if not reason.strip():
         raise HTTPException(status_code=422, detail="reason が必要です")
+    ref = _normalize_external_ref(external_ref)
+    if line_kind == "external_verification":
+        for key in EXTERNAL_REF_REQUIRED_KEYS:
+            if not ref.get(key):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"外部検証の線には external_ref.{key} が必要です",
+                )
+        return ref
+    if ref:
+        raise HTTPException(status_code=422, detail="external_ref は外部検証の線でだけ使えます")
     if not evidence_ids and not claim_ids and not equation_ids:
         raise HTTPException(
             status_code=422,
             detail="根拠（evidence_ids / claim_ids / equation_ids のいずれか）が必要です",
         )
+    return ref
 
 
 def _endorsement_label(consensus_explicit: dict) -> str:
@@ -2790,6 +2852,9 @@ class EvidenceLineCreateRequest(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list)
     claim_ids: list[str] = Field(default_factory=list)
     equation_ids: list[str] = Field(default_factory=list)
+    # 外部検証（external_verification）の線だけ: tool / run_ref / url / conditions /
+    # result_summary / executed_at。他の種別では空のまま送る。
+    external_ref: dict = Field(default_factory=dict)
 
 
 class EvidenceLinePatchRequest(BaseModel):
@@ -2798,6 +2863,8 @@ class EvidenceLinePatchRequest(BaseModel):
     evidence_ids: list[str] | None = None
     claim_ids: list[str] | None = None
     equation_ids: list[str] | None = None
+    # None = 変えない。種別を外部検証へ変えるときは必須、外部検証から変えるときは {} を送る。
+    external_ref: dict | None = None
 
 
 @admin_router.post("/ledger/{target_type}/{target_id}/evidence-lines")
@@ -2815,8 +2882,9 @@ def add_evidence_line(
     doc = _require_editable_ledger_target(
         target_type, target_id, current_user, document_id=document_id
     )
-    _validate_evidence_line_fields(
+    external_ref = _validate_evidence_line_fields(
         body.line_kind, body.reason, body.evidence_ids, body.claim_ids, body.equation_ids,
+        body.external_ref,
     )
     line = {
         "line_id": str(uuid.uuid4()),
@@ -2828,6 +2896,7 @@ def add_evidence_line(
         "recorded_by": str(current_user.get("id") or ""),
         "reason": body.reason.strip(),
         "recorded_at": _now_iso(),
+        "external_ref": external_ref,
     }
     session = _pg_session()
     try:
@@ -2891,8 +2960,23 @@ def patch_evidence_line(
             raise HTTPException(status_code=404, detail="Evidence line not found")
 
         old_line = dict(target_line)
+        old_kind = str(target_line.get("line_kind") or "")
         if body.line_kind is not None:
-            target_line["line_kind"] = str(body.line_kind).strip()
+            new_kind = str(body.line_kind).strip()
+            # 種別を外部検証へ変えるなら参照を一緒に渡す / 外部検証から変えるなら {} で外す
+            # （古い参照が別の種別の線に残る・参照なしの外部検証になる、を黙って作らない）。
+            if new_kind != old_kind:
+                if new_kind == "external_verification" and body.external_ref is None:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="種別を外部検証へ変えるときは external_ref も渡してください",
+                    )
+                if old_kind == "external_verification" and body.external_ref is None:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="外部検証から種別を変えるときは external_ref を {} にしてください",
+                    )
+            target_line["line_kind"] = new_kind
         if body.reason is not None:
             target_line["reason"] = str(body.reason).strip()
         for field_name, value in (
@@ -2903,12 +2987,15 @@ def patch_evidence_line(
             if value is not None:
                 target_line[field_name] = [str(v) for v in value]
 
-        _validate_evidence_line_fields(
+        if body.external_ref is not None:
+            target_line["external_ref"] = body.external_ref
+        target_line["external_ref"] = _validate_evidence_line_fields(
             str(target_line.get("line_kind") or ""),
             str(target_line.get("reason") or ""),
             list(target_line.get("evidence_ids") or []),
             list(target_line.get("claim_ids") or []),
             list(target_line.get("equation_ids") or []),
+            target_line.get("external_ref") or {},
         )
 
         session.execute(
@@ -3830,13 +3917,16 @@ def _learner_falsification_conditions(conditions: list[dict]) -> list[dict]:
 
 
 def _learner_evidence_lines_fact(lines: list[dict]) -> str:
-    """P4-5 の学習者向け投影。**事実文 1 行**だけ（KT7）。
+    """P4-5 の学習者向け投影。種別の**事実文 1 行**（KT7）+ 外部検証の文。
 
-    記帳者（``recorded_by``）・根拠の ID 群・件数は出さない。種別は記帳された
+    記帳者・根拠の ID 群・件数は出さない。種別は記帳された
     ものだけを記帳順の重複なしで並べる（無い種別は言わない = 閉世界）。
+    外部検証の線があれば、記帳順に 1 本ずつ「道具: 条件 → 結果」の文を後ろに足す
+    （実行の参照番号・リンク・記帳者は出さない）。
     記帳ゼロなら空文字（呼び出し側がキー自体を付けない）。
     """
     kinds: list[str] = []
+    verified: list[str] = []
     for line in lines:
         if not isinstance(line, dict):
             continue
@@ -3844,9 +3934,18 @@ def _learner_evidence_lines_fact(lines: list[dict]) -> str:
         label = EVIDENCE_LINE_KIND_LABELS.get(kind)
         if label and label not in kinds:
             kinds.append(label)
+        if kind == "external_verification":
+            ext = line.get("external_ref") if isinstance(line.get("external_ref"), dict) else {}
+            tool = str(ext.get("tool") or "").strip()
+            conditions = str(ext.get("conditions") or "").strip()
+            summary = str(ext.get("result_summary") or "").strip()
+            if tool and conditions and summary:
+                verified.append(
+                    f"研究室の外の実行による確認があります（{tool}: {conditions} → {summary}）。"
+                )
     if not kinds:
         return ""
-    return f"根拠の線が記帳されています（種類: {'・'.join(kinds)}）。"
+    return f"根拠の線が記帳されています（種類: {'・'.join(kinds)}）。" + "".join(verified)
 
 
 def learner_ledger_line(

@@ -130,7 +130,12 @@ class TestEvidenceLinesAreHumanOnly:
 class TestLearnerProjection:
     def test_learner_projection_drops_attribution_and_ids(self):
         src = _function_code(_ROUTES_DOUBT_SRC, "_learner_evidence_lines_fact")
-        for forbidden in ("recorded_by", "evidence_ids", "claim_ids", "equation_ids", "line_id"):
+        # 外部検証（external_verification）の文を足しても、実行の参照番号（run_ref）と
+        # リンク（url）は学習者に出さない（道具・条件・結果の要約だけ）。
+        for forbidden in (
+            "recorded_by", "evidence_ids", "claim_ids", "equation_ids", "line_id",
+            "run_ref", "url",
+        ):
             assert forbidden not in src, f"学習者向け投影に {forbidden} が漏れている"
 
     def test_learner_projection_has_no_count(self):
@@ -146,6 +151,11 @@ class TestLearnerProjection:
 
     def test_fact_line_wording_is_fixed(self):
         assert "根拠の線が記帳されています（種類: " in _ROUTES_DOUBT_SRC
+
+    def test_external_verification_sentence_wording_is_fixed(self):
+        """外部検証の文は 1 本ずつ・道具 / 条件 / 結果の要約だけで言う（第 2 周・2026-11-06）。"""
+        src = _function_code(_ROUTES_DOUBT_SRC, "_learner_evidence_lines_fact")
+        assert "研究室の外の実行による確認があります（{tool}: {conditions} → {summary}）。" in src
 
 
 # ===========================================================================
@@ -166,6 +176,7 @@ class TestLabelTablesMatchVocabulary:
             "derivation": "導出",
             "external_reference": "外部文献",
             "consistency": "整合性",
+            "external_verification": "外部検証",
         }
 
     def test_citation_intent_labels(self):

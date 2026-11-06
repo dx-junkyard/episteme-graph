@@ -1059,6 +1059,7 @@ EVIDENCE_LINE_KIND_LABELS = MappingProxyType({
     "derivation": "導出",
     "external_reference": "外部文献",
     "consistency": "整合性",
+    "external_verification": "外部検証",
 })
 
 #: 引用の意図（CiTO の最小語彙）。NULL = 記録なし（ラベルを持たない）。

@@ -363,6 +363,157 @@ class TestAddEvidenceLine:
         assert args[5]["action"] == "evidence_line_add"
 
 
+_FULL_EXTERNAL_REF = {
+    "tool": "probe-agent",
+    "run_ref": "experiment:2",
+    "url": "https://probe.example.test/experiments/2",
+    "conditions": "TOV 方程式・SLy 状態方程式",
+    "result_summary": "最大質量 2.05 太陽質量",
+    "executed_at": "2026-11-06T10:00:00Z",
+}
+
+
+class TestExternalVerificationLine:
+    """外部検証（external_verification）: コーパスの外で道具を実行した結果の線。"""
+
+    def _session(self, monkeypatch, rows=None):
+        session = _FakeSession([(_is_ledger_select, rows if rows is not None else [_ledger_row()])])
+        monkeypatch.setattr(doubt, "_pg_session", lambda: session)
+        _allow_ledger_target(monkeypatch)
+        _capture_audit(monkeypatch)
+        return session
+
+    def test_create_with_full_external_ref_echoes_the_fields(self, monkeypatch):
+        session = self._session(monkeypatch)
+        body = doubt.EvidenceLineCreateRequest(
+            line_kind="external_verification", reason="外部の実行で最大質量を再計算した",
+            claim_ids=["cl-1"],
+            external_ref={**_FULL_EXTERNAL_REF, "tool": "  probe-agent  "},
+        )
+        result = doubt.add_evidence_line("claim", "c1", body, current_user={"id": "u1"})
+        out = result["evidence_line"]
+        assert out["line_kind_label"] == "外部検証"
+        assert out["external_ref"] == _FULL_EXTERNAL_REF  # 前後空白は落とす
+        stored = json.loads(session.sql_containing("UPDATE epistemic_ledger")[0][1]["line"])
+        assert stored[0]["external_ref"] == _FULL_EXTERNAL_REF
+
+    def test_all_three_id_lists_may_be_empty(self, monkeypatch):
+        self._session(monkeypatch)
+        ref = {k: v for k, v in _FULL_EXTERNAL_REF.items() if k not in ("url", "executed_at")}
+        body = doubt.EvidenceLineCreateRequest(
+            line_kind="external_verification", reason="r", external_ref=ref,
+        )
+        result = doubt.add_evidence_line("claim", "c1", body, current_user={"id": "u1"})
+        assert result["ok"] is True
+        out = result["evidence_line"]
+        assert out["evidence_ids"] == [] and out["claim_ids"] == [] and out["equation_ids"] == []
+        # 任意のキーは空文字で返る（6 キーは常にある）
+        assert out["external_ref"]["url"] == "" and out["external_ref"]["executed_at"] == ""
+
+    @pytest.mark.parametrize("missing", ["tool", "run_ref", "conditions", "result_summary"])
+    def test_missing_required_key_is_422_naming_it(self, monkeypatch, missing):
+        monkeypatch.setattr(doubt, "_pg_session", _no_session)
+        ref = {**_FULL_EXTERNAL_REF, missing: "   "}
+        body = doubt.EvidenceLineCreateRequest(
+            line_kind="external_verification", reason="r", external_ref=ref,
+        )
+        with pytest.raises(HTTPException) as exc:
+            doubt.add_evidence_line("claim", "c1", body, current_user={"id": "u1"})
+        assert exc.value.status_code == 422
+        assert missing in exc.value.detail
+
+    def test_external_ref_on_another_kind_is_422(self, monkeypatch):
+        monkeypatch.setattr(doubt, "_pg_session", _no_session)
+        body = doubt.EvidenceLineCreateRequest(
+            line_kind="observation", reason="r", evidence_ids=["ev-1"],
+            external_ref=dict(_FULL_EXTERNAL_REF),
+        )
+        with pytest.raises(HTTPException) as exc:
+            doubt.add_evidence_line("claim", "c1", body, current_user={"id": "u1"})
+        assert exc.value.status_code == 422
+        assert exc.value.detail == "external_ref は外部検証の線でだけ使えます"
+
+    def test_unknown_key_is_422(self, monkeypatch):
+        monkeypatch.setattr(doubt, "_pg_session", _no_session)
+        body = doubt.EvidenceLineCreateRequest(
+            line_kind="external_verification", reason="r",
+            external_ref={**_FULL_EXTERNAL_REF, "confidence": "0.9"},
+        )
+        with pytest.raises(HTTPException) as exc:
+            doubt.add_evidence_line("claim", "c1", body, current_user={"id": "u1"})
+        assert exc.value.status_code == 422
+        assert "confidence" in exc.value.detail
+
+    def test_url_without_scheme_is_422(self, monkeypatch):
+        monkeypatch.setattr(doubt, "_pg_session", _no_session)
+        body = doubt.EvidenceLineCreateRequest(
+            line_kind="external_verification", reason="r",
+            external_ref={**_FULL_EXTERNAL_REF, "url": "probe.example.test/experiments/2"},
+        )
+        with pytest.raises(HTTPException) as exc:
+            doubt.add_evidence_line("claim", "c1", body, current_user={"id": "u1"})
+        assert exc.value.status_code == 422
+        assert "url" in exc.value.detail
+
+    def test_patch_kind_away_without_clearing_external_ref_is_422(self, monkeypatch):
+        row = _ledger_row(evidence_lines=[_evidence_line(
+            line_kind="external_verification", external_ref=dict(_FULL_EXTERNAL_REF),
+        )])
+        session = self._session(monkeypatch, [row])
+        with pytest.raises(HTTPException) as exc:
+            doubt.patch_evidence_line(
+                "claim", "c1", "line-1",
+                doubt.EvidenceLinePatchRequest(line_kind="observation"),
+                current_user={"id": "u1"},
+            )
+        assert exc.value.status_code == 422
+        # 参照を渡したまま種別だけ外すのも 422（他の種別に外部検証の参照を残さない）
+        with pytest.raises(HTTPException) as exc:
+            doubt.patch_evidence_line(
+                "claim", "c1", "line-1",
+                doubt.EvidenceLinePatchRequest(
+                    line_kind="observation", external_ref=dict(_FULL_EXTERNAL_REF),
+                ),
+                current_user={"id": "u1"},
+            )
+        assert exc.value.status_code == 422
+        assert session.sql_containing("UPDATE epistemic_ledger") == []
+
+    def test_patch_kind_away_with_cleared_external_ref_is_ok(self, monkeypatch):
+        row = _ledger_row(evidence_lines=[_evidence_line(
+            line_kind="external_verification", external_ref=dict(_FULL_EXTERNAL_REF),
+        )])
+        session = self._session(monkeypatch, [row])
+        result = doubt.patch_evidence_line(
+            "claim", "c1", "line-1",
+            doubt.EvidenceLinePatchRequest(line_kind="observation", external_ref={}),
+            current_user={"id": "u1"},
+        )
+        assert result["evidence_line"]["line_kind"] == "observation"
+        stored = json.loads(session.sql_containing("UPDATE epistemic_ledger")[0][1]["lines"])
+        assert stored[0]["external_ref"] == {}
+
+    def test_patch_kind_to_external_verification_requires_external_ref(self, monkeypatch):
+        row = _ledger_row(evidence_lines=[_evidence_line()])
+        session = self._session(monkeypatch, [row])
+        with pytest.raises(HTTPException) as exc:
+            doubt.patch_evidence_line(
+                "claim", "c1", "line-1",
+                doubt.EvidenceLinePatchRequest(line_kind="external_verification"),
+                current_user={"id": "u1"},
+            )
+        assert exc.value.status_code == 422
+        result = doubt.patch_evidence_line(
+            "claim", "c1", "line-1",
+            doubt.EvidenceLinePatchRequest(
+                line_kind="external_verification", external_ref=dict(_FULL_EXTERNAL_REF),
+            ),
+            current_user={"id": "u1"},
+        )
+        assert result["evidence_line"]["external_ref"] == _FULL_EXTERNAL_REF
+        assert len(session.sql_containing("UPDATE epistemic_ledger")) == 1
+
+
 class TestPatchEvidenceLine:
     def test_missing_ledger_row_is_404(self, monkeypatch):
         session = _FakeSession([(_is_ledger_select, [])])
@@ -456,6 +607,11 @@ class TestLedgerProjection:
             "recorded_by": "teacher-1",
             "reason": "r",
             "recorded_at": "2024-01-01",
+            # 外部検証でない線も 6 キーの空の参照を持って返る（画面が分岐せずに描ける）
+            "external_ref": {
+                "tool": "", "run_ref": "", "url": "", "conditions": "",
+                "result_summary": "", "executed_at": "",
+            },
         }]
 
     def test_learner_projection_is_one_fact_line_without_attribution(self, monkeypatch):
@@ -482,6 +638,34 @@ class TestLedgerProjection:
             session, "claim", "target-1", document_id=None, include_support_lines=False,
         )
         assert "evidence_lines_fact" not in line
+
+    def test_learner_projection_appends_external_verification_sentences(self):
+        """外部検証の線は記帳順に 1 本ずつ文を足す。実行の参照・リンク・記帳者は出さない。"""
+        row = _ledger_row(evidence_lines=[
+            _evidence_line(line_kind="observation"),
+            _evidence_line(
+                line_id="line-2", line_kind="external_verification", evidence_ids=[],
+                external_ref=dict(_FULL_EXTERNAL_REF),
+            ),
+            _evidence_line(
+                line_id="line-3", line_kind="external_verification", evidence_ids=[],
+                external_ref={**_FULL_EXTERNAL_REF, "tool": "numpy", "run_ref": "notebook:7",
+                              "conditions": "N=10^6", "result_summary": "差は 1% 以内"},
+            ),
+        ])
+        session = _FakeSession([(_is_ledger_select, [row])])
+        line = doubt.learner_ledger_line(
+            session, "claim", "target-1", document_id=None, include_support_lines=False,
+        )
+        assert line["evidence_lines_fact"] == (
+            "根拠の線が記録されています（種類: 観測・外部検証）。"
+            "研究室の外の実行による確認があります"
+            "（probe-agent: TOV 方程式・SLy 状態方程式 → 最大質量 2.05 太陽質量）。"
+            "研究室の外の実行による確認があります（numpy: N=10^6 → 差は 1% 以内）。"
+        )
+        serialized = json.dumps(line, ensure_ascii=False)
+        for forbidden in ("experiment:2", "notebook:7", "https://", "teacher-1", "line-2"):
+            assert forbidden not in serialized
 
     def test_learner_fact_line_ignores_unknown_kinds(self):
         assert doubt._learner_evidence_lines_fact([{"line_kind": "bogus"}]) == ""

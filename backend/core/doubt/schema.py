@@ -499,7 +499,17 @@ EVIDENCE_LINE_KINDS = (
     "derivation",           # 理論の導出に支えられている
     "external_reference",   # このコーパスの外の文献に支えられている
     "consistency",          # 他の確立した結果との整合に支えられている
+    "external_verification",  # このコーパスの外で道具を実行して得た結果に支えられている
 )
+
+#: 外部検証（``external_verification``）の線だけが持つ ``external_ref`` のキー。
+#: sim-sandbox 第 2 周（2026-11-06）: probe-agent の Experiment や学習者自身の numpy の実行など、
+#: コーパスの外での実行結果は scope の ``evidence_quote`` にしか書けず、論文の引用
+#: （``external_reference``）と見分けが付かなかった。種別と構造化した参照で区別する（案 1）。
+#: 線は引き続き**人間の記帳専用**（道具の結果を自動で線にする橋は作らない）。
+EXTERNAL_REF_KEYS = ("tool", "run_ref", "url", "conditions", "result_summary", "executed_at")
+#: ``external_verification`` の線で空にできないキー（``url`` / ``executed_at`` は任意）。
+EXTERNAL_REF_REQUIRED_KEYS = ("tool", "run_ref", "conditions", "result_summary")
 
 #: 人間の記帳でのみ書き換えてよい台帳フィールド（HUMAN_ONLY_VERIFICATION_STATUSES /
 #: HUMAN_ONLY_FALSIFICATION_FIELDS と同じ立場の宣言）。
@@ -512,21 +522,29 @@ class EvidenceLine(BaseModel):
     ``line_kind`` は :data:`EVIDENCE_LINE_KINDS` の語彙、``reason`` は非空、
     ``evidence_ids`` / ``claim_ids`` / ``equation_ids`` の**いずれか 1 つ以上**が
     非空であることを API 層が強制する（帰属 ``recorded_by`` も必須）。
+    外部検証（``external_verification``）の線だけは ``external_ref``
+    （:data:`EXTERNAL_REF_KEYS`）が根拠の代わりになり、ID 群は空でもよい。
+    それ以外の種別では ``external_ref`` は空 ``{}``。
     行削除はせず、訂正は PATCH（SL-1 の反証条件と同じ作法）。
     実 JSONB と完全一致させる（confidence を持たない = 数値を出す口を作らない）。
     """
 
     line_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    line_kind: str = ""  # observation | derivation | external_reference | consistency
+    line_kind: str = ""  # observation | derivation | external_reference | consistency | external_verification
     evidence_ids: list[str] = Field(default_factory=list)
     claim_ids: list[str] = Field(default_factory=list)
     equation_ids: list[str] = Field(default_factory=list)
     recorded_by: str = ""  # user_id（帰属必須・匿名記帳なし）
     reason: str = ""
     recorded_at: str = ""
+    # 外部検証の線だけが持つ実行の参照（tool / run_ref / url / conditions / result_summary /
+    # executed_at）。他の種別では空。
+    external_ref: dict[str, str] = Field(default_factory=dict)
 
     def has_support(self) -> bool:
-        """根拠 ID が 1 つ以上あるか（3 系統のいずれか）。"""
+        """根拠 ID が 1 つ以上あるか（3 系統のいずれか。外部検証は external_ref でもよい）。"""
+        if self.line_kind == "external_verification" and self.external_ref:
+            return True
         return bool(self.evidence_ids or self.claim_ids or self.equation_ids)
 
 
