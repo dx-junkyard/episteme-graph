@@ -703,6 +703,60 @@ class TestShare:
         assert [c["target"] for c in env["store"].ledger] == [("claim", "r-k")]
         assert env["store"].ledger[0]["compared_absent"] == []
 
+    # IK-1181: 出力の記号（io_contract.outputs）が空のプログラム（自分のコードを持ち込んだ場合 — IK-1166）でも、
+    # 実行の記載値・予想の記号、過去の run の出力の記号で論文の結果の文（D段）を選べる。
+    def _with_tov_result_claim(self, env, monkeypatch):
+        rows = [
+            {"claim_id": "c1", "label": "k を測る", "identified_via": "dsl_measures"},
+            {"claim_id": "r-mmax", "label": "maximum mass $M_\\mathrm{max}=2.06$", "identified_via": "result_claim",
+             "result_quantities": ["M_max"]},
+            {"claim_id": "r-k", "label": "We find $k = 2.0$.", "identified_via": "result_claim",
+             "result_quantities": ["k"]},
+        ]
+        monkeypatch.setattr(lab, "observation_claim_targets", lambda s, **k: [dict(r) for r in rows])
+        return _seed_program(env)  # io_contract={}
+
+    def test_run_with_empty_outputs_accepts_result_claim_named_by_reference(self, env, monkeypatch):
+        pid = self._with_tov_result_claim(env, monkeypatch)
+        out = lab.create_simulation_lab_run(
+            COURSE,
+            body=_run_body(pid, observation_claim_ids=["r-mmax"],
+                           reference=[{"symbol": "M_\\mathrm{max}", "value": 2.062, "unit": "M☉"}]),
+            current_user=STUDENT,
+        )
+        assert out["run"]["status"] == "succeeded"
+        # 予想の記号でも通る
+        lab.create_simulation_lab_run(
+            COURSE, body=_run_body(pid, observation_claim_ids=["r-mmax"],
+                                   prediction=[{"symbol": "M_max", "value": 2.07}]),
+            current_user=STUDENT,
+        )
+        # どれにも無い量の結果の文は従来どおり 422
+        with pytest.raises(HTTPException) as exc:
+            lab.create_simulation_lab_run(COURSE, body=_run_body(pid, observation_claim_ids=["r-mmax"]),
+                                          current_user=STUDENT)
+        assert exc.value.status_code == 422
+
+    def test_overview_uses_past_run_symbols_and_says_why(self, env, monkeypatch):
+        pid = self._with_tov_result_claim(env, monkeypatch)
+        before = lab.get_simulation_lab_overview(COURSE, document_id=DOC, topic_id="", current_user=STUDENT)
+        assert sorted(t["claim_id"] for t in before["observation_targets"]) == ["c1"]
+        assert schema.FACT_RESULT_CLAIMS_BY_RUN_SYMBOLS in before["facts"]
+        # 過去の run の理論の出力（k）と記載値（M_\mathrm{max}）の記号が効く
+        lab.create_simulation_lab_run(
+            COURSE, body=_run_body(pid, reference=[{"symbol": "M_\\mathrm{max}", "value": 2.062}]),
+            current_user=STUDENT,
+        )
+        after = lab.get_simulation_lab_overview(COURSE, document_id=DOC, topic_id="", current_user=STUDENT)
+        targets = {t["claim_id"]: t for t in after["observation_targets"]}
+        assert sorted(targets) == ["c1", "r-k", "r-mmax"]
+        assert targets["r-mmax"]["note"] == "この論文の結果の文（M_max）"
+
+    def test_overview_has_no_empty_outputs_fact_when_outputs_are_registered(self, env, monkeypatch):
+        self._with_result_claims(env, monkeypatch)
+        out = lab.get_simulation_lab_overview(COURSE, document_id=DOC, topic_id="", current_user=STUDENT)
+        assert schema.FACT_RESULT_CLAIMS_BY_RUN_SYMBOLS not in out["facts"]
+
     def test_share_is_idempotent(self, env):
         rid = self._run(env)
         lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)

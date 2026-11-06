@@ -638,6 +638,57 @@ def run_quantity_symbols(run: Mapping[str, Any] | None) -> list[str]:
     return out
 
 
+def entry_symbols(value: Any) -> list[str]:
+    """``{sym: ...}`` か ``[{symbol, ...}]`` から記号の列（重複なし・出現順）。記載値・予想の記号に使う。"""
+    names: list[str] = []
+    if isinstance(value, Mapping):
+        items = [str(k) for k in value]
+    elif isinstance(value, (list, tuple)):
+        items = [str((v.get("symbol") or v.get("name") or "") if isinstance(v, Mapping) else v) for v in value]
+    else:
+        items = []
+    for name in items:
+        name = name.strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def request_quantity_symbols(
+    program: Mapping[str, Any] | None, *, reference: Any = None, prediction: Any = None
+) -> list[str]:
+    """実行前の絞り込みの記号: プログラムの出力 ∪ 要求の記載値 ∪ 予想（IK-1181 — 出力の記号が空のプログラムでも
+    学習者が記載値・予想に書いた記号で論文の結果の文を選べるように）。"""
+    out = program_output_symbols(program)
+    for name in entry_symbols(reference) + entry_symbols(prediction):
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def history_quantity_symbols(programs: Sequence[Any], runs: Sequence[Any]) -> list[str]:
+    """一覧の絞り込みの記号: 全プログラムの出力 ∪ 過去の run の理論の出力・記載値・予想の記号（IK-1181）。"""
+    out: list[str] = []
+
+    def _add(names: Sequence[str]) -> None:
+        for name in names:
+            if name not in out:
+                out.append(name)
+
+    for program in programs or []:
+        if isinstance(program, Mapping):
+            _add(program_output_symbols(program))
+    for run in runs or []:
+        if not isinstance(run, Mapping):
+            continue
+        result = run.get("result") if isinstance(run.get("result"), Mapping) else {}
+        inputs = run.get("inputs") if isinstance(run.get("inputs"), Mapping) else {}
+        _add(entry_symbols(result.get("theory_outputs")))
+        _add(entry_symbols(inputs.get("reference")))
+        _add(entry_symbols(run.get("prediction")))
+    return out
+
+
 def targets_for_symbols(targets: Sequence[Any], symbols: Sequence[str] | None) -> list[dict]:
     """観測系の主張の一覧を、出力の記号で絞る（IK-1164 ①）。
 
@@ -874,7 +925,10 @@ __all__ = [
     "candidate_statement",
     "claim_texts",
     "ledger_candidates_for_run",
+    "entry_symbols",
+    "history_quantity_symbols",
     "program_output_symbols",
+    "request_quantity_symbols",
     "run_quantity_symbols",
     "targets_for_symbols",
     "loads",

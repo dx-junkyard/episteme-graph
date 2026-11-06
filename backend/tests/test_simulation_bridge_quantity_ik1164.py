@@ -447,3 +447,27 @@ class TestTargetsForSymbols:
         assert cand["compared_absent"] == []
         assert not any("現れません" in f for f in cand["facts"])
         assert share_facts == []
+
+
+class TestWidenedSymbolsIk1181:
+    def test_request_symbols_include_reference_and_prediction(self):
+        got = service.request_quantity_symbols(
+            {"io_contract": {}},
+            reference={"M_\\mathrm{max}": {"value": 2.062, "unit": "M☉"}},
+            prediction=[{"symbol": "R_{1.4}", "value": 12.0}],
+        )
+        assert got == ["M_\\mathrm{max}", "R_{1.4}"]
+        kept = service.targets_for_symbols(TestTargetsForSymbols.TARGETS, got)
+        assert [t["claim_id"] for t in kept] == ["obs", "child-mmax", "child-r14"]
+
+    def test_history_symbols_from_programs_and_past_runs(self):
+        programs = [{"io_contract": {"outputs": []}}, {"io_contract": {"outputs": [{"symbol": "P_c"}]}}]
+        runs = [{
+            "result": {"theory_outputs": {"M_\\mathrm{max}": 2.07, "R_at_M_max": 11.0}},
+            "inputs": {"reference": {"R_{1.4}": {"value": 12.85}}},
+            "prediction": [{"symbol": "Lambda_1.4", "value": 600}],
+        }]
+        assert service.history_quantity_symbols(programs, runs) == [
+            "P_c", "M_\\mathrm{max}", "R_at_M_max", "R_{1.4}", "Lambda_1.4",
+        ]
+        assert service.history_quantity_symbols([], []) == []
