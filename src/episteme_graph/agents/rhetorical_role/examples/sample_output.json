@@ -8,7 +8,7 @@
       "backbone_block_type": "derivation",
       "span_annotations": [
         {
-          "span_id": "span_001",
+          "span_id": "span_00000_00075_blk_003_0012",
           "text": "Starting from eq. (1.2), we derive the sum rule for the total decay rate.",
           "char_start": 0,
           "char_end": 75,
