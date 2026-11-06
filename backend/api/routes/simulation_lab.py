@@ -70,6 +70,10 @@ _NOT_FOUND = "対象が見つかりません。"
 _PROGRAM_NOT_FOUND = "理論プログラムが見つかりません。"
 _WIRING_NOT_FOUND = "配線が見つかりません。"
 _RUN_NOT_FOUND = "実行記録が見つかりません。"
+# 共有の本文で run に無い観測系の主張を指定したとき（IK-1174）。
+_SHARE_CLAIMS_NOT_IN_RUN = (
+    "共有で選べる観測系の主張は、この実行のときに選んだものだけです。別の主張で確かめるには、その主張を選んで実行し直してください。"
+)
 _SOURCE_MAX_CHARS = 40_000
 
 
@@ -1081,6 +1085,15 @@ def share_simulation_lab_run(
     try:
         run = _own_or_404(_get_or_none(store.get_run, session, run_id), uid, _RUN_NOT_FOUND)
         _require_scope(uid, run, _RUN_NOT_FOUND)
+        run_claims = [str(c).strip() for c in (run.get("observation_claim_ids") or []) if str(c or "").strip()]
+        requested = body.claim_ids if body is not None and body.claim_ids is not None else None
+        if requested is not None:
+            # 観測系の主張は実行のときに決まる（run は append-only で後書きは候補 ID だけ）。run に無い主張を
+            # 共有の本文で足すと、候補は台帳に立つが教員の画面（run の observation_claim_ids を引く）から
+            # 見えない孤立候補になる（IK-1174）。run の主張の部分集合だけを受ける。
+            outside = [c for c in (str(x or "").strip() for x in requested) if c and c not in run_claims]
+            if outside:
+                raise HTTPException(status_code=422, detail=_SHARE_CLAIMS_NOT_IN_RUN)
         already = bool(run.get("shared_at"))
         try:
             shared = store.set_run_shared(session, run_id=str(run.get("id")), owner_user_id=uid)
@@ -1097,9 +1110,8 @@ def share_simulation_lab_run(
                 # 比較の 3 軸がすべて未測定なら、台帳に載せる中身が無い（SB13 の読み替え・§14.1）。
                 facts.append(schema.FACT_SHARED_UNMEASURED)
             else:
-                requested = body.claim_ids if body is not None and body.claim_ids is not None else None
                 known = {t["claim_id"] for t in _targets(session, str(run.get("document_id") or ""))}
-                source = requested if requested is not None else run.get("observation_claim_ids") or []
+                source = requested if requested is not None else run_claims
                 claim_ids = [str(c).strip() for c in source if str(c or "").strip() in known]
                 if claim_ids:
                     try:

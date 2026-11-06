@@ -358,7 +358,7 @@ SB6 の読み替え: 本人には自分の run の数値（相対差・分離比
 | POST / GET | `.../simulation/wirings` | 本人の配線（`origin='learner'`・`confirmed` で作成） |
 | POST | `.../simulation/runs` | `{program_id, wiring_id?, prediction?, values, params, instrument_params?, reference?, seed?}` → 実行・比較・痕跡 1 行 |
 | GET | `.../simulation/runs` / `/api/learning/simulation/runs/{id}` | 本人の run のみ |
-| POST | `/api/learning/simulation/runs/{id}/share` | SB13 |
+| POST | `/api/learning/simulation/runs/{id}/share` | SB13。本文 `{claim_ids?}` は run の `observation_claim_ids` の部分集合だけ（外れる主張は 422 = 観測系の主張は実行のときに決まる。IK-1174） |
 | POST | `/api/learning/simulation/runs/{id}/propose-revision` | 本人の配線の改訂候補（feature `learning:simulation_revision`） |
 
 教員側 `routes/simulation_bridge.py` は残し、所有者＝教員本人の行 + 学習者が共有した run（`shared: true`）を

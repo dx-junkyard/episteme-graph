@@ -637,6 +637,40 @@ class TestShare:
         assert len(env["store"].ledger) == 1
         assert len(env["shared_marks"]) == 1
 
+    # IK-1174: 共有の本文の claim_ids は run の主張の部分集合だけ（run に無い主張の孤立候補を作らない）
+    def test_share_rejects_claims_not_chosen_at_run_time(self, env):
+        rid = self._run(env)
+        with pytest.raises(HTTPException) as exc:
+            lab.share_simulation_lab_run(rid, body=lab.ShareRequest(claim_ids=["c1", "c2"]), current_user=STUDENT)
+        assert exc.value.status_code == 422
+        assert exc.value.detail == lab._SHARE_CLAIMS_NOT_IN_RUN
+        assert not env["store"].runs[rid]["shared_at"]
+        assert env["store"].ledger == []
+        assert env["shared_marks"] == []
+
+    def test_share_rejects_claims_when_run_has_none(self, env):
+        pid = _seed_program(env)
+        wid = _seed_wiring(env)
+        rid = lab.create_simulation_lab_run(
+            COURSE, body=_run_body(pid, wid, observation_claim_ids=[]), current_user=STUDENT
+        )["run"]["id"]
+        with pytest.raises(HTTPException) as exc:
+            lab.share_simulation_lab_run(rid, body=lab.ShareRequest(claim_ids=["c1"]), current_user=STUDENT)
+        assert exc.value.status_code == 422
+        assert env["store"].ledger == []
+        out = lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)
+        assert schema.FACT_SHARED_NO_LEDGER in out["facts"]
+        assert env["store"].ledger == []
+
+    def test_share_accepts_subset_of_run_claims(self, env):
+        rid = self._run(env)
+        out = lab.share_simulation_lab_run(rid, body=lab.ShareRequest(claim_ids=["c1"]), current_user=STUDENT)
+        assert schema.FACT_SHARED_LEDGER in out["facts"]
+        assert [c["target"] for c in env["store"].ledger] == [("claim", "c1")]
+        empty = self._run(env)
+        out = lab.share_simulation_lab_run(empty, body=lab.ShareRequest(claim_ids=[]), current_user=STUDENT)
+        assert schema.FACT_SHARED_NO_LEDGER in out["facts"]
+
     def test_teacher_overview_lists_shared_run_without_student_id(self, env):
         rid = self._run(env)
         unshared_pid = _seed_program(env)

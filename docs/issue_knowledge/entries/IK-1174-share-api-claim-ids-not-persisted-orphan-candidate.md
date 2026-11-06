@@ -1,9 +1,9 @@
 ---
 id: IK-1174
 title: "学習者の共有 API が本文の claim_ids で run に無い観測系の主張にも台帳候補を立てる一方、run の observation_claim_ids には残さないため、教員の画面（run の主張から候補を引く）から見えない孤立候補ができる"
-status: open
+status: resolved
 recorded_at: 2026-11-06
-resolved_at: null
+resolved_at: 2026-11-06
 sources:
   - "docs/features/simulation_bridge_design.md"
   - "docs/architecture/persona_enactment_testing_design.md"
@@ -42,13 +42,29 @@ discovery:
     820ca694） の機構の確認・試行 1（20261106T142556Z-89969）。運転側が st-11 として未共有 run 1809a82a を share 本文 claim_ids=[ea819881]
     で共有 → 候補 c2a88912 は台帳に立ったが run の observation_claim_ids は空のままで、教員の画面に候補が出ず te-03 は手 4 で gave_up。
 resolution:
-  perspective: [pending]
+  perspective: [fail_closed, guardrail_fix]
   note: >-
-    未解決。候補: 共有の本文の claim_ids を run の主張と照合する（run に保存するか、run の主張の外を拒む）。
-  landed_in: []
+    run の主張は実行のときに固定という run の形に合わせ、共有の本文 claim_ids は run の observation_claim_ids の部分集合だけを受け、外れる主張があれば共有の前に
+    422（「別の主張で確かめるには、その主張を選んで実行し直す」）。run に主張を後書きする案は、run が append-only で後書きが候補 ID だけという契約を崩すので採らなかった。教員側の
+    ledger-candidate API（routes/simulation_bridge.py）の claim_ids 上書きは教員本人の判断の経路として残した（同じ孤立は起こりうる・未対処）。
+  landed_in:
+    - "backend/api/routes/simulation_lab.py"
+    - "backend/tests/test_simulation_lab_api.py"
+    - "docs/features/simulation_bridge_design.md §14.3"
+  verification:
+    methods: [guardrail]
+    unverified:
+      - "教員側の ledger-candidate API の claim_ids 上書きによる同型の孤立候補"
+      - "uxsim の learning.simlab.share（claim_hint）が run に無い主張を指したときの 422 の観察文"
 related: [IK-1164]
 view_of: []
-history: []
+history:
+  - date: '2026-11-06'
+    field: status
+    from: open
+    to: resolved
+    reason: >-
+      共有の本文の claim_ids を run の主張の部分集合だけ受け、外れれば共有の前に 422 にした（episteme-graph の本コミット）。
 ---
 
 ## 課題
@@ -63,7 +79,8 @@ history: []
 
 ## 解決の観点
 
-未解決。候補: 共有の本文の claim_ids を run の主張と照合する（run に保存するか、run の主張の外を拒む）。
+条件を差し替える入口を閉じた（fail_closed）。run の主張の部分集合だけを受け、外れれば共有の前に 422。テストで 422・未共有のまま・
+候補なし・部分集合は通ることを固定した（guardrail_fix）。
 
 ## 一般化
 
