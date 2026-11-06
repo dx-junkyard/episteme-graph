@@ -609,6 +609,57 @@ def readable_observation_targets(targets: Sequence[Any]) -> list[dict]:
     ]
 
 
+#: 観測系の主張の一覧の identified_via のうち、出力の記号で絞る段（IK-1164 ①・core/doubt/observation_targets の D段）。
+RESULT_CLAIM_VIA = "result_claim"
+
+
+def program_output_symbols(program: Mapping[str, Any] | None) -> list[str]:
+    """採用したプログラムの出力の記号（``io_contract.outputs``・実行前の絞り込みに使う）。"""
+    contract = (program or {}).get("io_contract")
+    contract = contract if isinstance(contract, Mapping) else {}
+    out: list[str] = []
+    for item in contract.get("outputs") or []:
+        name = item.get("symbol") if isinstance(item, Mapping) else item
+        name = str(name or "").strip()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def run_quantity_symbols(run: Mapping[str, Any] | None) -> list[str]:
+    """run が比べた記号（``compared``）と理論の出力の記号（共有時の記帳先の絞り込みに使う）。"""
+    run = run or {}
+    out = quantity.compared_symbols(quantity.compared_quantities(run))
+    result = run.get("result") if isinstance(run.get("result"), Mapping) else {}
+    outputs = result.get("theory_outputs") if isinstance(result.get("theory_outputs"), Mapping) else {}
+    for name in sorted(outputs, key=str):
+        if str(name) not in out:
+            out.append(str(name))
+    return out
+
+
+def targets_for_symbols(targets: Sequence[Any], symbols: Sequence[str] | None) -> list[dict]:
+    """観測系の主張の一覧を、出力の記号で絞る（IK-1164 ①）。
+
+    A〜C 段（観測の記録）はそのまま全部残す。D 段（結果の文）は ``result_quantities`` のどれかが
+    ``symbols`` のどれかと同じ量（``quantity.same_quantity``）のものだけ残し、``note`` に
+    「この論文の結果の文（M_max）」を添える（当たった記号だけを名指しする）。
+    """
+    wanted = [str(s) for s in symbols or [] if str(s or "").strip()]
+    out: list[dict] = []
+    for item in targets or []:
+        if not isinstance(item, Mapping):
+            continue
+        if str(item.get("identified_via") or "") != RESULT_CLAIM_VIA:
+            out.append(dict(item))
+            continue
+        quantities = [str(q) for q in item.get("result_quantities") or []]
+        hits = [q for q in quantities if any(quantity.same_quantity(s, [q]) for s in wanted)]
+        if hits:
+            out.append({**dict(item), "note": quantity.result_claim_note(hits)})
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 台帳候補（SB1 / SB13）
 # ---------------------------------------------------------------------------
@@ -823,6 +874,9 @@ __all__ = [
     "candidate_statement",
     "claim_texts",
     "ledger_candidates_for_run",
+    "program_output_symbols",
+    "run_quantity_symbols",
+    "targets_for_symbols",
     "loads",
     "metrics_by_symbol_list",
     "module_equation_ids",

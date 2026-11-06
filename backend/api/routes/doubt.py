@@ -2041,6 +2041,10 @@ def get_observation_targets(
 ) -> dict:
     """観測系 claim の一覧（「観測を仮に倒す」の選択肢。identified_via 併記・数値なし）。
 
+    IK-1164 ①: 第 4 段 D（論文の結果の量の文）も返す。``identified_via = "result_claim"`` で
+    観測の記録（dsl_measures / theory_stage / claim_type）と区別でき、``result_quantities``
+    （本文から取り出した記号）を持つ。
+
     course_id 直指定なので、集約の前に編集権限ゲートを通す（P0 fail-closed）。
     範囲はコースの教材の document 集合（IK-0852）。``document_id``（query・IK-0903）を
     渡すと、開いているグラフの論文 1 件に絞る（コースの教材に含まれる論文だけ。外なら 404）。
@@ -2053,7 +2057,7 @@ def get_observation_targets(
         document_ids = [wanted]
     session = _pg_session()
     try:
-        targets = observation_claim_targets(session, document_ids=document_ids)
+        targets = observation_claim_targets(session, document_ids=document_ids, include_result_claims=True)
         return {
             "targets": targets,
             **({} if document_ids else {"reason": "no_documents", "note": SCOPE_NO_DOCUMENTS_NOTE}),
@@ -3622,7 +3626,8 @@ def _compute_with_observation_scope(
     in_scope: set[str] = set()
     if observation_claim_ids and scope_ids:
         try:
-            for item in observation_claim_targets(session, document_ids=scope_ids):
+            # IK-1164 ①: 一覧（get_observation_targets）が結果の文（D段）も返すので、範囲の判定も同じ集合で。
+            for item in observation_claim_targets(session, document_ids=scope_ids, include_result_claims=True):
                 in_scope.add(str(item.get("claim_id") or ""))
         except Exception:  # noqa: BLE001
             logger.debug("observation scope lookup failed", exc_info=True)

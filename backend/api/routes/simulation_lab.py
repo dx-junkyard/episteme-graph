@@ -408,18 +408,32 @@ def _consume_quota(user_id: str) -> None:
     )
 
 
-def _targets(session: Any, document_id: str) -> list[dict]:
+def _targets(session: Any, document_id: str, symbols: Any = ()) -> list[dict]:
+    """観測系の主張の選択肢。結果の文（D段・IK-1164 ①）は ``symbols``（出力の記号）に当たるものだけ。
+
+    各項目は ``identified_via`` を持ち、D段は ``note``（「この論文の結果の文（M_max）」）と
+    ``result_quantities``（画面が開いているプログラムの出力でさらに絞るため）を持つ。
+    """
     try:
-        rows = observation_claim_targets(session, document_ids=[document_id])
+        rows = observation_claim_targets(session, document_ids=[document_id], include_result_claims=True)
     except Exception:  # noqa: BLE001
         logger.debug("simulation lab: observation targets unavailable", exc_info=True)
         service.rollback_quietly(session)
         rows = []
     # 第 21 周 R16: 本文の読めない・内部 ID 形のラベルは候補から外す（判定は service の 1 関数）。
-    return [
-        {"claim_id": str(t.get("claim_id") or ""), "label": t.get("label") or ""}
-        for t in service.readable_observation_targets(rows or [])
-    ]
+    readable = service.targets_for_symbols(service.readable_observation_targets(rows or []), list(symbols or ()))
+    out = []
+    for t in readable:
+        item = {
+            "claim_id": str(t.get("claim_id") or ""),
+            "label": t.get("label") or "",
+            "identified_via": str(t.get("identified_via") or ""),
+        }
+        if t.get("note"):
+            item["note"] = str(t.get("note"))
+            item["result_quantities"] = [str(q) for q in t.get("result_quantities") or []]
+        out.append(item)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -656,7 +670,9 @@ def get_simulation_lab_overview(
         decisions = _decisions_for(session, runs)
         if not catalog_rows:
             facts.append(schema.FACT_NO_PARTS_CATALOG)
-        targets = _targets(session, doc)
+        # D段（結果の文）は本人のプログラムのどれかの出力に当たるものだけ（画面が開いているプログラムでさらに絞る）。
+        output_symbols = sorted({sym for p in programs for sym in service.program_output_symbols(p)})
+        targets = _targets(session, doc, output_symbols)
         if not targets:
             facts.append(schema.FACT_NO_OBSERVATION_TARGETS)
         return {
@@ -963,7 +979,7 @@ def create_simulation_lab_run(
             if wiring.get("review_status") != schema.WIRING_STATUS_CONFIRMED:
                 raise HTTPException(status_code=422, detail="採用した配線だけを実行に使えます。")
             _rows, catalog = _load_catalog(session)
-        known_claims = {t["claim_id"] for t in _targets(session, doc)}
+        known_claims = {t["claim_id"] for t in _targets(session, doc, service.program_output_symbols(program))}
         claim_ids = [str(c).strip() for c in body.observation_claim_ids if str(c or "").strip()]
         unknown = [c for c in claim_ids if c not in known_claims]
         if unknown:
@@ -1110,7 +1126,10 @@ def share_simulation_lab_run(
                 # 比較の 3 軸がすべて未測定なら、台帳に載せる中身が無い（SB13 の読み替え・§14.1）。
                 facts.append(schema.FACT_SHARED_UNMEASURED)
             else:
-                known = {t["claim_id"] for t in _targets(session, str(run.get("document_id") or ""))}
+                known = {
+                    t["claim_id"]
+                    for t in _targets(session, str(run.get("document_id") or ""), service.run_quantity_symbols(run))
+                }
                 source = requested if requested is not None else run_claims
                 claim_ids = [str(c).strip() for c in source if str(c or "").strip() in known]
                 if claim_ids:

@@ -1216,7 +1216,9 @@
           return;
         }
         var options = targets.map(function (t) {
-          return '<option value="' + escHtml(t.claim_id) + '">' + escHtml(t.label || t.claim_id) + '</option>';
+          // IK-1164 ①: 論文の結果の量の文（identified_via=result_claim）は観測の記録と見分けられるように添える。
+          var suffix = t.identified_via === "result_claim" ? "（この論文の結果の文）" : "";
+          return '<option value="' + escHtml(t.claim_id) + '">' + escHtml((t.label || t.claim_id) + suffix) + '</option>';
         }).join("");
         slot.innerHTML =
           '<div class="doubt-form">' +

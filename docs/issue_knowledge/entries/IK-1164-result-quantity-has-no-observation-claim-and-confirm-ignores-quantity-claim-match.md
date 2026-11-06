@@ -1,9 +1,9 @@
 ---
 id: IK-1164
 title: "論文の数値結果（量）が観測系の主張として同定されないため、学習者が自分のシミュレーションで確かめた量の記帳先が台帳に無く、無関係な主張に結び付けた候補が立ち、教員の確定も量と主張の対応を問わずに検証スコープを足して学生向けの主張の一行に「検証の記録」として出す"
-status: open
+status: resolved
 recorded_at: 2026-11-06
-resolved_at: null
+resolved_at: 2026-11-07
 sources:
   - "docs/features/simulation_bridge_design.md"
   - "docs/architecture/persona_enactment_testing_design.md"
@@ -51,9 +51,18 @@ discovery:
     になり、学生（st-11）の主張の一行に入力条件が「検証の記録」として出た（E-0012-data/learner-ledger-ea819881-after-probe-confirm.json）。教員 run
     1（20261106T141256Z-88619）は同じ候補を理由付きで見送った。
 resolution:
-  perspective: [pending]
+  perspective: [representation_change, carry_through]
   note: >-
-    未解決（①が残る）。候補: ①結果の量（出力の記号＋記載値）を観測系の主張として同定する経路（結果の文の claim_type か theory stage の結果ノード）を足す。②run
+    ①〜③を入れて解決（①は 6e96c234、②③は 22a0b640）。① 観測系の主張の同定に第 4 段 D（identified_via=result_claim）を足した:
+    claim_type ∈ {result, main_result, result_claim, comparison} で本文が「記号 = 数値」（TeX 形式を含む。下付きの無い 1 文字と
+    整数の組 N=15・z=0 は数えない）を含む主張で、取り出した記号を result_quantities に持ち、atomic の子がある親は外す（A>B>C>D・
+    IK-1057 の除外はそのまま）。D は一覧を膨らませるので include_result_claims=True の呼び出しだけが求め（支持線 SL-3 と既定の
+    呼び出しは含めない）、学習者の選択肢・実行・共有は D をプログラムの出力 / run の比べた記号に同じ量（quantity.same_quantity —
+    書体命令と _{}^ を除き綴りのギリシャ文字名を文字に寄せた鍵の一致。部分一致では当てない）で当たるものだけ出して
+    「この論文の結果の文（M_max）」を添える。教員の「観測を仮に倒す」の一覧は D も返し identified_via で見分ける。
+    砂場 DB（読みのみ）で TeX 版 ce667c63 の D は 3 件（M_max・R_1.4・Λ_1.4 の atomic の文。親 fab8e885 は外れる）、
+    出力 M_max の学習者の選択肢には 9c458bf5 だけが「この論文の結果の文（M_max）」として加わる。
+    以下は①の前の記録。候補: ①結果の量（出力の記号＋記載値）を観測系の主張として同定する経路（結果の文の claim_type か theory stage の結果ノード）を足す。②run
     の比較した記号と主張の本文の対応を共有・確定の前に事実文で示す（対応が無ければ候補に「比べた量はこの主張に現れない」を出す）。③確定のスコープに比べた記号と記載値の出所を残し、学生向けの一行は「何を何と比べた記録か」を言う。①が根本、②③は誤った結び付きの弁。
     ②③を入れた（22a0b640）: 量の運搬と照合は core/simulation_bridge/quantity.py の 1 か所。③ 共有で立つ台帳候補が
     compared（symbol・reference_value・obtained_value・relative_diff・unit・axis）と module_label を持ち、D層 API の候補表現と
@@ -78,9 +87,25 @@ resolution:
     - "backend/api/routes/simulation_lab.py"
     - "backend/tests/test_simulation_bridge_quantity_ik1164.py"
     - "22a0b640"
+    - "backend/core/doubt/observation_targets.py"
+    - "6e96c234"
+  verification:
+    methods: [guardrail, scratch_db]
+    unverified:
+      - "砂場での共有 → 教員の確定 → 学生の一行の実機確認（docker の画面操作）は未実施。砂場 DB では D 段の同定と出力の記号による絞り込みを読みで確かめただけ"
+      - "学習者の画面（simulation-lab.js）の結果の文の絞り込み・添え書きと、教員の「観測を仮に倒す」の添え書きは JS を実行して確かめていない"
+      - "教員の検証シミュレーション画面（admin simulation bridge の一覧）は D 段を出さない（従来どおり A〜C）"
 related: [IK-1165, IK-1172]
 view_of: []
 history:
+  - date: '2026-11-07'
+    field: status
+    from: open
+    to: resolved
+    reason: >-
+      ①（論文の結果の量の文を観測系の主張の第 4 段 D として同定し、出力の記号で絞って記帳先に出す）を入れた
+      （episteme-graph 6e96c234）。②③（22a0b640）と合わせて、量を確かめた run の正しい記帳先が選べ、誤った結び付きには
+      事実文が出て、確定は何を比べたかを残す。実機の確認は未実施（verification.unverified）。
   - date: '2026-11-07'
     field: resolution
     from: 未解決（候補①②③）
