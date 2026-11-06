@@ -6,7 +6,7 @@ personas:
   teachers: [te-03-meticulous-seminar]
   students: []
 scenarios:
-  teacher: [t-sim-decide-and-record-external]
+  teacher: [t-sim-decide-and-record-external, t-sim-confirm-probe-and-record-external]
 runner: api
 flags:
   OPENAI_BASE_URL: "https://api.openai.com/v1"
@@ -21,4 +21,5 @@ notes: |
       --document 7ef9e487-8b46-4c49-996c-85567cfbefed --document ce667c63-6a22-4292-8c21-c85c5930496e \
       --document 7954db7d-528d-488a-8fa2-6e6697ba70e4 --document d82c5f0a-1bbb-4d96-bf0f-7ae64b670228 --yes
   製品 LLM は docker-compose.openai-direct.yml で本物の OpenAI に向ける（flags は宣言のみ。Copilot の 3 問だけが製品 LLM を使う）。
+  第 2 走（機構の確認）は --scenario t-sim-confirm-probe-and-record-external で確定に固定して走らせる（教員の判断ではない）。
   場面の組: te-03-meticulous-seminar × t-sim-decide-and-record-external

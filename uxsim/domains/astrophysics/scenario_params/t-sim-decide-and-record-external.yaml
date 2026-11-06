@@ -39,7 +39,7 @@ params:
   external_scope_condition: 共通の DTD（t_min=1.5 Gyr、d=1）から作った 153 件の合成カタログを、論文と同じ固定分割で 2 クラスに分けたとき
   external_scope_domain: 合成カタログ（簡略モデル下 — 測定誤差なし・固定 SFR・クラスラベルは DTD と独立）
   external_scope_precision: 200 realizations で、|Δt_min| ≥ 2.15 Gyr の割合が 3 分割とも 1% 以下（刻み 0.005）
-  external_scope_system: probe-agent Experiment #2（sim-sandbox E-0005、sims/p02-bbh-dtd）
+  external_scope_system: "probe-agent Experiment #2（sim-sandbox E-0005、sims/p02-bbh-dtd）"
   external_scope_quote: >-
     Experiment #2 baseline（153 件、t_min 1.5 Gyr、d 1）: 偽陽性率 質量 0.000 / スピン 0.000 / q 0.010。
     n60 では 0.065 / 0.020 / 0.050（論文の本文ではなく外部の実行結果の要約）
