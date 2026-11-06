@@ -1,0 +1,15 @@
+scenario: t-sim-decide-result-claim-candidate
+domain: astrophysics
+# sim-sandbox E-0013 の追加。E-0014 run 2 で st-11 が結果の文 9c458bf5…（M_max=2.06 の文、main_result）に run 30c2f3b2… を共有し、
+# 候補 7a7410b7…（compared M_max、level match、警告なし）が判断待ち。9c458bf5 は E-0014 の API 直接の確定（候補 240d4532、
+# run bd83f12a）で既に indirectly_supported・スコープ 1 件（2026-11-07 te-03 の資格で確認）。
+# E-0012 の t-sim-decide-and-record-external の params から (a)(b) の分だけ写した。dismiss_reason は渡さない（ペルソナが書く）。
+params:
+  goal_text: 学生が論文の結果の文（最大質量の値）を選んで共有した実行を、台帳にどう残すかを自分で判断すること
+  sim_material_hint: Neutron Star Equation of State
+  sim_document_id: ce667c63-6a22-4292-8c21-c85c5930496e
+  shared_run_id: 30c2f3b2-11c3-4c65-947f-904c381f5d3b
+  # 9c458bf5 のラベル「…the inferred neutron star maximum mass is $M_\mathrm{max}=2.06…」の部分一致
+  confirm_claim_hint: maximum mass
+  ns_node_hint: 整合関係
+  course_hint: 1bad7d9f

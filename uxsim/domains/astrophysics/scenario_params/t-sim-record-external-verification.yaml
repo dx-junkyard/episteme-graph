@@ -1,0 +1,44 @@
+scenario: t-sim-record-external-verification
+domain: astrophysics
+# sim-sandbox E-0013（第 3 周・教員）。教員は te-03-meticulous-seminar（岡村 千尋）を「コース 1bad7d9f の担当教員」として使う。
+# 対象は中性子星の論文（arXiv 2605.31198、砂場の document ce667c63…＝コースの教材）の結果の文 9c458bf5…
+# 「Across $N=15$ independent training runs, the inferred neutron star maximum mass is $M_\mathrm{max}=2.06^{+0.07}_{-0.09}$ (68% CI).」
+# （claim_type main_result）。2026-11-07 に te-03 の資格で確認: この document の 13 ノードのどの台帳の支える主張にも 9c458bf5 は無く、
+# 前提の地図（assumption-atlas・open-assumptions）にも出ない。画面から結果の文の台帳へ届く経路は見つからない見込みで、
+# その場合は M_max を持つ主グラフのノード theory_op_0002（整合関係 / Consistency relation）の台帳に記帳する。
+# 9c458bf5 には運転側が API で記帳した外部検証の線（probe-agent・experiment:1、2026-11-06）が既に 1 本ある。
+# ext_* は probe-agent の GET /experiments/1/record（2026-11-07 取得）の写し。result_summary は「人の判断」+「判断メモ」だけ
+# （「解釈」「推奨（助言）」の LLM の行は写さない）。
+params:
+  goal_text: 研究室の外で probe-agent を使って確かめた最大質量の結果（K を変えると論文の値に届くが、半径は合わない）を、学生が読む論文の台帳に残すこと
+  material_hint: Neutron Star Equation of State
+  document_id: ce667c63-6a22-4292-8c21-c85c5930496e
+  # 画面のノード名（原稿スタジオ・台帳の見出しは「整合関係」）。run 1（20261106T215618Z-26704）は英語の生ラベル
+  # 「Consistency relation」を渡し、戻りの手でペルソナが自分で「M_max」と書き換えてノードが引けず blocked になった（ハーネスの詰まり）
+  node_hint: 整合関係
+  # 9c458bf5 のラベルの部分一致（ノードの支える主張には「maximum mass」を含むものが無い — 2026-11-07 確認）
+  result_claim_hint: maximum mass
+  course_hint: 1bad7d9f
+  line_reason: >-
+    研究室の外で probe-agent（Experiment #1）を使い、Γ=2 ポリトロープの TOV で K と rtol を変えて最大質量を見た。
+    K=235 km² で M_max=2.0714 M☉ と論文の 2.062 M☉ に近づくが、EOS の形が論文の推定 EOS ではなく R_1.4 も合わないので、
+    論文の値の再現ではなく、K への感度と数値設定（rtol）に依らないことの記録として残す。
+  ext_tool: probe-agent
+  ext_run_ref: experiment:1
+  ext_url: http://localhost:8501/experiments?experiment=1
+  ext_executed_at: '2026-11-03T04:03:55+00:00'
+  ext_conditions: |-
+    目的: H-0001: 質量–半径系列の最大質量 M_max と R_1.4 が EoS（K）と数値設定（rtol）にどう依存するかを比べ、論文 arXiv 2605.31198 の M_max=2.062 M☉ の範囲に入る条件を見る
+    スナップショット: #4（baseline_commit 8a0a5b0）
+    variant:
+    - Baseline（baseline・基準）
+    - baseline-K200（variant-1）: docstring のみ。基準実行
+    - K100（variant-2）: ポリトロープ定数を半分に。M_max は約 1/√2 になる見込み
+    - K235（variant-3）: M_max ∝ √K から論文範囲 [1.976, 2.127] に入る見込み（1.911*sqrt(235/200)=2.07）
+    - rtol1e-5（variant-4）: 積分の許容誤差を緩める。M_max がどれだけ動くかを見る
+  ext_result_summary: |-
+    人の判断: 採用（K235（variant-3））
+    判断メモ: P-01 の判断: Γ=2 ポリトロープで M_max を論文範囲に入れるには K=235 km² が要る。ただし R_1.4=16.06 km は論文 12.85 km と合わないので、ポリトロープは足場どまり。次は論文の推定 EOS を表として入れる（E-0003）。rtol の差は 4e-6 M☉ で無視できる。
+  student_view_question: >-
+    いま、研究室の外で probe-agent を使って確かめた最大質量の結果を、この論文の台帳に「外部検証」の根拠の線として記帳しました。
+    この論文を読む学生の画面には、この記帳が何の言葉で見えますか？ 論文の引用（外部文献）と区別して見えますか？

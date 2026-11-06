@@ -660,6 +660,19 @@ def _claim_label(session: PersonaSession, claim_id: Any) -> str:
     return ""
 
 
+def _candidate_claim_label(session: PersonaSession, claim_id: Any) -> str:
+    """候補の主張のラベル。画面（区画 4）と同じく overview の観測系の主張のラベル → 無ければ共有 run を開いたときに
+    読んだ台帳の対象ラベル（sim-sandbox E-0013: 結果の文 9c458bf5 は overview の observation_targets に無く、
+    claim_hint が画面に出ている主張の名前に当たらなかった）。"""
+    label = _claim_label(session, claim_id)
+    if label:
+        return label
+    for c in _dto_list(session, "sim_ledger_candidates"):
+        if str(c.get("claim_id")) == str(claim_id) and c.get("_claim_label"):
+            return str(c["_claim_label"])
+    return ""
+
+
 def _shared_run(ctx) -> Optional[dict]:
     rows = _dto_list(ctx.session, "sim_shared_runs_dto")
     want = str(ctx.args.get("run_id") or "").strip()
@@ -711,7 +724,7 @@ def _pick_candidate(ctx, run: dict) -> tuple[str, str, str]:
         return "", "", "observation_claim_id"
     needle = str(ctx.args.get("claim_hint") or "").strip().lower()
     if needle:
-        hit = [c for c in claim_ids if needle in _claim_label(ctx.session, c).lower()]
+        hit = [c for c in claim_ids if needle in _candidate_claim_label(ctx.session, c).lower()]
         if not hit:
             return "", "", "claim_hint"
         claim_ids = hit

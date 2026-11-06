@@ -1,0 +1,80 @@
+id: t-sim-decide-result-claim-candidate
+population: teachers
+runner:
+- api
+preconditions:
+- 学生（st-11、E-0014 run 2）が中性子星の論文の結果の文（M_max の値の文）を観測系の主張に選んで、検証シミュレーションの実行を担当教員に共有している（候補は判断待ち）
+- 教員がその論文の教材に編集権限を持っている（運転側で grant_document_editors.py を先に流す）
+- 同じ主張は、別の run の候補の確定（E-0014、API 直接）で既に「間接的な支持あり」になっている
+# sim-sandbox E-0013 の追加（E-0012 の t-sim-decide-and-record-external の (a)(b) だけ）。分野パラメータは scenario id で 1 対 1 に
+# 引かれ別名を持てないので、最小の新シナリオにした。(c) 承認・(d) 外部の記帳・(e) Copilot は含めない。
+# 確定か見送りかはペルソナの判断。見送りの理由もペルソナが自分で書く（固定文を渡さない）。
+goal: '{{goal_text}} のために、学生が共有した実行の台帳の候補を自分で判断し、判断の後で主張の台帳を読む'
+params_required:
+- goal_text
+- sim_material_hint
+- sim_document_id
+- shared_run_id
+- confirm_claim_hint
+- ns_node_hint
+- course_hint
+steps:
+- do: auth.login
+- do: admin.materials.list
+- do: admin.simulation.open
+  with:
+    document_id: '{{sim_document_id}}'
+    material_hint: '{{sim_material_hint}}'
+  note: '題名に {{sim_material_hint}} を含む教材の行の ⋯ メニューから「検証シミュレーション…」を開く'
+- do: admin.simulation.review_shared_run
+  with:
+    run_id: '{{shared_run_id}}'
+  note: 学生が共有した実行（判断待ちの候補が付いたもの）を開き、コードの出どころ・入力・結果・記載値との比較・主張ごとの台帳の候補を読む
+- choose:
+  - do: admin.simulation.ledger_candidate_confirm
+    with:
+      claim_hint: '{{confirm_claim_hint}}'
+    note: 実行の条件と結果が主張を確かめる形になっていると判断できたら、その主張の候補を確定する
+  - do: admin.simulation.ledger_candidate_dismiss
+    with:
+      claim_hint: '{{confirm_claim_hint}}'
+    note: 確かめる形になっていないと判断したら、見送る。見送りの理由は自分の言葉で書く（reason）
+- do: admin.simulation.review_shared_run
+  with:
+    run_id: '{{shared_run_id}}'
+  note: もう一度開き、判断済みの候補（確定・見送りと理由・日時）が残っているかを読む
+- do: admin.doubt.studio_node_ledger
+  with:
+    document_id: '{{sim_document_id}}'
+    node_hint: '{{ns_node_hint}}'
+  note: 原稿スタジオで同じ論文のグラフを開き、M_max を持つノードの台帳を読む（検証シミュレーションの画面には台帳へ移る導線が無い）
+- choose:
+  - do: admin.doubt.supporting_claim_ledger
+    with:
+      claim_hint: '{{confirm_claim_hint}}'
+    note: ノードの台帳の支える主張に判断した主張があれば、その台帳を開き、検証状態・検証スコープ・記帳者を読む
+  - do: admin.doubt.tab_open
+    with:
+      course_hint: '{{course_hint}}'
+    note: 出ていなければ、前提の地図タブでコースを選ぶ
+  optional: true
+- choose:
+  - do: admin.doubt.ledger_open
+    with:
+      target_hint: '{{confirm_claim_hint}}'
+    note: 前提の地図の点か未検証合意リストに同じ主張があれば、そこから台帳を開く
+  optional: true
+stop_when:
+- gave_up
+- blocked
+- budget_exhausted
+- persona_stop
+expects:
+- manual: teacher/27-admin-simulation-bridge.md#simulation-shared-runs
+- manual: teacher/27-admin-simulation-bridge.md#simulation-ledger-candidate-decide
+- manual: teacher/27-admin-simulation-bridge.md#simulation-ledger-candidate
+watch_for:
+- 候補の文が M_max と記載値の比較（一致）を述べ、教員がそれを結果の文を確かめる形と読むか
+- 確定しても、既に「間接的な支持あり」の主張の検証状態は変わらない（スコープが 1 件増えるだけか）
+- 見送りなら、ペルソナ自身の理由文が残る
+- 判断した主張の台帳へ画面から届くか（原稿スタジオのノード・前提の地図）

@@ -1,0 +1,27 @@
+id: c-sandbox-p01-simlab-teacher-ext
+domain: astrophysics
+snapshot: corpus-astro-tex-r25j
+course_id: 1bad7d9f
+personas:
+  teachers: [te-03-meticulous-seminar]
+  students: []
+scenarios:
+  teacher: [t-sim-record-external-verification, t-sim-decide-result-claim-candidate]
+runner: api
+flags:
+  OPENAI_BASE_URL: "https://api.openai.com/v1"
+budget: {product_llm_calls: 10, persona_llm_calls: 80, wall_clock_minutes: 60}
+notes: |
+  sim-sandbox E-0013（../sim-sandbox/docs/02-experiments/E-0013-*.md）。第 3 周・教員。c-sandbox-p01-simlab-teacher（E-0012）と同じ砂場・
+  同じ教員（te-03-meticulous-seminar を「コース 1bad7d9f の担当教員」として使う）。snapshot は戻さない。
+  t-sim-record-external-verification: 疑義台帳の根拠の線の「外部検証」（external_ref）に、probe-agent の Experiment #1 の記録
+  （GET /experiments/1/record）を写して記帳する。対象は中性子星の論文 ce667c63… の結果の文 9c458bf5…。画面から結果の文の台帳に
+  届かなければ、M_max を持つノード theory_op_0002（整合関係）の台帳に記帳する。
+  t-sim-decide-result-claim-candidate: E-0014 run 2 で st-11 が 9c458bf5 に共有した run 30c2f3b2… の候補 7a7410b7…（判断待ち）を
+  te-03 が自由に判断する（E-0012 の (a)(b) だけ）。
+  台帳の記帳・候補の判断は教材単位の編集権限を要する（E-0012 で ce667c63 に editor 共有済み。無ければ grant_document_editors.py を先に流す）。
+  製品 LLM は docker-compose.openai-direct.yml で本物の OpenAI に向ける（flags は宣言のみ。Copilot の 1 問だけが製品 LLM を使う）。
+  場面の組: te-03-meticulous-seminar × t-sim-record-external-verification（2 走）/ × t-sim-decide-result-claim-candidate（1 走）
+  2026-11-07 の run: 20261106T215618Z-26704（外部検証・ノード名を英語の生ラベルで渡しハーネスで blocked → params を画面の「整合関係」に直した）/
+  20261106T215748Z-27314（外部検証・te-03 はノードの台帳への記帳を「対象の取り違え」として見送った）/
+  20261106T215946Z-28074（候補 7a7410b7 を te-03 が理由付きで見送り）。
