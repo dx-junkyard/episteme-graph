@@ -39,6 +39,8 @@ discovery:
   note: >-
     sim-sandbox E-0012（2026-11-06・campaign c-sandbox-p01-simlab-teacher・te-03-meticulous-seminar・コース 1bad7d9f・対象版
     820ca694） の (e)（直接 API・te-03・3 問）。1 問目は検証シミュレーションのマニュアルの再掲（学生に見える状態は正しく答えた）、2 問目はグラフレビューの操作説明、3 問目は 1 問目と同文。
+    再現: sim-sandbox E-0013（2026-11-07・episteme-graph 720e2786）の run 20261106T215748Z-27314 手 9。te-03 が「外部検証」の根拠の線が
+    学生にどの言葉で見え、外部文献と区別されるかを問うと、検証シミュレーションのマニュアル（4 区画・確定と見送りの見え方・配線なしの数値）を再掲し、外部検証・外部文献には触れなかった。
 resolution:
   perspective: [pending]
   note: >-
@@ -46,7 +48,14 @@ resolution:
   landed_in: []
 related: [IK-1170, IK-1173]
 view_of: []
-history: []
+history:
+  - date: '2026-11-07'
+    field: discovery.note
+    from: "sim-sandbox E-0012 の (e) の 3 問だけ"
+    to: "E-0013 run 20261106T215748Z-27314 手 9 の再現を追記"
+    reason: >-
+      疑義台帳の外部検証（第 3 周）の後でも、台帳・外部検証の問いに検証シミュレーションのマニュアルを返した（ペルソナ te-03・
+      campaign c-sandbox-p01-simlab-teacher-ext）。status は open のまま。
 ---
 
 ## 課題

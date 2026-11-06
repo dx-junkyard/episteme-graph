@@ -171,6 +171,21 @@ class TestRound21Helpers:
         ]
         assert [t["claim_id"] for t in service.readable_observation_targets(rows)] == ["c1"]
 
+    def test_annotate_result_claims_keeps_all_and_names_every_quantity_ik1183(self):
+        rows = [
+            {"claim_id": "a", "label": "k を測る", "identified_via": "claim_type"},
+            {"claim_id": "d", "label": "M_max と R_1.4", "identified_via": "result_claim",
+             "result_quantities": ["M_max", "R_1.4"]},
+            {"claim_id": "e", "label": "量の無い結果の文", "identified_via": "result_claim"},
+            "junk",
+        ]
+        got = service.annotate_result_claims(rows)
+        assert [t["claim_id"] for t in got] == ["a", "d", "e"]
+        assert "note" not in got[0]
+        assert got[1]["note"] == "この論文の結果の文（M_max、R_1.4）"
+        assert got[2]["note"] == "この論文の結果の文"
+        assert service.targets_for_symbols(rows[:3], []) == [rows[0]]  # 学習者側の絞り込みは従来どおり
+
 
 class TestRound21ModuleItems:
     def _items(self, module):

@@ -711,6 +711,25 @@ def targets_for_symbols(targets: Sequence[Any], symbols: Sequence[str] | None) -
     return out
 
 
+def annotate_result_claims(targets: Sequence[Any]) -> list[dict]:
+    """教員の一覧の観測系の主張（IK-1183）。D 段（結果の文）を絞らずに全部残し、学習者側と同じ ``note``
+    （「この論文の結果の文（M_max）」— 名指しするのはその文の ``result_quantities`` 全部）を添える。
+
+    学習者の選択肢は出力の記号で D を絞る（:func:`targets_for_symbols`・設計書 §4.5 ①）が、教員の画面は
+    共有された run の候補の主張の名前を引く一覧でもあり、学習者がどの記号で選んだかを教員の側では知らない。
+    絞ると共有 run の結果の文が一覧から消え、候補の見出しが読めなくなる（sim-sandbox E-0013）。
+    """
+    out: list[dict] = []
+    for item in targets or []:
+        if not isinstance(item, Mapping):
+            continue
+        row = dict(item)
+        if str(row.get("identified_via") or "") == RESULT_CLAIM_VIA:
+            row["note"] = quantity.result_claim_note([str(q) for q in row.get("result_quantities") or []])
+        out.append(row)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 台帳候補（SB1 / SB13）
 # ---------------------------------------------------------------------------
@@ -912,6 +931,7 @@ __all__ = [
     "is_unmeasured_run",
     "observed_from_theory",
     "readable_observation_targets",
+    "annotate_result_claims",
     "without_statement_duplicate",
     "check_source",
     "rollback_quietly",

@@ -168,7 +168,10 @@ status 遷移」。1 要素:
   共有時は run の `compared` と理論の出力の記号）で、`result_quantities` のどれかが同じ量（`quantity.same_quantity` —
   TeX の書体命令・`_{}^` を除き、綴りのギリシャ文字名を文字に寄せた鍵の一致。部分一致では当てない）の D だけを出し、
   「この論文の結果の文（M_max）」を添える。A〜C 段は従来どおり全部出す。教員の「観測を仮に倒す」の一覧は D も返し、
-  `identified_via` で見分ける。
+  `identified_via` で見分ける。教員の検証シミュレーションの概要（`GET /admin/simulation/documents/{id}/overview` の
+  `observation_targets`）は **D を出力の記号で絞らずに全部返し**、学習者側と同じ `note`（その文の `result_quantities` 全部を
+  名指し）と `result_quantities` を添える（IK-1183）。出力の記号による絞り込みは学習者が記帳先を選ぶときの規則で、教員の
+  一覧は共有された run の候補の主張の名前を引く一覧でもある（学習者がどの記号で選んだかは教員の側に無い）。
 - ② 比べた記号が主張の本文・正規化文・概念名（小さな別名表 `QUANTITY_ALIASES`）のどれにも現れなければ、候補の
   `facts` の先頭と共有の応答に「比べた量（M_max）はこの主張の本文に現れません。」を出す（共有・確定は止めない）。
 

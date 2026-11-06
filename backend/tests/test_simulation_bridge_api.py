@@ -348,6 +348,31 @@ class TestOverview:
         assert out["parts_catalog"][0]["entry_id"] == "amp"
         _assert_no_forbidden_keys(out)
 
+    def test_observation_targets_include_all_result_claims_with_note_ik1183(self, env, monkeypatch):
+        """IK-1183: 教員の一覧は結果の文（D 段）を出力の記号で絞らずに全部返し、学習者側と同じ note を添える。"""
+        seen: dict = {}
+
+        def fake_targets(session, **kwargs):
+            seen.update(kwargs)
+            return [
+                {"claim_id": "c1", "label": "E を測る", "identified_via": "dsl_measures"},
+                {"claim_id": "c9", "label": "The maximum mass is M_max = 2.06.", "identified_via": "result_claim",
+                 "result_quantities": ["M_max"]},
+                {"claim_id": "c8", "label": "The radius is R_1.4 = 12.85 km.", "identified_via": "result_claim",
+                 "result_quantities": ["R_1.4"]},
+            ]
+
+        monkeypatch.setattr(sbr, "observation_claim_targets", fake_targets)
+        out = sbr.get_simulation_overview(DOC, current_user=TEACHER)
+        assert seen.get("include_result_claims") is True
+        by_id = {t["claim_id"]: t for t in out["observation_targets"]}
+        assert set(by_id) == {"c1", "c8", "c9"}  # 教員のプログラム・run の記号に依らず全部
+        assert by_id["c9"]["identified_via"] == "result_claim"
+        assert by_id["c9"]["note"] == "この論文の結果の文（M_max）"
+        assert by_id["c9"]["result_quantities"] == ["M_max"]
+        assert "note" not in by_id["c1"] and "result_quantities" not in by_id["c1"]
+        _assert_no_forbidden_keys(out)
+
     def test_overview_through_the_app(self, env, monkeypatch):
         from fastapi.testclient import TestClient
 

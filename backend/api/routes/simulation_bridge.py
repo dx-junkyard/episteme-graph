@@ -489,13 +489,14 @@ def get_simulation_overview(document_id: str, current_user: dict = Depends(_requ
             session, [str(r.get("owner_user_id") or "") for r in runs if r.get("shared_at")]
         )
         try:
-            targets = observation_claim_targets(session, document_ids=[doc])
+            # IK-1183: 結果の文（D 段・IK-1164 ①）も返す。教員の一覧は絞らない（service.annotate_result_claims）
+            targets = observation_claim_targets(session, document_ids=[doc], include_result_claims=True)
         except Exception:  # noqa: BLE001
             logger.debug("simulation: observation targets unavailable", exc_info=True)
             service.rollback_quietly(session)
             targets = []
         # 第 21 周 R16: 本文の読めない・内部 ID 形のラベルは候補から外す（学習者側と同じ 1 関数）。
-        targets = service.readable_observation_targets(targets)
+        targets = service.annotate_result_claims(service.readable_observation_targets(targets))
         if not catalog_rows:
             facts.append(schema.FACT_NO_PARTS_CATALOG)
         if not targets:
@@ -511,20 +512,26 @@ def get_simulation_overview(document_id: str, current_user: dict = Depends(_requ
             "programs": [_program_dto(p) for p in programs],
             "wirings": [_wiring_dto(w, catalog) for w in wirings],
             "runs": [_run_dto(r, viewer_id=uid, shared_by=shared_by) for r in runs],
-            "observation_targets": [
-                {
-                    "claim_id": t.get("claim_id"),
-                    "label": t.get("label") or "",
-                    "identified_via": t.get("identified_via") or "",
-                }
-                for t in targets if isinstance(t, dict)
-            ],
+            "observation_targets": [_target_dto(t) for t in targets if isinstance(t, dict)],
             "parts_catalog": catalog_rows,
             # 第 22 周: 共有 run の台帳候補を確定・見送りできるか（権限の無い教員にはボタンを無効にして理由を添える）。
             "can_decide_ledger": _can_decide_ledger(doc, current_user),
         }
     finally:
         session.close()
+
+
+def _target_dto(t: dict) -> dict:
+    """観測系の主張の 1 項目（学習者側 simulation_lab._targets と同じ形: D 段は note・result_quantities を持つ）。"""
+    item = {
+        "claim_id": t.get("claim_id"),
+        "label": t.get("label") or "",
+        "identified_via": t.get("identified_via") or "",
+    }
+    if t.get("note"):
+        item["note"] = str(t.get("note"))
+        item["result_quantities"] = [str(q) for q in t.get("result_quantities") or []]
+    return item
 
 
 # ---------------------------------------------------------------------------

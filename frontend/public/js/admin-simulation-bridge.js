@@ -661,7 +661,7 @@
       ? '<div class="simulation-claims">' + targets.map(function (t) {
           var checked = runFormValue("claims", t.claim_id, null, false);
           return '<label class="simulation-claim"><input type="checkbox" data-run-claim="' + esc(t.claim_id) + '"' + (checked ? " checked" : "") + "> " +
-            esc(t.label || "観測系の主張") + (t.identified_via ? ' <span class="simulation-muted">（' + esc(t.identified_via) + "）</span>" : "") + "</label>";
+            esc(t.label || "観測系の主張") + (t.note ? ' <span class="simulation-muted">（' + esc(t.note) + "）</span>" : (t.identified_via ? ' <span class="simulation-muted">（' + esc(t.identified_via) + "）</span>" : "")) + "</label>";
         }).join("") + "</div>"
       : '<p class="simulation-muted">この教材では観測系の主張が見つかっていません。主張を選ばずに実行できます。</p>';
 
