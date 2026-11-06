@@ -53,7 +53,9 @@ resolution:
     の重複畳み（statement_fact）・ledger_candidates_for_run の level
     が同じ判定を読む。記載値の軸の文は「理論モジュール『…』について、模擬観測は論文の記載値と一致しています。」で、閉世界・数値なし（SB1）。候補に level_axis（agreement /
     reference）を足した。修正前に保存された run の文は共有時に service.candidate_statement が直す。確定の上限（indirectly_supported
-    止まり）は不変。相対差の数値は文に入れない（SB1 の事実文は数値なし・教員向けの数値は SB6 の指標カタログの経路）。
+    止まり）は不変。相対差の数値は文に入れない（SB1 の事実文は数値なし・教員向けの数値は SB6 の指標カタログの経路）。実機（砂場 api-server・2026-11-06）: st-11 が E-0012 の
+    d5b1d425 と同じ payload で run 798206a0 を作って共有し、候補 83548810 はlevel match・level_axis
+    reference・文「…について、模擬観測は論文の記載値と一致しています。」（sim-sandbox E-0011 の追記）。
   landed_in:
     - "backend/core/simulation_bridge/comparator.py"
     - "backend/core/simulation_bridge/service.py"
@@ -61,9 +63,8 @@ resolution:
     - "backend/tests/test_simulation_bridge_reference_axis_statement.py"
     - "docs/features/simulation_bridge_design.md §4.5"
   verification:
-    methods: [guardrail]
+    methods: [guardrail, docker_e2e]
     unverified:
-      - "砂場の api-server での実機確認（本コミットの時点では未実施）"
       - "教員の画面での候補の読まれ方（uxsim の教員ペルソナでの再実施はしていない）"
       - "配線ありで一致と記載値の両方が測れた実行は従来どおり一致の軸を言う（記載値の段階は候補の文に出ない）"
 related: [IK-1164]

@@ -48,14 +48,15 @@ resolution:
     応答モデルを入れ子のモデル（_IoContract・_ContractItem・_CannotComputeItem）にし、自由形の dict / list[Any] を無くした。extra="allow" は
     additionalProperties: true になるので使わない。正規化（_normalize_contract）は dict で受けるので、テキスト JSON の代替経路は残す。テストで openai の
     type_to_response_format_param が作るスキーマを歩き、全オブジェクトが additionalProperties: false・required =
-    全プロパティ・自由形のオブジェクトと要素型の無い配列が無いことを固定した。
+    全プロパティ・自由形のオブジェクトと要素型の無い配列が無いことを固定した。実機（砂場 api-server・2026-11-06）: st-11 の生成 1 回（module m2:b460f996…・program
+    4c0e9009）で OpenAI への呼び出しは 1 回・200、構造化出力の失敗と再試行のログは無し。
   landed_in:
     - "backend/core/simulation_bridge/codegen.py"
     - "backend/tests/test_simulation_bridge_codegen.py"
   verification:
-    methods: [guardrail]
+    methods: [guardrail, docker_e2e]
     unverified:
-      - "OpenAI の実 API での strict スキーマの受理（本コミットの時点では未実施）"
+      - "生成の中身の質（strict で応答の自由度が下がったことの影響）は比べていない"
       - "OpenAI 以外のプロバイダ（Gemini / Vertex のスキーマ変換）での生成"
 related: [IK-1168]
 view_of: []
