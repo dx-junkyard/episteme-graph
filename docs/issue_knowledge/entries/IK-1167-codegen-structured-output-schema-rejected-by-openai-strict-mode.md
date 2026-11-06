@@ -1,9 +1,9 @@
 ---
 id: IK-1167
 title: "シミュレーションコード生成の構造化出力スキーマが入れ子に自由形のオブジェクト（io_contract: dict）を持つため OpenAI の strict mode で毎回 400 になり、テキスト JSON への再試行で生成 1 回あたりの LLM 呼び出しが 2 倍になる"
-status: open
+status: resolved
 recorded_at: 2026-11-06
-resolved_at: null
+resolved_at: 2026-11-06
 sources:
   - "docs/features/simulation_bridge_design.md"
   - "docs/backend/core-engine.md"
@@ -43,13 +43,29 @@ discovery:
     c-sandbox-p01-simlab・st-11-m1-neutron-first-sim・s-sim-own-code-share・コース 1bad7d9f・対象版 820ca694） の両 run で審判 E が
     learning:simulation_codegen の失敗と予算超過を拾い、api-server のログで OpenAI 400 の文言を確かめた。
 resolution:
-  perspective: [pending]
+  perspective: [explicit_contract, guardrail_fix]
   note: >-
-    未解決。候補: 応答モデルの入れ子を閉じたモデルにして strict スキーマの要件を満たす。テキスト JSON の代替経路は残す。
-  landed_in: []
+    応答モデルを入れ子のモデル（_IoContract・_ContractItem・_CannotComputeItem）にし、自由形の dict / list[Any] を無くした。extra="allow" は
+    additionalProperties: true になるので使わない。正規化（_normalize_contract）は dict で受けるので、テキスト JSON の代替経路は残す。テストで openai の
+    type_to_response_format_param が作るスキーマを歩き、全オブジェクトが additionalProperties: false・required =
+    全プロパティ・自由形のオブジェクトと要素型の無い配列が無いことを固定した。
+  landed_in:
+    - "backend/core/simulation_bridge/codegen.py"
+    - "backend/tests/test_simulation_bridge_codegen.py"
+  verification:
+    methods: [guardrail]
+    unverified:
+      - "OpenAI の実 API での strict スキーマの受理（本コミットの時点では未実施）"
+      - "OpenAI 以外のプロバイダ（Gemini / Vertex のスキーマ変換）での生成"
 related: [IK-1168]
 view_of: []
-history: []
+history:
+  - date: '2026-11-06'
+    field: status
+    from: open
+    to: resolved
+    reason: >-
+      応答モデルの入れ子を閉じたモデルにし、strict スキーマの要件をテストで固定した（episteme-graph の本コミット）。
 ---
 
 ## 課題
@@ -64,7 +80,8 @@ history: []
 
 ## 解決の観点
 
-未解決。候補: 応答モデルの入れ子を閉じたモデルにして strict スキーマの要件を満たす。テキスト JSON の代替経路は残す。
+応答の形を入れ子のモデルとして明示し（explicit_contract）、strict スキーマの要件をテストで固定した（guardrail_fix）。
+代替経路は消さない（プロバイダの一時障害の受け皿）。
 
 ## 一般化
 

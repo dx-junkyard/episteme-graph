@@ -72,11 +72,38 @@ JSON オブジェクト `{"source_code": "...", "io_contract": {...}, "facts": [
 （`cannot_compute` は計算できない記号が無ければ空の配列）。"""
 
 
+# 構造化出力のスキーマ（IK-1167）。OpenAI の strict mode は入れ子のオブジェクトにも
+# ``additionalProperties: false`` と全プロパティの ``required`` を求めるので、自由形の ``dict`` /
+# ``list[Any]`` を置かない（置くと毎回 400 → テキスト JSON への再試行で LLM 呼び出しが 2 倍になる）。
+# ``extra="allow"`` も ``additionalProperties: true`` になるので使わない（未知のキーは既定どおり無視）。
+# 応答の正規化（``_normalize_contract``）は従来どおり dict で受けるので、テキスト JSON の経路は変えない。
+
+
+class _ContractItem(BaseModel):
+    symbol: str
+    kind: str = ""
+    unit: str = ""
+    default: float | str | None = None
+
+
+class _CannotComputeItem(BaseModel):
+    symbol: str
+    reason: str = ""
+
+
+class _IoContract(BaseModel):
+    inputs: list[_ContractItem] = Field(default_factory=list)
+    outputs: list[_ContractItem] = Field(default_factory=list)
+    parameters: list[_ContractItem] = Field(default_factory=list)
+    # プロンプトは top-level の ``cannot_compute`` を求めるが、io_contract の中に書く応答も受ける（additive）。
+    cannot_compute: list[_CannotComputeItem] = Field(default_factory=list)
+
+
 class _ProgramResponse(BaseModel):
     source_code: str = ""
-    io_contract: dict = Field(default_factory=dict)
+    io_contract: _IoContract = Field(default_factory=_IoContract)
     facts: list[str] = Field(default_factory=list)
-    cannot_compute: list[Any] = Field(default_factory=list)
+    cannot_compute: list[_CannotComputeItem] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
