@@ -42,6 +42,7 @@ SIM_ANCHOR_IDS = (
     "simulation.propose-revision",
     "simulation.ledger-candidate-decide",
     "simulation.ledger-candidate-decided",
+    "simulation.open-claim-ledger",
 )
 
 
@@ -227,3 +228,51 @@ class TestRound22LedgerDecision:
         assert "どういう実行が候補になるか" in raw
         assert "確定は学習者からどう見えるか" in raw
         assert "教材の編集権限" in raw
+
+
+class TestIK1182ClaimLedgerFromSimulation:
+    """IK-1182 / IK-1172（sim-sandbox E-0012〜E-0014）: 検証シミュレーションの画面から主張の台帳を開く。"""
+
+    DOUBT_JS = PUBLIC / "js" / "doubt-atlas.js"
+
+    def test_doubt_atlas_is_loaded_before_simulation_bridge_and_exports_ledger_section(self):
+        html = _read(ADMIN_HTML)
+        assert html.index("/js/doubt-atlas.js?v=") < html.index("/js/admin-simulation-bridge.js?v=")
+        doubt = _read(self.DOUBT_JS)
+        assert "renderNodeLedgerSection: renderNodeLedgerSection" in doubt
+        # 台帳の区画はシミュレーションの候補を描かない（確定・見送りの経路はこの画面の 1 つだけ）
+        assert "simulation_candidates" not in doubt
+
+    def test_button_and_slot_on_shared_candidates_and_targets(self):
+        src = _js_without_comments(_read(SIM_JS))
+        assert 'data-sim-action="open-claim-ledger"' in src
+        assert 'data-ui-anchor="simulation.open-claim-ledger"' in src
+        assert 'claimLedgerButtonHtml("candidates", it.claim_id, "この主張の台帳を開く")' in src
+        assert 'claimLedgerButtonHtml("targets", t.claim_id, "台帳を開く")' in src
+        assert "data-sim-claim-ledger-slot" in src
+        # 共有された実行の候補が無い主張（判断済み）の行にも出す
+        assert src.count("ledgerHtml") >= 3
+
+    def test_target_button_is_outside_the_checkbox_label(self):
+        src = _js_without_comments(_read(SIM_JS))
+        start = src.index('var claimsHtml = targets.length')
+        block = src[start: src.index("function symbolInputs", start)]
+        label_end = block.index('"</label>" +')
+        assert block.index('claimLedgerButtonHtml("targets"') > label_end
+
+    def test_targets_listed_even_without_confirmed_program(self):
+        src = _js_without_comments(_read(SIM_JS))
+        assert "renderTargetsReadOnly() + renderRunHistory()" in src
+
+    def test_uses_doubt_atlas_ledger_section_for_claim(self):
+        src = _js_without_comments(_read(SIM_JS))
+        assert 'window.DoubtAtlas.renderNodeLedgerSection(cur.el, "claim", cur.claimId, state.documentId || "")' in src
+        # 描き直し（renderAll）のあとに同じ要素を差し戻す。判断のあとは読み直す
+        assert "mountClaimLedgers(body);" in src
+        assert "reloadClaimLedger(claimId);" in src
+
+    def test_manual_section_and_cross_link(self):
+        raw = _read(MANUAL)
+        assert "{#simulation-open-claim-ledger}" in raw
+        assert "18-admin-doubt-atlas.md#evidence-line-add" in raw
+        assert "［この主張の台帳を開く］" in raw and "［台帳を開く］" in raw

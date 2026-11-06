@@ -449,6 +449,7 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "simulation.ledger-candidate-decide",
         "simulation.ledger-candidate-decided",
         "simulation.modal",
+        "simulation.open-claim-ledger",
         "simulation.program-decide",
         "simulation.propose-revision",
         "simulation.run",
@@ -768,6 +769,8 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "simulation.ledger-candidate-decide": "teacher/27-admin-simulation-bridge.md#simulation-ledger-candidate-decide",
     "simulation.ledger-candidate-decided": "teacher/27-admin-simulation-bridge.md#simulation-ledger-candidate-decided",
     "simulation.modal": "teacher/27-admin-simulation-bridge.md#simulation-modal",
+    # IK-1182 / IK-1172: 観測系の主張・共有された実行の候補の主張から、その主張の台帳（前提の地図と同じ区画）を開く
+    "simulation.open-claim-ledger": "teacher/27-admin-simulation-bridge.md#simulation-open-claim-ledger",
     "simulation.program-decide": "teacher/27-admin-simulation-bridge.md#simulation-program-decide",
     "simulation.propose-revision": "teacher/27-admin-simulation-bridge.md#simulation-propose-revision",
     "simulation.run": "teacher/27-admin-simulation-bridge.md#simulation-run",

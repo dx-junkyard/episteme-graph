@@ -12769,6 +12769,11 @@ button.element-card-item:focus-visible .element-card-item-label {
 .simulation-builder-part { margin: 6px 0; }
 .simulation-claims { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
 .simulation-claim { font-size: 12.5px; }
+/* IK-1182 / IK-1172: 観測系の主張・共有された実行の候補の主張から主張の台帳を開く */
+.simulation-claim-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.simulation-claim-ledger-btn { font-size: 12px; }
+.simulation-claim-ledger:empty { display: none; }
+.simulation-claim-ledger { margin: 4px 0 8px; }
 .simulation-ref-row { font-size: 12.5px; margin: 4px 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .simulation-inst-slot { margin: 4px 0; font-size: 12.5px; }
 .simulation-history ul { list-style: none; padding-left: 0; margin: 4px 0; }

@@ -274,7 +274,9 @@ class TestAdminUiAnchorsModule:
         #   取り消した同一性リンクを理由を書いて候補に戻す — IK-1062）。
         # 第 25 周 面 D 第 8 波（2026-10-28）: +1 = lecture-studio.audio-request-copy（共有コースで
         #   音声を所有者に頼む文を写す — IK-1071）。
-        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 409
+        # sim-sandbox E-0013（2026-11-07）: +1 = simulation.open-claim-ledger（検証シミュレーションの観測系の主張・
+        #   共有された実行の候補の主張から主張の台帳を開く — IK-1182 / IK-1172）。
+        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 410
 
     def test_resolve_against_real_docs_has_no_broken_mapping_for_system_admin(self):
         """docs/manual/{teacher,system_admin}/ の実データに対し、マップした全アンカーが解決できる。"""
