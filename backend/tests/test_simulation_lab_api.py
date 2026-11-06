@@ -630,6 +630,28 @@ class TestShare:
         assert env["shared_marks"] == [(STUDENT["id"], rid)]
         assert "created_by" not in _walk_keys(out)
 
+    def test_share_says_when_compared_quantities_are_absent_from_claim(self, env, monkeypatch):
+        # IK-1164 ②: 比べた量（k・count・n）が主張の本文に無ければ、共有の応答と候補の facts で言う（共有は止めない）。
+        monkeypatch.setattr(service, "claim_texts", lambda s, ids: {
+            "c1": {"text": "質量を測る", "normalized_text": "", "concepts": []},
+        })
+        rid = self._run(env)
+        out = lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)
+        assert out["run"]["shared"] is True
+        assert schema.FACT_SHARED_LEDGER in out["facts"]
+        assert "比べた量（count、k、n）は主張「質量を測る」の本文に現れません。" in out["facts"]
+        cand = env["store"].ledger[0]
+        assert cand["facts"][0] == "比べた量（count、k、n）はこの主張の本文に現れません。"
+        assert [c["symbol"] for c in cand["compared"]] == ["count", "k", "n"]
+
+    def test_share_has_no_absent_fact_when_claim_names_the_quantity(self, env, monkeypatch):
+        monkeypatch.setattr(service, "claim_texts", lambda s, ids: {
+            "c1": {"text": "k を測る", "normalized_text": "", "concepts": []},
+        })
+        rid = self._run(env)
+        out = lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)
+        assert not any("現れません" in f for f in out["facts"])
+
     def test_share_is_idempotent(self, env):
         rid = self._run(env)
         lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)
