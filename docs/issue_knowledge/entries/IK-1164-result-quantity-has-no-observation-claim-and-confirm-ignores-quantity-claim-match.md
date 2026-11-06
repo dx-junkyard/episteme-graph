@@ -1,0 +1,84 @@
+---
+id: IK-1164
+title: "論文の数値結果（量）が観測系の主張として同定されないため、学習者が自分のシミュレーションで確かめた量の記帳先が台帳に無く、無関係な主張に結び付けた候補が立ち、教員の確定も量と主張の対応を問わずに検証スコープを足して学生向けの主張の一行に「検証の記録」として出す"
+status: open
+recorded_at: 2026-11-06
+resolved_at: null
+sources:
+  - "docs/features/simulation_bridge_design.md"
+  - "docs/architecture/persona_enactment_testing_design.md"
+  - "docs/architecture/data-model.md"
+feature_context:
+  realizing: "学習者が自分のコードで論文の結果の量（最大質量）を再現して共有し、教員が台帳の候補を確定して主張の検証状態に反映する"
+  layers: [simulation_bridge_sb, doubt_d]
+classification:
+  axes:
+    processing: [none]
+    structure: [representation]
+    connection: [meaning, target]
+    governance: [review]
+  axis_confidence:
+    processing: medium
+    structure: high
+    connection: medium
+    governance: medium
+  proposals: []
+  cause_status: confirmed
+  review: candidate
+  reviewed_by: null
+  reviewed_at: null
+  basis: >-
+    構造軸 representation — 観測系の主張は observation_claim_targets の 3 経路（DSL の MEASURES・theory
+    stage・claim_type）で同定され、論文の数値結果（M_max = 2.062 M☉ の文）はどの経路にも入らない。run
+    の比較が持つ「量（出力の記号・記載値）」を主張の側で受ける表現が無いので、量を確かめた結果に正しい記帳先が無い。接続軸 meaning / target — run
+    の観測系の主張は学習者が一覧から選ぶだけで、比較した記号と主張の内容の対応は検査されず（E-0011 run 2 で χEFT の 1–2ρ₀ の自己整合の主張に M_max の run
+    が付いた）、確定（store.decide_ledger_candidate）は condition = 入力・system = 配線名だけのスコープを足して unknown → indirectly_supported
+    に上げる。スコープに出力の記号も比べた記載値も無いため、学生向けの主張の一行は「検証の記録（記録された条件: 入力 Gamma=2.0…）があります」となり、何を確かめたかが読めない。統制軸 review —
+    対応の判断は教員の確定に委ねられているが、確定の画面と事実文は対応を問う材料（どの量を比べたか）を候補の文に出していない（IK-1165 と連鎖）。処理軸は none（各段は仕様どおりに動いている）。
+generalization:
+  level: repo_pattern
+  general_form: "結果を受け止める側の項目が、結果の種類（量）を表す形で同定されないため、確かめた結果が無関係な項目に結び付けられ、その結び付きが検査されないまま上位の状態を上げる"
+pattern: information-dropped-as-unrepresentable
+discovery:
+  perspective: [reproduction, data_inspection]
+  note: >-
+    sim-sandbox E-0011（2026-11-06・campaign
+    c-sandbox-p01-simlab・st-11-m1-neutron-first-sim・s-sim-own-code-share・コース 1bad7d9f・対象版 820ca694） の run
+    1（20261106T135341Z-86178）で観測系の主張の一覧が χEFT の 4 件だけと確かめ、run 2（20261106T140444Z-87643）で回避策として claim ea819881
+    に結び付けて共有 → 候補 c84784ac（run cc7dfb4d）。sim-sandbox E-0012（2026-11-06・campaign
+    c-sandbox-p01-simlab-teacher・te-03-meticulous-seminar・コース 1bad7d9f・対象版 820ca694）
+    の機構の確認（20261106T142730Z-90196・run d5b1d425・候補 2e728ed5 を確定）で ea819881 が indirectly_supported
+    になり、学生（st-11）の主張の一行に入力条件が「検証の記録」として出た（E-0012-data/learner-ledger-ea819881-after-probe-confirm.json）。教員 run
+    1（20261106T141256Z-88619）は同じ候補を理由付きで見送った。
+resolution:
+  perspective: [pending]
+  note: >-
+    未解決。候補: ①結果の量（出力の記号＋記載値）を観測系の主張として同定する経路（結果の文の claim_type か theory stage の結果ノード）を足す。②run
+    の比較した記号と主張の本文の対応を共有・確定の前に事実文で示す（対応が無ければ候補に「比べた量はこの主張に現れない」を出す）。③確定のスコープに比べた記号と記載値の出所を残し、学生向けの一行は「何を何と比べた記録か」を言う。①が根本、②③は誤った結び付きの弁。
+  landed_in: []
+related: [IK-1165, IK-1172]
+view_of: []
+history: []
+---
+
+## 課題
+
+症状: 学生（P-01）は自分の TOV で M_max を確かめたが、台帳に記帳先が無く、回避策として χEFT の主張に結び付けた。教員が確定すると
+χEFT の主張が「間接的な支持あり」になり、その主張を読む学生にポリトロープの入力条件が「検証の記録」として出る。
+
+原因（確定）: 観測系の主張の同定が結果の量を受けない表現であることと、量と主張の対応がどの段でも検査されないこと（basis）。
+
+## 発見の観点
+
+ペルソナの通し（reproduction）で、正直な指定では記帳先が無く、回避策でだけ候補が立つことを見た。砂場 DB と API の台帳の前後
+（data_inspection）で、確定が対応を問わずに検証状態を上げ、学生向けの一行に入力条件だけが出ることを確かめた。
+
+## 解決の観点
+
+未解決（resolution.note の①〜③）。何が分かれば解けるか: 論文の結果の文（数値＋記号）が theory 成果物のどこに残っているか
+（結果ノード・claim_type）と、それを観測系の主張の候補に入れたときに既存の観測論文（DCF 等）の一覧が膨らまないか。
+
+## 一般化
+
+結果を外から持ち帰って台帳・評価に記帳する機能全般（外部実験・再現実行・査読コメント）で再発しうる。確かめ方: 結果の量を持つ
+実行を共有し、記帳先の候補一覧にその量を述べる項目があるか、無関係な項目に付けたときに確定まで止まらないかを見る。

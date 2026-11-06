@@ -1,0 +1,68 @@
+---
+id: IK-1177
+title: "教員の Copilot が、承認と台帳・外部結果の記帳の関係についての問いに、別の画面（検証シミュレーション・グラフレビュー）の操作説明を再掲して答えない"
+status: open
+recorded_at: 2026-11-06
+resolved_at: null
+sources:
+  - "docs/features/admin_assistant_design.md"
+  - "docs/features/assistant_screen_adapter_design.md"
+  - "docs/architecture/persona_enactment_testing_design.md"
+feature_context:
+  realizing: "教員が確定・承認・外部結果の記帳の後に、学生に何が見えるか・承認と台帳は照合されるかを Copilot に尋ねる"
+  layers: [admin_copilot, help_kb]
+classification:
+  axes:
+    processing: [unknown]
+    structure: [none]
+    connection: [information]
+    governance: [unknown]
+  axis_confidence:
+    processing: low
+    structure: low
+    connection: medium
+    governance: low
+  proposals: []
+  cause_status: hypothesis
+  review: candidate
+  reviewed_by: null
+  reviewed_at: null
+  basis: >-
+    仮説: 接続軸 information — 操作 KB に層をまたぐ関係（C 層の承認と D 層の台帳は別の記録・外部結果の置き場が無い）の記述が無く、検索は画面ごとのマニュアルに当たり、それを再掲する。3 問目が 1
+    問目と同文だったことから、問いの違いが検索に効いていない可能性もある（処理軸 unknown）。統制軸 unknown。確定に要る確認: 3 問の検索で引かれた KB のチャンクと、関係の記述が KB にあるか。
+generalization:
+  level: repo_pattern
+  general_form: "層をまたぐ関係についての問いに、層ごとの説明しか持たない知識源から近い説明を返し、問いに答えない"
+pattern: available-but-unwired
+discovery:
+  perspective: [reproduction]
+  note: >-
+    sim-sandbox E-0012（2026-11-06・campaign c-sandbox-p01-simlab-teacher・te-03-meticulous-seminar・コース 1bad7d9f・対象版
+    820ca694） の (e)（直接 API・te-03・3 問）。1 問目は検証シミュレーションのマニュアルの再掲（学生に見える状態は正しく答えた）、2 問目はグラフレビューの操作説明、3 問目は 1 問目と同文。
+resolution:
+  perspective: [pending]
+  note: >-
+    未解決。KB に層をまたぐ関係（承認と検証記録は別・明示的合意の数え方・外部結果の置き場が無いこと）の項目を足す候補。検索の文脈ログで原因を確かめてから。
+  landed_in: []
+related: [IK-1170, IK-1173]
+view_of: []
+history: []
+---
+
+## 課題
+
+症状: 承認と台帳・外部結果についての問いに、Copilot が別画面のマニュアルを繰り返す。
+
+原因（仮説）: KB に層をまたぐ関係の記述が無い（basis）。
+
+## 発見の観点
+
+教員の資格で 3 問を送り、答えを読んだ（reproduction）。
+
+## 解決の観点
+
+未解決。検索ログで引かれたチャンクを確かめるのが先。
+
+## 一般化
+
+画面単位の知識源を持つ助手全般で再発しうる。確かめ方: 二つの画面の関係を問う質問をし、どちらかの画面の説明の再掲で終わらないかを見る。
