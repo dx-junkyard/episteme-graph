@@ -194,6 +194,9 @@ validator / repair / worker / examples）。差分のみ記す:
 - **worker**: `falsification_analyzed_at` を冪等マーカーに `FOR UPDATE SKIP LOCKED` で
   claim → 上限超過時は NULL 戻しで翌日回し → `falsification_candidates` 列への append
   のみ（**本体列・verification_status・reachability に触れない** — ガードレールで固定）。
+  追記の前に、既存の候補（却下済みを含む）と同じ追記の中で内容（statement・kind の正規化文）の
+  hash が同じものを除く（`core/doubt/candidate_dedup.py`。candidate_id は uuid4 のまま。
+  除いた数は戻り値の `duplicates_skipped` — IK-1179, 2026-11-07）。
   `bind_usage_context("doubt:falsification_conditions", ...)`。
 - **env**: `DOUBT_FALSIFICATION_MAX_CALLS_PER_DAY`（既定 10・独立カウンタ）/
   `DOUBT_FALSIFICATION_LLM_MODEL`（空 = fast tier）。config.py の D層セクションに5系統目

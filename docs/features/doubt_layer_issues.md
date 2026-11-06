@@ -174,6 +174,9 @@ D2-2 → D3-5(マイニングB)
   タップ 1 回で確定（確定時に帰属が教員に付く）または却下（`dismissed` 保持）
   - コスト上限: `DOUBT_SCOPE_MAX_CALLS_PER_DAY`（既定 10、tension と独立）
   - validator: 候補は必ず逐語 `evidence_quote`・`reason`・`confidence` を持つ（P5）
+  - 再抽出の重複: worker は追記の前に、既存の候補（却下済みを含む）と同じ追記の中で内容
+    （condition / domain / precision / system の正規化文）の hash が同じものを除く
+    （`core/doubt/candidate_dedup.py`。candidate_id は uuid4 のまま。IK-1179, 2026-11-07）
 
 **UX 設計**:
 - 教員の記帳動線は「候補チップを確認 → タップで確定」が主、手入力は従。ゼロから書かせない
