@@ -1,9 +1,9 @@
 ---
 id: IK-1160
 title: "学習チャットが前の回答で出典付きで示した本文の数値を、次の往復の検索でその出典のチャンクが渡らないと「抜粋で確認できない」と撤回し、さらに次の往復で「本文に書かれている、撤回が誤り」と復活させる往復を繰り返す"
-status: open
+status: resolved
 recorded_at: 2026-11-03
-resolved_at: null
+resolved_at: 2026-11-06
 sources:
   - "docs/architecture/persona_enactment_testing_design.md"
   - "docs/backend/rag-chat.md"
@@ -51,15 +51,26 @@ discovery:
     P(ρ0)=3.03-3.06 MeV/fm^3 が実在し、出典 9 のチャンク付近に M_max もあることを確かめた。審判 C は手 7・9・10・11 を confused
     （finding f-20261103T040912Z-81314-0002）。run: uxsim/runs/c-sandbox-p01-eos/20261103T040912Z-81314/report.md・transcript.jsonl。
 resolution:
-  perspective: [pending]
+  perspective: [carry_through, order_and_budget]
   note: >-
-    未解決（原因は確定、修正は未着手）。直す候補（優先順）: ①持ち越しの上限 3 件を、今回の検索に既出のチャンクを除いた後にかける
-    （_carry_previous_cited_sources に retrieved の id を渡す）。②持ち越しの本文を先頭 1200 字ではなく、前の回答の数値・引用句を含む窓で切る。
-    ③持ち越しの起点を「直近の、出典のある assistant の手」にする（出典 0 件の手を飛ばす。前提の説明・学習相談の経路も前回の引用を残す）。
-    ④言い表し: 前の回答の値が今回の抜粋に無いときは撤回せず「今回の抜粋には含まれていない（前の回答の［出典N］）」と述べる。
-    確かめ方: 同じ campaign を新規 5 本で回し、sim-sandbox tools/uxsim_aggregate.py の値単位の撤回・復活と chat_context の origin/truncated を比べる。
-    根拠: sim-sandbox docs/02-experiments/E-0008-episteme-chat-reproducibility.md と E-0008-data/（chat_context.log・chat_history・aggregate.md）。
-  landed_in: []
+    原因の 3 つの欠けを、持ち越し（IK-0475）の側で塞いだ。(a) 上限 3 件を、今回の検索に既出のチャンクを除いた後にかける
+    （_carry_previous_cited_sources を limit=None で呼んで候補を最大 12 件読み、文脈と突き合わせた後に _select_carried_rows が切る）。
+    (b) 持ち越しの本文を先頭 1200 字ではなく、前の回答が示した数値（範囲・単位つきでも数値の核）・添字つきの記号（M_{\max} 等。
+    \mathrm・波括弧を無視して照合）・短い引用句を含む 1200 字の窓で切る（_carry_window。窓に入る手がかりが最多の位置、数値は重み 3。
+    手がかりが無ければ従来どおり先頭）。(c) 直前の手が出典 0 件なら、引用のある直近の assistant の手を 3 手まで遡って運ぶ
+    （_recent_cited_turn）。増幅の側（wording）には、前の回答がある往復の文脈に「前の回答の値が今回の抜粋に見当たらないときは
+    撤回せず『今回の抜粋では確かめられない』と述べ、前の出典番号を残す」規則（_PREVIOUS_VALUE_NOT_IN_EXCERPT_RULE）を添えた。
+    chat_context ログに carried の window（head / value）・window_start と、往復ごとの carry 要約（from_turns_back・candidates・
+    already_in_context・carried）・previous_value_rule を足した。
+  landed_in:
+    - "backend/api/routes/learning.py"
+    - "backend/tests/test_learning_chat_carry_ik1160.py"
+    - "35ef8456"
+  verification:
+    methods: [guardrail, docker_e2e]
+    unverified:
+      - "新規 5 本での撤回回数の比較（確認は 1 run のみ。E-0008「修正後の確認（1 run）」）"
+      - "前提の逆質問の後の問いが LEARNING_ADVICE に回る経路（IK-1163）は未修正。持ち越しは遡りで緩和したが、その手自体が出典なしで答えることは残る"
 related: [IK-1159]
 view_of: []
 history:
@@ -72,6 +83,13 @@ history:
       上限 3 件を重複除去の前にかける不良を processing.logic、1200 字の上限を governance.budget に置いた。wording は増幅として残す。
       あわせて、第 1 周の出典 9 は document 7ef9e487 ではなく TeX 版 ce667c63 の chunk_index 6（e357cbbc）だったと訂正
       （7ef9e487 の chunk_index 6・7 は PDF 版の同じ箇所）。
+  - date: '2026-11-06'
+    field: status
+    from: open
+    to: resolved
+    reason: >-
+      持ち越しの上限を重複除去の後に・本文を値を含む窓で・起点を引用のある直近の手（3 手まで）にし、撤回しない言い表しの規則を
+      足した（episteme-graph 35ef8456）。砂場で 1 run を確かめた（sim-sandbox E-0008 の追記）。
 ---
 
 ## 課題
@@ -91,7 +109,8 @@ history:
 
 ## 解決の観点
 
-未解決（原因は確定）。撤回した往復の文脈ログ（chat_context の origin / truncated）と、撤回した値のチャンク内の字数を突き合わせて、
+解決（2026-11-06）。運搬の 3 つの欠け（上限のかけ方・切り方・起点）を持ち越しの側で塞ぎ、言い表しの規則を保険として足した（resolution.note）。
+以下は原因確定の経緯。撤回した往復の文脈ログ（chat_context の origin / truncated）と、撤回した値のチャンク内の字数を突き合わせて、
 「運ばれていない／運ばれたが切れている」ことを確かめた（E-0008）。主の解き方は根拠の運搬（上限のかけ方・切り方・起点）で、
 言い表しの規則は検索の揺れが残る分の保険として併せて入れる。
 
