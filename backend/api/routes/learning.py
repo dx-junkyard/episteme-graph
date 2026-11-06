@@ -3365,6 +3365,21 @@ def _carry_previous_cited_sources(
     return out
 
 
+def _chat_context_log_entry(r: dict, source: dict | None, origin: str, max_chars: int | None = None) -> dict:
+    """IK-1160: 文脈に入れた（または検索で落ちた）チャンク1件の構造化ログの要素。挙動は変えない。"""
+    text = sanitize_source_text_for_prompt(r.get("text") or "")
+    return {
+        "chunk_id": str(r.get("id") or ""),
+        "document_id": r.get("document_id"),
+        "chunk_index": r.get("chunk_index"),
+        "score": r.get("score"),
+        "cited_number": source["index"] if source else None,
+        "origin": origin,
+        "truncated": bool(max_chars is not None and len(text) > max_chars),
+        "chars": len(text[:max_chars]) if source else 0,
+    }
+
+
 def _adopted_source_entry(
     numbers: _SessionCitationNumbers, result: dict, course_material_ids: set
 ) -> dict:
@@ -7293,6 +7308,8 @@ def _learning_chat_core(
     #: IK-0577: 文脈に置いた式の事実行（復元式が1つでもあれば system に1文を足す）。
     _formula_fact_lines: list[str] = []
     _offscreen_formula_block = False
+    #: IK-1160: この往復で文脈に入ったチャンクの記録（ログだけ。プロンプトには影響しない）。
+    _context_log_chunks: list[dict] = []
     if topic_info:
         topic_material = material_text_for_prompt(topic_info, _topic_student_material(topic_info))
         if topic_material:
@@ -7313,10 +7330,15 @@ def _learning_chat_core(
             if _topic_formula_facts:
                 cited_chunks.append(offscreen_formula_fact_block(_topic_formula_facts))
     for r in chunk_results:
+        if r["score"] < 0.30:
+            _context_log_chunks.append(_chat_context_log_entry(r, None, "retrieved"))
         if r["score"] >= 0.30:
             # 出典番号は会話の中で固定（IK-0432）。cited_sources と 1 対 1 のまま。
             _source = _adopted_source_entry(_citation_numbers, r, course_material_ids)
             cited_sources.append(_source)
+            _context_log_chunks.append(_chat_context_log_entry(
+                r, _source, "retrieved", 0 if _cycle_mode == "elicit" else None
+            ))
             # IK-0492: 文脈に置く写しだけを整える（U+FFFD・arXiv の版の刻印。保存データは不変）。
             if _cycle_mode == "elicit":
                 # TRIAGE14: 予想を引き出す往復では論文の結論（答え）を LLM に手渡さない。
@@ -7340,6 +7362,9 @@ def _learning_chat_core(
         for r in _carried:
             _source = _adopted_source_entry(_citation_numbers, r, course_material_ids)
             cited_sources.append(_source)
+            _context_log_chunks.append(
+                _chat_context_log_entry(r, _source, "carried", _CARRIED_CHUNK_MAX_CHARS)
+            )
             cited_chunks.append(
                 f"[出典{_source['index']}] 『{r['source_title']}』{_source_section_note(r)}（前の回答で引用した箇所）\n"
                 f"{sanitize_source_text_for_prompt(r['text'])[:_CARRIED_CHUNK_MAX_CHARS]}"
@@ -7363,6 +7388,9 @@ def _learning_chat_core(
         ):
             _source = _adopted_source_entry(_citation_numbers, r, course_material_ids)
             cited_sources.append(_source)
+            _context_log_chunks.append(
+                _chat_context_log_entry(r, _source, "topic_material", _TOPIC_SOURCE_CHUNK_MAX_CHARS)
+            )
             cited_chunks.append(
                 f"[出典{_source['index']}] 『{r['source_title']}』{_source_section_note(r)}（表示中の教材の出典）\n"
                 f"{sanitize_source_text_for_prompt(r['text'])[:_TOPIC_SOURCE_CHUNK_MAX_CHARS]}"
@@ -7425,6 +7453,18 @@ def _learning_chat_core(
             + "\n".join(_document_thesis_lines)
             + "\n\n" + context_block
         )
+    # IK-1160: どのチャンクがどの経路で文脈に入ったかを往復ごとに1行で残す（原因確定用・挙動は不変）。
+    logger.info("chat_context %s", json.dumps({
+        "user_id": current_user["id"],
+        "course_id": course_id,
+        "topic_id": topic_id,
+        "document_context_id": _document_context_id,
+        "focus_document_ids": sorted(_focus_doc_ids),
+        "cycle_mode": _cycle_mode,
+        "topic_material_in_context": has_topic_material,
+        "chunks": _context_log_chunks,
+        "cited_numbers": [s["index"] for s in cited_sources],
+    }, ensure_ascii=False, default=str))
 
     # 入口統合 Phase 1（設計 §4.1 / §4.4）: casual に畳まれていた「様相（軽い調子）」と
     # 「伝達形式（読み上げ向き）」を分離する。読み上げ向きに倒すのは
