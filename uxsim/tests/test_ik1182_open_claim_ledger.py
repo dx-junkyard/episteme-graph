@@ -125,3 +125,12 @@ def test_miss_lists_rows_with_numbers_and_note_matches():
     assert not seen and "1. χEFT self-consistency" in shown and f"2. {RESULT_LABEL}（論文の結果の文）" in shown
     execute(ACTION, {"claim_hint": "結果の文"}, s, client)
     assert seen[-1].url.path == f"/api/admin/doubt/ledger/claim/{RESULT_CLAIM}"
+
+
+def test_hint_without_tex_dollars_matches_label_with_dollars():
+    """E-0016 run 2 手 6: 「Across N=15 …」と $ を落として写した hint を「Across $N=15$ …」に当てる。"""
+    seen: list[httpx.Request] = []
+    s, client = _session(), _client(seen)
+    s.scratch["sim_targets"].append({"claim_id": "c-tex", "label": "Across $N=15$ independent training runs, the radius"})
+    execute(ACTION, {"claim_hint": "Across N=15 independent training runs, the radius"}, s, client)
+    assert seen[-1].url.path == "/api/admin/doubt/ledger/claim/c-tex"

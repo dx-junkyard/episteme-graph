@@ -813,6 +813,11 @@ def _admin_open_claim_ledger(ctx) -> None:
     rows = claim_ledger_rows(ctx.session)
     # 行の横に出る注記（例「この論文の結果の文（M_max）」）も画面の文なので照合に使う
     picked = doubt_exec.hint_pick(rows, ctx.args.get("claim_hint"), ("label", "note"))
+    if not picked and rows:
+        # E-0016 run 2 手 6: ペルソナがラベルを TeX の $ を落として写した（「N=15」と「$N=15$」）。$ を外して当て直す
+        bare = [{**r, "label": r["label"].replace("$", "")} for r in rows]
+        hit = doubt_exec.hint_pick(bare, str(ctx.args.get("claim_hint") or "").replace("$", ""), ("label", "note"))
+        picked = next((r for r in rows if hit and r["claim_id"] == hit["claim_id"]), None)
     if not picked:
         doubt_exec._missing(ctx, "sim_claim_ledger")
         if rows:
