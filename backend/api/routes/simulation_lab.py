@@ -670,9 +670,11 @@ def get_simulation_lab_overview(
         decisions = _decisions_for(session, runs)
         if not catalog_rows:
             facts.append(schema.FACT_NO_PARTS_CATALOG)
-        # D段（結果の文）は本人のプログラムのどれかの出力に当たるものだけ（画面が開いているプログラムでさらに絞る）。
-        output_symbols = sorted({sym for p in programs for sym in service.program_output_symbols(p)})
-        targets = _targets(session, doc, output_symbols)
+        # D段（結果の文）は本人のプログラムの出力・過去の run の出力 / 記載値 / 予想の記号に当たるものだけ
+        # （IK-1181: 出力の記号が未登録のプログラムでも、実行の記号で結果の文を選べる。画面はさらに絞る）。
+        targets = _targets(session, doc, service.history_quantity_symbols(programs, runs))
+        if any(not service.program_output_symbols(p) for p in programs):
+            facts.append(schema.FACT_RESULT_CLAIMS_BY_RUN_SYMBOLS)
         if not targets:
             facts.append(schema.FACT_NO_OBSERVATION_TARGETS)
         return {
@@ -979,7 +981,9 @@ def create_simulation_lab_run(
             if wiring.get("review_status") != schema.WIRING_STATUS_CONFIRMED:
                 raise HTTPException(status_code=422, detail="採用した配線だけを実行に使えます。")
             _rows, catalog = _load_catalog(session)
-        known_claims = {t["claim_id"] for t in _targets(session, doc, service.program_output_symbols(program))}
+        # IK-1181: 出力の記号 ∪ 要求の記載値・予想の記号（io_contract.outputs が空のプログラムでも結果の文を選べる）。
+        run_symbols = service.request_quantity_symbols(program, reference=reference, prediction=prediction)
+        known_claims = {t["claim_id"] for t in _targets(session, doc, run_symbols)}
         claim_ids = [str(c).strip() for c in body.observation_claim_ids if str(c or "").strip()]
         unknown = [c for c in claim_ids if c not in known_claims]
         if unknown:

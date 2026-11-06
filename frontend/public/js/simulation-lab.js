@@ -646,6 +646,8 @@
     const targets = arr(ov().observation_targets).filter((t) => {
       const to = obj(t);
       if (str(to.identified_via) !== "result_claim") return true;
+      // IK-1181: 出力の記号が未登録のプログラムでは、サーバーが過去の実行の記号で絞った結果の文をそのまま出す。
+      if (!outKeys.length) return true;
       return arr(to.result_quantities).some((q) => outKeys.indexOf(quantityKey(q)) >= 0);
     });
     if (targets.length) {
