@@ -32,6 +32,9 @@ __all__ = [
     "normalize_symbol",
     "precision_text",
     "quantity_absent_fact",
+    "quantity_key",
+    "result_claim_note",
+    "same_quantity",
     "symbol_in_claim",
 ]
 
@@ -233,6 +236,42 @@ def normalize_symbol(text: Any) -> str:
     """記号・本文の照合用の形（TeX の書体命令と ``_{}\\^$``・空白を除いて小文字）。"""
     raw = _TEX_COMMANDS.sub("", str(text or ""))
     return _SYMBOL_STRIP.sub("", raw).lower()
+
+
+_GREEK_NAMES: tuple[tuple[str, str], ...] = tuple(sorted({
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "varepsilon": "ε", "epsilon": "ε", "rho": "ρ",
+    "sigma": "σ", "tau": "τ", "lambda": "λ", "mu": "μ", "nu": "ν", "omega": "ω", "chi": "χ", "phi": "φ",
+    "theta": "θ",
+}.items(), key=lambda kv: -len(kv[0])))
+
+
+def quantity_key(symbol: Any) -> str:
+    """記号どうしの同一判定の鍵（:func:`normalize_symbol` + 先頭の綴りのギリシャ文字名を文字に寄せる）。
+
+    ``M_max`` / ``M_{\\rm max}`` / ``Mmax`` → ``mmax``、``Lambda_1.4`` / ``\\Lambda_{1.4}`` / ``Λ_1.4`` → ``λ1.4``。
+    """
+    key = normalize_symbol(symbol)
+    for name, letter in _GREEK_NAMES:
+        if key.startswith(name):
+            return letter + key[len(name):]
+    return key
+
+
+def same_quantity(symbol: Any, quantities: Iterable[Any] | None) -> bool:
+    """run / プログラムの出力の記号が、結果の文から取り出した記号の列のどれかと同じ量か（IK-1164 ①）。
+
+    部分一致ではなく鍵の一致で判定する（``M`` を ``M_max`` に当てない）。
+    """
+    key = quantity_key(symbol)
+    if not key:
+        return False
+    return any(quantity_key(q) == key for q in quantities or [])
+
+
+def result_claim_note(symbols: Sequence[str]) -> str:
+    """D段（結果の文）の項目に添える短い言い表し（例: 「この論文の結果の文（M_max）」）。"""
+    names = [str(s).strip() for s in symbols or [] if str(s or "").strip()]
+    return f"この論文の結果の文（{_symbols_text(names)}）" if names else "この論文の結果の文"
 
 
 def _concept_names(concepts: Any) -> list[str]:

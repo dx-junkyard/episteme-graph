@@ -228,8 +228,8 @@ validator / repair / worker / examples）。差分のみ記す:
 
 ### 4.1 観測系 claim の多段同定（`core/doubt/observation_targets.py` 新規・非LLM・読み時）
 
-単一手段に賭けず3段の縮退で同定し、**どの経路で同定したかを `identified_via` として保持**
-する（P4）:
+単一手段に賭けず 4 段（A〜C の縮退と、求められたときだけの D）で同定し、**どの経路で同定したかを
+`identified_via` として保持**する（P4）:
 
 1. **A: DSL 述語**（第一）: `graph_json.dsl.edges[]` の `predicate == "MEASURES"` →
    `evidence_refs.claim_ids`。DSL node id は component 層と別体系のため claim 経由でのみ渡る。
@@ -240,8 +240,20 @@ validator / repair / worker / examples）。差分のみ記す:
 3. **C: claim 型**（第三の縮退）: `theory_claims.claim_type ∈
    {observable_definition, diagnostic_claim}`。
 
+4. **D: 結果の量の文**（第四・IK-1164 ①・2026-11-07。`include_result_claims=True` のときだけ）:
+   `claim_type ∈ {result, main_result, result_claim, comparison}` で、本文が「記号 = 数値」
+   （TeX 形式を含む。`N=15`・`z=0` のような下付きの無い 1 文字の記号と整数の組は数えない）を含む主張。
+   `identified_via = "result_claim"`、本文から取り出した記号の列を `result_quantities` に持つ。
+   atomic の子（`parent_claim_id` で親を指す主張）があるときは親を外す。式の合成（`equation_synthesis`）・
+   `prior_work` / `method_choice` の除外（IK-1057）はそのまま。
+
+優先順位は A > B > C > D（同じ主張は先に見つかった経路を保持）。D を求めるのは「観測を仮に倒す」の一覧
+（`get_observation_targets`・範囲の判定）と検証シミュレーションの学習者側（SB層 §4.5）だけで、支持線（SL-3）と
+既定の呼び出しは D を含めない（結果の文は支持される側で、観測の記録ではない）。D は一覧を膨らませるので
+（砂場の 4 論文で +2〜+7 件）、SB層は run / プログラムの出力の記号に当たる D だけを出す。
+
 `dsl` が空の旧 run では A が空になるだけで B/C が生きる（fail-soft）。戻り値は
-`[{claim_id, label, identified_via}]`。
+`[{claim_id, label, identified_via, document_id}]`（D は `result_quantities` も）。
 
 ### 4.2 API 拡張（伝播計算は非改変）
 

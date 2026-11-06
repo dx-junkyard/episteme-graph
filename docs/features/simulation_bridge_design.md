@@ -140,7 +140,9 @@ store には手を入れない）。同梱の初期部品は `backend/library_co
 status 遷移」。1 要素:
 
 ```
-{candidate_id, run_id, program_id, wiring_id, statement, level, level_axis, facts: [...],
+{candidate_id, run_id, program_id, wiring_id, wiring_name, condition, statement, level, level_axis,
+ facts: [...], compared: [{symbol, reference_value, obtained_value, relative_diff, unit, axis,
+ obtained_kind}], compared_absent: [symbol...], module_label,
  reconstructed_inputs: bool, status: "candidate" | "confirmed" | "dismissed",
  detector_version: "simulation-bridge/v1", created_at, created_by,
  confirmed_by?, confirmed_at?, dismissed_by?, dismissed_at?}
@@ -151,9 +153,24 @@ status 遷移」。1 要素:
 配線なしで記載値と比べた実行は、共有が記載値の軸を理由に候補を作るのに、文と段階が「一致の度合いは測れませんでした / unmeasured」に
 なっていた（IK-1165・2026-11-06）。文は閉世界で数値を持たない（SB1）。修正前に保存された run の文は共有時に `service.candidate_statement` が直す。
 
-確定時に `verification_scopes` へ **`system` 軸に配線名・`condition` 軸に入力条件**を持つ
-スコープを 1 件追加し、`verification_status` が `untested` / `unknown` なら
-`indirectly_supported` へ上げる（それ以上には上げない = SB1）。`evidence_lines` には書かない。
+確定時に `verification_scopes` へ **`system` 軸に配線名・`condition` 軸に入力条件・`precision` 軸に比べた量
+（「M_max: 出力 2.07138 と記載値 2.07（相対差 0.45%）」、量ごとの句を「・」でつなぐ）・`domain` 軸に理論モジュール名**
+を持つスコープを 1 件追加し（控えとして `compared` も残す）、`verification_status` が `untested` / `unknown` なら
+`indirectly_supported` へ上げる（それ以上には上げない = SB1）。`evidence_lines` には書かない。学生向けの一行は
+`compared` のあるスコープで「この内容には検証の記録があります（M_max の出力を記載値と比べ、相対差 0.45%。記録された条件: …）。」
+と何を何と比べた記録かを言う（IK-1164 ③）。
+
+**比べた量と記帳先の対応（IK-1164 ①②・2026-11-07）。** `compared`（run の比較が持つ「何を何と比べたか」）は
+`core/simulation_bridge/quantity.py` が作る。
+
+- ① 記帳先: 観測系の主張の一覧に、論文の結果の量の文（stakes_ledger_design §4.1 の D 段・`identified_via =
+  "result_claim"`・`result_quantities`）を加える。学習者の選択肢（実行前は採用したプログラムの `io_contract.outputs`、
+  共有時は run の `compared` と理論の出力の記号）で、`result_quantities` のどれかが同じ量（`quantity.same_quantity` —
+  TeX の書体命令・`_{}^` を除き、綴りのギリシャ文字名を文字に寄せた鍵の一致。部分一致では当てない）の D だけを出し、
+  「この論文の結果の文（M_max）」を添える。A〜C 段は従来どおり全部出す。教員の「観測を仮に倒す」の一覧は D も返し、
+  `identified_via` で見分ける。
+- ② 比べた記号が主張の本文・正規化文・概念名（小さな別名表 `QUANTITY_ALIASES`）のどれにも現れなければ、候補の
+  `facts` の先頭と共有の応答に「比べた量（M_max）はこの主張の本文に現れません。」を出す（共有・確定は止めない）。
 
 ## 5. 各部品の規則
 

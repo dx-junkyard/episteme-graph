@@ -303,3 +303,147 @@ class TestQuantityClaimMatch:
         broken = _Broken()
         assert service.claim_texts(broken, ["c1"]) == {}
         assert broken.rolled_back
+
+
+# ---------------------------------------------------------------------------
+# ① 第 4 段 D（結果の量の文）— core/doubt/observation_targets
+# ---------------------------------------------------------------------------
+
+from core.doubt import observation_targets  # noqa: E402
+
+
+class _Result:
+    def __init__(self, rows):
+        self._rows = list(rows)
+
+    def fetchall(self):
+        return list(self._rows)
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+
+class _ClaimsSession:
+    """D段の SQL（``parent_claim_id IS NOT NULL`` を含む）と本文ラベルだけに答える fake。"""
+
+    def __init__(self, claims, graph=None, claim_type_rows=()):
+        # claims: [(id, doc, text, parent, claim_type, origin)]
+        self.claims = claims
+        self.graph = graph
+        self.claim_type_rows = list(claim_type_rows)
+
+    def execute(self, stmt, params=None):
+        sql = str(stmt)
+        if "theory_component_graphs" in sql and "SELECT document_id" in sql:
+            return _Result([("doc-1", self.graph)] if self.graph else [])
+        if "parent_claim_id IS NOT NULL" in sql:
+            return _Result([(c[0], c[1], c[2], c[3], c[4]) for c in self.claims])
+        if "claim_type = ANY" in sql:
+            return _Result(self.claim_type_rows)
+        if "COALESCE(NULLIF(normalized_text" in sql:
+            return _Result([(c[0], c[2]) for c in self.claims])
+        if "COALESCE(origin" in sql:
+            return _Result([(c[0], c[5], c[4]) for c in self.claims])
+        return _Result([])
+
+    def rollback(self):
+        pass
+
+
+TOV_CLAIMS = [
+    ("parent-1", "doc-1",
+     r"Across $N=15$ runs, we find a maximum mass $M_\mathrm{max}=2.06^{+0.07}_{-0.09}$ and $R_{1.4}=12.85$ km.",
+     "", "main_result", "claim_object"),
+    ("child-mmax", "doc-1",
+     r"Across $N=15$ independent training runs, the inferred neutron star maximum mass is $M_\mathrm{max}=2.06^{+0.07}_{-0.09}$ (68% CI).",
+     "parent-1", "main_result", "atomic_rewrite"),
+    ("child-r14", "doc-1",
+     r"Across $N=15$ independent training runs, the inferred radius of a 1.4 $M_\odot$ star is $R_{1.4}=12.85^{+0.03}_{-0.06}$ km.",
+     "parent-1", "main_result", "atomic_rewrite"),
+    ("def-eps", "doc-1",
+     r"where $\varepsilon_\mathrm{join}\approx 75$ MeV/fm$^3$ marks the crust-core junction.",
+     "", "definition", "claim_object"),
+    ("res-words", "doc-1", "The inferred EOS satisfies causality.", "", "result", "atomic_rewrite"),
+    ("synth", "doc-1", r"An equation of this paper gives $M_\mathrm{max}=2.0$.", "", "result_claim", "equation_synthesis"),
+]
+
+
+class TestResultClaimStage:
+    def test_quantities_are_read_from_text(self):
+        assert observation_targets.result_quantities_of(TOV_CLAIMS[1][2]) == ["M_max"]
+        assert observation_targets.result_quantities_of(TOV_CLAIMS[2][2]) == ["R_1.4"]
+        assert observation_targets.result_quantities_of(r"$\Lambda_{1.4}=684$") == ["Λ_1.4"]
+        assert observation_targets.result_quantities_of("Mmax = 2.06 (+0.07/-0.09)") == ["Mmax"]
+        # 件数・添字（N=15・z=0）は量に数えない
+        assert observation_targets.result_quantities_of("Across $N=15$ runs at z=0.") == []
+
+    def test_result_claims_only_when_requested(self):
+        session = _ClaimsSession(TOV_CLAIMS)
+        assert observation_targets.observation_claim_targets(session, document_ids=["doc-1"]) == []
+
+    def test_result_claims_with_parent_dedupe_and_exclusions(self):
+        session = _ClaimsSession(TOV_CLAIMS)
+        got = observation_targets.observation_claim_targets(
+            session, document_ids=["doc-1"], include_result_claims=True
+        )
+        by_id = {g["claim_id"]: g for g in got}
+        # atomic の子がある親は外す・定義文（ε_join≈75 MeV/fm³）は拾わない・数値の無い結果文と式の合成は外す
+        assert sorted(by_id) == ["child-mmax", "child-r14"]
+        assert by_id["child-mmax"]["identified_via"] == "result_claim"
+        assert by_id["child-mmax"]["result_quantities"] == ["M_max"]
+        assert by_id["child-r14"]["result_quantities"] == ["R_1.4"]
+
+    def test_earlier_stage_wins_over_result_stage(self):
+        session = _ClaimsSession(TOV_CLAIMS, claim_type_rows=[("child-mmax", "doc-1")])
+        got = observation_targets.observation_claim_targets(
+            session, document_ids=["doc-1"], include_result_claims=True
+        )
+        mmax = next(g for g in got if g["claim_id"] == "child-mmax")
+        assert mmax["identified_via"] == "claim_type"
+        assert "result_quantities" not in mmax
+
+
+class TestTargetsForSymbols:
+    TARGETS = [
+        {"claim_id": "obs", "label": "χEFT の観測", "identified_via": "dsl_measures"},
+        {"claim_id": "child-mmax", "label": "M_max の文", "identified_via": "result_claim",
+         "result_quantities": ["M_max"]},
+        {"claim_id": "child-r14", "label": "R_1.4 の文", "identified_via": "result_claim",
+         "result_quantities": ["R_1.4"]},
+        {"claim_id": "lam", "label": "Λ の文", "identified_via": "result_claim", "result_quantities": ["Λ_1.4"]},
+    ]
+
+    def test_result_claims_are_kept_only_for_matching_outputs(self):
+        got = service.targets_for_symbols(self.TARGETS, ["M_max", "R_max"])
+        assert [g["claim_id"] for g in got] == ["obs", "child-mmax"]
+        assert got[1]["note"] == "この論文の結果の文（M_max）"
+        assert "note" not in got[0]
+
+    def test_spelling_variants_match_but_prefixes_do_not(self):
+        assert [g["claim_id"] for g in service.targets_for_symbols(self.TARGETS, ["Mmax"])] == ["obs", "child-mmax"]
+        assert [g["claim_id"] for g in service.targets_for_symbols(self.TARGETS, ["Lambda_1.4"])] == ["obs", "lam"]
+        # 部分一致では当てない（M を M_max に当てない）
+        assert [g["claim_id"] for g in service.targets_for_symbols(self.TARGETS, ["M", "R"])] == ["obs"]
+        assert [g["claim_id"] for g in service.targets_for_symbols(self.TARGETS, [])] == ["obs"]
+
+    def test_symbols_from_program_and_run(self):
+        program = {"io_contract": {"outputs": [{"symbol": "M_max"}, "R_1.4", {"symbol": "M_max"}]}}
+        assert service.program_output_symbols(program) == ["M_max", "R_1.4"]
+        assert service.program_output_symbols({}) == []
+        assert service.run_quantity_symbols(_tov_run()) == ["M_max", "R_max"]
+
+    def test_absent_fact_is_not_raised_for_the_matching_result_claim(self, monkeypatch):
+        # ①の記帳先（結果の文）に付けると、②の「本文に現れません」は出ない
+        monkeypatch.setattr(service, "claim_texts", lambda s, ids: {
+            "child-mmax": {"text": TOV_CLAIMS[1][2], "normalized_text": "", "concepts": []},
+        })
+        mod = _StoreModule()
+        share_facts: list[str] = []
+        service.ledger_candidates_for_run(
+            None, run=_tov_run(), claim_ids=["child-mmax"], created_by="u1", store_module=mod,
+            share_facts=share_facts,
+        )
+        (_cid, cand), = mod.appended
+        assert cand["compared_absent"] == []
+        assert not any("現れません" in f for f in cand["facts"])
+        assert share_facts == []
