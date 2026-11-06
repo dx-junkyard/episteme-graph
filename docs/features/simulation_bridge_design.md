@@ -270,6 +270,15 @@ run / 台帳候補の遷移）。DELETE ルート無し。
 `simulation.{generate,program-decide,wiring-new,run,ledger-candidate,propose-revision}` +
 マニュアル `docs/manual/teacher/27-admin-simulation-bridge.md`。
 
+**主張の台帳を開く（IK-1182 / IK-1172・2026-11-07）**: ③の観測系の主張の各行（チェック欄の label の外）に［台帳を開く］、
+④の共有された実行の候補の主張ごとに［この主張の台帳を開く］を置き、前提の地図と同じ台帳の区画（`doubt-atlas.js`
+`renderNodeLedgerSection`・対象 `claim`・`?document_id=` 開いている教材）をその場に描く。論文の結果の文（§4.5 ① の D 段）は
+原稿スタジオの支える主張・前提の地図の点（負荷の計算できた高負荷の点と確定した前提だけ）に出ないため、教員が結果の文に
+根拠の線（外部検証を含む）・検証状態を記帳する経路はここになる。台帳の区画はシミュレーションの候補を描かないので、候補の
+確定・見送りは④の［確定する］［見送る］の 1 つだけ。確定したコードが無く③の実行の欄が出ないときも、主張の一覧と
+［台帳を開く］は出す。アンカー `simulation.open-claim-ledger`。共有で作る台帳行の `course_id` は前提の地図・未検証合意
+リストの範囲に効かない（範囲はコースの教材の document 集合 — IK-0852）ので変えていない。
+
 ## 8. 環境変数
 
 | 変数 | 既定 | 意味 |
