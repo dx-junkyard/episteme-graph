@@ -12,26 +12,32 @@ feature_context:
   layers: [rag_chat]
 classification:
   axes:
-    processing: [wording]
+    processing: [logic, wording]
     structure: [none]
     connection: [information]
-    governance: [unknown]
+    governance: [budget]
   axis_confidence:
     processing: medium
     structure: medium
-    connection: medium
-    governance: low
+    connection: high
+    governance: medium
   proposals: []
-  cause_status: hypothesis
+  cause_status: confirmed
   review: candidate
   reviewed_by: null
   reviewed_at: null
   basis: >-
-    仮説: 接続軸 information — 往復ごとに検索で渡る抜粋（top_k のチャンク）が入れ替わり、前の回答が引用したチャンクの id と本文が次の往復の
-    文脈に運ばれないため、モデルは前の回答の根拠を見られない。処理軸 wording — 撤回の判断が「今回の抜粋に無い」を「本文に無い」と言い表す。
-    撤回・訂正を保持する仕組み自体は設計どおりで、構造軸は none と見た。統制軸は撤回の前に根拠を確かめる手続の有無を見ていないので unknown。
-    確定に要る確認: 手 8・10 の往復でモデルに渡った抜粋に、手 7・9 の出典 9 のチャンク（document 7ef9e487 の chunk_index 6〜7 付近）が
-    含まれていなかったことをプロンプトのログで確かめる。
+    確定（2026-11-06、sim-sandbox E-0008。同じ campaign を新規 5・replay 6 の 11 本、api-server の chat_context ログつき）:
+    接続軸 information — 撤回 11 回のすべてで、撤回した値の書かれた箇所はその手の文脈に無かった（不在 6 回、持ち越されたが先頭 1200 字の
+    切り詰めで値が落ちていた 5 回）。値の箇所が全文で文脈にあった手での撤回は 0 回、復活 4 回はすべて同じチャンクが検索で全文で戻った手。
+    よって候補②（抜粋にはあるのに言い表しで撤回）は否定し、①（根拠の運搬の不足）が原因。運搬が欠けた仕組みは 3 つ:
+    (a) 処理軸 logic — _carry_previous_cited_sources が exclude_chunk_ids=set() で呼ばれ、引用の出現順の先頭 3 件に切ってから
+    今回の検索に既出のものを外すため、数値の出典（後で引用されたチャンク）が枠から落ちる。(b) 統制軸 budget — 持ち越しの本文を
+    _CARRIED_CHUNK_MAX_CHARS=1200 で先頭から切る。この論文の結果の値は TeX 版 chunk e357cbbc（document ce667c63・chunk_index 6）の
+    1223〜1490 字目（c_s^2(2ρ0)・M_max・P(ρ0)）、PDF 版 9ad13ac0（7ef9e487・chunk_index 6）の 1605〜1660 字目にある。
+    (c) 接続軸 information — 直前の 1 手の引用しか運ばないので、直前の手が出典 0 件（前提の逆質問の後の問いが LEARNING_ADVICE に回った）
+    か、値を出典なしで再掲した手だと根拠が途切れる。処理軸 wording は原因ではなく増幅 — モデルは全件で「今回の抜粋に無い」を前の回答の撤回に
+    言い換えている。構造軸は none（持ち越しの仕組み自体はあり、その上限・切り方・起点の選び方の不良）。
 generalization:
   level: repo_pattern
   general_form: "往復ごとに根拠の抜粋を選び直す対話で、前の答えの根拠が次の往復に運ばれず、今回の抜粋に無いことを根拠そのものの不在と取り違えて前の答えを撤回する"
@@ -47,29 +53,47 @@ discovery:
 resolution:
   perspective: [pending]
   note: >-
-    未解決。候補: ①撤回を言う前に、前の回答が引用したチャンク id を今回の文脈に必ず含める（carry_through）。②「今回の抜粋に無い」と
-    「本文に無い」を言い分け、前者では撤回せず確認できない旨だけを言う（wording）。原因の確定（渡った抜粋の確認）が先。
+    未解決（原因は確定、修正は未着手）。直す候補（優先順）: ①持ち越しの上限 3 件を、今回の検索に既出のチャンクを除いた後にかける
+    （_carry_previous_cited_sources に retrieved の id を渡す）。②持ち越しの本文を先頭 1200 字ではなく、前の回答の数値・引用句を含む窓で切る。
+    ③持ち越しの起点を「直近の、出典のある assistant の手」にする（出典 0 件の手を飛ばす。前提の説明・学習相談の経路も前回の引用を残す）。
+    ④言い表し: 前の回答の値が今回の抜粋に無いときは撤回せず「今回の抜粋には含まれていない（前の回答の［出典N］）」と述べる。
+    確かめ方: 同じ campaign を新規 5 本で回し、sim-sandbox tools/uxsim_aggregate.py の値単位の撤回・復活と chat_context の origin/truncated を比べる。
+    根拠: sim-sandbox docs/02-experiments/E-0008-episteme-chat-reproducibility.md と E-0008-data/（chat_context.log・chat_history・aggregate.md）。
   landed_in: []
 related: [IK-1159]
 view_of: []
-history: []
+history:
+  - date: '2026-11-06'
+    field: classification
+    from: cause_status=hypothesis; axes=processing=[wording]; structure=[none]; connection=[information]; governance=[unknown]
+    to: cause_status=confirmed; axes=processing=[logic, wording]; structure=[none]; connection=[information]; governance=[budget]
+    reason: >-
+      sim-sandbox E-0008 の反復 11 本と chat_context ログで、撤回した手の文脈に値の箇所が無い（不在または 1200 字の切り詰め）ことを確かめた。
+      上限 3 件を重複除去の前にかける不良を processing.logic、1200 字の上限を governance.budget に置いた。wording は増幅として残す。
+      あわせて、第 1 周の出典 9 は document 7ef9e487 ではなく TeX 版 ce667c63 の chunk_index 6（e357cbbc）だったと訂正
+      （7ef9e487 の chunk_index 6・7 は PDF 版の同じ箇所）。
 ---
 
 ## 課題
 
 症状: 同じ数値が往復ごとに「撤回」と「復活」を繰り返し、最初の答えを信じる newcomer（P-01 型）は、本文に書いてある数値まで疑うことになる。
 
-原因（仮説）: 往復ごとに検索で渡る抜粋が変わり、前の回答の根拠チャンクが次の往復に渡らない。モデルは「今回の抜粋に無い」を
-「本文に無い」と取り、撤回する。撤回の判断が前の回答の出典チャンクを参照していない。
+原因（確定・2026-11-06）: 前の回答の根拠チャンクを次の往復へ運ぶ持ち越し（IK-0475）が、値の書かれた箇所を運べていない。
+(a) 上限 3 件を今回の検索との重複除去の前にかけるので、後で引用された数値の出典が落ちる。(b) 運んだ本文を先頭 1200 字で切るので、
+チャンクの後半にある結果の値が落ちる。(c) 直前の 1 手の引用しか運ばないので、出典 0 件の手を挟むと根拠が途切れる。
+モデルは「今回の抜粋に無い」を「前の回答の撤回」と言い換える（増幅）。次に検索で同じチャンクが全文で戻ると「撤回は誤り」と復活する。
+頻度（同じ campaign の 11 本）: 値・出典の撤回は 9 本・11 回、撤回→復活は 4 本。
 
 ## 発見の観点
 
 ペルソナの通し受講で回答の撤回と復活が往復した（reproduction）。砂場 DB のチャンクを読み、撤回された数値が本文に実在することを確かめた（data_inspection）。
+原因の確定は、同じ campaign の反復と、往復ごとに文脈へ入れた chunk の構造化ログ（b1563f2a）の突き合わせで行った。
 
 ## 解決の観点
 
-未解決。何が分かれば解けるか: 撤回した往復でモデルに渡った抜粋に、前の回答の出典チャンクが含まれていたか。含まれていなければ根拠の運搬
-（前回答の引用チャンクを文脈に固定）、含まれていたなら言い表し（抜粋に無いと本文に無いを分ける）が主になる。
+未解決（原因は確定）。撤回した往復の文脈ログ（chat_context の origin / truncated）と、撤回した値のチャンク内の字数を突き合わせて、
+「運ばれていない／運ばれたが切れている」ことを確かめた（E-0008）。主の解き方は根拠の運搬（上限のかけ方・切り方・起点）で、
+言い表しの規則は検索の揺れが残る分の保険として併せて入れる。
 
 ## 一般化
 
