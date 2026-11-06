@@ -93,6 +93,15 @@ class TestAdminWiring:
 
 
 class TestGraphViewDelegation:
+    def test_empty_graph_does_not_assume_analysis_is_running(self):
+        # 完了済みでもグラフが空になり得る。再度待つだけの案内にしない。
+        start = JS_SRC.index("if (!graphNodes().length)")
+        empty_state = JS_SRC[start:JS_SRC.index("// レビュー確定後", start)]
+        assert "表示できる理論操作グラフがありません" in empty_state
+        assert "解析が完了していてもグラフが生成されない場合があります" in empty_state
+        assert "教材行の「⋯」→「検出要素」" in empty_state
+        assert "解析パイプラインの完了後に開き直してください" not in JS_SRC
+
     def test_uses_lecture_studio_graph_view(self):
         assert "window.LectureStudio && window.LectureStudio.graphView" in JS_SRC
         for api in ("filterByLayer", "layerOptions", "layoutPositions", "displayEdges",

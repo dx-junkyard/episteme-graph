@@ -304,14 +304,17 @@ def normalize_equation_label_key(value: Any) -> str:
         and text.count(")") == 1
     ):
         text = text[1:-1].strip()
-    return text.casefold()
+    # TeX ingest canonicalizes whitespace in symbolic label keys (the same
+    # rule is used for both definitions and references in tex_archive).
+    return re.sub(r"\s+", "", text).casefold()
 
 
 def _registry_equation_label_keys(equations: Any) -> set[str]:
     """equation registry（確定 record）側のラベル集合（正規化済み）。
 
     ``_equation_artifact_counts`` と同じ record 集合を見る。ラベルは record の
-    ``label`` / ``equation_label``、および ``source_location`` の同名キーから拾う
+    ``label`` / ``equation_label``、および ``source_location`` の同名キーから拾う。
+    trusted TeX の原ラベルは、表示用 label と区別して ``symbolic_labels`` に保持する
     （export 形と dataclass 形の両方に耐えるため）。
     """
     eq = equations if isinstance(equations, dict) else {}
@@ -319,9 +322,13 @@ def _registry_equation_label_keys(equations: Any) -> set[str]:
     keys: set[str] = set()
     for r in records:
         candidates = [r.get("label"), r.get("equation_label")]
-        src = r.get("source_location")
+        extraction = r.get("source_extraction") if isinstance(r.get("source_extraction"), dict) else r
+        src = extraction.get("source_location")
         if isinstance(src, dict):
             candidates += [src.get("label"), src.get("equation_label")]
+            if extraction.get("extraction_source") == "tex_source":
+                candidates += [value for value in (src.get("symbolic_labels") or []) if isinstance(value, str)]
+                candidates += [value for value in (src.get("equation_group_labels") or []) if isinstance(value, str)]
         for value in candidates:
             key = normalize_equation_label_key(value)
             if key:

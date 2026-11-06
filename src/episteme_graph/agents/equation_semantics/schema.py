@@ -310,6 +310,9 @@ class NormalizedEquation:
     # and the original value is preserved in rejected_label for audit.
     label_is_valid: bool = True
     rejected_label: str | None = None
+    # Literal TeX source keys, distinct from the validated display label and
+    # safe internal equation_id. Never populated from PDF text or LLM output.
+    source_labels: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

@@ -2133,6 +2133,27 @@ def test_derivation_step_claim_endpoints_satisfy_endpoint_rule():
     assert not any(e.code == "DERIVATION_STEP_MISSING_ENDPOINT" for e in result.errors)
 
 
+def test_generated_claim_chain_preserves_starting_claim_without_empty_step():
+    from types import SimpleNamespace
+    from episteme_graph.agents.derivation_chain import DerivationChainAgent
+    from episteme_graph.agents.equation_semantics.schema import EquationSemanticsResult
+
+    claims = SimpleNamespace(claims=[SimpleNamespace(
+        claim_id=cid, claim_type=kind, section_id="sec", source_evidence_ids=[ev],
+    ) for cid, kind, ev in [("c1", "assumption", "e1"), ("c2", "result", "e2"), ("c3", "limitation", "e3")]])
+    chains = DerivationChainAgent().run(
+        EquationSemanticsResult(document_id="doc", cartridge_id=None, equations=[], equation_candidates=[]),
+        claim_build_result=claims,
+    )
+    steps = chains.chains[0].steps
+    assert [(s.input_claim_ids, s.output_claim_ids) for s in steps] == [
+        (["c1"], ["c2"]), (["c2"], ["c3"]),
+    ]
+    assert all(s.review_status == "teacher_review_required" for s in steps)
+    result = _run_gate(artifacts=_make_artifacts(derivation_chain=chains.to_dict()))
+    assert not _codes(result, "DERIVATION_STEP_MISSING_ENDPOINT")
+
+
 def test_derivation_step_dangling_equation_ref_is_hard_error():
     artifacts = _make_artifacts(
         equation_semantics=_registry("eq_1"),

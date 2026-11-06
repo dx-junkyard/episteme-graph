@@ -102,6 +102,31 @@ def test_tex_semantic_label_is_preserved():
     assert eq.equation_id == "eq_dispersion"
 
 
+def test_non_token_tex_key_is_source_metadata_not_a_display_label():
+    normalizer = EquationNormalizer()
+    # The display-label validator remains strict even for trusted TeX.
+    assert normalizer.validate_label("kappa^3def", source_trusted=True)[1] is False
+    block = TypedBlock(
+        "b", 1, 0, "K=1", "equation_block", equation_label="kappa^3def",
+        raw={"extraction_source": "tex_source", "labels": ["kappa^3def"],
+             "source_labels": ["kappa^3 def"]},
+    )
+    equation = normalizer.normalize(block)
+    assert equation.label is None
+    assert equation.source_labels == ["kappa^3 def"]
+    assert equation.equation_id == "eq_kappa_3def"
+    assert equation.equation_id == normalizer.ref_to_equation_id("kappa^3def")
+    assert equation.label_is_valid and equation.rejected_label is None
+
+
+def test_pdf_or_unwitnessed_tex_text_cannot_promote_a_non_token_key():
+    for raw in ({"labels": ["kappa^3def"]}, {"extraction_source": "tex_source"}):
+        block = TypedBlock("b", 1, 0, "K=1", "equation_block", equation_label="kappa^3def", raw=raw)
+        equation = EquationNormalizer().normalize(block)
+        assert equation.label is None and not equation.label_is_valid
+        assert equation.equation_id == "eq_b"
+
+
 def test_cartridge_extra_pattern_accepts_custom_label():
     block = TypedBlock("blk_12", 1, 0, "F = ma", "equation_block", equation_label="EQ-X42")
     norm = EquationNormalizer(extra_label_patterns=[r"^EQ-[A-Z]\d+$"])

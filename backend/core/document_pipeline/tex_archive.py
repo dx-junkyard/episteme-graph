@@ -402,8 +402,8 @@ def _tex_to_blocks_and_sections(
     body = _resolve_glossary(body, macros, _extract_glossary(tex))
     preamble = _preamble(tex)
     labels = _build_label_map(body, preamble=preamble)
-    # 番号付けは脚注の中の式も数える（上）。切り出しでは脚注の中の表示式をインラインにして、脚注を
-    # 割らない（割ると脚注の括弧が崩れ、表示式の後の本文が前の段落に連結する — G1 seq 1297）。
+    # 番号付けは脚注の中の式も数える（上）。脚注を割らず、ラベル付き式は脚注の直後へ保存し、
+    # その他はインラインにする（括弧が崩れて後続本文が混ざるのを防ぐ — G1 seq 1297）。
     body = _inline_footnote_display_math(body)
     stats = recovery if recovery is not None else {}
     for key in ("table_bodies", "lists", "front_matter_blocks", "punctuation_only_fragments", "footnotes",
@@ -624,6 +624,8 @@ def _tex_to_blocks_and_sections(
             label = _extract_equation_label(raw_equation)
             latex = _clean_equation(raw_equation, macros=macros, env=env, labels=labels)
             metadata = _tex_reference_metadata(raw_equation, bibliography)
+            if len(segment) > 3:
+                metadata.update(segment[3])
             printed = [
                 labels[key].number
                 for key in metadata.get("labels", [])
@@ -740,7 +742,11 @@ _FOOTNOTE_DISPLAY_RE = re.compile(
 
 
 def _inline_footnote_display_math(body: str) -> str:
-    """脚注の中の表示式（``\\begin{equation}`` / ``\\[…\\]`` / ``$$…$$``）をインライン数式にする。"""
+    """Keep footnotes balanced and retain labeled display math for the registry.
+
+    Unlabeled math remains inline. Labeled math is moved immediately after its
+    footnote, with an equation reference left in the footnote text.
+    """
     if "\\footnote" not in (body or ""):
         return body or ""
     parts: list[str] = []
@@ -752,9 +758,15 @@ def _inline_footnote_display_math(body: str) -> str:
         if inner is None or not _FOOTNOTE_DISPLAY_RE.search(inner):
             continue
 
+        labeled_displays: list[str] = []
+
         def inline(display: re.Match[str]) -> str:
             env = (display.group("env") or "").rstrip("*")
             latex = display.group("inner") if display.group("env") else (display.group("dd") or display.group("br") or "")
+            symbolic_labels = [_label_key(label.group(1)) for label in _LABEL_RE.finditer(latex)]
+            if symbolic_labels:
+                labeled_displays.append(display.group(0))
+                return " " + ", ".join(rf"\eqref{{{key}}}" for key in symbolic_labels) + " "
             latex = _LABEL_RE.sub("", latex)
             latex = re.sub(r"\\(?:nonumber|notag)\b", "", latex)
             latex = re.sub(r"\\(begin|end)\{split\}", r"\\\1{aligned}", latex)
@@ -765,6 +777,7 @@ def _inline_footnote_display_math(body: str) -> str:
 
         parts.append(body[pos:match.end()])
         parts.append("{" + _FOOTNOTE_DISPLAY_RE.sub(inline, inner) + "}")
+        parts.extend("\n" + display + "\n" for display in labeled_displays)
         pos = end
     parts.append(body[pos:])
     return "".join(parts)
@@ -900,6 +913,18 @@ def _segment_tex(body: str) -> list[tuple]:
     ``back_matter_start``（``\\acknowledgments`` のような後付けの開始コマンド）。
     """
     segments: list[tuple] = []
+    equation_groups: list[tuple[int, int, list[str]]] = []
+    for group_start in re.finditer(r"\\begin\s*\{subequations\}", body):
+        closing = _find_env_end(body, "subequations", group_start.end())
+        if closing is None:
+            continue
+        group_labels: list[str] = []
+        cursor = _skip_ws(body, group_start.end())
+        while label_match := _LABEL_RE.match(body, cursor):
+            group_labels.append(label_match.group(1))
+            cursor = _skip_ws(body, label_match.end())
+        if group_labels:
+            equation_groups.append((group_start.end(), closing[0], group_labels))
     pos = 0
     combined = re.compile(
         rf"{_SECTION_RE.pattern}|{_PARAGRAPH_RE.pattern}|{_APPENDIX_CMD_RE.pattern}"
@@ -938,11 +963,57 @@ def _segment_tex(body: str) -> list[tuple]:
             segment = ("equation", match.group("display_math"))
         if match.start() > pos:
             segments.append(("text", body[pos:match.start()]))
-        segments.append(segment)
+        if segment[0] == "equation" and len(segment) > 2:
+            group_labels = [label for start, end, labels in equation_groups
+                            if start <= match.start() < end for label in labels]
+            segments.extend(
+                ("equation", piece, segment[2],
+                 {"equation_group_labels": group_labels} if group_labels else {})
+                for piece in _split_labeled_equations(segment[1], segment[2])
+            )
+        else:
+            segments.append(segment)
         pos = scan = end
     if pos < len(body):
         segments.append(("text", body[pos:]))
     return segments
+
+
+def _split_labeled_equations(body: str, env: str) -> list[str]:
+    """Keep separately numbered align equations as separate source blocks.
+
+    A numbered equation can span several ``nonumber`` rows. Partition only at
+    labeled top-level rows, retaining continuation rows and nested environments.
+    A single labeled equation (or several aliases on one row) stays unchanged.
+    """
+    if env not in {"align", "alignat", "eqnarray", "gather", "flalign"}:
+        return [body]
+    rows = _split_top_level(body, "\\\\")
+    labeled_rows = [row for row in rows if _LABEL_RE.search(row)]
+    # Some authors put each label before its first row instead of after its
+    # final continuation. In that convention the next label starts the next
+    # equation, rather than finishing the current one.
+    labels_start_equations = len(labeled_rows) > 1 and all(
+        _LABEL_RE.match(row.lstrip()) for row in labeled_rows
+    )
+    groups: list[str] = []
+    pending: list[str] = []
+    for row in rows:
+        if labels_start_equations and _LABEL_RE.search(row) and any(piece.strip() for piece in pending):
+            groups.append("\\\\".join(pending))
+            pending = []
+        pending.append(row)
+        if not labels_start_equations and _LABEL_RE.search(row):
+            groups.append("\\\\".join(pending))
+            pending = []
+    if labels_start_equations and pending:
+        groups.append("\\\\".join(pending))
+        pending = []
+    if len(groups) <= 1:
+        return [body]
+    if pending:
+        groups[-1] += "\\\\" + "\\\\".join(pending)
+    return groups
 
 
 # ---------------------------------------------------------------------------
@@ -1565,6 +1636,7 @@ def _split_tex_keys(value: str) -> list[str]:
 
 
 def _tex_reference_metadata(text: str, bibliography: dict[str, dict] | None = None) -> dict:
+    source_labels = [m.group(1) for m in _LABEL_RE.finditer(text or "") if m.group(1).strip()]
     labels = [_label_key(m.group(1)) for m in _LABEL_RE.finditer(text or "") if m.group(1).strip()]
     refs = [
         {"key": _label_key(key), "kind": "ref"}
@@ -1582,6 +1654,7 @@ def _tex_reference_metadata(text: str, bibliography: dict[str, dict] | None = No
     metadata: dict = {}
     if labels:
         metadata["labels"] = labels
+        metadata["source_labels"] = source_labels
     if refs:
         metadata["refs"] = refs
     if citations:
@@ -1966,7 +2039,21 @@ def _clean_title(text: str | None, macros: dict[str, TexMacro] | None = None) ->
 def _infer_title(tex: str, macros: dict[str, TexMacro] | None = None) -> str | None:
     titlepage = _first_match(_TITLEPAGE_RE, tex)
     if not titlepage:
-        return None
+        # Hand-set front matter need not use the titlepage environment. Restrict
+        # the search to the document prefix so large headings in the body cannot
+        # become the paper title.
+        titlepage = _document_body(tex)
+        boundary = re.search(r"\\(?:begin\s*\{abstract\}|(?:sub)*section\b)", titlepage)
+        if boundary:
+            titlepage = titlepage[:boundary.start()]
+    # Balanced groups preserve nested font wrappers and title mathematics. A
+    # flat [^{}]+ match misses {\\Large{\\bf ...}} and truncates math arguments.
+    for opening in re.finditer(r"\{\s*\\(?:Large|LARGE|huge|Huge)\b", titlepage):
+        group, _end = _read_balanced_braced(titlepage, opening.start())
+        if group and re.search(r"\\(?:bf|bfseries|textbf)\b", group):
+            title = _clean_title(group, macros)
+            if title:
+                return title
     patterns = [
         r"\{\\Large\s+\\bf\s+([^{}]+)\}",
         r"\{\\LARGE\s+\\bf\s+([^{}]+)\}",

@@ -689,6 +689,14 @@ class EquationSemanticsInputBuilder:
         }
 
         review_reason: list[str] = []
+        if equation.source_labels:
+            source_location["symbolic_labels"] = list(equation.source_labels)
+        if extraction_source == "tex_source" and isinstance(block.raw, dict):
+            group_labels = block.raw.get("equation_group_labels")
+            if isinstance(group_labels, list) and group_labels:
+                # A set label identifies the enclosing subequations, not any
+                # one child's display label or internal equation identity.
+                source_location["equation_group_labels"] = list(group_labels)
         # Issue #368: a rejected PDF/GROBID label is recorded for audit and the
         # equation_label is normalized to None (matched_label stays None).
         if not equation.label_is_valid and equation.rejected_label is not None:
