@@ -127,3 +127,44 @@ def test_approve_claim_by_hint_falls_back_to_open_claim_ledger_and_misses_cleanl
     n = len(seen)
     traces = execute("admin.graph_review.approve_claim", {"claim_hint": "存在しない主張"}, s, client)
     assert len(seen) == n and traces[-1].error == "precondition:claim_hint"
+
+
+def test_evidence_line_external_verification_sends_external_ref_and_renders_it():
+    """第 3 周: 外部検証（コーパスの外で道具を実行した結果）。欄を写して external_ref を送り、
+    読み直した台帳では「道具 · 実行の参照」+ 条件 + 結果で外部文献と見分けて描く。"""
+    a = REGISTRY["admin.doubt.evidence_line_record"]
+    for arg in ("tool", "run_ref", "url", "conditions", "result_summary", "executed_at"):
+        assert a.args[arg] == "str?", arg
+    assert "外部検証" in a.note
+    seen: list[httpx.Request] = []
+    ref = {"tool": "probe-agent", "run_ref": "experiment:2", "url": "https://probe.example.test/e/2",
+           "conditions": "TOV・SLy", "result_summary": "最大質量 2.05", "executed_at": ""}
+    line = {"line_id": "l1", "line_kind": "external_verification", "line_kind_label": "外部検証", "reason": "外部で再計算",
+            "claim_ids": [], "evidence_ids": [], "equation_ids": [], "external_ref": ref}
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        if r.method == "POST":
+            return httpx.Response(200, json={"ok": True, "evidence_line": line})
+        return httpx.Response(200, json={**LEDGER, "evidence_lines": [line]})
+
+    s = _teacher_with_claim_ledger()
+    execute("admin.doubt.evidence_line_record",
+            {"line_kind": "外部検証", "reason": "外部で再計算", "tool": " probe-agent ", "run_ref": "experiment:2",
+             "url": "https://probe.example.test/e/2", "conditions": "TOV・SLy", "result_summary": "最大質量 2.05"},
+            s, _client(handler, seen))
+    body = _body(seen[0])
+    assert body["line_kind"] == "external_verification"
+    assert body["external_ref"] == ref
+    obs = project_observation("admin.doubt.evidence_line_record", s.last_status, s.last_body)
+    assert "外部検証 — 外部で再計算" in obs
+    assert "probe-agent · experiment:2（リンク: https://probe.example.test/e/2）" in obs
+    assert "条件: TOV・SLy" in obs and "結果: 最大質量 2.05" in obs
+
+
+def test_evidence_line_other_kinds_send_no_external_ref():
+    seen: list[httpx.Request] = []
+    s = _teacher_with_claim_ledger()
+    execute("admin.doubt.evidence_line_record",
+            {"line_kind": "外部文献", "reason": "r", "claim_ids": "x", "tool": "numpy"},
+            s, _client(lambda r: httpx.Response(200, json=LEDGER), seen))
+    assert "external_ref" not in _body(seen[0])

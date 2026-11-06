@@ -48,7 +48,7 @@ CHALLENGE_STATUS_LABELS = {"open": "未対応", "answered": "対応済み", "wit
                            "led_to_verification": "検証提案へ昇格済み"}
 CHALLENGE_MODE_LABELS = {"direct": "主張そのものへ", "undercut": "主張と根拠のつながりへ"}
 EVIDENCE_LINE_KIND_LABELS = {"observation": "観測", "derivation": "導出", "external_reference": "外部文献",
-                             "consistency": "整合性"}
+                             "consistency": "整合性", "external_verification": "外部検証"}
 FALSIFICATION_KIND_LABELS = {"observation_value": "観測値そのもの",
                              "auxiliary_hypothesis": "較正・装置などの補助仮説",
                              "not_formulable": "反証条件を定式化できないという記帳"}
@@ -599,6 +599,16 @@ def evidence_line_lines(entry: Optional[dict], off: str = "") -> list[str]:
     for r in rows:
         kind = r.get("line_kind_label") or EVIDENCE_LINE_KIND_LABELS.get(str(r.get("line_kind")), str(r.get("line_kind") or ""))
         lines.append(f"- {kind}" + (f" — {r['reason']}" if r.get("reason") else ""))
+        if r.get("line_kind") == "external_verification":
+            # doubt-atlas.js externalVerificationHtml: 道具 · 実行の参照（リンク）/ 条件 / 結果
+            ext = r.get("external_ref") if isinstance(r.get("external_ref"), dict) else {}
+            run_ref = str(ext.get("run_ref") or "") + (f"（リンク: {ext['url']}）" if ext.get("url") else "")
+            lines.append(f"  {ext.get('tool') or ''} · {run_ref}"
+                         + (f"（実行: {ext['executed_at']}）" if ext.get("executed_at") else ""))
+            if ext.get("conditions"):
+                lines.append(f"  条件: {ext['conditions']}")
+            if ext.get("result_summary"):
+                lines.append(f"  結果: {ext['result_summary']}")
         ids = [f"{name}: {', '.join(str(x) for x in r.get(key) or [])}"
                for name, key in (("根拠", "evidence_ids"), ("主張", "claim_ids"), ("式", "equation_ids")) if r.get(key)]
         if ids:
@@ -1208,6 +1218,8 @@ EVIDENCE_LINE_SELF_TOKENS = ("この主張", "この対象", "self")
 EVIDENCE_LINE_SELF_NOTE = ("ハーネス: 「{field}」の欄の「{token}」は、開いている台帳の対象の ID を写したもの（画面の台帳は対象の ID を"
                            "表示していない。教員が ID をどこから得るかは画面からは分からない）。これは画面の文ではない")
 _EVIDENCE_ID_FIELDS = (("evidence_ids", "根拠のID"), ("claim_ids", "主張のID"), ("equation_ids", "式のID"))
+#: 外部検証の線の欄（backend core/doubt/schema.py::EXTERNAL_REF_KEYS と同じ順）
+EXTERNAL_REF_FIELDS = ("tool", "run_ref", "url", "conditions", "result_summary", "executed_at")
 
 
 def evidence_id_list(value: Any) -> list[str]:
@@ -1221,8 +1233,10 @@ def evidence_line_record(ctx) -> None:
     if not t:
         return
     # 画面の select は既定で先頭の選択肢（観測）
+    # 「検証」「実行」は「外部」より先に見る（外部検証を外部文献へ写さない）
     kind = _word(ctx.args.get("line_kind"), EVIDENCE_LINE_KIND_LABELS,
-                 {"外部": "external_reference", "文献": "external_reference", "導出": "derivation", "整合": "consistency"}) \
+                 {"検証": "external_verification", "実行": "external_verification",
+                  "外部": "external_reference", "文献": "external_reference", "導出": "derivation", "整合": "consistency"}) \
         or "observation"
     body: dict[str, Any] = {"line_kind": kind, "reason": str(ctx.args.get("reason") or "").strip()}
     for field, word in _EVIDENCE_ID_FIELDS:
@@ -1235,6 +1249,9 @@ def evidence_line_record(ctx) -> None:
             else:
                 ids.append(x)
         body[field] = [i for i in ids if i]
+    if kind == "external_verification":
+        # 外部検証を選んだときだけ出る欄（bindEvidenceLineForm の ext_*）。空でも画面は送る。
+        body["external_ref"] = {k: str(ctx.args.get(k) or "").strip() for k in EXTERNAL_REF_FIELDS}
     note_scenario_material(ctx.session, body)
     status, _ = _ledger_post(ctx, "POST", "/evidence-lines", body, EVIDENCE_LINE_422_FALLBACK)
     if _status_ok(status):
