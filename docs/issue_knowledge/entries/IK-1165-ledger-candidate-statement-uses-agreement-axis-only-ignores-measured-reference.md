@@ -1,9 +1,9 @@
 ---
 id: IK-1165
 title: "台帳候補の文と段階が一致の軸（agreement_level）だけから作られるため、配線なしで記載値と比べて reference の軸が測れている実行の候補が「一致の度合いは測れませんでした / unmeasured」になる"
-status: open
+status: resolved
 recorded_at: 2026-11-06
-resolved_at: null
+resolved_at: 2026-11-06
 sources:
   - "docs/features/simulation_bridge_design.md"
   - "docs/architecture/persona_enactment_testing_design.md"
@@ -46,13 +46,35 @@ discovery:
     だった（E-0011-data/ledger-ea819881-after-share.json）。sim-sandbox E-0012（2026-11-06・campaign
     c-sandbox-p01-simlab-teacher・te-03-meticulous-seminar・コース 1bad7d9f・対象版 820ca694） の教員も同じ文を読んだ。
 resolution:
-  perspective: [pending]
+  perspective: [canonical_source, guardrail_fix]
   note: >-
-    未解決。候補: 文と段階が言う軸を、共有が候補を作る判定と同じ 3 軸から決める（一致が未測定で記載値が測れていれば記載値の軸）。
-  landed_in: []
+    文と段階が言う軸の判定を comparator.statement_axis 1
+    か所に置いた（一致が測れていれば一致、未測定で記載値が測れていれば記載値、どちらも無ければ一致の未測定）。comparison_statement・facts
+    の重複畳み（statement_fact）・ledger_candidates_for_run の level
+    が同じ判定を読む。記載値の軸の文は「理論モジュール『…』について、模擬観測は論文の記載値と一致しています。」で、閉世界・数値なし（SB1）。候補に level_axis（agreement /
+    reference）を足した。修正前に保存された run の文は共有時に service.candidate_statement が直す。確定の上限（indirectly_supported
+    止まり）は不変。相対差の数値は文に入れない（SB1 の事実文は数値なし・教員向けの数値は SB6 の指標カタログの経路）。
+  landed_in:
+    - "backend/core/simulation_bridge/comparator.py"
+    - "backend/core/simulation_bridge/service.py"
+    - "backend/core/simulation_bridge/store.py"
+    - "backend/tests/test_simulation_bridge_reference_axis_statement.py"
+    - "docs/features/simulation_bridge_design.md §4.5"
+  verification:
+    methods: [guardrail]
+    unverified:
+      - "砂場の api-server での実機確認（本コミットの時点では未実施）"
+      - "教員の画面での候補の読まれ方（uxsim の教員ペルソナでの再実施はしていない）"
+      - "配線ありで一致と記載値の両方が測れた実行は従来どおり一致の軸を言う（記載値の段階は候補の文に出ない）"
 related: [IK-1164]
 view_of: []
-history: []
+history:
+  - date: '2026-11-06'
+    field: status
+    from: open
+    to: resolved
+    reason: >-
+      文と段階が言う軸の判定を comparator.statement_axis に寄せ、記載値の軸の文・段階・level_axis を候補に入れた（episteme-graph の本コミット）。
 ---
 
 ## 課題
@@ -68,7 +90,8 @@ history: []
 
 ## 解決の観点
 
-未解決。候補: 文と段階が言う軸を、共有が候補を作る判定と同じ 3 軸から決める（一致が未測定で記載値が測れていれば記載値の軸）。
+文と段階が言う軸の判定を 1 か所（statement_axis）に寄せ、実行の文・facts の畳み・候補の level が同じ判定を読むようにした（canonical_source）。
+数値は文に入れない（SB1）。テストで記載値の軸の文・段階・旧形式の文の書き換え・閉世界の前置きを固定した（guardrail_fix）。
 
 ## 一般化
 

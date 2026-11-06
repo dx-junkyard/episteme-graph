@@ -140,11 +140,16 @@ store には手を入れない）。同梱の初期部品は `backend/library_co
 status 遷移」。1 要素:
 
 ```
-{candidate_id, run_id, program_id, wiring_id, statement, level, facts: [...],
+{candidate_id, run_id, program_id, wiring_id, statement, level, level_axis, facts: [...],
  reconstructed_inputs: bool, status: "candidate" | "confirmed" | "dismissed",
  detector_version: "simulation-bridge/v1", created_at, created_by,
  confirmed_by?, confirmed_at?, dismissed_by?, dismissed_at?}
 ```
+
+`statement` と `level` が言う比較の軸は `comparator.statement_axis` が決める: 一致（理論の出力と模擬観測）が測れていれば一致の軸、
+一致が未測定で記載値との一致が測れていれば記載値の軸（`level_axis: "reference"`・文は「…について、模擬観測は論文の記載値と一致しています。」）。
+配線なしで記載値と比べた実行は、共有が記載値の軸を理由に候補を作るのに、文と段階が「一致の度合いは測れませんでした / unmeasured」に
+なっていた（IK-1165・2026-11-06）。文は閉世界で数値を持たない（SB1）。修正前に保存された run の文は共有時に `service.candidate_statement` が直す。
 
 確定時に `verification_scopes` へ **`system` 軸に配線名・`condition` 軸に入力条件**を持つ
 スコープを 1 件追加し、`verification_status` が `untested` / `unknown` なら

@@ -521,10 +521,8 @@ def run_pipeline(
         theory_outputs, observed, reference=dict(reference) if reference else None, wiring_name=wiring_name
     )
     statement = comparator.comparison_statement(comparison, module_label=module_label, wiring_name=wiring_name)
-    # 第 21 周 R5: statement は一致の文を含むので、facts 側の同じ一致の文を 1 つに畳む。
-    agreement_fact = schema.closed_world(
-        schema.AGREEMENT_FACTS[comparison.agreement_level], wiring_name=wiring_name
-    )
+    # 第 21 周 R5: statement は比較の文（一致、一致が未測定なら記載値との一致）を含むので、facts 側の同じ文を 1 つに畳む。
+    agreement_fact = comparator.statement_fact(comparison, wiring_name=wiring_name)
     comparison_dict = comparison.to_dict()
     comparison_dict["facts"] = without_statement_duplicate(comparison_dict["facts"], statement, agreement_fact)
     facts = list(comparison_dict["facts"])
@@ -616,6 +614,23 @@ def readable_observation_targets(targets: Sequence[Any]) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
+def candidate_statement(result: Mapping[str, Any]) -> str:
+    """台帳候補の文（run の ``statement``。一致が未測定で記載値が測れている旧形式の文は記載値の文に直す）。
+
+    修正前（sim-sandbox E-0011）の run は statement が「…について、一致の度合いは測れませんでした。」で保存されている。
+    共有はその後でも起きるので、文末の未測定の一致の文を記載値の文に置き換える（理論モジュール名・配線名の前置きはそのまま）。
+    """
+    statement = str(result.get("statement") or "")
+    comparison = dict(result.get("comparison") or {})
+    axis, level = comparator.statement_axis(comparison)
+    unmeasured_fact = schema.AGREEMENT_FACTS[schema.AGREEMENT_LEVEL_UNMEASURED]
+    if axis == comparator.STATEMENT_AXIS_REFERENCE and statement.endswith(unmeasured_fact):
+        reference_fact = comparator.statement_fact(comparison, wiring_name="")
+        sentence = reference_fact[len(schema.FACT_CLOSED_WORLD_PREFIX):]
+        return statement[: -len(unmeasured_fact)] + sentence
+    return statement
+
+
 def ledger_candidates_for_run(
     session: Any,
     *,
@@ -638,8 +653,8 @@ def ledger_candidates_for_run(
         return []
     result = dict(run.get("result") or {})
     comparison = dict(result.get("comparison") or {})
-    statement = str(result.get("statement") or "")
-    level = str(comparison.get("agreement_level") or schema.AGREEMENT_LEVEL_UNMEASURED)
+    statement = candidate_statement(result)
+    axis, level = comparator.statement_axis(comparison)
     candidates = []
     for claim_id in ids:
         candidate = store_module.build_ledger_candidate(
@@ -650,6 +665,7 @@ def ledger_candidates_for_run(
             reconstructed_inputs=bool(result.get("reconstructed_inputs")),
             created_by=created_by,
             wiring_name=str(result.get("wiring_name") or ""),
+            level_axis=axis,
         )
         candidates.append(
             store_module.append_ledger_candidate(
@@ -749,6 +765,7 @@ __all__ = [
     "has_text",
     "is_reconstructed",
     "latest_by_module",
+    "candidate_statement",
     "ledger_candidates_for_run",
     "loads",
     "metrics_by_symbol_list",

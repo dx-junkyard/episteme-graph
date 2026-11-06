@@ -949,8 +949,12 @@ def build_ledger_candidate(
     reconstructed_inputs: bool,
     created_by: str,
     wiring_name: str = "",
+    level_axis: str = "agreement",
 ) -> dict:
     """台帳候補 1 件（設計書 §4.5）。confidence は持たない（SB6）。
+
+    ``level_axis`` は ``level`` がどの比較の軸の段階か（``agreement`` = 理論の出力と模擬観測 /
+    ``reference`` = 記載値との一致。``comparator.statement_axis``）。
 
     ``wiring_name`` / ``condition`` は確定時にスコープの ``system`` / ``condition`` 軸へ
     写すための控え（run の入力から決定論で作る）。
@@ -970,6 +974,7 @@ def build_ledger_candidate(
         "condition": summarize_run_inputs(run.get("inputs") if isinstance(run.get("inputs"), Mapping) else {}),
         "statement": statement_text,
         "level": lvl,
+        "level_axis": "reference" if _clean(level_axis) == "reference" else "agreement",
         "facts": [str(f) for f in (facts or []) if str(f or "").strip()],
         "reconstructed_inputs": bool(reconstructed_inputs),
         "status": schema.LEDGER_CANDIDATE_STATUS_CANDIDATE,
