@@ -54,6 +54,7 @@ resolution:
     主張の行にも出し、確定・見送りのあとは開いている台帳を読み直すので、判断の結果（検証状態）をその場で確かめられる。
     区画 3 の観測系の主張の各行にも［台帳を開く］を置いた。「共有で台帳行を作るときに run の course_id を入れる」は行わない
     （basis の確定のとおり、course_id 列は前提の地図・未検証合意リストの範囲に効かない）。
+    実機確認（2026-11-07）: 運転側の内蔵ブラウザで ura-dev 4e29d407 を再ビルドした砂場を開き、区画 3 に観測系の主張 7 件と各行の［台帳を開く］、区画 4 に［この主張の台帳を開く］が出て、M_max の結果の文の台帳の区画が描かれ根拠の線の種別に外部検証が出た。教員ペルソナの再演 sim-sandbox E-0016（te-03・runs 20261106T231116Z-54522 / 20261106T231322Z-54719）で、2 run とも手 5 の［この主張の台帳を開く］の一操作で結果の文の台帳に届いた（既存の外部検証の線と同内容と判断して記帳は見送った）。
   landed_in:
     - "5b0df78f"
     - "129a2f37"
@@ -61,10 +62,9 @@ resolution:
     - "uxsim/runner/simlab_exec.py"
     - "docs/manual/teacher/27-admin-simulation-bridge.md#simulation-open-claim-ledger"
   verification:
-    methods: [guardrail]
+    methods: [guardrail, manual_ui, reproduction_rerun]
     unverified:
-      - "実機の画面での操作（判断のあとに開いている台帳が読み直されて検証状態が変わって見えるか）"
-      - "ペルソナの再演（te-03 が判断のあとに主張の台帳で確定の結果を確かめられるか — 指揮側の次の実験）"
+      - "判断の直後に開いている台帳が読み直されて検証状態が変わって見えるか（E-0016 の共有 run の候補は判断済みで、判断の手は通していない）"
       - "原稿スタジオの支える主張に観測系の主張が入らない理由（解決に要らないため調べていない）"
 related: [IK-1164, IK-1171, IK-1182]
 view_of: []
@@ -81,6 +81,13 @@ history:
     to: resolved
     reason: >-
       検証シミュレーションの管理画面の候補の主張から台帳を開く導線を置いた（episteme-graph 5b0df78f / uxsim 129a2f37・IK-1182 と同じ着地）。
+  - date: '2026-11-07'
+    field: resolution.verification
+    from: "methods [guardrail]"
+    to: "methods [guardrail, manual_ui, reproduction_rerun]"
+    reason: >-
+      運転側の内蔵ブラウザでの実機確認（4e29d407 を再ビルド）と、sim-sandbox E-0016 の教員ペルソナ 2 run（判断済みの共有 run を読んだあと、手 5 で一操作で届いた）を足し、unverified から
+      実機の描画とペルソナの再演の項目を外した。
 ---
 
 ## 課題

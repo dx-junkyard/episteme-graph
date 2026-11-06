@@ -63,6 +63,7 @@ resolution:
     区画 4 の［確定する］［見送る］の 1 つのまま。確定したコードが無く実行の欄が出ないときも主張の一覧と［台帳を開く］を出す
     （教員が自分のコードを持たずに学習者の共有を読む場合）。原稿スタジオに結果の文の区画を置く案は採っていない。
     uxsim に同じ GET を送る行為 admin.simulation.open_claim_ledger（claim_hint）を足し、続く admin.doubt.* が開いた主張に送られる。
+    実機確認（2026-11-07）: 運転側の内蔵ブラウザで ura-dev 4e29d407 を再ビルドした砂場を開き、区画 3 に観測系の主張 7 件と各行の［台帳を開く］、区画 4 に［この主張の台帳を開く］が出て、M_max の結果の文の台帳の区画が描かれ根拠の線の種別に外部検証が出た。教員ペルソナの再演 sim-sandbox E-0016（te-03・runs 20261106T231116Z-54522 / 20261106T231322Z-54719）で、2 run とも手 5 の［この主張の台帳を開く］の一操作で結果の文の台帳に届いた（既存の外部検証の線と同内容と判断して記帳は見送った）。
   landed_in:
     - "5b0df78f"
     - "129a2f37"
@@ -74,10 +75,10 @@ resolution:
     - "docs/manual/teacher/27-admin-simulation-bridge.md#simulation-open-claim-ledger"
     - "docs/features/simulation_bridge_design.md §7"
   verification:
-    methods: [guardrail]
+    methods: [guardrail, manual_ui, reproduction_rerun]
     unverified:
-      - "実機の画面での操作（node が無く JS は構文の検査と静的テストだけ。台帳の区画の描画・記帳フォームの入力が描き直しで保たれるか）"
-      - "ペルソナの再演（te-03 が結果の文の台帳を見つけて外部検証の線を記帳できるか — 指揮側の次の実験）"
+      - "台帳の区画の記帳フォームの入力が、検証シミュレーションの画面の描き直しのあとも保たれるか"
+      - "この導線からの外部検証の線の記帳そのもの（E-0016 のペルソナは 2 run とも既存の線と同内容として記帳を見送った）"
 related: [IK-1164, IK-1172, IK-1181, IK-1183]
 view_of: []
 history:
@@ -93,6 +94,13 @@ history:
     to: resolved
     reason: >-
       検証シミュレーションの管理画面に主張の台帳を開く導線を置いた（episteme-graph 5b0df78f / uxsim 129a2f37）。
+  - date: '2026-11-07'
+    field: resolution.verification
+    from: "methods [guardrail]"
+    to: "methods [guardrail, manual_ui, reproduction_rerun]"
+    reason: >-
+      運転側の内蔵ブラウザでの実機確認（4e29d407 を再ビルド）と、sim-sandbox E-0016 の教員ペルソナ 2 run（手 5 で一操作で届いた）を足し、unverified から
+      実機の描画とペルソナの再演の項目を外した。
 ---
 
 ## 課題
