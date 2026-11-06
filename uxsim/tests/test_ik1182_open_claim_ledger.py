@@ -113,3 +113,15 @@ def test_overview_projection_lists_targets_with_open_button():
         "document_title": "NS EOS", "runs": [],
         "observation_targets": [{"claim_id": RESULT_CLAIM, "label": RESULT_LABEL, "note": "論文の結果の文"}]})
     assert f"{RESULT_LABEL}（論文の結果の文） ［台帳を開く］" in shown
+
+
+def test_miss_lists_rows_with_numbers_and_note_matches():
+    """E-0016 run 1 手 6: ペルソナが英語のラベルを「最大質量」と日本語で指して外した。外したときは番号つきで並べ、
+    行の注記（この論文の結果の文（M_max））でも当てる。"""
+    seen: list[httpx.Request] = []
+    s, client = _session(), _client(seen)
+    execute(ACTION, {"claim_hint": "最大質量"}, s, client)
+    shown = project(ACTION, s.last_status, s.last_body)
+    assert not seen and "1. χEFT self-consistency" in shown and f"2. {RESULT_LABEL}（論文の結果の文）" in shown
+    execute(ACTION, {"claim_hint": "結果の文"}, s, client)
+    assert seen[-1].url.path == f"/api/admin/doubt/ledger/claim/{RESULT_CLAIM}"

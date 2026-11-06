@@ -791,8 +791,14 @@ def claim_ledger_rows(session: PersonaSession) -> list[dict]:
             if not cid or cid in seen:
                 continue
             seen.add(cid)
-            rows.append({"claim_id": cid, "label": str(t.get("label") or "").strip() or "（主張の本文を表示できません）"})
+            rows.append({"claim_id": cid, "label": str(t.get("label") or "").strip() or "（主張の本文を表示できません）",
+                         "note": str(t.get("note") or "").strip()})
     return rows
+
+
+#: E-0016 run 1（20261106T231116Z-54522）手 6: 主張のラベルは論文の英語のまま画面に出るが、ペルソナは「最大質量」と日本語で
+#: 指して当たらなかった（画面では行のボタンを押すだけで、名前の照合は無い）。外したときは画面に並ぶ主張を番号つきで返す
+CLAIM_LEDGER_ROWS_HEAD = "（ハーネス: 画面で［台帳を開く］が出ている主張 — claim_hint に番号か本文の一部を渡す。これは画面の文ではない）"
 
 
 def _admin_open_claim_ledger(ctx) -> None:
@@ -804,9 +810,15 @@ def _admin_open_claim_ledger(ctx) -> None:
     """
     from uxsim.runner import doubt_exec  # 遅延 import（循環回避）
 
-    picked = doubt_exec.hint_pick(claim_ledger_rows(ctx.session), ctx.args.get("claim_hint"), ("label",))
+    rows = claim_ledger_rows(ctx.session)
+    # 行の横に出る注記（例「この論文の結果の文（M_max）」）も画面の文なので照合に使う
+    picked = doubt_exec.hint_pick(rows, ctx.args.get("claim_hint"), ("label", "note"))
     if not picked:
         doubt_exec._missing(ctx, "sim_claim_ledger")
+        if rows:
+            listed = "\n".join(f"  {i}. {r['label'][:160]}" + (f"（{r['note']}）" if r.get("note") else "")
+                                for i, r in enumerate(rows, start=1))
+            ctx.session.last_body["_ui_fact"] = f"{ctx.session.last_body['_ui_fact']}\n{CLAIM_LEDGER_ROWS_HEAD}\n{listed}"
         return
     doubt_exec._open_ledger(ctx, {"target_type": "claim", "target_id": picked["claim_id"],
                                   "label": "" if picked["label"].startswith("（") else picked["label"],
