@@ -62,10 +62,14 @@ resolution:
     撤回せず『今回の抜粋では確かめられない』と述べ、前の出典番号を残す」規則（_PREVIOUS_VALUE_NOT_IN_EXCERPT_RULE）を添えた。
     chat_context ログに carried の window（head / value）・window_start と、往復ごとの carry 要約（from_turns_back・candidates・
     already_in_context・carried）・previous_value_rule を足した。
+    追補（820ca694）: 前の手が検索に無いチャンクを 4 件以上引用すると上限 3 件で値の出典が落ちたため、_select_carried_rows は
+    重複除去の後、前の回答の値を含むチャンク（window=value）を窓に入る手がかりの重みの多い順に先に、残りを引用順に並べてから
+    3 件に切る。carry.carried に chunk_id・window・rank_reason（value / order）を残す。
   landed_in:
     - "backend/api/routes/learning.py"
     - "backend/tests/test_learning_chat_carry_ik1160.py"
     - "35ef8456"
+    - "820ca694"
   verification:
     methods: [guardrail, docker_e2e]
     unverified:
@@ -90,6 +94,13 @@ history:
     reason: >-
       持ち越しの上限を重複除去の後に・本文を値を含む窓で・起点を引用のある直近の手（3 手まで）にし、撤回しない言い表しの規則を
       足した（episteme-graph 35ef8456）。砂場で 1 run を確かめた（sim-sandbox E-0008 の追記）。
+  - date: '2026-11-06'
+    field: resolution
+    from: 上限 3 件は重複除去の後・引用順
+    to: 上限 3 件は重複除去の後・前の回答の値を含むチャンクを優先
+    reason: >-
+      確認 run で、前の手が検索に無い 5 件を引用した手に値の出典が上限で落ちる穴が残った（撤回は言い表しの規則で防がれた）。
+      値を含むチャンクを先に並べる追補（820ca694）を入れた。
 ---
 
 ## 課題
