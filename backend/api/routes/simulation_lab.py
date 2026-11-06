@@ -1114,6 +1114,8 @@ def share_simulation_lab_run(
                 source = requested if requested is not None else run_claims
                 claim_ids = [str(c).strip() for c in source if str(c or "").strip() in known]
                 if claim_ids:
+                    # IK-1164 ②: 比べた量が主張の本文に現れないときの事実文（共有は止めない・判断は教員）。
+                    quantity_facts: list[str] = []
                     try:
                         service.ledger_candidates_for_run(
                             session,
@@ -1122,11 +1124,13 @@ def share_simulation_lab_run(
                             created_by=uid,
                             store_module=store,
                             record_audit=None,
+                            share_facts=quantity_facts,
                         )
                     except store.SimulationStateError as exc:
                         session.rollback()
                         raise HTTPException(status_code=422, detail=str(exc)) from exc
                     facts.append(schema.FACT_SHARED_LEDGER)
+                    facts.extend(quantity_facts)
                 else:
                     facts.append(schema.FACT_SHARED_NO_LEDGER)
         session.commit()

@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from core import label_vocab
@@ -27,6 +28,7 @@ __all__ = [
     "STATEMENT_AXIS_REFERENCE",
     "compare",
     "comparison_statement",
+    "module_label_of",
     "scalar",
     "statement_axis",
     "statement_fact",
@@ -278,3 +280,16 @@ def comparison_statement(comparison: Any, *, module_label: str, wiring_name: str
     fact = _axis_sentence(axis, level)
     sentence = f"理論モジュール『{label}』について、{fact}" if label else fact
     return schema.closed_world(sentence, wiring_name=wiring_name)
+
+
+_MODULE_LABEL_PATTERN = re.compile(r"理論モジュール『(.+?)』について、")
+
+
+def module_label_of(statement: Any) -> str:
+    """:func:`comparison_statement` が前置きした理論モジュール名を取り出す（無ければ空文字）。
+
+    run の結果はモジュール名を別に持たないので、台帳候補の ``module_label``（確定スコープの
+    ``domain`` 軸・IK-1164 ③）は保存済みの statement から読む（旧 run にも効く）。
+    """
+    match = _MODULE_LABEL_PATTERN.search(str(statement or ""))
+    return match.group(1).strip() if match else ""

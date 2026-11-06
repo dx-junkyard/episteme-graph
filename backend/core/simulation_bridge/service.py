@@ -25,7 +25,7 @@ from sqlalchemy import text as sa_text
 
 from core import display_projection
 from core.label_vocab import SIMULATION_AGREEMENT_LABELS, SIMULATION_AXIS_LABELS, SIMULATION_SEPARATION_LABELS
-from core.simulation_bridge import ast_guard, codegen, comparator, instrument, schema, suitability
+from core.simulation_bridge import ast_guard, codegen, comparator, instrument, quantity, schema, suitability
 
 logger = logging.getLogger(__name__)
 
@@ -631,6 +631,41 @@ def candidate_statement(result: Mapping[str, Any]) -> str:
     return statement
 
 
+def claim_texts(session: Any, claim_ids: Sequence[str]) -> dict[str, dict]:
+    """主張の本文・正規化文・概念（``{claim_id: {"text", "normalized_text", "concepts"}}``・SELECT のみ）。
+
+    比べた量と主張の対応の検査（IK-1164 ②）の材料。読めなければ空（検査を飛ばす = 事実文を出さない）。
+    """
+    ids = sorted({str(c).strip() for c in claim_ids or [] if str(c or "").strip()})
+    if not ids:
+        return {}
+    try:
+        rows = session.execute(
+            sa_text(
+                """
+                SELECT id::text, COALESCE(text, ''), COALESCE(normalized_text, ''), concepts
+                  FROM theory_claims_live
+                 WHERE id::text = ANY(:ids)
+                """
+            ),
+            {"ids": ids},
+        ).fetchall()
+    except Exception:  # noqa: BLE001 — 対応の検査は付帯の事実文（共有を止めない）
+        logger.debug("simulation: claim texts unavailable", exc_info=True)
+        rollback_quietly(session)
+        return {}
+    out: dict[str, dict] = {}
+    for row in rows or []:
+        if len(row) < 4:
+            continue
+        out[str(row[0])] = {
+            "text": str(row[1] or ""),
+            "normalized_text": str(row[2] or ""),
+            "concepts": loads(row[3], []),
+        }
+    return out
+
+
 def ledger_candidates_for_run(
     session: Any,
     *,
@@ -639,11 +674,17 @@ def ledger_candidates_for_run(
     created_by: str,
     store_module: Any,
     record_audit: Callable[..., Any] | None = None,
+    share_facts: list[str] | None = None,
 ) -> list[dict]:
     """成功した run の比較結果を、観測系 claim ごとに台帳の候補として 1 件ずつ追記する。
 
     確定は教員（SB1・SB13）。``created_by`` は候補を出した人（v1.1 では共有した学習者もありうる）。
     run に最初の候補 ID を刻印する。``claim_ids`` が空なら何もしない（呼び出し側が事実文を返す）。
+
+    各候補は比べた量（``compared``）を運ぶ（IK-1164 ③）。比べた記号が主張の本文・正規化文・概念名の
+    どれにも現れなければ、候補の ``facts`` の先頭に「比べた量（…）はこの主張の本文に現れません。」を置き、
+    ``share_facts`` を渡されていれば主張の本文の先頭で名指しした同じ事実文を足す（IK-1164 ②）。
+    共有も候補の追記も止めない（対応の判断は教員の確定）。
 
     Raises:
         store_module.SimulationStateError: 候補の組み立て・追記ができない。
@@ -655,17 +696,31 @@ def ledger_candidates_for_run(
     comparison = dict(result.get("comparison") or {})
     statement = candidate_statement(result)
     axis, level = comparator.statement_axis(comparison)
+    compared = quantity.compared_quantities(run)
+    texts = claim_texts(session, ids) if compared else {}
     candidates = []
     for claim_id in ids:
+        claim = texts.get(claim_id)
+        absent = quantity.absent_symbols(compared, claim)
+        facts = list(comparison.get("facts") or [])
+        if absent:
+            facts.insert(0, quantity.quantity_absent_fact(absent))
+            if share_facts is not None:
+                label = (claim or {}).get("normalized_text") or (claim or {}).get("text") or ""
+                label = str(label) if is_readable_target_label(label) else ""
+                share_facts.append(quantity.quantity_absent_fact(absent, label=label))
         candidate = store_module.build_ledger_candidate(
             run=run,
             statement=statement,
             level=level,
-            facts=list(comparison.get("facts") or []),
+            facts=facts,
             reconstructed_inputs=bool(result.get("reconstructed_inputs")),
             created_by=created_by,
             wiring_name=str(result.get("wiring_name") or ""),
             level_axis=axis,
+            compared=compared,
+            module_label=comparator.module_label_of(statement),
+            compared_absent=absent,
         )
         candidates.append(
             store_module.append_ledger_candidate(
@@ -766,6 +821,7 @@ __all__ = [
     "is_reconstructed",
     "latest_by_module",
     "candidate_statement",
+    "claim_texts",
     "ledger_candidates_for_run",
     "loads",
     "metrics_by_symbol_list",

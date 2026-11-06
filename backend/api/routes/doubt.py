@@ -151,6 +151,7 @@ from core.schema import (
     AUDIT_ENTITY_SIMULATION,
     AUDIT_ENTITY_VERIFICATION_PROPOSAL,
 )
+from core.simulation_bridge import quantity as simulation_quantity
 from core.simulation_bridge import store as simulation_store
 from services import (
     get_accessible_course_data,
@@ -509,6 +510,11 @@ def _scope_out(scope: dict) -> dict:
         "recorded_by": str(scope.get("recorded_by") or ""),
         "reason": str(scope.get("reason") or ""),
         "recorded_at": str(scope.get("recorded_at") or ""),
+        # IK-1164 ③: 検証シミュレーションの確定スコープだけが持つ「何を何と比べたか」（学生向けの一行の材料）。
+        **(
+            {"compared": [_simulation_compared_out(c) for c in scope["compared"] if isinstance(c, dict)]}
+            if isinstance(scope.get("compared"), list) and scope.get("compared") else {}
+        ),
     }
 
 
@@ -554,6 +560,22 @@ def _falsification_candidate_out(candidate: dict) -> dict:
     }
 
 
+def _simulation_compared_out(item: dict) -> dict:
+    """台帳候補の ``compared`` 1 件（IK-1164 ③）。数値は保存された値のまま（無ければ None）。"""
+
+    def _num(value):
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    return {
+        "symbol": str(item.get("symbol") or ""),
+        "reference_value": _num(item.get("reference_value")),
+        "obtained_value": _num(item.get("obtained_value")),
+        "relative_diff": _num(item.get("relative_diff")),
+        "unit": str(item.get("unit") or ""),
+        "axis": str(item.get("axis") or "reference"),
+    }
+
+
 def _simulation_candidate_out(candidate: dict) -> dict:
     """検証シミュレーションの台帳候補（SB層）の API 表現。confidence は持たない（SB6）。"""
     return {
@@ -566,6 +588,8 @@ def _simulation_candidate_out(candidate: dict) -> dict:
         "statement": str(candidate.get("statement") or ""),
         "level": str(candidate.get("level") or ""),
         "facts": [str(f) for f in candidate.get("facts") or [] if str(f or "").strip()],
+        # IK-1164 ③: 何を何と比べたか（記号・記載値・出力・相対差・単位）。旧候補は空リスト。
+        "compared": [_simulation_compared_out(c) for c in candidate.get("compared") or [] if isinstance(c, dict)],
         "reconstructed_inputs": bool(candidate.get("reconstructed_inputs")),
         "status": str(candidate.get("status") or "candidate"),
         "created_at": str(candidate.get("created_at") or ""),
@@ -3792,6 +3816,13 @@ def _learner_fact_line(target_type: str, status: str, scopes: list[dict]) -> str
     """
     if scopes:
         first = scopes[0]
+        # IK-1164 ③: 検証シミュレーションの確定スコープは「何を何と比べた記録か」を言う
+        # （入力条件だけでは何を確かめたかが読めない — E-0012）。記号・相対差・入力条件だけ（KT7）。
+        compared_summary = simulation_quantity.learner_compared_summary(first.get("compared"))
+        if compared_summary and status != "directly_verified":
+            condition = str(first.get("condition") or "").strip()
+            tail = f"。記録された条件: {condition}" if condition else ""
+            return f"この内容には検証の記録があります（{compared_summary}{tail}）。"
         axis = next(
             (str(first.get(k) or "").strip() for k in ("condition", "domain", "precision", "system")
              if str(first.get(k) or "").strip()),
