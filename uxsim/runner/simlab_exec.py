@@ -694,18 +694,23 @@ def _admin_review_shared(ctx) -> None:
         rows = [r for r in _dto_list(ctx.session, "sim_shared_runs_dto") if r.get("id") != body["run"].get("id")]
         ctx.session.scratch["sim_shared_runs_dto"] = [body["run"]] + rows
         # 画面（admin-simulation-bridge.js 区画 4）は共有 run を選ぶと主張の台帳を 1 回読み、候補を並べる
-        candidates, decided = [], []
+        candidates, decided, shared_claims = [], [], []
         for cid in [str(c) for c in (body["run"].get("observation_claim_ids") or []) if str(c or "").strip()][:3]:
             st2, ledger = ctx.call("GET", "/api/admin/doubt/ledger/{target_type}/{target_id}",
                                    overrides={"target_type": "claim", "target_id": cid})
+            label = _claim_label(ctx.session, cid)
             if st2 == 200 and isinstance(ledger, dict):
                 # 画面: overview のラベル → 無ければ台帳の対象ラベル（target_label）
-                label = _claim_label(ctx.session, cid) or str(ledger.get("target_label") or "")
+                label = label or str(ledger.get("target_label") or "")
+            # IK-1182: 区画 4 の主張ごとの［この主張の台帳を開く］（候補の有無に関わらず主張の行に出る）
+            shared_claims.append({"claim_id": cid, "label": label})
+            if st2 == 200 and isinstance(ledger, dict):
                 for key, sink in (("simulation_candidates", candidates), ("simulation_candidates_decided", decided)):
                     for c in ledger.get(key) or []:
                         if isinstance(c, dict) and str(c.get("run_id") or "") == str(body["run"].get("id")):
                             sink.append({"claim_id": cid, "_claim_label": label, **c})
         ctx.session.scratch["sim_ledger_candidates"] = candidates
+        ctx.session.scratch["sim_shared_claims"] = shared_claims
         ctx.session.last_status, ctx.session.last_body = 200, {**body, "_ledger_candidates": candidates,
                                                                 "_ledger_decided": decided,
                                                                 "_can_decide_ledger": ctx.session.scratch.get(
@@ -773,6 +778,41 @@ def _admin_ledger_dismiss(ctx) -> None:
     _decide_candidate(ctx, {"reason": reason})
 
 
+def claim_ledger_rows(session: PersonaSession) -> list[dict]:
+    """［台帳を開く］が出ている主張の並び（画面の上から）: 共有された実行の主張（区画 4）→ 観測系の主張（区画 3）。
+
+    同じ主張は 1 回だけ（先に出た方）。ラベルが無い主張は画面と同じく「（主張の本文を表示できません）」。純関数。
+    """
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for source in (_dto_list(session, "sim_shared_claims"), _dto_list(session, "sim_targets")):
+        for t in source:
+            cid = str(t.get("claim_id") or "").strip()
+            if not cid or cid in seen:
+                continue
+            seen.add(cid)
+            rows.append({"claim_id": cid, "label": str(t.get("label") or "").strip() or "（主張の本文を表示できません）"})
+    return rows
+
+
+def _admin_open_claim_ledger(ctx) -> None:
+    """IK-1182 / IK-1172: ［この主張の台帳を開く］/［台帳を開く］（admin-simulation-bridge.js toggleClaimLedger）。
+
+    画面は前提の地図と同じ台帳の区画（doubt-atlas.js renderNodeLedgerSection・対象 claim・?document_id=開いている教材）
+    を描く。ここでは前提の地図の台帳を開くのと同じ経路（doubt_exec._open_ledger）を通し、開いている台帳の状態
+    （``doubt_target`` / ``doubt_ledger``）を置く。続く admin.doubt.* の記帳はこの主張に対して送られる。
+    """
+    from uxsim.runner import doubt_exec  # 遅延 import（循環回避）
+
+    picked = doubt_exec.hint_pick(claim_ledger_rows(ctx.session), ctx.args.get("claim_hint"), ("label",))
+    if not picked:
+        doubt_exec._missing(ctx, "sim_claim_ledger")
+        return
+    doubt_exec._open_ledger(ctx, {"target_type": "claim", "target_id": picked["claim_id"],
+                                  "label": "" if picked["label"].startswith("（") else picked["label"],
+                                  "document_id": str(ctx.session.scratch.get("sim_document_id") or "")})
+
+
 HANDLERS: dict[str, Callable[[Any], None]] = {
     "learning.simlab.open": _open,
     "learning.simlab.select_module": _select_module,
@@ -788,6 +828,7 @@ HANDLERS: dict[str, Callable[[Any], None]] = {
     "admin.simulation.review_shared_run": _admin_review_shared,
     "admin.simulation.ledger_candidate_confirm": _admin_ledger_confirm,
     "admin.simulation.ledger_candidate_dismiss": _admin_ledger_dismiss,
+    "admin.simulation.open_claim_ledger": _admin_open_claim_ledger,
 }
 
 
@@ -1062,6 +1103,9 @@ def _overview_lines(body: dict) -> list[str]:
 
 def project(action_id: str, status: Optional[int], body: Any) -> str:
     """SB層の応答をペルソナが読む画面の文に投影する。"""
+    if isinstance(body, dict) and isinstance(body.get("_ui_fact"), str) and body.get("_ui_fact"):
+        # 画面の言葉の事実文（主張の台帳の区画・対象が画面に無いことの文 — doubt_exec と同じ投影）
+        return _clip(body["_ui_fact"])
     if isinstance(body, dict) and body.get("_precondition"):
         return f"この操作に必要なものがまだ画面に無い（{body['_precondition']}）。"
     if isinstance(body, dict) and body.get("_sim_parts_unknown"):
@@ -1140,6 +1184,16 @@ def _admin_lines(action_id: str, body: dict) -> list[str]:
         wirings = [w for w in (body.get("wirings") or []) if isinstance(w, dict)]
         if wirings:
             lines.append("配線: " + " / ".join(str(w.get("name") or "") for w in wirings))
+        # IK-1182: 区画 3 の「観測系の主張」の各行の［台帳を開く］（確定したコードが無くても一覧は出る）
+        targets = [t for t in (body.get("observation_targets") or []) if isinstance(t, dict) and t.get("claim_id")]
+        if targets:
+            lines.append("観測系の主張:")
+            for t in targets[:TARGETS_SHOWN]:
+                note = str(t.get("note") or t.get("identified_via") or "").strip()
+                lines.append(f"  - {str(t.get('label') or '観測系の主張').strip()}" + (f"（{note}）" if note else "")
+                             + " ［台帳を開く］")
+            if len(targets) > TARGETS_SHOWN:
+                lines.append("  …")
         runs = [r for r in (body.get("runs") or []) if isinstance(r, dict)]
         lines.append("実行の記録:" if runs else "実行の記録: なし")
         for r in runs:
@@ -1167,6 +1221,7 @@ def _admin_lines(action_id: str, body: dict) -> list[str]:
                     lines.append(f"    ［確定する］［見送る］（押せない: {PANEL_LEDGER_DECIDE_NO_PERMISSION}）")
                 else:
                     lines.append("    ［確定する］［見送る理由（必須）を書いてから見送る］")
+                lines.append("    ［この主張の台帳を開く］")
             decided = [c for c in (body.get("_ledger_decided") or []) if isinstance(c, dict)]
             if decided:
                 lines.append("判断済みの候補:")

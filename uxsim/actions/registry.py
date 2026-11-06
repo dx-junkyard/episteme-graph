@@ -480,6 +480,14 @@ _ADMIN_SIM: list[Action] = [
        manual=_TS + "simulation-ledger-candidate-decide",
        extra_api=(("GET", "/api/admin/doubt/ledger/{target_type}/{target_id}"),),
        note="理由は必須（画面は理由が空のあいだ「見送る」が押せない）。見送りは配列内の status 遷移で、候補は消えない"),
+    # IK-1182 / IK-1172（sim-sandbox E-0012〜E-0014）: 主張の台帳を検証シミュレーションの画面から開く
+    _a("admin.simulation.open_claim_ledger", "主張の台帳を開く", "admin", "simulation.open-claim-ledger",
+       ("GET", "/api/admin/doubt/ledger/{target_type}/{target_id}"), args={"claim_hint": "str?"},
+       precondition="検証シミュレーションを開いている", manual=_TS + "simulation-open-claim-ledger",
+       note="画面は区画 4 の共有された実行の候補の主張ごとの［この主張の台帳を開く］と、区画 3 の観測系の主張の各行の"
+            "［台帳を開く］。claim_hint は主張のラベルの部分一致か 1 始まりの番号（番号は、共有された実行を見ているときは"
+            "その実行の主張 → 続けて観測系の主張の一覧の順）。開いた台帳は前提の地図と同じ区画で、続けて admin.doubt.*"
+            "（根拠の線・スコープ・検証状態の記帳など）がこの主張に対して使える"),
 ]
 
 REGISTRY: dict[str, Action] = {a.id: a for a in _LEARNING + _ADMIN + _SIMLAB + _ADMIN_SIM}

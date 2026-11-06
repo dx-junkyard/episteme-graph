@@ -74,11 +74,12 @@ def _body(request: httpx.Request) -> dict:
 
 def test_registry_has_all_sb_actions_with_handlers():
     ids = [a for a in REGISTRY if a.startswith(("learning.simlab.", "admin.simulation."))]
-    assert len(ids) == 14  # 第 22 周: ledger_candidate_dismiss
+    assert len(ids) == 15  # 第 22 周: ledger_candidate_dismiss / IK-1182: open_claim_ledger
     for aid in ids:
         assert aid in _HANDLERS, aid
         assert REGISTRY[aid].affordance in ("material.simulation-lab", "materials.row-simulation", "simulation.run",
-                                            "simulation.ledger-candidate", "simulation.ledger-candidate-decide")
+                                            "simulation.ledger-candidate", "simulation.ledger-candidate-decide",
+                                            "simulation.open-claim-ledger")
     assert REGISTRY["learning.simlab.generate"].llm_cost == "product"
     assert REGISTRY["learning.simlab.propose_revision"].llm_cost == "product"
 
