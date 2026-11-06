@@ -46,6 +46,8 @@ WINDOW_REPAIR_ATTEMPTS = 1
 
 #: Checkpoint format version. Bump when the per-block entry or the prompt that
 #: produced it changes meaning — older checkpoints are then ignored (re-asked).
+#: IK-1178 で span_id は LLM の出力から外れたが、版は上げない — 復元した entry の span_id は
+#: agent が位置から振り直す（``repair.assign_span_ids``）ので、旧 checkpoint の ``span_001`` は残らない。
 CHECKPOINT_VERSION = 1
 
 # Per-block outcomes (counted into ``summary_stats``).

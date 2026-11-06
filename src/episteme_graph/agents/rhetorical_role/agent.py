@@ -21,6 +21,7 @@ from .repair import (
     RhetoricalRoleRepairer,
     _fallback_annotation,
     _parse_block_annotation,
+    assign_span_ids,
     is_repair_failed_annotation,
     parse_window_answer,
 )
@@ -153,6 +154,9 @@ class RhetoricalRoleAgent:
             entry = entries[key]
             annotations.append(annotation_from_dict(entry["annotation"]))
             outcomes.append(str(entry.get("outcome") or OUTCOME_OK))
+        # IK-1178: span_id はシステムが位置から振る。文書全体で一意にし（同じ block_id が
+        # 2 度ある入力でも衝突させない）、旧 checkpoint の ``span_001`` 形も振り直す。
+        assign_span_ids(annotations)
 
         result = self._build_result(
             document_id=structure.document_id,

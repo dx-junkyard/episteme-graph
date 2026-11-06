@@ -35,7 +35,7 @@ _OUTPUT_SCHEMA = {
     "backbone_block_type": "string or null",
     "span_annotations": [
         {
-            "span_id": "span_001",
+            # span_id は出させない（システムが位置から振る — IK-1178）。
             "text": "exact substring from block_text",
             "char_start": 0,
             "char_end": 10,

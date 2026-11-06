@@ -17,7 +17,7 @@ from episteme_graph.agents.document_structure.schema import (
     Section,
     TypedBlock,
 )
-from episteme_graph.agents.rhetorical_role.repair import _parse_block_annotation
+from episteme_graph.agents.rhetorical_role.repair import _parse_block_annotation, system_span_id
 from episteme_graph.agents.rhetorical_role.schema import (
     PRIOR_WORK_NOT_REJECT_NOTE,
     RhetoricalRoleResult,
@@ -38,6 +38,11 @@ S3 = (
     "frameworks, such as the effective field theory of large-scale structure (EFT) [ref]."
 )
 BLOCK = f"{S1} {S2} {S3}"
+# 応答の span_001〜003 に当たる、システムが位置から振る span_id（IK-1178）。
+SID = {
+    f"span_00{i}": system_span_id("tex_b25", BLOCK.index(t), BLOCK.index(t) + len(t))
+    for i, t in ((1, S1), (2, S2), (3, S3))
+}
 
 
 def _raw_3316() -> dict:
@@ -89,6 +94,7 @@ def _structure() -> DocumentStructureResult:
 def test_reject_flag_survives_artifact_and_only_prior_work_is_unmarked():
     roles = _roles_from_artifact()
     spans = {s.span_id: s for s in roles.role_annotations[0].span_annotations}
+    spans = {old: spans[new] for old, new in SID.items()}
     assert spans["span_001"].is_reject_candidate is True
     assert spans["span_002"].is_reject_candidate is True
     # prior_work は reject 候補にしない（IK-0803）— 外した事実は reason に残る。
@@ -103,7 +109,8 @@ def test_claim_qualification_input_carries_the_flags_seen_in_3409():
     by_id = {i.span_id: i for i in inputs}
     # 背景を含む span は主張を含み得るので決定論 reject にしない（LLM に回る）。
     assert skipped == []
-    assert set(by_id) == {"span_001", "span_002", "span_003"}
+    assert set(by_id) == set(SID.values())
+    by_id = {old: by_id[new] for old, new in SID.items()}
     assert by_id["span_001"].is_reject_candidate is True
     assert by_id["span_002"].is_reject_candidate is True
     assert by_id["span_003"].is_reject_candidate is False

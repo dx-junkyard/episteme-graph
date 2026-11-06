@@ -32,7 +32,10 @@ def canonical_claim_id_for_span(span: Any, claim_objects: Any | None = None) -> 
     section_id = str(getattr(span, "section_id", "") or "")
     legacy_id = legacy_claim_id_for_span(span)
 
-    # span_id is local to a block, not a document (or even a section).
+    # span_id is local to a block, not a document (or even a section) — for the
+    # LLM-numbered ``span_001`` ids of older runs. Since IK-1178 the span_id is
+    # assigned by the system from block_id + position and is document-unique;
+    # the text-based disambiguation below stays for old artifacts.
     # Resolve repeated IDs by exact source/atomic text, never by list order.
     candidates = [
         c for c in getattr(claim_objects, "claims", []) or []

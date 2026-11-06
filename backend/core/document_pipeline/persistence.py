@@ -588,6 +588,9 @@ def claim_span_key(block_id: Any, span_id: Any) -> str:
     DB 行の逆引きが 9-way に曖昧だった）。``block_id`` は DocumentStructure が採番する
     文書内一意 ID なので、両者の組は文書内で一意になる。片方でも欠ける場合は
     「一意キーは作れない」意味で空文字を返す（推測でキーを作らない）。
+
+    IK-1178（2026-11-07）以降の span_id はシステムが ``span_{start}_{end}_{block_id}`` と
+    位置から振るので単独でも文書内一意だが、``span_001`` 形の旧行のためにこのキーは残す。
     """
     block = str(block_id or "").strip()
     span = str(span_id or "").strip()

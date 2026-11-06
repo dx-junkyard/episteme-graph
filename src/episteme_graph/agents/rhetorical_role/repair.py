@@ -22,10 +22,22 @@ the block (exact → whitespace-normalized → head/tail anchor) and
 text cannot be located at all keeps the LLM's numbers and still fails
 validation. The correction is recorded on the span
 (:attr:`SpanAnnotation.offset_correction`) so nothing is silently rewritten (P4).
+
+span_id の持ち主（2026-11-07, IK-1178）
+--------------------------------------
+``span_id`` は LLM に出させない。以前は出力スキーマに ``"span_id": "span_001"`` を置き、
+LLM が block ごとに ``span_001`` から振っていたため、``span_id`` も、それから作る
+claim_object_builder の agent claim_id（``claim_span_007``）も**1論文の中でさえ一意でなかった**
+（IK-0930 の ``ClaimRefResolvers``・course_content_builder の 3 段の宛先・``legacy_ids`` の
+``{block_id}:{span_id}`` はすべてこの穴埋め）。利用者の規則（2026-11-07）「LLM で作るとき、
+変わってはならない識別子は LLM に作り直させず、システムが別に振って持つ」に従い、
+位置を確かめた後に :func:`system_span_id` が block_id と本文上の位置から振る。
+LLM の答えに ``span_id`` が紛れていても読まない（:func:`assign_span_ids` が上書きする）。
 """
 from __future__ import annotations
 
 import logging
+import re
 
 from episteme_graph.agents.llm_step import MAX_REPAIR_ATTEMPTS, run_repair_loop
 from episteme_graph.agents.sentence_split import math_regions, position_in_math
@@ -102,6 +114,53 @@ def snap_span_out_of_math(
 
 #: Head / tail length used by the anchor fallback.
 ANCHOR_LENGTH = 40
+
+#: 位置の桁（ゼロ詰め）。``span_[0-9]{3,}`` / ``claim_span_[0-9]`` で内部 ID を捕まえる
+#: 表示側・生成文側の網（display_projection / internal_id_text / uxsim）にそのまま掛かる形にする。
+_SPAN_POS_WIDTH = 5
+_UNSAFE_ID_CHARS = re.compile(r"[^A-Za-z0-9_]+")
+
+
+def system_span_id(block_id: object, char_start: int, char_end: int) -> str:
+    """span_id をシステムが振る（IK-1178）: ``span_{start:05d}_{end:05d}_{block_id}``。
+
+    * 位置（``char_start`` / ``char_end``）は validator が逐語一致を確かめる本文上の範囲で、
+      LLM の数え違いは :func:`resolve_span_offsets` が本文から引き直したもの。同じ本文・同じ
+      範囲なら再実行しても同じ ID になり、block_id を含むので論文の中で一意になる。
+    * 位置を先頭に置くのは、``span_<数字>`` / ``claim_span_<数字>`` を内部 ID として捕まえる
+      既存の網（表示側の遮断・生成文からの除去）をそのまま効かせるため。
+    * 文字は ``[A-Za-z0-9_]`` だけ（block_id の他の文字は ``_`` に）。claim_object_builder の
+      ``claim_{safe(span_id)}`` が ``claim_`` + span_id そのものになり、``{block_id}:{span_id}``
+      の ``:`` 区切り（persistence.claim_span_key / element_context）とも衝突しない。
+    """
+    block = _UNSAFE_ID_CHARS.sub("_", str(block_id or "")).strip("_") or "block"
+    start = max(0, int(char_start))
+    end = max(start, int(char_end))
+    return f"span_{start:0{_SPAN_POS_WIDTH}d}_{end:0{_SPAN_POS_WIDTH}d}_{block}"
+
+
+def assign_span_ids(
+    annotations: list[BlockRoleAnnotation],
+    *,
+    taken: set[str] | None = None,
+) -> list[BlockRoleAnnotation]:
+    """各 span の ``span_id`` を位置から振り直す（LLM・旧 checkpoint の値は使わない）。
+
+    同じ範囲の span が重なって出たとき（同じ block_id が文書に 2 度ある場合も）は、
+    文書順に ``_d2`` / ``_d3`` … を付けて一意にする（落とさない — P4）。冪等。
+    """
+    seen: set[str] = taken if taken is not None else set()
+    for annotation in annotations:
+        for span in annotation.span_annotations:
+            base = system_span_id(annotation.block_id, span.char_start, span.char_end)
+            span_id = base
+            n = 1
+            while span_id in seen:
+                n += 1
+                span_id = f"{base}_d{n}"
+            seen.add(span_id)
+            span.span_id = span_id
+    return annotations
 
 
 class RhetoricalRoleRepairer:
@@ -356,12 +415,14 @@ def _coerce_offset(value: object) -> int:
 
 
 def _parse_block_annotation(raw: dict, llm_input: RoleLLMInput) -> BlockRoleAnnotation:
+    if not isinstance(raw, dict):
+        raw = {}
     raw_spans = raw.get("span_annotations", [])
     block_text = llm_input.block_text or ""
     spans: list[SpanAnnotation] = []
     regions = math_regions(block_text)
     covered_until = 0
-    for i, span in enumerate(raw_spans if isinstance(raw_spans, list) else []):
+    for span in raw_spans if isinstance(raw_spans, list) else []:
         if not isinstance(span, dict):
             continue
         confidence = span.get("confidence", 0.5)
@@ -404,7 +465,8 @@ def _parse_block_annotation(raw: dict, llm_input: RoleLLMInput) -> BlockRoleAnno
                 if span_reason else PRIOR_WORK_NOT_REJECT_NOTE
             )
         spans.append(SpanAnnotation(
-            span_id=span.get("span_id", f"span_{i+1:03d}"),
+            # 仮の値。下の assign_span_ids が位置から振る（LLM の span_id は読まない — IK-1178）。
+            span_id="",
             text=text,
             char_start=char_start,
             char_end=char_end,
@@ -416,22 +478,25 @@ def _parse_block_annotation(raw: dict, llm_input: RoleLLMInput) -> BlockRoleAnno
             offset_correction=correction,
         ))
 
-    return BlockRoleAnnotation(
-        block_id=raw.get("block_id", llm_input.block_id),
-        section_id=raw.get("section_id", llm_input.section_id),
-        backbone_block_type=raw.get("backbone_block_type", llm_input.backbone_block_type),
+    # block_id / section_id も入力の正本を使う（LLM の写しは読まない — IK-1178）。
+    annotation = BlockRoleAnnotation(
+        block_id=llm_input.block_id,
+        section_id=llm_input.section_id,
+        backbone_block_type=llm_input.backbone_block_type,
         span_annotations=spans,
     )
+    assign_span_ids([annotation])
+    return annotation
 
 
 def _fallback_annotation(llm_input: RoleLLMInput, reason: str) -> BlockRoleAnnotation:
     text = llm_input.block_text
-    return BlockRoleAnnotation(
+    annotation = BlockRoleAnnotation(
         block_id=llm_input.block_id,
         section_id=llm_input.section_id,
         backbone_block_type=llm_input.backbone_block_type,
         span_annotations=[SpanAnnotation(
-            span_id="span_001",
+            span_id="",
             text=text,
             char_start=0,
             char_end=len(text),
@@ -442,6 +507,8 @@ def _fallback_annotation(llm_input: RoleLLMInput, reason: str) -> BlockRoleAnnot
             reason=reason,
         )],
     )
+    assign_span_ids([annotation])
+    return annotation
 
 
 def is_repair_failed_annotation(annotation: BlockRoleAnnotation) -> bool:
