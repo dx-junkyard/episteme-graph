@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from uxsim.runner.state import PersonaSession, _clip, _error, _generic
@@ -344,12 +345,42 @@ def _edit(ctx) -> None:
         ctx.missing("program_id")
         return
     source = ctx.args.get("source_code")
+    path_arg = str(ctx.args.get("source_code_path") or "").strip()
+    if path_arg:
+        # 手元で書いた自分のコードのファイルを貼り付ける（sim-sandbox E-0011: ペルソナが別に書いた TOV を持ち込む）。
+        # ファイルが正本なので、頭脳が source_code に書いた本文より優先する。相対パスはリポジトリ根から読む
+        source = _read_source_file(path_arg)
+        if source is None:
+            ctx.missing("source_code_path")
+            return
+        ctx.session.scratch.setdefault("runner_notes", []).append(
+            f"runner_source_file: 自分のコードのファイル『{Path(path_arg).name}』の全文を貼り付けた")
     if not str(source or "").strip():
         ctx.missing("source_code")
         return
     status, body = ctx.main(json={"source_code": str(source)}, overrides={"program_id": str(program["id"])})
     if status == 200 and isinstance(body, dict):
         _put_front(ctx.session, "sim_programs_dto", "sim_programs", body.get("program"))
+
+
+#: 貼り付ける自分のコードの上限（製品の _SOURCE_MAX_CHARS と同じ桁。超えるファイルは読まない）
+SOURCE_FILE_MAX_CHARS = 40_000
+
+
+def _read_source_file(path_arg: str) -> Optional[str]:
+    """``source_code_path`` のファイル本文（.py・40,000 字以内）。相対パスは REPO_ROOT から。読めなければ None。"""
+    from uxsim.config import REPO_ROOT  # 遅延 import（config は軽いが、投影だけの利用者に読ませない）
+
+    path = Path(path_arg).expanduser()
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+    if path.suffix != ".py" or not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text if 0 < len(text) <= SOURCE_FILE_MAX_CHARS else None
 
 
 def _adopt(ctx) -> None:

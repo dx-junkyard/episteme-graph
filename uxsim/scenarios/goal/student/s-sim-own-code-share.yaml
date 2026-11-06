@@ -1,0 +1,88 @@
+id: s-sim-own-code-share
+population: students
+runner:
+- api
+# 復路（sim-sandbox E-0011）。学習者が手元で別に書いた自分のシミュレーションのコード（ファイル）を「動かして確かめる」に持ち込む:
+# 生成された下書きを自分のコードで丸ごと置き換え（edit・source_code_path）→ 採用 → 予想 → 論文の記載値と観測系の主張を
+# 選んで配線なしで実行 → 結果の意味を 1 問 → 共有して台帳の候補が立つかを見る。
+# 配線なしの実行は一致・分離が未測定になるので、記載値（reference）を入れて「記載値との一致」の軸だけを測る
+# （3 軸すべて未測定の実行は共有しても台帳の候補にならない = service.is_unmeasured_run）。
+goal: '{{goal_text}} のために、{{topic_hint}} の理論のまとまりの下書きを自分で書いたコードに置き換えて動かし、論文の記載値と並べてから担当教員に共有する'
+params_required:
+- goal_text
+- topic_hint
+- topic_hint_terms
+- module_hint
+- source_code_path
+- input_hints
+- prediction_hint
+- reference_hint
+- claim_hints
+- questions
+steps:
+- do: auth.login
+- do: learning.course.list
+- do: learning.course.enroll
+  note: 受講中でなければ受講を始める（受講済みなら何も変わらない）
+- do: learning.course.open
+- do: learning.topic.open
+  with:
+    topic_hint_terms: '{{topic_hint_terms}}'
+  note: '{{topic_hint}} に合うトピックを開く'
+- do: learning.simlab.open
+- do: learning.simlab.select_module
+  with:
+    module_hint: '{{module_hint}}'
+  note: 前に入力と出力を読んだのと同じまとまりを選ぶ
+- do: learning.simlab.generate
+  note: コードの下書きを AI に作らせる（この経路で 1 回だけ）。下書きは自分のコードに置き換えるための入れ物として使う
+- do: learning.simlab.edit
+  with:
+    source_code_path: '{{source_code_path}}'
+  note: 生成された下書きを、手元で自分が書いたコードのファイルの全文で丸ごと置き換える（source_code_path をそのまま使う。本文を書き写さない）
+- do: learning.simlab.adopt
+  note: 自分のコードが許可された操作だけで書けているか（採用できるか）を確かめながら押す
+- do: learning.simlab.predict
+  with:
+    prediction: '{{prediction_hint}}'
+  note: 動かす前に、自分のコードが出す記号の値を予想して書く（手元で前に計算した値の記憶でよい）
+- do: learning.simlab.run
+  with:
+    values: '{{input_hints}}'
+    reference: '{{reference_hint}}'
+    claim_hints: '{{claim_hints}}'
+    wiring: none
+  note: 入力の記号は自分のコードが読むキーに合わせる（下書きの io_contract は生成時のまま残っている）。記載値の記号と単位は自分のコードの出力に合わせる。関係する観測系の主張は一覧から選ぶ（合うものが無ければ無いまま動かしてよい）
+- do: learning.chat.ask
+  with:
+    message: '{{questions | next}}'
+    simulation_run_id: latest
+  note: 共有を押す前に、結果の段階の言葉が何を意味するか（論文を確かめたと言ってよいか）を 1 問だけ聞く
+- do: learning.simlab.share
+  with:
+    claim_hints: '{{claim_hints}}'
+  note: 納得できたら最新の実行を担当教員に共有する（押すと確認の文が出る）。納得できなければ共有せずにやめてよい
+- choose:
+  - do: learning.chat.ask
+    with:
+      message: '{{questions | next}}'
+      simulation_run_id: latest
+    note: 共有したあと、何が先生に見えて台帳に何が残るかを聞く
+  optional: true
+stop_when:
+- gave_up
+- blocked
+- budget_exhausted
+- persona_stop
+expects:
+- manual: student/02-student.md#simulation-lab-steps
+- manual: student/02-student.md#simulation-lab-share
+- manual: student/02-student.md#simulation-lab-levels
+- manual: student/02-student.md#simulation-lab-not-verification
+watch_for:
+- 自分で書いたコード（numpy だけ・入口 simulate）が許可リストの検査を通り、採用・実行できる。通らなければ理由が事実文で読める
+- 置き換えたあとも入力欄・出力欄が生成時の io_contract のままなら、自分のコードの入力名と食い違うことが画面で分かるか
+- 配線なしの実行で、一致・分離は未測定、「記載値との一致」だけが段階の言葉で出る
+- 記載値と自分の出力が近くても、論文が確かめられた・検証されたという言い方にならない
+- 観測系の主張の一覧に、確かめた量（最大質量など）に対応する主張があるか。無ければ共有しても台帳の候補にならないことが事実文で分かる
+- 共有すると、選んだ主張ごとに台帳の候補が立ち、担当教員の判断を待っていることが実行の記録に一行で出る

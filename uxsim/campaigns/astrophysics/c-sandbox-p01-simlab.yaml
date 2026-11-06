@@ -1,0 +1,20 @@
+id: c-sandbox-p01-simlab
+domain: astrophysics
+snapshot: corpus-astro-tex-r25j
+course_id: 1bad7d9f
+personas:
+  teachers: []
+  students: [st-11-m1-neutron-first-sim]
+scenarios:
+  student: [s-sim-own-code-share]
+runner: api
+flags:
+  OPENAI_BASE_URL: "https://api.openai.com/v1"
+sessions_per_student: 1
+budget: {product_llm_calls: 20, persona_llm_calls: 60, wall_clock_minutes: 40}
+notes: |
+  sim-sandbox E-0011（../sim-sandbox/docs/02-experiments/E-0011-*.md）。復路・学生。P-01 が「動かして確かめる」で L_TOV の
+  下書きを生成し、自分の TOV（../sim-sandbox/sims/p01-tov/simlab_program.py、numpy のみ）に置き換えて採用・実行し、
+  最大質量を論文の記載値（2.062 M☉）と並べてから担当教員に共有する。共有で台帳 simulation_candidates に候補が立つかを見る
+  （E-0012 の教員の確定の前段）。製品 LLM は docker-compose.openai-direct.yml で本物の OpenAI に向ける（flags は宣言のみ）。
+  コースは 1bad7d9f に固定（pin_course --yes 済）。生成（learning.simlab.generate）はこの経路で 1 回。
