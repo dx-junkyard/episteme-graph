@@ -348,8 +348,9 @@ class EquationLLMInput:
     # input/output_equation_ids の材料。None = 一覧を組まなかった旧経路（制限しない）。
     neighbor_equations: list[dict] | None = None
     # IK-0809（2026-10-17）: linked_text_spans の材料。式のブロック（inline）と、式の直前・
-    # 直後の本文ブロックの役割付き span ``[{span_id, block_id, text, role_labels}]``。
-    # span_id はブロックごとに振り直されるので block_id と組で引く。None = 役割判定の
+    # 直後の本文ブロックの役割付き span ``[{handle, span_id, block_id, text, role_labels}]``。
+    # LLM には handle（S1..Sn）と本文・役割だけを見せ、LLM が返した handle をシステムが
+    # span_id / block_id に引き直す（2026-11-07・利用者の規則・IK-1178 の続き）。None = 役割判定の
     # 結果を渡さなかった経路（制限しない）。
     candidate_text_spans: list[dict] | None = None
 

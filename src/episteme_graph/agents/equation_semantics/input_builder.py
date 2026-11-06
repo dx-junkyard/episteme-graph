@@ -555,6 +555,11 @@ class EquationSemanticsInputBuilder:
         式のブロック自身（inline 候補なら本文の段落）と、同じ節の直前・直後の本文ブロック
         （式ブロックは飛ばす）の役割付き span を文書順に並べる。display 式でも
         「この式を導入・説明する本文」の span_id を指せるようにする。
+
+        各候補には文書順の短い ``handle``（``S1`` .. ``Sn``）を付ける。LLM には handle と本文・
+        役割だけを見せ、LLM は handle を返す。span_id / block_id への引き直しはシステムが
+        ``validator.restrict_linked_spans_to_candidates`` で行う（変わってはならない ID を
+        LLM に写させない — 利用者の規則 2026-11-07・IK-1178 の続き）。
         """
         own_section = getattr(ordered_blocks[index], "section_id", None)
         block_ids: list[str] = []
@@ -577,6 +582,7 @@ class EquationSemanticsInputBuilder:
         for block_id in ordered_ids:
             for span in spans_by_block.get(block_id, []):
                 result.append({
+                    "handle": f"S{len(result) + 1}",
                     "span_id": span.get("span_id"),
                     "block_id": block_id,
                     "text": span.get("text"),
