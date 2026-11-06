@@ -34,7 +34,7 @@ def _actions(sc) -> set[str]:
 def test_campaign_lists_both_scenarios_for_te03():
     c = load_campaign(CAMPAIGN)
     assert c["personas"]["teachers"] == [PERSONA] and c["course_id"] == "1bad7d9f"
-    assert set(c["scenarios"]["teacher"]) == {EXT, DECIDE}
+    assert set(c["scenarios"]["teacher"]) == {EXT, DECIDE, "t-sim-open-ledger-and-record-external"}  # E-0016 で追加
 
 
 def test_external_verification_scenario_params_complete_and_actions_registered():
