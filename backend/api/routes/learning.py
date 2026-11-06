@@ -2742,6 +2742,12 @@ _PREVIOUS_CORRECTION_INSTRUCTION = (
     "前の回答の訂正を撤回する場合は撤回だと明示してください"
     "（検索結果の違いだけで結論を変えないでください）。"
 )
+#: IK-1160: 前の回答の値が今回の抜粋に見当たらないとき、撤回せず「確かめられない」と述べさせる
+#: 規則（運搬を直しても検索の揺れで根拠が落ちる分の保険）。前の assistant の手がある往復だけ足す。
+_PREVIOUS_VALUE_NOT_IN_EXCERPT_RULE = (
+    "※前の回答で示した数値や記述が今回の抜粋に見当たらない場合は、撤回したり誤りとしたりせず、"
+    "「今回の抜粋では確かめられない」と述べ、前の回答の出典番号（[出典N]）はそのまま残してください。"
+)
 
 
 #: 訂正文を system へ持ち越す前に剥がすシステム記法（ドリルダウン・鏡・移設注記）。
@@ -3285,49 +3291,188 @@ def _displayed_sources_for(answer: str, sources: list[dict], content_grounding: 
 
 
 #: IK-0475: 直前の回答の引用を次の往復の文脈へ戻す上限（件数・1件の字数）。
+#: IK-1160: 件数の上限は、今回の検索・文脈に既にあるチャンクを除いた**後**にかける。
 _CARRIED_CHUNK_MAX = 3
 _CARRIED_CHUNK_MAX_CHARS = 1200
+#: IK-1160: 持ち越しの候補として読み出す件数の天井（重複除去の前。SQL の id 数の上限）。
+_CARRIED_CHUNK_CANDIDATES = 12
+#: IK-1160: 引用のある assistant の手を、直近から何手まで遡って探すか（出典 0 件の手を飛ばす）。
+_CARRIED_LOOKBACK_TURNS = 3
 
 
-def _previous_turn_cited_refs(history: list | None) -> list[dict]:
-    """直前の assistant ターンが本文で引用した出典 ``{index, chunk_id, tier}`` を引用順に返す。
+def _turn_cited_refs(turn: dict) -> list[dict]:
+    """assistant の1手が本文で引用した出典 ``{index, chunk_id, tier}`` を引用順に返す。
 
-    本文の ``[出典N]`` と、そのターンに焼き込まれた ``sources`` の両方にある番号だけ
-    （推測で結ばない）。直前の assistant ターンが無い・出典が無ければ空。
+    本文の ``[出典N]`` と、その手に焼き込まれた ``sources``（または会話の対応表の控え）の
+    両方にある番号だけ（推測で結ばない）。
     """
+    by_index: dict[int, dict] = {}
+    for source in turn.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        if source.get("cited") is False:
+            continue  # 第 15 周: 本文で引用していない出典は持ち越さない
+        try:
+            index = int(source.get("index"))
+        except (TypeError, ValueError):
+            continue
+        chunk_id = str(source.get("chunk_id") or "").strip()
+        if index > 0 and chunk_id and index not in by_index:
+            by_index[index] = {"index": index, "chunk_id": chunk_id, "tier": source.get("tier")}
+    # 第 15 周: sources が落ちた履歴でも、会話の対応表の控え（IK-0444）から番号→チャンクを引く。
+    mapping = turn.get(CITATION_MAP_KEY)
+    if isinstance(mapping, dict):
+        for chunk_id, raw in mapping.items():
+            try:
+                index = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if index > 0 and str(chunk_id).strip() and index not in by_index:
+                by_index[index] = {"index": index, "chunk_id": str(chunk_id).strip(), "tier": None}
+    out: list[dict] = []
+    for index in _affirmative_citation_indices(str(turn.get("content") or "")):
+        ref = by_index.get(index)
+        if ref and ref not in out:
+            out.append(ref)
+    return out
+
+
+def _recent_cited_turn(history: list | None, *, max_turns: int = _CARRIED_LOOKBACK_TURNS) -> dict:
+    """直近の、本文で出典を引用した assistant の手を返す（IK-0475 / IK-1160）。
+
+    直近から ``max_turns`` 手の assistant を遡り、引用が1つでもある最初の手の
+    ``{"refs": [...], "content": 本文, "turns_back": 何手前か(1 始まり)}`` を返す。
+    出典 0 件の手（前提の説明・学習相談の経路など）を飛ばして、その前の根拠を運ぶ。
+    見つからなければ ``{"refs": [], "content": "", "turns_back": None}``。
+    """
+    seen = 0
     for turn in reversed(list(history or [])):
         if not isinstance(turn, dict) or turn.get("role") != "assistant":
             continue
-        by_index: dict[int, dict] = {}
-        for source in turn.get("sources") or []:
-            if not isinstance(source, dict):
-                continue
-            if source.get("cited") is False:
-                continue  # 第 15 周: 本文で引用していない出典は持ち越さない
-            try:
-                index = int(source.get("index"))
-            except (TypeError, ValueError):
-                continue
-            chunk_id = str(source.get("chunk_id") or "").strip()
-            if index > 0 and chunk_id and index not in by_index:
-                by_index[index] = {"index": index, "chunk_id": chunk_id, "tier": source.get("tier")}
-        # 第 15 周: sources が落ちた履歴でも、会話の対応表の控え（IK-0444）から番号→チャンクを引く。
-        mapping = turn.get(CITATION_MAP_KEY)
-        if isinstance(mapping, dict):
-            for chunk_id, raw in mapping.items():
-                try:
-                    index = int(raw)
-                except (TypeError, ValueError):
-                    continue
-                if index > 0 and str(chunk_id).strip() and index not in by_index:
-                    by_index[index] = {"index": index, "chunk_id": str(chunk_id).strip(), "tier": None}
-        out: list[dict] = []
-        for index in _affirmative_citation_indices(str(turn.get("content") or "")):
-            ref = by_index.get(index)
-            if ref and ref not in out:
-                out.append(ref)
-        return out
-    return []
+        seen += 1
+        refs = _turn_cited_refs(turn)
+        if refs:
+            return {"refs": refs, "content": str(turn.get("content") or ""), "turns_back": seen}
+        if seen >= max_turns:
+            break
+    return {"refs": [], "content": "", "turns_back": None}
+
+
+def _previous_turn_cited_refs(history: list | None) -> list[dict]:
+    """直近の、出典を引用した assistant の手が本文で引用した出典を引用順に返す。
+
+    IK-1160: 以前は直前の1手だけを見ていた。直前の手が出典 0 件なら
+    :data:`_CARRIED_LOOKBACK_TURNS` 手まで遡る（:func:`_recent_cited_turn`）。
+    """
+    return _recent_cited_turn(history)["refs"]
+
+
+#: IK-1160: 前の回答が示した値の手がかり。小数（範囲・単位つきでも数値の核で探す）・
+#: 3 桁以上の整数・添字つきの記号（``M_{\max}``・``c_s^2``・``R_{1.4}``）・短い引用句。
+_CARRY_NUMBER_RE = re.compile(
+    r"(?<![\w.])(\d+\.\d+|\d{3,})(?![\d])"
+    r"(?:\s*[–—\-~〜～]\s*(\d+\.\d+|\d{3,}))?"
+    r"(?:\s*(?:MeV/fm\^?\{?3\}?|MeV|GeV|keV|km|fm|M_?\{?\\?odot\}?|M☉|%))?"
+)
+_CARRY_SYMBOL_RE = re.compile(r"\\?[A-Za-z]+(?:_\{[^{}$\s]{1,20}\}|_\\?[A-Za-z0-9.]{1,8})(?:\^\{?[0-9]\}?)?")
+_CARRY_QUOTE_RE = re.compile(r"[「“\"]([^「」“”\"\n]{4,40})[」”\"]")
+_CARRY_MARKER_RE = re.compile(r"\[出典\d+\]")
+#: 記号の照合で無視する LaTeX の飾り（``\mathrm{max}`` と ``\max`` と ``max`` を同じに見る）。
+_CARRY_SYMBOL_NOISE_RE = re.compile(r"\\(?:mathrm|rm|text|operatorname)|[{}\\\s$]")
+
+
+def _carry_value_tokens(answer_text: str) -> list[tuple[str, str]]:
+    """前の回答の本文から、チャンク内で探す手がかり ``(kind, token)`` を出現順に返す。
+
+    kind は ``number``（数値の核）・``symbol``（添字つきの記号）・``quote``（引用句）。
+    出典の目印 ``[出典N]`` の番号は数えない。
+    """
+    text = _CARRY_MARKER_RE.sub(" ", str(answer_text or ""))
+    out: list[tuple[str, str]] = []
+
+    def add(kind: str, token: str) -> None:
+        if token and (kind, token) not in out:
+            out.append((kind, token))
+
+    for m in _CARRY_NUMBER_RE.finditer(text):
+        add("number", m.group(1))
+        if m.group(2):
+            add("number", m.group(2))
+    for m in _CARRY_SYMBOL_RE.finditer(text):
+        norm = _CARRY_SYMBOL_NOISE_RE.sub("", m.group(0))
+        if len(norm) >= 3:
+            add("symbol", norm)
+    for m in _CARRY_QUOTE_RE.finditer(text):
+        add("quote", m.group(1).strip())
+    return out
+
+
+def _carry_token_positions(text: str, tokens: list[tuple[str, str]]) -> list[tuple[int, int, int]]:
+    """各手がかりのチャンク内の最初の位置 ``(start, end, weight)``（数値は重み 3、他は 1）。"""
+    hits: list[tuple[int, int, int]] = []
+    norm_chars: list[str] = []
+    norm_pos: list[int] = []
+    lowered = text.casefold()
+    for kind, token in tokens:
+        if kind == "number":
+            m = re.search(r"(?<![\d.])" + re.escape(token) + r"(?![\d])", text)
+            if m:
+                hits.append((m.start(), m.end(), 3))
+        elif kind == "quote":
+            i = lowered.find(token.casefold())
+            if i >= 0:
+                hits.append((i, i + len(token), 1))
+        else:
+            if not norm_pos:
+                # 飾りを落とした本文と、元の位置への対応（1 回だけ作る）。
+                i = 0
+                while i < len(text):
+                    m = _CARRY_SYMBOL_NOISE_RE.match(text, i)
+                    if m and m.end() > i:
+                        i = m.end()
+                        continue
+                    norm_chars.append(text[i])
+                    norm_pos.append(i)
+                    i += 1
+            j = "".join(norm_chars).find(token)
+            if j >= 0:
+                hits.append((norm_pos[j], norm_pos[j + len(token) - 1] + 1, 1))
+    return hits
+
+
+def _carry_window(text: str, answer_text: str, max_chars: int) -> tuple[str, str, int]:
+    """持ち越すチャンク本文を ``max_chars`` 字の窓で切る（IK-1160・純関数）。
+
+    前の回答が示した値（数値・添字つきの記号・短い引用句）がチャンク内にあれば、その位置を
+    中心にした窓を返し、窓に入る手がかりが最も多い位置を選ぶ（同点は先に出る方。数値は
+    重み 3）。手がかりが無い・本文が上限以内なら先頭から切る（従来どおり）。
+    返り値は ``(窓の本文, "head" | "value", 窓の開始字位置)``。途中から切った側には ``…`` を付ける。
+    """
+    text = str(text or "")
+    if len(text) <= max_chars:
+        return text, "head", 0
+    hits = _carry_token_positions(text, _carry_value_tokens(answer_text))
+    if not hits:
+        return text[:max_chars], "head", 0
+    best_start, best_score = 0, -1
+    for h_start, h_end, _w in sorted(hits):
+        centre = (h_start + h_end) // 2
+        start = max(0, min(centre - max_chars // 2, len(text) - max_chars))
+        score = sum(w for s, e, w in hits if s >= start and e <= start + max_chars)
+        if score > best_score:
+            best_start, best_score = start, score
+    if best_start > 0:
+        # 語の途中から始めない（直後の空白・改行まで、ずらしは 40 字まで）。
+        m = re.compile(r"\s").search(text, best_start, min(best_start + 40, len(text)))
+        if m:
+            best_start = m.end()
+    end = min(len(text), best_start + max_chars)
+    window = text[best_start:end]
+    if best_start > 0:
+        window = "…" + window
+    if end < len(text):
+        window = window + "…"
+    return window, "value", best_start
 
 
 def _carry_previous_cited_sources(
@@ -3336,19 +3481,23 @@ def _carry_previous_cited_sources(
     *,
     exclude_chunk_ids: set,
     allowed_document_ids,
+    limit: int | None = _CARRIED_CHUNK_MAX,
 ) -> list[dict]:
-    """直前の回答が引用したチャンクを、次の往復の文脈へ戻す検索結果の形で返す（IK-0475）。
+    """直近の、出典を引用した回答のチャンクを、次の往復の文脈へ戻す検索結果の形で返す（IK-0475）。
 
     - 今回の検索に既にあるチャンク（``exclude_chunk_ids``）は戻さない（二重にしない）。
+      上限 ``limit`` 件はこの除外の**後**にかける（IK-1160。前に引用したチャンクが枠を使って、
+      後で引用した数値の出典が落ちない）。``limit=None`` は候補を
+      :data:`_CARRIED_CHUNK_CANDIDATES` 件まで返す（呼び出し側が今回の検索と突き合わせてから切る）。
     - 会話の採番器の番号と履歴の番号が一致するものだけ（元の番号で戻せないものは戻さない）。
     - 可視性は ``get_chunks_for_prompt`` が ``allowed_document_ids`` を SQL 内で強制する。
-    - 上限 :data:`_CARRIED_CHUNK_MAX` 件。tier は保存時の値を使う（類似度が無いので再判定しない）。
+    - tier は保存時の値を使う（類似度が無いので再判定しない）。
     """
     mapping = numbers.mapping()
     refs = [
         ref for ref in _previous_turn_cited_refs(history)
         if ref["chunk_id"] not in exclude_chunk_ids and mapping.get(ref["chunk_id"]) == ref["index"]
-    ][:_CARRIED_CHUNK_MAX]
+    ][: (limit if limit is not None else _CARRIED_CHUNK_CANDIDATES)]
     if not refs:
         return []
     rows = get_chunks_for_prompt(
@@ -3365,9 +3514,28 @@ def _carry_previous_cited_sources(
     return out
 
 
-def _chat_context_log_entry(r: dict, source: dict | None, origin: str, max_chars: int | None = None) -> dict:
-    """IK-1160: 文脈に入れた（または検索で落ちた）チャンク1件の構造化ログの要素。挙動は変えない。"""
+def _select_carried_rows(rows: list[dict], in_context: set, *, limit: int = _CARRIED_CHUNK_MAX) -> list[dict]:
+    """持ち越しの候補から、今回の文脈に既にあるものを除き、その**後**に上限をかける（IK-1160）。"""
+    return [r for r in rows or [] if str(r.get("id") or "") not in in_context][:limit]
+
+
+def _chat_context_log_entry(
+    r: dict,
+    source: dict | None,
+    origin: str,
+    max_chars: int | None = None,
+    *,
+    window: str | None = None,
+    window_start: int | None = None,
+) -> dict:
+    """IK-1160: 文脈に入れた（または検索で落ちた）チャンク1件の構造化ログの要素。挙動は変えない。
+
+    持ち越し（carried）では、本文をどこで切ったか（``window``: head / value と開始字位置）も残す。
+    """
     text = sanitize_source_text_for_prompt(r.get("text") or "")
+    extra: dict = {}
+    if window is not None:
+        extra = {"window": window, "window_start": window_start or 0}
     return {
         "chunk_id": str(r.get("id") or ""),
         "document_id": r.get("document_id"),
@@ -3377,6 +3545,7 @@ def _chat_context_log_entry(r: dict, source: dict | None, origin: str, max_chars
         "origin": origin,
         "truncated": bool(max_chars is not None and len(text) > max_chars),
         "chars": len(text[:max_chars]) if source else 0,
+        **extra,
     }
 
 
@@ -7222,6 +7391,8 @@ def _learning_chat_core(
             _citation_numbers,
             exclude_chunk_ids=set(),
             allowed_document_ids=allowed_document_ids,
+            # IK-1160: ここでは件数で切らない。今回の検索と突き合わせた後で上限をかける。
+            limit=None,
         )
         if _cycle_mode != "elicit"
         else []
@@ -7352,22 +7523,41 @@ def _learning_chat_core(
                 f"{sanitize_source_text_for_prompt(r['text'])}"
                 + _formula_fact_suffix(r, _formula_fact_lines)
             )
-    # IK-0475: 直前の回答が本文で引用したチャンクのうち今回の検索に無いものを、元の番号の
+    # IK-0475: 直近の、出典を引用した回答のチャンクのうち今回の検索に無いものを、元の番号の
     # まま文脈へ戻す（最大3件・1件1200字）。番号の対応は会話の採番器（IK-0432/0444）と一致する
     # ものだけ、可視性は今回の allowed_document_ids を SQL 内で強制する（範囲を広げない）。
     # 予想を引き出す往復（elicit）では前の回答の根拠を手渡さない。
+    # IK-1160: ①上限 3 件は今回の文脈に既にあるものを除いた後にかける ②本文は前の回答が示した
+    # 値を含む窓で切る（無ければ先頭）③出典 0 件の手を飛ばして直近の引用のある手から運ぶ。
+    _carry_log: dict = {}
     if _cycle_mode != "elicit":
         _in_context = {s["chunk_id"] for s in cited_sources}
-        _carried = [r for r in _previous_cited_rows if str(r.get("id") or "") not in _in_context]
+        _carried = _select_carried_rows(_previous_cited_rows, _in_context)
+        _carry_turn = _recent_cited_turn(body.history) if _previous_cited_rows else {}
+        _carry_answer_text = _carry_turn.get("content") or ""
+        _carry_log = {
+            "from_turns_back": _carry_turn.get("turns_back"),
+            "candidates": len(_previous_cited_rows),
+            "already_in_context": sum(
+                1 for r in _previous_cited_rows if str(r.get("id") or "") in _in_context
+            ),
+            "carried": len(_carried),
+        }
         for r in _carried:
             _source = _adopted_source_entry(_citation_numbers, r, course_material_ids)
             cited_sources.append(_source)
+            _carried_text, _window, _window_start = _carry_window(
+                sanitize_source_text_for_prompt(r["text"]), _carry_answer_text, _CARRIED_CHUNK_MAX_CHARS
+            )
             _context_log_chunks.append(
-                _chat_context_log_entry(r, _source, "carried", _CARRIED_CHUNK_MAX_CHARS)
+                _chat_context_log_entry(
+                    r, _source, "carried", _CARRIED_CHUNK_MAX_CHARS,
+                    window=_window, window_start=_window_start,
+                )
             )
             cited_chunks.append(
                 f"[出典{_source['index']}] 『{r['source_title']}』{_source_section_note(r)}（前の回答で引用した箇所）\n"
-                f"{sanitize_source_text_for_prompt(r['text'])[:_CARRIED_CHUNK_MAX_CHARS]}"
+                f"{_carried_text}"
                 + _formula_fact_suffix(r, _formula_fact_lines)
             )
     # 第 17 周（A1）: 表示中の教材の出典チャンク（topic.material_chunk_ids）を番号付き出典として
@@ -7453,6 +7643,13 @@ def _learning_chat_core(
             + "\n".join(_document_thesis_lines)
             + "\n\n" + context_block
         )
+    # IK-1160: 前の回答がある往復では、今回の抜粋に無い前の値を撤回しない規則を文脈に添える。
+    _previous_value_rule = _cycle_mode != "elicit" and any(
+        isinstance(t, dict) and t.get("role") == "assistant" and str(t.get("content") or "").strip()
+        for t in (body.history or [])
+    )
+    if _previous_value_rule:
+        context_block = context_block + "\n\n" + _PREVIOUS_VALUE_NOT_IN_EXCERPT_RULE
     # IK-1160: どのチャンクがどの経路で文脈に入ったかを往復ごとに1行で残す（原因確定用・挙動は不変）。
     logger.info("chat_context %s", json.dumps({
         "user_id": current_user["id"],
@@ -7464,6 +7661,8 @@ def _learning_chat_core(
         "topic_material_in_context": has_topic_material,
         "chunks": _context_log_chunks,
         "cited_numbers": [s["index"] for s in cited_sources],
+        "carry": _carry_log,
+        "previous_value_rule": bool(_previous_value_rule),
     }, ensure_ascii=False, default=str))
 
     # 入口統合 Phase 1（設計 §4.1 / §4.4）: casual に畳まれていた「様相（軽い調子）」と
