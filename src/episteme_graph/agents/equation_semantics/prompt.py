@@ -83,7 +83,7 @@ _OUTPUT_SCHEMA = {
     "input_equation_ids": ["eq_id of equations this derives from"],
     "output_equation_ids": ["eq_id of equations derived from this"],
     "linked_text_spans": [
-        {"span_id": "span_id from candidate_text_spans", "block_id": "block_id of that span", "relation": "introduced_by | explained_by | derived_from_text | qualified_by | normalized_by_text"}
+        {"handle": "handle (S1, S2, ...) from candidate_text_spans", "relation": "introduced_by | explained_by | derived_from_text | qualified_by | normalized_by_text"}
     ],
     "summary": "short semantic summary",
     "review_flags": ["optional allowed review flags"],
@@ -123,6 +123,20 @@ def _reconstruction_statuses_line(source_is_trusted: bool) -> str:
         "(this equation is PDF-derived: do not use 'none'; a reconstruction is mandatory)"
     )
 
+
+
+def candidate_spans_for_prompt(candidates: list[dict]) -> list[dict]:
+    """candidate_text_spans の LLM 向けの写し（handle・本文・役割だけ。ID は渡さない）。"""
+    out: list[dict] = []
+    for i, c in enumerate(candidates or []):
+        if not isinstance(c, dict):
+            continue
+        out.append({
+            "handle": str(c.get("handle") or f"S{i + 1}"),
+            "text": c.get("text"),
+            "role_labels": list(c.get("role_labels") or []),
+        })
+    return out
 
 class EquationSemanticsPromptFactory:
     def build_messages(
@@ -245,7 +259,11 @@ class EquationSemanticsPromptFactory:
             parts.append(json.dumps(llm_input.neighbor_equations, ensure_ascii=False, indent=2))
         if llm_input.candidate_text_spans is not None:
             parts.append("\n## Candidate Text Spans (candidate_text_spans)")
-            parts.append(json.dumps(llm_input.candidate_text_spans, ensure_ascii=False, indent=2))
+            # span_id / block_id は見せない。LLM は handle で指し、システムが引き直す。
+            parts.append(json.dumps(
+                candidate_spans_for_prompt(llm_input.candidate_text_spans),
+                ensure_ascii=False, indent=2,
+            ))
         elif llm_input.nearby_span_annotations:
             parts.append("\n## Nearby Role-Labeled Spans")
             parts.append(json.dumps(llm_input.nearby_span_annotations, ensure_ascii=False, indent=2))
@@ -277,7 +295,7 @@ class EquationSemanticsPromptFactory:
         parts.append(
             "- Use local context; do not infer a role from corrupted equation text alone\n"
             "- equation_type=transformation → include input_equation_ids when context supports it\n"
-            "- input_equation_ids / output_equation_ids may only contain equation_id values listed in neighbor_equations; if none fits, leave them empty\n"            "- linked_text_spans may only contain span_id (with its block_id) listed in candidate_text_spans; if none fits, leave it empty\n"
+            "- input_equation_ids / output_equation_ids may only contain equation_id values listed in neighbor_equations; if none fits, leave them empty\n"            "- linked_text_spans may only contain handle values (S1, S2, ...) listed in candidate_text_spans; if none fits, leave it empty\n"
             "- equation_type=definition → include defined_symbols when context supports it\n"
             "- If context is missing, add broken_context or ambiguous_role review flag\n"
             "- confidence must be between 0.0 and 1.0\n"

@@ -56,10 +56,13 @@ resolution:
     [A-Za-z0-9_] だけにしたのは、span_<数字> / claim_span_<数字> を捕まえる既存の内部 ID の網をそのまま効かせ、
     claim_{safe(span_id)} を span_id そのものに保ち、{block_id}:{span_id} の : 区切りと衝突させないため。ハッシュ案は位置が
     validator で確かめられているので採らなかった（位置の方が読めて、並びも本文順に揃う）。claim_qualification も LLM が写した
-    span_id・block_id・section_id・atomic の source_span_id を読まず入力の値を使う（長い ID の写し間違いで出典が切れないように）。
+    span_id・block_id・section_id・atomic の source_span_id を読まず入力の値を使い、出力スキーマからも外した（d856e008）。
+    equation_semantics の linked_text_spans は候補に S1..Sn の handle を付け、LLM は handle を返し、システムが span_id に
+    引き直す（d856e008）。
     span_001 形の旧行・旧教材のために legacy_ids・ClaimRefResolver・宛先の 3 段・id_canonicalization の本文照合は残した。
   landed_in:
     - "692a72cf"
+    - "d856e008"
     - "src/episteme_graph/agents/rhetorical_role/repair.py"
     - "src/episteme_graph/agents/rhetorical_role/prompt.py"
     - "src/episteme_graph/agents/rhetorical_role/agent.py"
@@ -81,6 +84,14 @@ history:
     to: resolved
     reason: >-
       span_id を LLM の出力から外し、システムが block_id と位置から振るようにした（episteme-graph 692a72cf）。
+  - date: '2026-11-07'
+    field: resolution.landed_in
+    from: "692a72cf"
+    to: "692a72cf, d856e008"
+    reason: >-
+      span_id を LLM に写させる残り 2 経路を閉じた。equation_semantics の linked_text_spans は候補に S1..Sn の handle を付けて
+      LLM には handle を返させ、システムが span_id / block_id に引き直す（一覧外の handle は落とした数を warning に残す）。
+      claim_qualification の出力スキーマから span_id / block_id / section_id / source_span_id と写させる指示を外した。
 ---
 
 ## 課題

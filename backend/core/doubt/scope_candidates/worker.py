@@ -23,6 +23,7 @@ from core.config import get_settings
 from core.doubt.scope_candidates.agent import ScopeCandidateAgent
 from core.doubt.scope_candidates.input_builder import build_target_context
 from core.doubt.scope_candidates.system import SYSTEM
+from core.doubt.candidate_dedup import SCOPE_CANDIDATE_CONTENT_FIELDS, new_candidates_only
 from core.doubt.ledger_targets import ledger_row_filter_or_none, ledger_target_refs
 from core.doubt.scope import document_scope_clause
 from core.llm_usage.context import bind_usage_context
@@ -141,14 +142,37 @@ def _has_skipped_synthesized_targets(
 
 def _append_candidates(
     session, target_type: str, target_id: str, candidates: list[dict], *, document_id: str | None = None,
-) -> None:
+) -> tuple[int, int]:
+    """候補を台帳行の scope_candidates に追記する。戻り値は ``(追記した件数, 重複で除いた件数)``。
+
+    IK-1179: 追記の前に、既存の候補（status を問わない — 却下済みも）と同じ追記の中で
+    内容（SCOPE_CANDIDATE_CONTENT_FIELDS）の hash が同じものを除く。candidate_id は uuid4 のまま（システム採番）。
+    """
     if not candidates:
-        return
+        return 0, 0
     key = ledger_row_filter_or_none(target_type=target_type, target_id=target_id, document_id=document_id)
     if key is None:
         logger.warning("ledger row needs document_id; candidates not appended for %s/%s", target_type, target_id)
-        return
+        return 0, 0
     where, key_params = key
+    existing_row = session.execute(
+        sa_text(f"""
+            SELECT scope_candidates FROM epistemic_ledger
+            WHERE {where}
+            FOR UPDATE
+        """),
+        dict(key_params),
+    ).fetchone()
+    existing = existing_row[0] if existing_row else []
+    fresh, skipped = new_candidates_only(existing, candidates, SCOPE_CANDIDATE_CONTENT_FIELDS)
+    if skipped:
+        logger.info(
+            "scope candidates: %d duplicate(s) of existing content skipped for %s/%s",
+            skipped, target_type, target_id,
+        )
+    if not fresh:
+        session.commit()
+        return 0, skipped
     session.execute(
         sa_text(f"""
             UPDATE epistemic_ledger
@@ -156,9 +180,10 @@ def _append_candidates(
                 updated_at = now()
             WHERE {where}
         """),
-        {"new": json.dumps(candidates, ensure_ascii=False), **key_params},
+        {"new": json.dumps(fresh, ensure_ascii=False), **key_params},
     )
     session.commit()
+    return len(fresh), skipped
 
 
 def run_scope_candidate_mining(
@@ -198,6 +223,7 @@ def run_scope_candidate_mining(
     agent = ScopeCandidateAgent()
     processed = 0
     generated = 0
+    duplicates = 0
     try:
         for target in targets:
             target_type, target_id = target
@@ -229,12 +255,13 @@ def run_scope_candidate_mining(
                 data = candidate.model_dump()
                 data["created_at"] = stamp
                 payloads.append(data)
-            _append_candidates(
+            appended, skipped = _append_candidates(
                 session, target_type, target_id, payloads,
                 document_id=getattr(target, "document_id", None),
             )
             processed += 1
-            generated += len(payloads)
+            generated += appended
+            duplicates += skipped
     except Exception:
         session.rollback()
         logger.warning("scope candidate mining failed", exc_info=True)
@@ -242,12 +269,14 @@ def run_scope_candidate_mining(
         session.close()
 
     logger.info(
-        "scope candidate mining done: processed=%d candidates=%d (document=%s)",
-        processed, generated, document_id or "-",
+        "scope candidate mining done: processed=%d candidates=%d duplicates=%d (document=%s)",
+        processed, generated, duplicates, document_id or "-",
     )
     return {
         "processed": processed,
         "candidates": generated,
+        # IK-1179: 既存と同じ内容で追記しなかった候補の数。
+        "duplicates_skipped": duplicates,
         "skipped_reasons": skipped_reasons,
     }
 

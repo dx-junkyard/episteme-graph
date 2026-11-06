@@ -12,7 +12,6 @@ from __future__ import annotations
 import copy
 import json
 import math
-import re
 from typing import Any, Callable
 
 from pydantic import BaseModel, Field
@@ -34,7 +33,6 @@ MAX_CHANGES = 3
 FACT_REVISION_DEGRADED = "改訂案の生成に失敗しました。時間をおいてもう一度試してください。"
 
 _REASON_MAX_CHARS = 200
-_SLOT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
 
 class _Change(BaseModel):
@@ -55,6 +53,7 @@ _PROMPT = """あなたは実験機シミュレータの配線を見直す補助�
 
 規則:
 - 使ってよい操作は add（部品を信号経路の末尾に足す）/ remove（slot を外す）/ set_param（slot のパラメータを変える）の 3 つだけです。
+- add では slot を書かないでください（新しい部品の slot 名はシステムが付けます）。remove / set_param の slot は現在の配線にある slot を指してください。
 - add で使える部品は、下の「部品の目録」にある entry_id だけです。目録に無い部品を挙げないでください。
 - set_param のパラメータ名と値は、その部品の params に宣言された名前と min〜max の範囲に限ります。
 - 新しいコードや式を書かないでください。
@@ -278,8 +277,9 @@ def propose_revision(
             if entry.get("entry_type") not in schema.PART_TYPES:
                 dropped.append(f"{where}は実験機の部品ではないものを挙げていたため外しました。")
                 continue
-            if not slot or slot in slots or not _SLOT_RE.match(slot):
-                slot = _new_slot(str(entry.get("entry_type")), slots)
+            # IK-1180: 新しい部品の slot 名は LLM の案を使わず常にシステムが振る（変わってはならない
+            # 名前を LLM に作らせない — 利用者の規則 2026-11-07）。LLM の slot は読まない。
+            slot = _new_slot(str(entry.get("entry_type")), slots)
             change = schema.RevisionChange(op="add", slot=slot, entry_id=entry_id, reason=reason)
             change_for_apply = schema.RevisionChange(
                 op="add", slot=slot, entry_id=entry_id, value=entry.get("version_no"), reason=reason

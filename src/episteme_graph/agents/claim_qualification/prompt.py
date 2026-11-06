@@ -60,8 +60,8 @@ Atomic rewrite (the formal responsibility of this step):
   qualification_reason such as "contains multiple propositions; split required".
 - If the span is already a single minimal proposition, leave `atomic_claims` empty
   and set should_split=false.
-- Each atomic claim must stay traceable: set source_span_id to the input span_id and
-  copy the supporting source phrase into evidence_quote.
+- Each atomic claim must stay traceable: copy the supporting source phrase into
+  evidence_quote.
 - Return ONLY valid JSON matching the provided schema.
 """
 
@@ -70,10 +70,9 @@ _SYSTEM_CONTENT = _SYSTEM_CONTENT_TEMPLATE.format(
     causal_rewrite=CAUSAL_REWRITE_GUIDANCE,
 )
 
+# 識別子（span_id / block_id / section_id / atomic の source_span_id）は出させない。システムが
+# 入力の値を使う（repair._parse_record。利用者の規則 2026-11-07・IK-1178 の続き）。
 _OUTPUT_SCHEMA = {
-    "span_id": "string",
-    "block_id": "string",
-    "section_id": "string or null",
     "text": "string",
     "role_labels": ["role labels copied from input"],
     "qualification": {
@@ -97,7 +96,6 @@ _OUTPUT_SCHEMA = {
             "claim_type_candidate": "core fallback type or cartridge-defined type",
             "atomicity": "atomic | non_atomic",
             "status": "accepted | review_required",
-            "source_span_id": "span_id this claim came from",
             "evidence_quote": "supporting phrase copied from the source span",
             "qualification_reason": "why this is (or is not) a confirmed atomic claim",
             "confidence": 0.0,
@@ -184,7 +182,6 @@ class ClaimQualificationPromptFactory:
 
         parts.append("\n## Span Context")
         parts.append(f"document_id: {llm_input.document_id}")
-        parts.append(f"span_id: {llm_input.span_id}")
         parts.append(f"block_id: {llm_input.block_id}")
         parts.append(f"section_id: {llm_input.section_id}")
         if llm_input.section_title:

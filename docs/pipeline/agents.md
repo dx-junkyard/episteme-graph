@@ -85,6 +85,8 @@
 `rhetorical_role/agent.py`。chunk/span の論理役割（assumption / derivation / result など）をブロック単位で判定。
 - 入力: DocumentStructure + PaperSkeleton
 - 出力: `RhetoricalRoleResult`
+- `span_id` は LLM に出させず、本文で位置を確かめた後にシステムが `span_{char_start:05d}_{char_end:05d}_{block_id}`
+  と振る（`repair.system_span_id`。論文内で一意・同じ本文と範囲なら再実行でも同じ。IK-1178, 2026-11-07）。
 - 直前の文脈ブロックが同じ小節の式ブロックで、かつ本文が続き語（小文字始まり・where / which / i.e. / This is because / In the second line …、
   `input_builder.starts_as_continuation`）で始まるときだけ、その式を `preceding_equation`
   （block_id / label / TeX 由来のみ本文）として材料に足す（話題の変わった段落には渡さない — IK-0714 精密化, 2026-10-17）。
@@ -97,6 +99,8 @@
 ### ClaimQualificationAgent（#219, #317）— LLM-first
 `claim_qualification/agent.py`。役割付き span の **採否・区分（paper_core/supporting/background）・粒度**を判定し、**atomic rewrite**（1 claim = 1 最小命題への再構成）を実施。
 - 出力: `ClaimQualificationResult`。`QualifiedSpanRecord.atomic_claims`（text / normalized_text / claim_type_candidate / atomicity / status / source_span_id / evidence_quote / qualification_reason / confidence）。
+- 識別子（span_id / block_id / section_id / atomic の source_span_id）は LLM の出力スキーマに置かず、入力の値を使う
+  （`repair._parse_record`。2026-11-07・利用者の規則「変わってはならない ID は LLM に写させない」）。
 - atomic 化できない箇所は `atomicity="non_atomic"` / `status="review_required"` で保持。
 - 役割判定が reject 候補にし、役割が主張になり得ない語彙（`schema.NON_CLAIMABLE_ROLE_LABELS` = section_meta / meta_discourse / citation_context）だけの span は LLM を呼ばず `status="rejected"` / `qualification_reason="reject_candidate_from_rhetorical_role"`（confidence は役割判定の値）で記録し、`summary_stats.skipped_reject_candidates` と coverage `details.skipped_reject_candidates` に残す。先行研究（`prior_work`）は reject 候補にしない — rhetorical_role が reject 印を外し、採否判定の母集合に残す（IK-0803, 2026-10-17）。役割判定で reject=True だった span が採否判定の入力で False になるのは prior_work を含む span だけで、印は artifact を経て保たれる（`background_general` を含む reject 候補は主張を含み得るので LLM に回る。回帰 `test_reject_flag_flow_x1.py`）。
 - 先頭の接続詞の禁止語彙は `schema.ATOMIC_CLAIM_LEADING_CONNECTOR_WORDS` が唯一の正本で、prompt と違反メッセージ（修復要求）はこれを全列挙する（部分列挙を書かない）。
@@ -111,7 +115,7 @@
   文書順。PDF 由来の式は `latex_head=None`）を渡し、`input/output_equation_ids` はこの一覧の ID に限る。
   一覧外の ID は validator `restrict_io_links_to_neighbors` が外し、warning と review flag
   `io_id_not_in_neighbor_equations` に残す。ラベルの無い式は `label: `（空）で渡す（2026-10-16）
-- display / inline の両経路で、式のブロックと同じ節の直前・直後の本文ブロックの役割付き span を `candidate_text_spans: [{span_id, block_id, text, role_labels}]` として渡し、`linked_text_spans` は（block_id, span_id）がこの一覧にあるものに限る。一覧外は validator `restrict_linked_spans_to_candidates` が外し warning と review flag `linked_span_not_in_candidates` に残す。TeX 式の指示は出力欄の無い「式テキストにそのまま使え」をやめ「原文の TeX として読む」に改めた。文脈ブロックの切り詰めは coverage `details.truncated_blocks`（`reason=context_block_over_char_limit`）（IK-0809 / IK-0808, 2026-10-17）
+- display / inline の両経路で、式のブロックと同じ節の直前・直後の本文ブロックの役割付き span を `candidate_text_spans: [{handle, span_id, block_id, text, role_labels}]` として持ち、LLM には handle（`S1`..`Sn`）・本文・役割だけを見せる。LLM は `linked_text_spans` に handle を返し、validator `restrict_linked_spans_to_candidates` が handle → span_id / block_id に引き直す（2026-11-07・利用者の規則。span_id を LLM に写させない）。一覧に無い handle・handle の無い項目は外し、落とした数と handle を warning と review flag `linked_span_not_in_candidates` に残す。TeX 式の指示は出力欄の無い「式テキストにそのまま使え」をやめ「原文の TeX として読む」に改めた。文脈ブロックの切り詰めは coverage `details.truncated_blocks`（`reason=context_block_over_char_limit`）（IK-0809 / IK-0808, 2026-10-17）
 - 生成要約（`semantics.summary`）に内部 ID（`tex_b80` 等）を書かない指示を prompt に 1 文。validator `scrub_internal_ids_from_summary` が残った ID を外し warning と review flag `internal_id_in_summary` に残す（A層の正本 `agents/internal_id_text.py`。contextual_explanation の input_builder も散文の材料から同じ関数で外す。表示側 `display_projection.INTERNAL_ID_TOKEN_RE` が A層の語彙を覆うことはガードレールで固定）（IK-0819, 2026-10-17）
 - `EquationRecord` は「PDF 原文由来（`source_extraction`）」と「文脈補完で復元した部分
   （`reconstruction`）」を分離して保持する（混同禁止）
