@@ -205,6 +205,8 @@ status 遷移」。1 要素:
   の内・`op` 語彙外は drop。全 drop なら提案なし（事実文）。通った変更で新しい
   `instrument_wirings` 行（`origin='llm_candidate'`・`parent_wiring_id`・`review_status='candidate'`）
   を作る。教員が確定するまで run に使えない。
+- add の slot 名は LLM の案を読まず、常にシステムが `{entry_type}_{n}`（`revision._new_slot`）で振る
+  （変わってはならない名前を LLM に作らせない — 利用者の規則 2026-11-07・IK-1180）。
 - feature `simulation:revision` / env `SIMULATION_REVISION_MAX_CALLS_PER_DAY`（既定 20）。
 
 ### 5.5 sandbox（`sim-runner`）
