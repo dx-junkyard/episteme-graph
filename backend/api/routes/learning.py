@@ -3440,20 +3440,15 @@ def _carry_token_positions(text: str, tokens: list[tuple[str, str]]) -> list[tup
     return hits
 
 
-def _carry_window(text: str, answer_text: str, max_chars: int) -> tuple[str, str, int]:
-    """持ち越すチャンク本文を ``max_chars`` 字の窓で切る（IK-1160・純関数）。
-
-    前の回答が示した値（数値・添字つきの記号・短い引用句）がチャンク内にあれば、その位置を
-    中心にした窓を返し、窓に入る手がかりが最も多い位置を選ぶ（同点は先に出る方。数値は
-    重み 3）。手がかりが無い・本文が上限以内なら先頭から切る（従来どおり）。
-    返り値は ``(窓の本文, "head" | "value", 窓の開始字位置)``。途中から切った側には ``…`` を付ける。
-    """
+def _carry_window_scored(text: str, answer_text: str, max_chars: int) -> tuple[str, str, int, int]:
+    """:func:`_carry_window` の本体。4 つ目に窓に入った手がかりの重みの合計を返す（優先順位づけ用）。"""
     text = str(text or "")
-    if len(text) <= max_chars:
-        return text, "head", 0
     hits = _carry_token_positions(text, _carry_value_tokens(answer_text))
+    if len(text) <= max_chars:
+        # 上限以内は全文を運ぶ。値が入っていれば "value"（持ち越しの優先順位に使う）。
+        return text, ("value" if hits else "head"), 0, sum(w for _s, _e, w in hits)
     if not hits:
-        return text[:max_chars], "head", 0
+        return text[:max_chars], "head", 0, 0
     best_start, best_score = 0, -1
     for h_start, h_end, _w in sorted(hits):
         centre = (h_start + h_end) // 2
@@ -3472,7 +3467,20 @@ def _carry_window(text: str, answer_text: str, max_chars: int) -> tuple[str, str
         window = "…" + window
     if end < len(text):
         window = window + "…"
-    return window, "value", best_start
+    return window, "value", best_start, best_score
+
+
+def _carry_window(text: str, answer_text: str, max_chars: int) -> tuple[str, str, int]:
+    """持ち越すチャンク本文を ``max_chars`` 字の窓で切る（IK-1160・純関数）。
+
+    前の回答が示した値（数値・添字つきの記号・短い引用句）がチャンク内にあれば、その位置を
+    中心にした窓を返し、窓に入る手がかりが最も多い位置を選ぶ（同点は先に出る方。数値は
+    重み 3）。手がかりが無ければ先頭から切る（従来どおり）。本文が上限以内なら全文
+    （値が入っていれば flag は "value"）。
+    返り値は ``(窓の本文, "head" | "value", 窓の開始字位置)``。途中から切った側には ``…`` を付ける。
+    """
+    window, flag, start, _score = _carry_window_scored(text, answer_text, max_chars)
+    return window, flag, start
 
 
 def _carry_previous_cited_sources(
@@ -3514,9 +3522,35 @@ def _carry_previous_cited_sources(
     return out
 
 
-def _select_carried_rows(rows: list[dict], in_context: set, *, limit: int = _CARRIED_CHUNK_MAX) -> list[dict]:
-    """持ち越しの候補から、今回の文脈に既にあるものを除き、その**後**に上限をかける（IK-1160）。"""
-    return [r for r in rows or [] if str(r.get("id") or "") not in in_context][:limit]
+def _select_carried_rows(
+    rows: list[dict],
+    in_context: set,
+    answer_text: str = "",
+    *,
+    limit: int = _CARRIED_CHUNK_MAX,
+    max_chars: int = _CARRIED_CHUNK_MAX_CHARS,
+) -> list[dict]:
+    """持ち越しの候補を選ぶ（IK-1160）。
+
+    今回の文脈に既にあるものを除き、その**後**に上限 ``limit`` 件をかける。並びは、前の回答が
+    示した値を含むチャンク（窓の flag が "value"）を先に、窓に入る値の手がかりの重みの多い順、
+    同点と値の無いものは引用順（追補: 前の手が検索に無いチャンクを 4 件以上引用したとき、
+    上限で値の出典が落ちない）。返す各要素は ``{"row", "text", "window", "window_start",
+    "rank_reason"}``（rank_reason は value / order）。
+    """
+    candidates: list[tuple[int, int, dict]] = []
+    for order, r in enumerate(rows or []):
+        if str(r.get("id") or "") in in_context:
+            continue
+        text, flag, start, score = _carry_window_scored(
+            sanitize_source_text_for_prompt(r.get("text") or ""), answer_text, max_chars
+        )
+        candidates.append((order, score, {
+            "row": r, "text": text, "window": flag, "window_start": start,
+            "rank_reason": "value" if flag == "value" else "order",
+        }))
+    candidates.sort(key=lambda c: (c[2]["rank_reason"] != "value", -c[1], c[0]))
+    return [c[2] for c in candidates[:limit]]
 
 
 def _chat_context_log_entry(
@@ -7532,27 +7566,32 @@ def _learning_chat_core(
     _carry_log: dict = {}
     if _cycle_mode != "elicit":
         _in_context = {s["chunk_id"] for s in cited_sources}
-        _carried = _select_carried_rows(_previous_cited_rows, _in_context)
         _carry_turn = _recent_cited_turn(body.history) if _previous_cited_rows else {}
         _carry_answer_text = _carry_turn.get("content") or ""
+        # 追補: 値を含むチャンクを先に並べてから上限 3 件に収める（rank_reason を残す）。
+        _carry_picks = _select_carried_rows(_previous_cited_rows, _in_context, _carry_answer_text)
+        _carried = [p["row"] for p in _carry_picks]
         _carry_log = {
             "from_turns_back": _carry_turn.get("turns_back"),
             "candidates": len(_previous_cited_rows),
             "already_in_context": sum(
                 1 for r in _previous_cited_rows if str(r.get("id") or "") in _in_context
             ),
-            "carried": len(_carried),
+            "carried": [
+                {"chunk_id": str(p["row"].get("id") or ""), "window": p["window"], "rank_reason": p["rank_reason"]}
+                for p in _carry_picks
+            ],
         }
+        _pick_by_chunk = {str(p["row"].get("id") or ""): p for p in _carry_picks}
         for r in _carried:
+            _pick = _pick_by_chunk[str(r.get("id") or "")]
             _source = _adopted_source_entry(_citation_numbers, r, course_material_ids)
             cited_sources.append(_source)
-            _carried_text, _window, _window_start = _carry_window(
-                sanitize_source_text_for_prompt(r["text"]), _carry_answer_text, _CARRIED_CHUNK_MAX_CHARS
-            )
+            _carried_text = _pick["text"]
             _context_log_chunks.append(
                 _chat_context_log_entry(
                     r, _source, "carried", _CARRIED_CHUNK_MAX_CHARS,
-                    window=_window, window_start=_window_start,
+                    window=_pick["window"], window_start=_pick["window_start"],
                 )
             )
             cited_chunks.append(

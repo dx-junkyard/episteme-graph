@@ -63,7 +63,9 @@ def test_window_keeps_head_without_matches():
 
 
 def test_window_keeps_short_text_whole():
-    assert L._carry_window("short 2.062", _ANSWER, 1200) == ("short 2.062", "head", 0)
+    # 上限以内は全文。値が入っていれば flag は value（持ち越しの優先順位に使う）。
+    assert L._carry_window("short 2.062", _ANSWER, 1200) == ("short 2.062", "value", 0)
+    assert L._carry_window("short text", _ANSWER, 1200) == ("short text", "head", 0)
 
 
 def test_window_matches_latex_symbol_without_numbers():
@@ -146,17 +148,52 @@ def test_carry_candidates_unlimited_then_cap_after_dedup(monkeypatch):
     )
     assert seen == [["c7", "c10", "c2", "c5", "c4"]]
     carried = L._select_carried_rows(rows, {"c7", "c2"})
-    assert [r["id"] for r in carried] == ["c10", "c5", "c4"]
+    assert [p["row"]["id"] for p in carried] == ["c10", "c5", "c4"]
     # 旧挙動（先に 3 件に切る）なら c10 しか残らなかった。
     capped_first = L._carry_previous_cited_sources(
         history, numbers, exclude_chunk_ids=set(), allowed_document_ids=["d"],
     )
-    assert [r["id"] for r in L._select_carried_rows(capped_first, {"c7", "c2"})] == ["c10"]
+    assert [p["row"]["id"] for p in L._select_carried_rows(capped_first, {"c7", "c2"})] == ["c10"]
 
 
 def test_select_carried_rows_caps_at_three():
     rows = [{"id": f"c{i}"} for i in range(6)]
-    assert [r["id"] for r in L._select_carried_rows(rows, {"c0"})] == ["c1", "c2", "c3"]
+    picks = L._select_carried_rows(rows, {"c0"})
+    assert [p["row"]["id"] for p in picks] == ["c1", "c2", "c3"]
+    assert {p["rank_reason"] for p in picks} == {"order"}
+
+
+# --------------------------------------------------------------- 追補: 値を含むチャンクを優先
+def test_value_bearing_chunks_ranked_before_citation_order():
+    # 前の手が検索に無い 5 件を引用（10,7,3,4,5）。値（2.062・3.03）は 4・5 にだけある（E-0008 追補の手 10）。
+    rows = [{"id": f"c{i}", "text": f"Method text {i}. " * 10} for i in (10, 7, 3)]
+    rows += [
+        {"id": "c4", "text": _chunk_with_values_at(1500)},
+        {"id": "c5", "text": "Saturation pressure P(rho_0)=3.03-3.06 MeV/fm^3."},
+    ]
+    picks = L._select_carried_rows(rows, set(), _ANSWER)
+    assert [p["row"]["id"] for p in picks] == ["c4", "c5", "c10"]
+    assert [p["rank_reason"] for p in picks] == ["value", "value", "order"]
+    assert picks[0]["window"] == "value" and "2.062" in picks[0]["text"]
+
+
+def test_value_bearing_ranked_by_weight_then_order():
+    rows = [
+        {"id": "a", "text": "only 3.03 here"},
+        {"id": "b", "text": "values 3.03 and 3.06 and 2.062"},
+        {"id": "c", "text": "nothing"},
+        {"id": "d", "text": "also 3.06"},
+    ]
+    picks = L._select_carried_rows(rows, {"b"}, _ANSWER)
+    assert [p["row"]["id"] for p in picks] == ["a", "d", "c"]
+    picks = L._select_carried_rows(rows, set(), _ANSWER, limit=2)
+    assert [p["row"]["id"] for p in picks] == ["b", "a"]
+
+
+def test_carry_log_records_rank_reason():
+    src = _core_source()
+    i = src.index('"carried": [')
+    assert '"rank_reason": p["rank_reason"]' in src[i:i + 300]
 
 
 # --------------------------------------------------------------- 配線とログ
@@ -168,9 +205,7 @@ def test_call_site_reads_candidates_uncapped_and_caps_after_dedup():
     src = _core_source()
     idx = src.index("_carry_previous_cited_sources(\n            body.history")
     assert "limit=None" in src[idx:idx + 500]
-    merge = src.index("_carried = _select_carried_rows(_previous_cited_rows, _in_context)")
-    window = src.index("_carry_window(", merge)
-    assert window > merge
+    merge = src.index("_carry_picks = _select_carried_rows(_previous_cited_rows, _in_context, _carry_answer_text)")
     assert "[:_CARRIED_CHUNK_MAX_CHARS]" not in src[merge:merge + 3000]
 
 
