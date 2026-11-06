@@ -53,12 +53,42 @@ discovery:
 resolution:
   perspective: [pending]
   note: >-
-    未解決。候補: ①結果の量（出力の記号＋記載値）を観測系の主張として同定する経路（結果の文の claim_type か theory stage の結果ノード）を足す。②run
+    未解決（①が残る）。候補: ①結果の量（出力の記号＋記載値）を観測系の主張として同定する経路（結果の文の claim_type か theory stage の結果ノード）を足す。②run
     の比較した記号と主張の本文の対応を共有・確定の前に事実文で示す（対応が無ければ候補に「比べた量はこの主張に現れない」を出す）。③確定のスコープに比べた記号と記載値の出所を残し、学生向けの一行は「何を何と比べた記録か」を言う。①が根本、②③は誤った結び付きの弁。
-  landed_in: []
+    ②③を入れた（22a0b640）: 量の運搬と照合は core/simulation_bridge/quantity.py の 1 か所。③ 共有で立つ台帳候補が
+    compared（symbol・reference_value・obtained_value・relative_diff・unit・axis）と module_label を持ち、D層 API の候補表現と
+    スコープ表現に compared を出す。教員の確定でスコープの precision =「M_max: 出力 2.07138 と記載値 2.07（相対差 0.45%）」（量ごとの句を
+    「・」でつなぐ）・domain =「理論モジュール『…』」（condition = 入力・system = 配線名は従来どおり）。学生向けの一行は compared のある
+    スコープで「この内容には検証の記録があります（M_max の出力を記載値と比べ、相対差 0.45%。記録された条件: 入力 Gamma=2.0…）。」
+    （記号・相対差・入力条件だけ。内部 ID・記帳者なし = KT7。compared の無い旧スコープの文は不変）。② 比べた記号が主張の本文・
+    正規化文・概念名（大文字小文字を区別しない・TeX の書体命令を除いた形・M_max→maximum mass / 最大質量 等の小さな別名表）のどれにも
+    現れなければ、候補の facts の先頭に「比べた量（M_max）はこの主張の本文に現れません。」、学習者の共有の応答に主張の本文の先頭で
+    名指しした同じ文を出す（共有も確定も止めない。主張の本文が引けないときは出さない）。
+    ①の調べ（砂場 DB・読みのみ）: TeX 版 ce667c63 には M_max の結果の文が main_result の主張として在る（9c458bf5 atomic_rewrite
+    「…maximum mass is $M_\mathrm{max}=2.06^{+0.07}_{-0.09}$ (68% CI)」と親の fab8e885 claim_object）。theory の main 層には結果の
+    段のノードが無い（Theory basis・Consistency relation の 2 つだけ）が、DSL には Result ノード n10「M_max, R_1.4, Lambda_1.4 with
+    68% CI over 15 seeds」（値は持たない）があり、PRODUCES 辺 n1→n10 の evidence_refs.claim_ids が 9c458bf5（M_max）と R_1.4 の文を
+    指す。観測系の主張の同定（A=MEASURES・B=観測の段・C=observable_definition/diagnostic_claim）はどれもこれを拾わない。
+  landed_in:
+    - "backend/core/simulation_bridge/quantity.py"
+    - "backend/core/simulation_bridge/store.py"
+    - "backend/core/simulation_bridge/service.py"
+    - "backend/core/simulation_bridge/comparator.py"
+    - "backend/api/routes/doubt.py"
+    - "backend/api/routes/simulation_lab.py"
+    - "backend/tests/test_simulation_bridge_quantity_ik1164.py"
+    - "22a0b640"
 related: [IK-1165, IK-1172]
 view_of: []
-history: []
+history:
+  - date: '2026-11-07'
+    field: resolution
+    from: 未解決（候補①②③）
+    to: ②③を実装（①は未実装・status は open のまま）
+    reason: >-
+      誤った結び付きの弁として、比べた量を台帳候補・確定スコープ・学生向けの一行まで運び（③）、比べた量が主張の本文に現れないことを
+      候補と共有の応答の事実文で示した（②・episteme-graph 22a0b640）。①は砂場 DB で結果の文の在りか（main_result の主張と
+      DSL の PRODUCES→Result 辺）を確かめたところまで。
 ---
 
 ## 課題
