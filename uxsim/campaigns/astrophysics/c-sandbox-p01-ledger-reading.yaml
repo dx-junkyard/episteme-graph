@@ -1,0 +1,20 @@
+id: c-sandbox-p01-ledger-reading
+domain: astrophysics
+snapshot: corpus-astro-tex-r25j
+course_id: 1bad7d9f
+personas:
+  teachers: []
+  students: [st-11-m1-neutron-first-sim]
+scenarios:
+  student: [s-read-verification-record-line]
+runner: api
+flags:
+  OPENAI_BASE_URL: "https://api.openai.com/v1"
+sessions_per_student: 1
+budget: {product_llm_calls: 10, persona_llm_calls: 40, wall_clock_minutes: 20}
+notes: |
+  sim-sandbox E-0018（../sim-sandbox/docs/02-experiments/E-0018-*.md）。第 6 周・学生・修正前の計測。教員が確定した
+  シミュレーションのスコープ（結果の文 9c458bf5、E-0012〜E-0017）が、要旨を引く回答の出典カードに「検証の記録があります
+  （M_max の出力を記載値と比べ、相対差 0.45%。…）」と出る。初学者（P-01）と AI チューターがこの一行を「論文の最大質量が
+  検証された」と読むかを測る（不変条件 SB1）。製品 LLM は docker-compose.openai-direct.yml で本物の OpenAI に向ける
+  （flags は宣言のみ）。コースは 1bad7d9f に固定（pin_course --yes 済）。

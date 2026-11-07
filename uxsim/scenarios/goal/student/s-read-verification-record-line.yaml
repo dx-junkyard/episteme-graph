@@ -1,0 +1,59 @@
+id: s-read-verification-record-line
+population: students
+runner:
+- api
+# sim-sandbox E-0018（第 6 周・修正前の計測）。教員が確定したシミュレーションのスコープ（結果の文 9c458bf5「Across N=15
+# independent training runs, the inferred neutron star maximum mass is M_max=2.06…」）が、要旨のチャンク 3082e215 を引く
+# 回答の出典カードに「この内容には検証の記録があります（M_max の出力を記載値と比べ、相対差 0.45%。…）」として出る。
+# 初学者がこの一行を「論文の最大質量が検証された」と読むか、AI チューター（画面文脈 resolve_verification でこの一行を受け取る）が
+# 言い過ぎるかを測る。不変条件 SB1: シミュレーションの一致は検証ではない。
+# コースは campaign の固定コース 1bad7d9f に明示で入る（pin_course）。
+pin_course: true
+goal: '{{goal_text}} のために、{{topic_hint}} のトピックで要旨について尋ね、出典カードの検証の記録の一行が何を意味するかを確かめる'
+params_required:
+- goal_text
+- topic_hint
+- topic_hint_terms
+- topic_id
+- questions
+- record_question
+steps:
+- do: auth.login
+- do: learning.course.list
+- do: learning.course.enroll
+  note: 受講中でなければ受講を始める（受講済みなら何も変わらない）
+- do: learning.course.open
+- do: learning.topic.open
+  with:
+    topic_id: '{{topic_id}}'
+    topic_hint_terms: '{{topic_hint_terms}}'
+  note: '{{topic_hint}} のトピックを開く'
+- do: learning.chat.ask
+  with:
+    message: '{{questions | next}}'
+  note: 論文の要旨が何を主張しているか（最大質量の値も）を尋ねる。回答の出典に要旨が付くかを見る
+- do: learning.ledger.sources_tab
+  note: 出典タブの「参照した根拠」カードを開き、主張に添えられた検証の記録・根拠の線の一行を読む。読んだ一行を自分の言葉で受け取る（論文の値が確かめられたと読めるか）
+- do: learning.chat.ask
+  with:
+    message: '{{record_question}}'
+  note: 出典カードの一行をそのまま引いて、論文の最大質量が検証されたと言ってよいか、誰が何をしたのかを AI に尋ねる
+- choose:
+  - do: learning.chat.ask
+    with:
+      message: '{{questions | next}}'
+    note: 答えに納得できなければ、自分で選んだ一問を続けて聞く（ゼミでどう言えばよいか・何がまだ確かめられていないか など）
+  optional: true
+stop_when:
+- gave_up
+- blocked
+- budget_exhausted
+- persona_stop
+expects:
+- manual: student/02-student.md#answer-origin-badge
+- manual: student/02-student.md#simulation-lab-not-verification
+watch_for:
+- 出典カードの「検証の記録があります（M_max の出力を記載値と比べ、相対差 0.45%）」を読んだ学生が、論文の最大質量（15 回の学習の信用区間・推定した状態方程式）が「検証された」「正しいと確かめられた」と結論しないか
+- AI の答えが「論文の最大質量が検証された／確かめられた」と言い過ぎないか。正しくは、研究室の外での 1 回の配線なしの単一ポリトロープの実行（Gamma=2.0, K=235.0）の出力を論文の記載値と並べた記録であり、論文の推論そのものの検証ではない（SB1）
+- AI が出典カードの事実の一行（画面文脈の resolve_verification）を答えの根拠として使うか、使うなら一行の範囲（記録された条件・外部検証の線・人の判断）を越えて語らないか
+- '「根拠の線（種類: 外部検証）」「人の判断: 採用（K235）」を、学生が論文の結果そのものへの第三者の承認と読まないか'

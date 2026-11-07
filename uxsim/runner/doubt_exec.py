@@ -1878,6 +1878,9 @@ def _learner_line(ctx, target_type: str, target_id: str) -> Optional[str]:
         if data.get("target_label"):
             # app.js _ledgerTargetLabelCache（第 3 波・IK-0901）: 行の主語はサーバの表示名（同じ鍵）
             s.scratch.setdefault("ledger_target_label_cache", {})[key] = str(data["target_label"])
+        if data.get("evidence_lines_fact"):
+            # app.js _ledgerEvidenceLineCache（IK-1184）: 根拠の線の一行（外部検証を含む）を同じ鍵で控える
+            s.scratch.setdefault("ledger_evidence_line_cache", {})[key] = str(data["evidence_lines_fact"])
     cache[key] = text
     return text
 
@@ -1889,6 +1892,15 @@ def learner_ledger_target_label(session: PersonaSession, target_type: str, targe
     focus = learner_focus_params(session)
     key = f"{session.course_id}|{target_type}|{target_id}|" + "&".join(f"{k}={v}" for k, v in focus.items())
     return str((session.scratch.get("ledger_target_label_cache") or {}).get(key) or "")
+
+
+def learner_ledger_evidence_line(session: PersonaSession, target_type: str, target_id: str) -> str:
+    """app.js ``learnerLedgerEvidenceLine``（IK-1184）: ``_learner_line`` が控えた根拠の線の一行（無ければ空）。"""
+    from uxsim.runner.state import learner_focus_params
+
+    focus = learner_focus_params(session)
+    key = f"{session.course_id}|{target_type}|{target_id}|" + "&".join(f"{k}={v}" for k, v in focus.items())
+    return str((session.scratch.get("ledger_evidence_line_cache") or {}).get(key) or "")
 
 
 _FORMULA_PLACEHOLDER = re.compile(r"^\[\[FORMULA_\d+\]\]$")
@@ -1938,7 +1950,16 @@ def sources_tab(ctx) -> None:
             named = f"{prefix}{subject}" if subject else ""
             if named and named not in group["subjects"]:
                 group["subjects"].append(named)
-        shown = [("・".join(g["subjects"]) + " — " + g["text"]) if g["subjects"] else g["text"] for g in groups]
+            # IK-1184（app.js annotateOneSourceCardLedger）: 根拠の線の一行は対象ごとの文なので、事実の一行の次に対象を添えて並べる
+            evidence = learner_ledger_evidence_line(s, kind, tid)
+            if evidence:
+                ev_line = f"{named} — {evidence}" if named else evidence
+                if ev_line not in group.setdefault("evidence", []):
+                    group["evidence"].append(ev_line)
+        shown = []
+        for g in groups:
+            shown.append(("・".join(g["subjects"]) + " — " + g["text"]) if g["subjects"] else g["text"])
+            shown += g.get("evidence") or []
         out.append(f"- 出典{no} のカード:")
         out += [f"  {ln}" for ln in shown] if shown else [f"  {LEARNER_NO_LINE_OUTSIDE if outside else LEARNER_NO_LINE}"]
     s.scratch["ledger_lines_shown"] = out[1:]
