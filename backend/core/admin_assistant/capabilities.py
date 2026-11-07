@@ -782,6 +782,51 @@ _REGISTRY: list[Capability] = [
                   "検証提案にしたい疑義の「検証提案にする」ボタンを押します"),
         ),
     ),
+    # IK-1177: 層をまたぐ関係（C 層の承認と D 層の台帳・研究室の外の結果の置き場・台帳の記帳の学生からの
+    # 見え方）を答える節。以前は手順の節しか無く、これらの問いに検証シミュレーション・グラフレビュー・
+    # 検証状態の記帳・コースの公開の手順が返っていた。どれも画面の一か所を指す操作ではないので
+    # locate_steps を持たない（where 型の問いでも説明で答える = intent.heuristic_classify）。
+    Capability(
+        id="doubt.approval_vs_ledger",
+        # 単体の「承認」は他の画面の承認（スキーマ提案・グラフレビューの手順）にも当たるので複合語だけ。
+        keywords=('承認しても', '承認と台帳', '承認と検証', '承認したこと', '承認は台帳', '台帳と承認',
+                  'つながって', 'つながり', '明示的合意', '承認記録'),
+        screen="doubt-atlas",
+        title="主張の承認と台帳の記帳の関係を確かめる",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/doubt.md#approval-vs-ledger",
+        description="グラフレビューでの主張の承認と、台帳の記帳（検証状態・スコープ・根拠の線）は別の記録で、"
+                    "現在は承認しても台帳の検証状態・明示的合意は変わらない（明示的合意が数えるのは部品の説明への"
+                    "承認だけ）。承認と台帳がどうつながるか・承認で検証状態が変わるかの問いに答える。",
+    ),
+    Capability(
+        id="doubt.record_external_result",
+        keywords=('研究室の外', '外のツール', '外で確かめ', '外部で確かめ', '外部検証', '外部の結果',
+                  '道具の結果', 'probe-agent', 'numpy', 'どこに記帳', '記帳先', '置き場'),
+        screen="doubt-atlas",
+        title="研究室の外で確かめた結果を台帳に記帳する（外部検証）",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/doubt.md#external-verification",
+        description="研究室の外のツールで確かめた結果の置き場は、主張の台帳の根拠の線の種類「外部検証」"
+                    "（道具・実行の参照・条件・結果の要約）。論文の引用は「外部文献」で別の種類。"
+                    "記帳しても検証状態は自動では変わらない。",
+    ),
+    Capability(
+        id="doubt.learner_view",
+        # 「見える」「学生に見え」は library.what_students_see（凍結と学生の画面）の語なので持たない。
+        keywords=('学生には', '学生から', '学生にどう', '学生の画面', '学生の目', 'どの言葉', '言葉で',
+                  '区別', '学習者には', '学習者から'),
+        screen="doubt-atlas",
+        title="台帳の記帳が学生からどう見えるかを確かめる",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/doubt.md#learner-view",
+        description="台帳の記帳（検証状態・検証の記録・根拠の線・外部検証）と検証シミュレーションの判断が、"
+                    "学生の画面にどの言葉で出るか・出ないか（承認・見送りの理由・内部 ID は出ない）を示す。"
+                    "台帳を開いていれば、その対象の学生向けの一行を台帳から読んで示す。",
+    ),
     # --- R層（再構成ループ, lecture-studio） ---
     Capability(
         id="reconstruction.review_queue",
@@ -1391,6 +1436,14 @@ _REGISTRY: list[Capability] = [
 ]
 
 _BY_ID = {cap.id: cap for cap in _REGISTRY}
+
+#: IK-1177: 層をまたぐ関係を説明する項目。語の重なりで解決できたときは、LLM の精緻化が近くの手順の
+#: 項目（検証状態の記帳・コースの公開など）に寄せても、こちらを残す（intent.classify）。
+RELATION_CAPABILITY_IDS = frozenset({
+    "doubt.approval_vs_ledger",
+    "doubt.record_external_result",
+    "doubt.learner_view",
+})
 
 
 # ---------------------------------------------------------------------------

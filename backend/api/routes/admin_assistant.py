@@ -794,7 +794,8 @@ def assistant_chat(
         _log_chat_context(current_user, res, screen_context, resp, diag, branch="denied")
         return resp
 
-    if res.intent == INTENT_LOCATE and cap is not None:
+    # IK-1177: 点灯先の無い項目（関係を説明する節）は、locate でも説明で答える（下の else）。
+    if res.intent == INTENT_LOCATE and cap is not None and cap.locate_steps:
         resp = _locate_response(role, cap, screen_context)
     elif res.intent == INTENT_ACTION and cap is not None:
         resp = _action_response(body.message, role, cap, screen_context)

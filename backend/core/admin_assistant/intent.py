@@ -143,7 +143,8 @@ def heuristic_classify(
     if has_status_query_marker(message) and not is_where:
         return IntentResult(intent=INTENT_STATUS_QUERY, answer="", capability_id="", source="heuristic")
 
-    if is_where and cap is not None:
+    # IK-1177: 点灯先の無い項目（関係を説明する節）は、「どこで」の問いでも説明で答える（下の guidance）。
+    if is_where and cap is not None and cap.locate_steps:
         intent = INTENT_LOCATE
     elif cap is not None and cap.is_action() and has_action_marker(message):
         intent = INTENT_ACTION
@@ -208,7 +209,9 @@ def _refine_with_llm(
         "capability_id は必ず与えられた許可リストの id から選ぶ（無ければ空文字）。"
         "リストに無い操作を発明しない。断定しない。\n"
         "直前までの会話が与えられる場合は、指示語や省略された対象"
-        "（例:「それを公開して」の「それ」）の解決に使う。最新のユーザー発話が最も重要。"
+        "（例:「それを公開して」の「それ」）の解決に使う。最新のユーザー発話が最も重要。\n"
+        "二つの記録・画面の関係（承認と台帳はつながるか、研究室の外の結果をどこに記帳するか、"
+        "記帳が学生にどう見えるか）を問う発話には、手順の項目ではなく、その関係を説明する項目を選ぶ。"
     )
     ctx_lines = [
         f"現在のタブ: {(screen_context or {}).get('tab', '')}",
@@ -266,10 +269,20 @@ def classify(
     if refined is None:
         return base
 
+    allowed_ids = {c.id for c in allowed}
     # LLM が capability を落とした場合、ヒューリスティックの解決を温存（許可内のときのみ）。
     if not refined.capability_id and base.capability_id:
-        if base.capability_id in {c.id for c in allowed}:
+        if base.capability_id in allowed_ids:
             refined.capability_id = base.capability_id
+    # IK-1177: 語の重なりで関係を説明する項目に解決できたときは、それを残す（LLM が近くの手順の項目
+    # — 検証状態の記帳・コースの公開 — に寄せて、問いに答えない手順を返していた）。説明で答える。
+    if (
+        base.capability_id in caps.RELATION_CAPABILITY_IDS
+        and base.capability_id in allowed_ids
+        and refined.capability_id != base.capability_id
+    ):
+        refined.capability_id = base.capability_id
+        refined.intent = base.intent
     return refined
 
 
