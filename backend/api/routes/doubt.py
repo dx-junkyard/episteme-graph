@@ -58,6 +58,7 @@ from core.doubt.open_assumptions import compile_open_assumptions
 from core.doubt.population import CLAIM_CHAIN_EXCLUDED_NOTE, ClaimChainExclusion
 from core.doubt.target_labels import LedgerTargetLabels, ledger_target_label
 from core.doubt.schema import (
+    learner_external_verification_sentence,
     CHALLENGE_MODES,
     CHALLENGE_STATUS_LABELS,
     PROPOSAL_STATUS_LABELS,
@@ -3957,8 +3958,8 @@ def _learner_evidence_lines_fact(lines: list[dict]) -> str:
 
     記帳者・根拠の ID 群・件数は出さない。種別は記帳された
     ものだけを記帳順の重複なしで並べる（無い種別は言わない = 閉世界）。
-    外部検証の線があれば、記帳順に 1 本ずつ「道具: 条件 → 結果」の文を後ろに足す
-    （実行の参照番号・リンク・記帳者は出さない）。
+    外部検証の線があれば、記帳順に 1 本ずつ「道具: 結果の要約の先頭 1 文」の文を後ろに足す
+    （IK-1185: 条件は出さない。実行の参照番号・リンク・記帳者も出さない。教員の台帳には全文が残る）。
     記帳ゼロなら空文字（呼び出し側がキー自体を付けない）。
     """
     kinds: list[str] = []
@@ -3972,13 +3973,10 @@ def _learner_evidence_lines_fact(lines: list[dict]) -> str:
             kinds.append(label)
         if kind == "external_verification":
             ext = line.get("external_ref") if isinstance(line.get("external_ref"), dict) else {}
-            tool = str(ext.get("tool") or "").strip()
-            conditions = str(ext.get("conditions") or "").strip()
             summary = str(ext.get("result_summary") or "").strip()
-            if tool and conditions and summary:
-                verified.append(
-                    f"研究室の外の実行による確認があります（{tool}: {conditions} → {summary}）。"
-                )
+            sentence = learner_external_verification_sentence(ext.get("tool"), summary) if summary else ""
+            if sentence:
+                verified.append(sentence)
     if not kinds:
         return ""
     return f"根拠の線が記帳されています（種類: {'・'.join(kinds)}）。" + "".join(verified)

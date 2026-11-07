@@ -256,8 +256,8 @@ class TestKbWordingPinnedToCode:
         assert set(EXTERNAL_REF_REQUIRED_KEYS) == {"tool", "run_ref", "conditions", "result_summary"}
         assert "道具・実行の参照・条件・結果の要約は必須" in body
         s = _learner_strings()
-        assert "研究室の外の実行による確認があります（道具: 条件 → 結果）。" in body
-        assert s["evidence"].endswith("研究室の外の実行による確認があります（道具: 条件 → 結果）。")
+        assert "研究室の外の実行による確認があります（道具: 結果）。" in body
+        assert s["evidence"].endswith("研究室の外の実行による確認があります（道具: 結果）。")
 
     def test_teacher_manual_sections(self):
         m18 = _norm(_MANUAL_18)
@@ -270,7 +270,7 @@ class TestKbWordingPinnedToCode:
         assert s["simulation"].rstrip("。") in m18 and s["simulation"].rstrip("。") in m27
         for fact in s["share"]:
             assert fact in m27
-        assert "研究室の外の実行による確認があります（道具: 条件 → 結果）。" in m18
+        assert "研究室の外の実行による確認があります（道具: 結果）。" in m18
 
 
 # ---------------------------------------------------------------------------
@@ -291,7 +291,7 @@ _LEARNER_LINE = {
     "scopes": [{"condition": "K235"}],
     "fact_line": "この内容には検証の記録（記録された条件: 「K235」）があります。",
     "evidence_lines_fact": "根拠の線が記録されています（種類: 外部検証）。"
-                           "研究室の外の実行による確認があります（probe-agent: K235 → 2.05）。",
+                           "研究室の外の実行による確認があります（probe-agent: K=235 で M_max は 2.07）。",
     "falsification_conditions": [],
 }
 
@@ -306,7 +306,7 @@ class TestLearnerViewBlockFormat:
             "／検証状態の札: 間接的な支持あり"
             "／出典カードの一行: この内容には検証の記録（記録された条件: 「K235」）があります。"
             "／根拠の線の一行（出典カードで事実の一行の次の行）: 根拠の線が記録されています（種類: 外部検証）。"
-            "研究室の外の実行による確認があります（probe-agent: K235 → 2.05）。"
+            "研究室の外の実行による確認があります（probe-agent: K=235 で M_max は 2.07）。"
         )
         assert _CLAIM not in block and "indirectly_supported" not in block
 
@@ -398,7 +398,7 @@ class TestChatLearnerViewBlock:
         assert data["intent"] == "guidance"
         head, _, rest = data["answer"].partition("\n\n")
         assert head.startswith("[学生に見える一行] ")
-        assert "研究室の外の実行による確認があります（probe-agent: K235 → 2.05）。" in head
+        assert "研究室の外の実行による確認があります（probe-agent: K=235 で M_max は 2.07）。" in head
         assert "台帳の記帳が学生にどう見えるか" not in head
         assert "出典カードの一行" in rest  # KB の節が後ろに続く
         assert _CLAIM not in data["answer"] and _DOC not in data["answer"]

@@ -153,9 +153,26 @@ class TestLearnerProjection:
         assert "根拠の線が記帳されています（種類: " in _ROUTES_DOUBT_SRC
 
     def test_external_verification_sentence_wording_is_fixed(self):
-        """外部検証の文は 1 本ずつ・道具 / 条件 / 結果の要約だけで言う（第 2 周・2026-11-06）。"""
+        """外部検証の文は 1 本ずつ・道具と結果の要約の先頭 1 文だけで言う（第 2 周・2026-11-06 / IK-1185 で条件を外した）。"""
+        from core.doubt import schema as doubt_schema
+
         src = _function_code(_ROUTES_DOUBT_SRC, "_learner_evidence_lines_fact")
-        assert "研究室の外の実行による確認があります（{tool}: {conditions} → {summary}）。" in src
+        assert "learner_external_verification_sentence(" in src
+        assert "conditions" not in src  # 条件は学習者に出さない（IK-1185）
+        assert doubt_schema.LEARNER_EXTERNAL_VERIFICATION_SENTENCE == "研究室の外の実行による確認があります（{tool}: {result}）。"
+        assert doubt_schema.LEARNER_EXTERNAL_RESULT_MAX_CHARS == 120
+
+    def test_external_result_head_is_first_sentence_capped(self):
+        """IK-1185: 結果の要約は先頭 1 文（文末記号なし）・最大 120 字（超えたら「…」）。"""
+        from core.doubt.schema import learner_external_result_head, learner_external_verification_sentence
+
+        assert learner_external_result_head("最大質量 2.05 太陽質量。半径は合わない。") == "最大質量 2.05 太陽質量"
+        long = "あ" * 300 + "。"
+        head = learner_external_result_head(long)
+        assert len(head) <= 120 and head.endswith("…")
+        assert learner_external_verification_sentence("numpy", "差は 1% 以内") == (
+            "研究室の外の実行による確認があります（numpy: 差は 1% 以内）。")
+        assert learner_external_verification_sentence("", "x") == ""
 
 
 # ===========================================================================

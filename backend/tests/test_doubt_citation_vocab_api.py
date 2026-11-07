@@ -660,11 +660,13 @@ class TestLedgerProjection:
         assert line["evidence_lines_fact"] == (
             "根拠の線が記録されています（種類: 観測・外部検証）。"
             "研究室の外の実行による確認があります"
-            "（probe-agent: TOV 方程式・SLy 状態方程式 → 最大質量 2.05 太陽質量）。"
-            "研究室の外の実行による確認があります（numpy: N=10^6 → 差は 1% 以内）。"
+            "（probe-agent: 最大質量 2.05 太陽質量）。"
+            "研究室の外の実行による確認があります（numpy: 差は 1% 以内）。"
         )
         serialized = json.dumps(line, ensure_ascii=False)
-        for forbidden in ("experiment:2", "notebook:7", "https://", "teacher-1", "line-2"):
+        # IK-1185: 条件（TOV 方程式・SLy 状態方程式 / N=10^6）は学習者に出さない
+        for forbidden in ("experiment:2", "notebook:7", "https://", "teacher-1", "line-2",
+                          "SLy 状態方程式", "N=10^6"):
             assert forbidden not in serialized
 
     def test_learner_fact_line_ignores_unknown_kinds(self):
