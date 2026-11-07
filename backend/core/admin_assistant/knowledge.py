@@ -115,6 +115,8 @@ def search(query: str, capabilities: list, limit: int = 3, screen: Optional[str]
                     "body": body,
                     "citation": f"admin_operations/{section['file']}#{section['anchor']}" if section else "",
                     "documented": bool(body),
+                    # IK-1177: 文脈ログ（どの節が何点で当たったか）に使う。応答には載せない。
+                    "score": float(score),
                 },
             )
         )

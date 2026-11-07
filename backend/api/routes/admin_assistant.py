@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from collections import Counter
@@ -293,11 +294,25 @@ def _manual_hits(message: str, role: str, screen: str | None = None) -> list[dic
 
 def _guidance_response(
     message: str, role: str, cap, screen_context: dict | None = None,
+    diag: dict | None = None,
 ) -> AssistantChatResponse:
+    """説明モード（KB の節を素通しする。生成しない, P4）。
+
+    ``diag`` を渡すと、引いた KB / マニュアルの節と、素通しした節を書き込む（IK-1177 の文脈ログ用。
+    応答には影響しない）。
+    """
     allowed = caps.capabilities_for(role)
     hint_screen = (screen_context or {}).get("tab") or None
     results = kb.search(message, allowed, limit=3, screen=hint_screen)
     manual_hits = _manual_hits(message, role, hint_screen)
+    if diag is not None:
+        diag["kb_hits"] = [
+            {"doc": r.get("citation") or "", "capability_id": r.get("capability_id") or "",
+             "score": r.get("score")}
+            for r in results
+        ]
+        diag["manual_hits"] = [m.get("citation") or "" for m in manual_hits]
+        diag["pasted"] = ""
     citations: list = []
     parts: list[str] = []
     screen = ""
@@ -329,6 +344,8 @@ def _guidance_response(
         # 関連 manual ヒットがあれば出所別の citation として併記するだけ（§1-2）。
         parts.append(primary["body"])
         screen = primary.get("screen", "")
+        if diag is not None:
+            diag["pasted"] = primary.get("citation") or ""
         if primary.get("citation"):
             citations.append({"doc": primary["citation"]})
         for m in manual_hits[:2]:
@@ -340,9 +357,13 @@ def _guidance_response(
         if manual_hits:
             top = manual_hits[0]
             parts.append(top.get("body", ""))
+            if diag is not None:
+                diag["pasted"] = top.get("citation") or ""
             if top.get("citation"):
                 citations.append({"doc": top["citation"]})
         else:
+            if diag is not None:
+                diag["pasted"] = "(undocumented)"
             parts.append(
                 f"「{primary.get('title', '')}」の詳しい手順はまだ整備されていません。"
                 f"操作は「{primary.get('screen', '')}」タブで行います。"
@@ -353,9 +374,13 @@ def _guidance_response(
         # manual にヒットがあればそちらを素通しする（primary 不在時のフォールバック）。
         top = manual_hits[0]
         parts.append(top.get("body", ""))
+        if diag is not None:
+            diag["pasted"] = top.get("citation") or ""
         if top.get("citation"):
             citations.append({"doc": top["citation"]})
     else:
+        if diag is not None:
+            diag["pasted"] = "(examples)"
         # N12: 代行ハンドラ未実装の action は「道案内のみ対応」を明示する
         # （どれが実際に動くか事前に判る。実行可否の事前開示）。
         examples = "・".join(_capability_display_title(c) for c in allowed[:5])
@@ -760,11 +785,13 @@ def assistant_chat(
         )
 
     cap = caps.get_capability(res.capability_id) if res.capability_id else None
+    diag: dict = {}
 
     # P1: 解決した capability が権限外なら、説明も道案内も代行もしない。
     if cap is not None and not caps.can_access(cap.id, role):
         resp = _denial_response(cap, role)
         resp.source = res.source
+        _log_chat_context(current_user, res, screen_context, resp, diag, branch="denied")
         return resp
 
     if res.intent == INTENT_LOCATE and cap is not None:
@@ -782,10 +809,40 @@ def assistant_chat(
         )
     else:
         # guidance（および cap 未解決の locate/action）は説明にまとめる。
-        resp = _guidance_response(body.message, role, cap, screen_context)
+        resp = _guidance_response(body.message, role, cap, screen_context, diag=diag)
 
     resp.source = res.source
+    _log_chat_context(current_user, res, screen_context, resp, diag)
     return resp
+
+
+def _log_chat_context(
+    current_user: dict, res, screen_context: dict, resp: AssistantChatResponse, diag: dict,
+    *, branch: str = "",
+) -> None:
+    """IK-1177: Copilot の往復ごとに、分類と引いた節・素通しした節を 1 行で残す（原因確定用・挙動は不変）。
+
+    発話の逐語・画面の文字列は残さない（分類の結果と節の参照だけ）。選択中の対象は鍵の名前だけ。
+    """
+    try:
+        selection = (screen_context or {}).get("selection") or {}
+        logger.info("assistant_chat_context %s", json.dumps({
+            "user_id": current_user.get("id"),
+            "intent": res.intent,
+            "response_intent": resp.intent,
+            "source": res.source,
+            "capability_id": res.capability_id or "",
+            "tab": (screen_context or {}).get("tab") or "",
+            "selection_keys": sorted(k for k, v in selection.items() if v) if isinstance(selection, dict) else [],
+            "branch": branch,
+            "kb_hits": diag.get("kb_hits", []),
+            "manual_hits": diag.get("manual_hits", []),
+            "pasted": diag.get("pasted", ""),
+            "screen_block": diag.get("screen_block", ""),
+            "citations": [c.get("doc") for c in (resp.citations or []) if isinstance(c, dict)],
+        }, ensure_ascii=False, default=str))
+    except Exception:  # noqa: BLE001
+        logger.debug("assistant_chat_context log failed", exc_info=True)
 
 
 # ---------------------------------------------------------------------------
