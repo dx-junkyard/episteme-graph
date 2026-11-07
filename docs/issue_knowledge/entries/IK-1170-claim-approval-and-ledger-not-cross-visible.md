@@ -48,9 +48,20 @@ resolution:
   note: >-
     未解決。明示的合意が C 層の承認を数えない意図の確認が先（意図なら台帳に「承認は別の記録」と事実文で出す、意図でなければ数える）。承認の画面に台帳の検証状態を 1 行出す。
   landed_in: []
-related: [IK-1162, IK-1171]
+related: [IK-1162, IK-1171, IK-1177]
 view_of: []
-history: []
+history:
+  - date: '2026-11-07'
+    field: related
+    from: "[IK-1162, IK-1171]"
+    to: "[IK-1162, IK-1171, IK-1177]"
+    reason: >-
+      IK-1177 の解決で、教員の Copilot が承認と台帳の関係を問われると「承認と台帳の記帳は別の記録で、現在は承認しても台帳の
+      検証状態・明示的合意は変わらない（明示的合意が数えるのは部品の説明への承認だけ）」と答えるようになった
+      （docs/admin_operations/doubt.md#approval-vs-ledger・教員マニュアル 18 #approval-vs-ledger）。これは現状を説明する
+      だけで、承認の画面に台帳の状態を出す・明示的合意の定義を決める本課題は解いていない。status は open のまま。
+      本課題が解けたら、その節の「現在は」の記述を直す（backend/tests/test_admin_assistant_cross_layer.py が
+      明示的合意の正本の数え方と節の文を固定している）。
 ---
 
 ## 課題
