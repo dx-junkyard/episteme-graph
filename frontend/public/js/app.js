@@ -2155,11 +2155,12 @@
   // IK-1184: 根拠の線の一行（evidence_lines_fact。外部検証の「研究室の外の実行による確認があります（…）」を含む）。
   // サーバの学習者向け投影の文をそのまま描く（記帳者・ID・件数は投影が既に落としている — KT7）。キーが無ければ描かない。
   var _ledgerEvidenceLineCache = {};
-  // IK-1188: 台帳の行が実在するか（exists。記帳の無い「まだありません」の行と分ける。fetchLearnerLedgerFactLine と同じキー）。
-  var _ledgerExistsCache = {};
-  function learnerLedgerExists(targetType, targetId) {
+  // IK-1188: 記録のある一行か（サーバの recorded。行があっても記録の無い「まだありません」の行は偽。
+  // exists では選ばない — 状態 unknown・スコープ 0 の行が上限 3 を埋めた）。fetchLearnerLedgerFactLine と同じキー。
+  var _ledgerRecordedCache = {};
+  function learnerLedgerRecorded(targetType, targetId) {
     var key = state.courseId + "|" + targetType + "|" + targetId + "|" + focusQuerySuffix("?");
-    return _ledgerExistsCache[key] === true;
+    return _ledgerRecordedCache[key] === true;
   }
   function learnerLedgerEvidenceLine(targetType, targetId) {
     var key = state.courseId + "|" + targetType + "|" + targetId + "|" + focusQuerySuffix("?");
@@ -2195,7 +2196,7 @@
           // IK-0855: 部品を理論操作グラフの段へ写して引いた記録なら、どの段の記録かを添える
           if (data.target_note) text += " " + data.target_note;
           if (data.evidence_lines_fact) _ledgerEvidenceLineCache[cacheKey] = String(data.evidence_lines_fact);
-          _ledgerExistsCache[cacheKey] = data.exists !== false;
+          _ledgerRecordedCache[cacheKey] = data.recorded === true;
         }
       }
     } catch (_) { /* fail-closed */ }
@@ -3425,7 +3426,7 @@
         var named = subject ? (combined[i].prefix + subject) : "";
         if (named && group.subjects.indexOf(named) < 0) group.subjects.push(named);
         // IK-1188: 記帳のある一行を描いた対象だけ、次の問いの画面文脈へ参照を渡す
-        if (learnerLedgerExists(combined[i].kind, combined[i].id)) {
+        if (learnerLedgerRecorded(combined[i].kind, combined[i].id)) {
           noteSourceCardLedgerRef(gen, combined[i].kind, combined[i].id);
         }
         // IK-1184: 根拠の線の一行は対象ごとの文なので、事実の一行の次に対象を添えて並べる

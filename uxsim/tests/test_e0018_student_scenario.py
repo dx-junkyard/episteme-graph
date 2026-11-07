@@ -101,9 +101,10 @@ def test_source_card_ledger_refs_go_to_next_chat_screen_context():
         if r.url.path.endswith(f"/chunks/{chunk}/claim-refs"):
             return httpx.Response(200, json={"claims": [{"id": other, "label": "x"}, {"id": claim, "label": "y"}]})
         if r.url.path.endswith(f"/ledger/claim/{claim}"):
-            return httpx.Response(200, json={"exists": True, "fact_line": "記録あり。", "scopes": []})
+            return httpx.Response(200, json={"exists": True, "recorded": True, "fact_line": "記録あり。", "scopes": []})
         if r.url.path.endswith(f"/ledger/claim/{other}"):
-            return httpx.Response(200, json={"exists": False, "fact_line": "まだありません。", "scopes": []})
+            # 行はあるが記録の無い一行（IK-1188 追補: exists では選ばない）
+            return httpx.Response(200, json={"exists": True, "recorded": False, "fact_line": "まだありません。", "scopes": []})
         if r.url.path.endswith("/chat"):
             bodies.append(_json.loads(r.content.decode("utf-8")))
             return httpx.Response(200, json={"answer": "a", "sources": []})

@@ -3938,6 +3938,15 @@ def _learner_fact_line(target_type: str, status: str, scopes: list[dict]) -> str
     return "この内容の検証の記録はまだありません。"
 
 
+#: IK-1188 追補: 記録の無い検証状態（この状態でスコープも根拠の線も無ければ「記録あり」と言わない）。
+_LEARNER_UNRECORDED_STATUSES = frozenset({"unknown", "untested"})
+
+
+def learner_line_is_recorded(status: str, scopes: list, has_evidence_lines: bool) -> bool:
+    """学習者向けの一行が記録のある行か（検証状態が unknown / untested 以外、またはスコープあり、または根拠の線あり）。"""
+    return (str(status or "unknown") not in _LEARNER_UNRECORDED_STATUSES) or bool(scopes) or bool(has_evidence_lines)
+
+
 def _learner_falsification_conditions(conditions: list[dict]) -> list[dict]:
     """SL-1 の学習者向け投影。事実文のみ（記帳者情報・根拠の生データ等は落とす, §8）。"""
     result = []
@@ -4074,6 +4083,9 @@ def learner_ledger_line(
     return _learner_wording({
         "target_id": target_id,
         "target_type": target_type,
+        # IK-1188 追補: 台帳の行があっても記録の無い行（status unknown / untested・スコープ 0・根拠の線 0）は
+        # 「まだありません」の一行。画面文脈へ渡す対象はこの真偽で選ぶ（exists では選ばない）。
+        "recorded": learner_line_is_recorded(status, scopes, bool(evidence_lines_fact)),
         **({"target_label": target_label} if target_label and target_label != _UNNAMED else {}),
         "verification_status": status,
         "verification_status_label": _VERIFICATION_STATUS_LABELS.get(status, status),
@@ -4223,7 +4235,9 @@ def learner_recorded_ledger_line_in_documents(
     if not documents:
         return None
     line_document = row_document if row_document in documents else sorted(documents)[0]
-    return learner_ledger_line(session, target_type, target_id, document_id=line_document)
+    line = learner_ledger_line(session, target_type, target_id, document_id=line_document)
+    # IK-1188 追補: 行があっても記録の無い一行は渡さない
+    return line if line and line.get("recorded") else None
 
 
 def learner_unrecorded_ledger_line(
@@ -4255,6 +4269,7 @@ def _learner_unrecorded_line(session, target_type: str, target_id: str, *, docum
         target_label = ""
     return _learner_wording({
         "exists": False,
+        "recorded": False,
         "target_id": target_id,
         "target_type": target_type,
         **({"target_label": target_label} if target_label and target_label != _UNNAMED else {}),

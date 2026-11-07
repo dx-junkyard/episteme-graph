@@ -39,7 +39,7 @@ def _line(status="indirectly_supported", **kw):
 
 def test_no_wiring_line_fixed_wording():
     assert _line() == (
-        "この内容には検証シミュレーションの記録があります（配線なしの実行 1 回で、M_max の出力 2.07138 M☉ を"
+        "この内容には検証シミュレーションの記録があります（配線なし（模擬観測は理論の出力そのもの）の実行 1 回で、M_max の出力 2.07138 M☉ を"
         "論文の記載値 2.062 M☉ と比べ、相対差 0.45%。記録された条件: " + CONDITION + "）。"
         "シミュレーションの一致は検証ではなく、分析の妥当性の候補にとどまります。"
     )
@@ -84,5 +84,5 @@ def test_copilot_learner_view_block_carries_new_line():
 
     block = format_learner_view_block({"target_label": "maximum mass", "fact_line": _line()})
     assert block.startswith(LEARNER_VIEW_HEADER)
-    assert "出典カードの一行: この内容には検証シミュレーションの記録があります（配線なしの実行 1 回で、" in block
+    assert "出典カードの一行: この内容には検証シミュレーションの記録があります（配線なし（模擬観測は理論の出力そのもの）の実行 1 回で、" in block
     assert block.endswith(schema.FACT_NOT_VERIFICATION)

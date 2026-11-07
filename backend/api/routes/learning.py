@@ -205,6 +205,7 @@ from core.assistant_context import (
     MAX_BLOCK_CHARS_LEARNING,
     SCREEN_LEARNING,
     normalize_screen_context,
+    registered_kinds,
     render_block,
     render_selection_block,
     resolve as resolve_screen_context,
@@ -4415,8 +4416,12 @@ def _learning_screen_context_block(
     preferred_document_ids: "tuple[str, ...]" = (),
     user_id: str = "",
     selected_atlas_node: bool = False,
+    diag: dict | None = None,
 ) -> tuple[str, bool]:
     """``(事実文ブロック, 台帳由来の事実を含むか)``。解決できなければ ``("", False)``。
+
+    ``diag`` を渡すと、ブロックに載った事実の kind ごとの件数（``kinds``）と ``has_ledger`` を書き込む
+    （IK-1188 追補: chat_context ログの画面文脈の内訳。挙動は不変）。
 
     ``kinds`` は ``cycle_mode="elicit"`` のときに ``("view",)`` を渡す
     （問いの答えを手渡さない = §11.5）。どこで失敗しても空文字へ縮退する（SA2）。
@@ -4486,7 +4491,31 @@ def _learning_screen_context_block(
         except Exception:  # pragma: no cover - resolve は例外を出さない契約
             verification_facts = []
         has_ledger = any(fact and fact in block for fact in verification_facts)
+    if diag is not None:
+        diag["has_ledger"] = has_ledger
+        diag["kinds"] = _screen_block_kind_counts(ctx, sources, block, kinds=kinds)
+        if selected_atlas_node:
+            diag["kinds"]["selected_atlas_node"] = sum(
+                1 for fact in resolve_selected_atlas_node(ctx, sources) if fact and fact in block
+            )
     return block, has_ledger
+
+
+def _screen_block_kind_counts(ctx, sources: dict, block: str, *, kinds) -> dict[str, int]:
+    """ブロックに実際に載った事実の kind ごとの件数（診断用・決定論・DB を引かない）。"""
+    wanted = None if kinds is None else set(kinds)
+    counts: dict[str, int] = {}
+    for kind in registered_kinds(SCREEN_LEARNING):
+        if wanted is not None and kind not in wanted:
+            continue
+        try:
+            facts = resolve_screen_context(ctx, sources, kinds=(kind,))
+        except Exception:  # pragma: no cover - resolve は例外を出さない契約
+            facts = []
+        n = sum(1 for fact in facts if fact and fact in block)
+        if n:
+            counts[kind] = n
+    return counts
 
 
 # ---------------------------------------------------------------------------
@@ -7932,6 +7961,7 @@ def _learning_chat_core(
     # -----------------------------------------------------------------------
     _screen_block = ""
     _screen_has_ledger = False
+    _screen_diag: dict = {}
     if body.screen_context is not None:
         # 解決に使う document 集合は**明示スコープ**だけ（discuss の all_visible でも
         # 広げない = 画面文脈が範囲を広げてはならない・DM1 / §11.5）。画面文脈を
@@ -7955,7 +7985,17 @@ def _learning_chat_core(
             preferred_document_ids=_focus.document_ids,
             user_id=str(current_user["id"]),
             selected_atlas_node=bool(_is_casual and _cycle_mode != "elicit"),
+            diag=_screen_diag,
         )
+    # IK-1188 追補: 画面文脈の内訳（kind ごとの件数・台帳の事実が載ったか）を往復ごとに 1 行で残す（挙動は不変）。
+    logger.info("chat_context_screen %s", json.dumps({
+        "user_id": current_user["id"],
+        "course_id": course_id,
+        "topic_id": topic_id,
+        "screen_context_sent": body.screen_context is not None,
+        "kinds": _screen_diag.get("kinds") or {},
+        "has_ledger": bool(_screen_diag.get("has_ledger")),
+    }, ensure_ascii=False, default=str))
     # -----------------------------------------------------------------------
     # 知識の転用層 P4-2（knowledge_transfer_design.md §5）— RAG の構造 1 hop
     #

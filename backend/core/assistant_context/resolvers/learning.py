@@ -449,6 +449,8 @@ def _source_card_ledger_facts(sources: Mapping[str, Any]) -> list[str]:
     facts: list[str] = []
     for raw in _list(sources.get("source_card_ledgers")):
         line = _dict(raw)
+        if line.get("recorded") is not True:
+            continue  # IK-1188 追補: 未記帳の一行（「まだありません」）は渡さない
         fact_line = _safe(line.get("fact_line"))
         if not fact_line:
             continue

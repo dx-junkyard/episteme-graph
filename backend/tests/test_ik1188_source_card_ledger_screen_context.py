@@ -23,7 +23,7 @@ from core.assistant_context.resolvers import learning as lr  # noqa: E402
 _APP_JS = (ROOT / "frontend" / "public" / "js" / "app.js").read_text(encoding="utf-8")
 CLAIM = "9c458bf5-16c5-4ee2-9940-3979703aa504"
 DOC = "ce667c63-6a22-4292-8c21-c85c5930496e"
-FACT = ("この内容には検証シミュレーションの記録があります（配線なしの実行 1 回で、M_max の出力 2.07138 M☉ を論文の記載値 "
+FACT = ("この内容には検証シミュレーションの記録があります（配線なし（模擬観測は理論の出力そのもの）の実行 1 回で、M_max の出力 2.07138 M☉ を論文の記載値 "
         "2.062 M☉ と比べ、相対差 0.45%）。シミュレーションの一致は検証ではなく、分析の妥当性の候補にとどまります。")
 EVIDENCE = "根拠の線が記録されています（種類: 外部検証）。"
 
@@ -35,7 +35,7 @@ def _ctx(entities=None, selection=None) -> ScreenContext:
 
 
 def _line(**over) -> dict:
-    d = {"exists": True, "target_type": "claim", "target_id": CLAIM, "target_label": "the inferred maximum mass",
+    d = {"exists": True, "recorded": True, "target_type": "claim", "target_id": CLAIM, "target_label": "the inferred maximum mass",
          "fact_line": FACT, "evidence_lines_fact": EVIDENCE}
     d.update(over)
     return d
@@ -62,6 +62,12 @@ class TestResolver:
     def test_unnamed_and_equation(self):
         facts = lr.resolve_verification(_ctx(), {"source_card_ledgers": [_line(target_type="equation", target_label="")]})
         assert facts == [lr.SOURCE_CARD_LEDGER_FACT_UNNAMED.format(kind="数式", line=f"{FACT} {EVIDENCE}")]
+
+    def test_unrecorded_line_not_passed(self):
+        """追補: 行があっても記録の無い一行（「まだありません」）は渡さない。recorded が無い行も渡さない。"""
+        lines = [_line(recorded=False, fact_line="この内容の検証の記録はまだありません。"),
+                 {k: v for k, v in _line().items() if k != "recorded"}]
+        assert lr.resolve_verification(_ctx(), {"source_card_ledgers": lines}) == []
 
     def test_nothing_without_sources(self):
         assert lr.resolve_verification(_ctx(), {}) == []
@@ -121,10 +127,16 @@ class TestDocumentGate:
         import routes.doubt as doubt
 
         monkeypatch.setattr(doubt, "_target_document_ids", lambda s, t, i, document_id=None: [DOC])
-        monkeypatch.setattr(doubt, "learner_ledger_line", lambda s, t, i, document_id=None: {"doc": document_id})
+        monkeypatch.setattr(doubt, "learner_ledger_line",
+                            lambda s, t, i, document_id=None: {"doc": document_id, "recorded": True})
         ok = doubt.learner_recorded_ledger_line_in_documents(
             None, "claim", CLAIM, document_id=None, allowed_document_ids={DOC.upper()})
-        assert ok == {"doc": DOC}
+        assert ok == {"doc": DOC, "recorded": True}
+        # 追補: 行があっても記録の無い一行は返さない
+        monkeypatch.setattr(doubt, "learner_ledger_line",
+                            lambda s, t, i, document_id=None: {"doc": document_id, "recorded": False})
+        assert doubt.learner_recorded_ledger_line_in_documents(
+            None, "claim", CLAIM, document_id=None, allowed_document_ids={DOC}) is None
         assert doubt.learner_recorded_ledger_line_in_documents(
             None, "claim", CLAIM, document_id=None, allowed_document_ids={"11111111-1111-4111-8111-111111111111"}) is None
         assert doubt.learner_recorded_ledger_line_in_documents(
@@ -150,9 +162,53 @@ class TestAppJsStatic:
 
     def test_only_recorded_lines_and_reset_per_answer(self):
         annotate = self._fn("annotateOneSourceCardLedger")
-        assert re.search(r"if \(learnerLedgerExists\(combined\[i\]\.kind, combined\[i\]\.id\)\)", _APP_JS)
+        assert re.search(r"if \(learnerLedgerRecorded\(combined\[i\]\.kind, combined\[i\]\.id\)\)", _APP_JS)
+        assert "learnerLedgerExists" not in _APP_JS
         assert "annotateOneSourceCardLedger(card, chunkId, gen)" in _APP_JS
         reset = self._fn("annotateSourceCardsWithLedger")
         assert "_sourceCardLedgerRefs = [];" in reset and "++_sourceCardLedgerGen" in reset
         assert annotate
-        assert "_ledgerExistsCache[cacheKey] = data.exists !== false;" in _APP_JS
+        assert "_ledgerRecordedCache[cacheKey] = data.recorded === true;" in _APP_JS
+
+
+class TestRecordedFlag:
+    def test_recorded_rule(self):
+        import routes.doubt as doubt
+
+        f = doubt.learner_line_is_recorded
+        assert f("unknown", [], False) is False and f("untested", [], False) is False
+        assert f("indirectly_supported", [], False) is True
+        assert f("unknown", [{"condition": "x"}], False) is True
+        assert f("untested", [], True) is True
+
+    def test_unrecorded_projection_says_false(self):
+        import inspect
+
+        import routes.doubt as doubt
+
+        assert '"recorded": False,' in inspect.getsource(doubt._learner_unrecorded_line)
+        assert '"recorded": learner_line_is_recorded(' in inspect.getsource(doubt.learner_ledger_line)
+
+
+class TestChatContextScreenLog:
+    def test_kind_counts_follow_block(self):
+        import routes.learning as learning
+
+        ctx = _ctx()
+        sources = {"source_card_ledgers": [_line()]}
+        facts = lr.resolve_verification(ctx, sources)
+        block = "\n".join(facts)
+        counts = learning._screen_block_kind_counts(ctx, sources, block, kinds=None)
+        assert counts.get("verification") == 1
+        assert learning._screen_block_kind_counts(ctx, sources, "", kinds=None) == {}
+        assert learning._screen_block_kind_counts(ctx, sources, block, kinds=("view",)) == {}
+
+    def test_route_logs_kinds_and_has_ledger(self):
+        import inspect
+
+        import routes.learning as learning
+
+        src = inspect.getsource(learning)
+        assert 'logger.info("chat_context_screen %s"' in src
+        assert '"has_ledger": bool(_screen_diag.get("has_ledger"))' in src
+        assert "diag=_screen_diag," in src

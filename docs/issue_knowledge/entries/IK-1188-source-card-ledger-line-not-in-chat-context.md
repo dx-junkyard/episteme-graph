@@ -46,7 +46,7 @@ discovery:
 resolution:
   perspective: [carry_through, guardrail_fix]
   note: >-
-    app.js は出典カードに記帳のある一行（exists: true）を描いた主張・式の参照（種別・ID だけ・上限 3）を visible_entities の先頭に
+    app.js は出典カードに記録のある一行（recorded: true — 追補、history 参照）を描いた主張・式の参照（種別・ID だけ・上限 3）を visible_entities の先頭に
     where: "source_card_ledger" で載せる（回答ごとに入れ替え）。サーバは選択した要素の台帳が無いときだけ、その参照を grounding の
     論文の中で doubt.learner_recorded_ledger_line_in_documents（コース教材 ∩ 対象の論文のゲートと同じ考え方・主張は UUID・式は
     selection.document_id の中）から引き、resolve_verification が対象ごとに 1 文（事実の一行 + 根拠の線の一行）を
@@ -58,6 +58,7 @@ resolution:
     - "backend/api/routes/doubt.py"
     - "backend/core/assistant_context/resolvers/learning.py"
     - "backend/tests/test_ik1188_source_card_ledger_screen_context.py"
+    - "uxsim/tests/test_e0018_student_scenario.py"
     - "uxsim/runner/actions_exec.py"
     - "uxsim/runner/doubt_exec.py"
   verification:
@@ -67,7 +68,17 @@ resolution:
       - "AI が受け取った一行の範囲（配線なしの実行・記載値との比較・人の判断）を越えて語らないか（E-0018 の修正後の計測）"
 related: [IK-1187, IK-1184, IK-1147]
 view_of: []
-history: []
+history:
+  - date: '2026-11-07'
+    field: resolution
+    from: 画面へ渡す対象を exists（台帳の行がある）で選ぶ
+    to: 学習者向けの台帳の投影の recorded（検証状態が unknown / untested 以外・スコープあり・根拠の線ありのどれか）で選ぶ
+    reason: >-
+      欠陥。E-0018 修正後の run 20261107T014029Z-70232 / 20261107T014218Z-70496 で、状態 unknown・スコープ 0 の台帳行を持つ
+      先の出典カードの主張（14795f4c / 954b9489 / 50d0ff1e）が上限 3 を埋め、記録のある 9c458bf5 の一行が画面文脈に入らず、
+      代わりに「まだありません」の 3 文が渡っていた（ハーネスの参照を live 砂場で再現して確認）。応答に recorded を足し、app.js・
+      ハーネス・サーバ（learner_recorded_ledger_line_in_documents と resolve_verification）の 3 か所で recorded の真の行だけを扱う。
+      あわせて chat_context_screen ログ（kind ごとの件数・has_ledger）を足し、届いたかをログで確かめられるようにした。
 ---
 
 ## 課題

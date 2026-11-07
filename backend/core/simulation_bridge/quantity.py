@@ -269,7 +269,7 @@ def learner_compared_values(compared: Iterable[Mapping[str, Any]] | None) -> str
 
 #: IK-1187: 学生向けの一行の検証シミュレーション由来の文（語は「検証シミュレーションの記録」。直接検証の文とは分ける）。
 LEARNER_SIMULATION_RECORD_LINE = "この内容には検証シミュレーションの記録があります（{run}、{values}{tail}）。{not_verification}"
-LEARNER_SIMULATION_RUN_NO_WIRING = "配線なしの実行 1 回で"
+LEARNER_SIMULATION_RUN_NO_WIRING = "配線なし（模擬観測は理論の出力そのもの）の実行 1 回で"
 LEARNER_SIMULATION_RUN_WIRED = "配線『{system}』の実行 1 回で"
 
 
