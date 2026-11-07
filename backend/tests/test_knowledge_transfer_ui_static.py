@@ -353,10 +353,14 @@ class TestLearningSideUntouched:
             "reference-health",
             "KnowledgeImport",
             "citation_intent",
-            "evidence_lines",
             "challenge_mode",
         ):
             assert token not in src, token
+        # IK-1184: 学習者向け投影の事実文 1 行（evidence_lines_fact）だけは出典カードに描く（KT7 の「事実文 1 行」）。
+        # 根拠の線の生の配列（evidence_lines）・記帳者・根拠 ID は学習画面に持ち込まない。
+        import re as _re
+
+        assert not _re.search(r"evidence_lines(?!_fact)", src), "evidence_lines（生の配列）"
 
 
 class TestSupersedePreviewIsShown:

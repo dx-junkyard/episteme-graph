@@ -2152,6 +2152,13 @@
   var _ledgerFactLineCache = {};
   // IK-0901: 台帳の対象の表示名（サーバの target_label。fetchLearnerLedgerFactLine と同じキー）。
   var _ledgerTargetLabelCache = {};
+  // IK-1184: 根拠の線の一行（evidence_lines_fact。外部検証の「研究室の外の実行による確認があります（…）」を含む）。
+  // サーバの学習者向け投影の文をそのまま描く（記帳者・ID・件数は投影が既に落としている — KT7）。キーが無ければ描かない。
+  var _ledgerEvidenceLineCache = {};
+  function learnerLedgerEvidenceLine(targetType, targetId) {
+    var key = state.courseId + "|" + targetType + "|" + targetId + "|" + focusQuerySuffix("?");
+    return _ledgerEvidenceLineCache[key] || "";
+  }
   function learnerLedgerTargetLabel(targetType, targetId) {
     var key = state.courseId + "|" + targetType + "|" + targetId + "|" + focusQuerySuffix("?");
     return _ledgerTargetLabelCache[key] || "";
@@ -2181,6 +2188,7 @@
           if (axes.length > 1) text += "（記録された検証スコープ: " + axes.join("；") + "）";
           // IK-0855: 部品を理論操作グラフの段へ写して引いた記録なら、どの段の記録かを添える
           if (data.target_note) text += " " + data.target_note;
+          if (data.evidence_lines_fact) _ledgerEvidenceLineCache[cacheKey] = String(data.evidence_lines_fact);
         }
       }
     } catch (_) { /* fail-closed */ }
@@ -2206,6 +2214,9 @@
     if (!container) return;
     var text = await fetchLearnerLedgerFactLine(targetType, targetId);
     if (text) container.appendChild(makeLedgerLineDiv(text));
+    // IK-1184: fact_line の次の行に根拠の線の一行（外部検証を含む）
+    var evidence = text ? learnerLedgerEvidenceLine(targetType, targetId) : "";
+    if (evidence) container.appendChild(makeLedgerLineDiv(evidence));
   }
 
   // ── 分野の地図: 学習パス提案カード (Issue C-3, 仕様書 §8) ─────────────
@@ -3390,10 +3401,20 @@
         }
         var named = subject ? (combined[i].prefix + subject) : "";
         if (named && group.subjects.indexOf(named) < 0) group.subjects.push(named);
+        // IK-1184: 根拠の線の一行は対象ごとの文なので、事実の一行の次に対象を添えて並べる
+        var evidence = learnerLedgerEvidenceLine(combined[i].kind, combined[i].id);
+        if (evidence) {
+          if (!group.evidence) group.evidence = [];
+          var evLine = named ? (named + " — " + evidence) : evidence;
+          if (group.evidence.indexOf(evLine) < 0) group.evidence.push(evLine);
+        }
       }
       groups.forEach(function (g) {
         var line = g.subjects.length ? (g.subjects.join("・") + " — " + g.text) : g.text;
         if (card.isConnected) card.appendChild(makeLedgerLineDiv(line));
+        (g.evidence || []).forEach(function (ev) {
+          if (card.isConnected) card.appendChild(makeLedgerLineDiv(ev));
+        });
       });
     } catch (_) { /* fail-closed */ }
   }

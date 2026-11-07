@@ -830,7 +830,7 @@ _LEARNER_VIEW_MARKERS = ("学生", "学習者", "見え", "表示", "区別")
 LEARNER_VIEW_HEADER = "[学生に見える一行]"
 LEARNER_VIEW_NO_TARGET_NOTE = "台帳を開いてから聞くと、その対象の学生に見える一行を示します。"
 LEARNER_VIEW_UNREADABLE_NOTE = "開いている台帳の対象は、あなたの権限では読めないため、学生に見える一行を示せません。"
-LEARNER_VIEW_EVIDENCE_NOT_DRAWN = "学習画面には現在描かれていません"
+LEARNER_VIEW_EVIDENCE_PLACE = "出典カードで事実の一行の次の行"
 _LEDGER_TARGET_ID_MAX = 200
 
 
@@ -902,7 +902,7 @@ def format_learner_view_block(line: dict) -> str:
         parts.append(f"出典カードの一行: {fact_line}")
     evidence = str(line.get("evidence_lines_fact") or "").strip()
     if evidence:
-        parts.append(f"根拠の線の一行（{LEARNER_VIEW_EVIDENCE_NOT_DRAWN}）: {evidence}")
+        parts.append(f"根拠の線の一行（{LEARNER_VIEW_EVIDENCE_PLACE}）: {evidence}")
     note = str(line.get("target_note") or "").strip()
     if note:
         parts.append(note)

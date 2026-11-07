@@ -221,15 +221,17 @@ class TestKbWordingPinnedToCode:
         # 外部検証と外部文献（論文の引用）を種類の語で区別すると書いている
         assert "外部検証" in body and "外部文献" in body
 
-    def test_learner_view_section_states_what_is_not_drawn(self):
-        """根拠の線の一行は学習者向けの応答にあるが、学習画面は描いていない（現在の事実）。"""
+    def test_learner_view_section_states_evidence_line_is_drawn(self):
+        """IK-1184: 根拠の線の一行は出典カードの事実の一行の次の行に出て、学習チャットの台帳の事実にも入る。"""
         body = _norm(kb.section_for_howto("admin_operations/doubt.md#learner-view")["body"])
-        assert "出典カードはこの一行を描いておらず" in body
+        assert "出典カードで 1 の事実の一行の次の行に出て" in body
+        assert "描いておらず" not in body and "描かれていません" not in body
+        assert "描いておらず" not in _norm(_MANUAL_18)
         app_js = (ROOT / "frontend" / "public" / "js" / "app.js").read_text(encoding="utf-8")
         resolver = (BACKEND / "core" / "assistant_context" / "resolvers" / "learning.py").read_text(encoding="utf-8")
-        # この記述が真である間だけ通る（描くようにしたら KB を直す）
-        assert "evidence_lines_fact" not in app_js
-        assert "evidence_lines_fact" not in resolver
+        # この記述が真である間だけ通る（描かなくしたら KB を直す）
+        assert "data.evidence_lines_fact" in app_js
+        assert 'ledger.get("evidence_lines_fact")' in resolver
 
     def test_approval_section_states_separation(self):
         body = _norm(kb.section_for_howto("admin_operations/doubt.md#approval-vs-ledger")["body"])
@@ -303,7 +305,7 @@ class TestLearnerViewBlockFormat:
             "[学生に見える一行] 対象「the inferred maximum mass is M_max=2.06」"
             "／検証状態の札: 間接的な支持あり"
             "／出典カードの一行: この内容には検証の記録（記録された条件: 「K235」）があります。"
-            "／根拠の線の一行（学習画面には現在描かれていません）: 根拠の線が記録されています（種類: 外部検証）。"
+            "／根拠の線の一行（出典カードで事実の一行の次の行）: 根拠の線が記録されています（種類: 外部検証）。"
             "研究室の外の実行による確認があります（probe-agent: K235 → 2.05）。"
         )
         assert _CLAIM not in block and "indirectly_supported" not in block

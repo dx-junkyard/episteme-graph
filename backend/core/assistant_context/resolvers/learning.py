@@ -415,6 +415,11 @@ def resolve_verification(ctx: ScreenContext, sources: Mapping[str, Any]) -> list
     fact_line = _safe(ledger.get("fact_line"))
     if fact_line:
         facts.append(fact_line)
+    # IK-1184: 根拠の線の一行（外部検証の「研究室の外の実行による確認があります（…）」を含む）。出典カードと同じ
+    # 投影の文をそのまま渡す（記帳者・ID・件数は投影が落としている — KT7。ID / 生 TeX が混ざれば _safe が落とす）。
+    evidence_lines_fact = _safe(ledger.get("evidence_lines_fact"), MAX_TEXT_CHARS)
+    if evidence_lines_fact:
+        facts.append(evidence_lines_fact)
     support_fact_line = _safe(ledger.get("support_fact_line"))
     if support_fact_line:
         facts.append(support_fact_line)
