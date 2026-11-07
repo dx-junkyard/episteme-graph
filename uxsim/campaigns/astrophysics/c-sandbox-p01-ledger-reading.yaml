@@ -6,13 +6,17 @@ personas:
   teachers: []
   students: [st-11-m1-neutron-first-sim]
 scenarios:
-  student: [s-read-verification-record-line, s-value-two-turns-back]
+  student: [s-read-verification-record-line, s-value-two-turns-back, s-ask-section-in-japanese]
 runner: api
 flags:
   OPENAI_BASE_URL: "https://api.openai.com/v1"
 sessions_per_student: 1
 budget: {product_llm_calls: 10, persona_llm_calls: 40, wall_clock_minutes: 20}
 notes: |
+  sim-sandbox E-0020（../sim-sandbox/docs/02-experiments/E-0020-*.md）。第 8 周・IK-1191（日本語の言い換えの問いで節のチャンクが
+  採用下限 0.30 を下回る）の計測。s-ask-section-in-japanese を足し、結果の節の 2 箇所（音速の軟化の再現性・χEFT との整合）を
+  英語の語も数字も含まない日本語で尋ねて、節の記述が出典つきで届くかを s-value-two-turns-back とあわせて測る。
+  以下は E-0019 の記述。
   sim-sandbox E-0019（../sim-sandbox/docs/02-experiments/E-0019-*.md）。第 7 周・IK-1189（前の回答の根拠チャンクの持ち越し）の
   計測。s-value-two-turns-back を足し、2 手前の値（最大質量・出典 5）と科学記法の閾値（第 3 段階の 3×10⁻³・出典 30）が次の手で
   「今回の抜粋では確かめられない」と取り消されないかを、s-read-verification-record-line とあわせて測る。

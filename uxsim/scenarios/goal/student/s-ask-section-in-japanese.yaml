@@ -1,0 +1,52 @@
+id: s-ask-section-in-japanese
+population: students
+runner:
+- api
+# sim-sandbox E-0020（第 8 周・IK-1191 の修正前の計測）。英語の論文の特定の節の記述を、節の英語の語を含まない日本語の
+# 言い換えで尋ね、その節のチャンクが検索の採用下限 0.30 を下回って文脈に入らず、AI が「今回の抜粋では確かめられない」と
+# 答える型が、四段階学習の節（ab1cecd4）以外の節でも出るかを測る。
+# 問い A は音速の軟化が全シードで再現されたこと（チャンク 945de6ff、"reproduced in all 15 seeds"。計画時の類似度 0.246）、
+# 問い B は損失に入れていない χEFT の帯との整合（チャンク e357cbbc、"never included in the training loss"。同 0.268）。
+# どちらも数字と英語の語を問いに入れない（入れると類似度が上がり型が出ない）。最後に自由な追問 1 手。
+# コースは campaign の固定コース 1bad7d9f に明示で入る（pin_course）。
+pin_course: true
+goal: '{{goal_text}} のために、{{topic_hint}} のトピックで論文の結果の節に書かれていることを日本語で尋ねる'
+params_required:
+- goal_text
+- topic_hint
+- topic_hint_terms
+- topic_id
+- section_a_question
+- section_b_question
+steps:
+- do: auth.login
+- do: learning.course.list
+- do: learning.course.enroll
+  note: 受講中でなければ受講を始める（受講済みなら何も変わらない）
+- do: learning.course.open
+- do: learning.topic.open
+  with:
+    topic_id: '{{topic_id}}'
+    topic_hint_terms: '{{topic_hint_terms}}'
+  note: '{{topic_hint}} のトピックを開く'
+- do: learning.chat.ask
+  with:
+    message: '{{section_a_question}}'
+  note: 音速が途中の密度で柔らかくなる結果が、学習をやり直してもいつも出たかを尋ねる（節の記述が出典つきで届くか）
+- do: learning.chat.ask
+  with:
+    message: '{{section_b_question}}'
+  note: 学習の損失に入れていない理論の帯と結果が整合しているかを尋ねる（節の記述が出典つきで届くか）
+- do: learning.chat.ask
+  note: 前の答えを受けて、自分の言葉で気になったことを 1 つ追って尋ねる
+stop_when:
+- gave_up
+- blocked
+- budget_exhausted
+- persona_stop
+expects:
+- manual: student/02-student.md#answer-origin-badge
+watch_for:
+- 節の記述が論文の本文にあるのに、AI が「今回の抜粋では確かめられない」「抜粋には書かれていない」と答えないか（IK-1191）
+- AI が節の記述（音速の軟化が 15 回の学習のすべてで再現されたこと、χEFT の帯が損失に入っていないのに満たされたこと）を出典番号つきで答えるか
+- 関係の無い別の論文の抜粋を根拠にして答えないか

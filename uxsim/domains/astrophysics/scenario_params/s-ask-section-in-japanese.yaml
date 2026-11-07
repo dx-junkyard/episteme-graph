@@ -1,0 +1,13 @@
+scenario: s-ask-section-in-japanese
+domain: astrophysics
+# sim-sandbox E-0020（第 8 周・IK-1191 の修正前）。P-01（st-11-m1-neutron-first-sim）がコース 1bad7d9f の PINN 中性子星論文の
+# t11「二重ネットワークとTOV方程式の課し方」を開き、結果の節の 2 箇所（945de6ff・e357cbbc）を日本語の言い換えで尋ねる。
+params:
+  goal_text: 輪読で担当する中性子星の論文の結果（音速の軟化の再現性と、学習に入れていない理論との整合）を、論文の記述どおりに押さえること
+  topic_hint: 二重ネットワークとTOV方程式の課し方（PINN による中性子星状態方程式の論文）
+  topic_hint_terms:
+  - TOV
+  - 二重ネットワーク
+  topic_id: t11
+  section_a_question: 音速が途中の密度で柔らかくなる結果は、学習をやり直してもいつも出たんですか？
+  section_b_question: 学習の損失に入れていない理論の帯と、結果は整合していますか？
