@@ -2752,6 +2752,9 @@ _PREVIOUS_CORRECTION_INSTRUCTION = (
 _PREVIOUS_VALUE_NOT_IN_EXCERPT_RULE = (
     "※前の回答で示した数値や記述が今回の抜粋に見当たらない場合は、撤回したり誤りとしたりせず、"
     "「今回の抜粋では確かめられない」と述べ、前の回答の出典番号（[出典N]）はそのまま残してください。"
+    # IK-1189: 聞かれていない値まで自分から「抜粋に無い」と述べると、学生には撤回に読める（増幅）。
+    "聞かれていない前の回答の値や記述について、今回の抜粋に無いことを自分から述べないでください"
+    "（尋ねられたときだけ述べる）。"
 )
 
 
@@ -3382,6 +3385,44 @@ def _recent_cited_turn(history: list | None, *, max_turns: int = _CARRIED_LOOKBA
     return {"refs": [], "content": "", "turns_back": None}
 
 
+def _recent_cited_turns(history: list | None, *, max_turns: int = _CARRIED_LOOKBACK_TURNS) -> list[dict]:
+    """直近 ``max_turns`` 手の assistant のうち、本文で出典を引用した**すべての**手を新しい順に返す（IK-1189）。
+
+    各要素は :func:`_recent_cited_turn` と同じ ``{"refs", "content", "turns_back"}``。
+    IK-1160 までは引用のある直近 1 手だけを運んだため、値を示した手の後に別の出典だけを引く手が
+    挟まると、2 手前の値の出典が持ち越しの候補に入らなかった。
+    """
+    out: list[dict] = []
+    seen = 0
+    for turn in reversed(list(history or [])):
+        if not isinstance(turn, dict) or turn.get("role") != "assistant":
+            continue
+        seen += 1
+        refs = _turn_cited_refs(turn)
+        if refs:
+            out.append({"refs": refs, "content": str(turn.get("content") or ""), "turns_back": seen})
+        if seen >= max_turns:
+            break
+    return out
+
+
+def _previous_turns_cited_refs(history: list | None) -> list[dict]:
+    """遡り :data:`_CARRIED_LOOKBACK_TURNS` 手の、引用のあるすべての手の出典を、新しい手から順に返す（IK-1189）。
+
+    同じチャンクを複数の手が引用していれば新しい手のものだけを残す。各 ref に、それを引用した手の
+    本文 ``content`` と ``turns_back`` を添える（持ち越しの窓はその本文の値で選ぶ）。
+    """
+    out: list[dict] = []
+    seen_chunks: set = set()
+    for turn in _recent_cited_turns(history):
+        for ref in turn["refs"]:
+            if ref["chunk_id"] in seen_chunks:
+                continue
+            seen_chunks.add(ref["chunk_id"])
+            out.append(dict(ref, content=turn["content"], turns_back=turn["turns_back"]))
+    return out
+
+
 def _previous_turn_cited_refs(history: list | None) -> list[dict]:
     """直近の、出典を引用した assistant の手が本文で引用した出典を引用順に返す。
 
@@ -3393,11 +3434,29 @@ def _previous_turn_cited_refs(history: list | None) -> list[dict]:
 
 #: IK-1160: 前の回答が示した値の手がかり。小数（範囲・単位つきでも数値の核で探す）・
 #: 3 桁以上の整数・添字つきの記号（``M_{\max}``・``c_s^2``・``R_{1.4}``）・短い引用句。
+#: IK-1189: 直前の字の判定は ASCII だけで見る（``\w`` は日本語の字も含むので「は2.062」を拾えなかった）。
 _CARRY_NUMBER_RE = re.compile(
-    r"(?<![\w.])(\d+\.\d+|\d{3,})(?![\d])"
+    r"(?<![A-Za-z0-9_.])(\d+\.\d+|\d{3,})(?![\d])"
     r"(?:\s*[–—\-~〜～]\s*(\d+\.\d+|\d{3,}))?"
     r"(?:\s*(?:MeV/fm\^?\{?3\}?|MeV|GeV|keV|km|fm|M_?\{?\\?odot\}?|M☉|%))?"
 )
+#: IK-1189: 科学記法の手がかり（``3\times10^{-3}``・``3 \times 10^{-3}``・``3×10⁻³``・``3e-3``・``3\cdot10^{-3}``）。
+#: 仮数が 1 桁でも拾い、``{仮数}e{符号}{指数}`` に正規化する（チャンク側は :func:`_carry_sci_chunk_re` で表記の違いを吸収）。
+_CARRY_SEP = r"(?:\s|\\[,;!: ]|~|\$|\{|\})*"
+_CARRY_TIMES = r"(?:\\times|\\cdot|×|·|⋅)"
+_CARRY_SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
+_CARRY_SUPERSCRIPT_DIGITS = dict(zip("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹"))
+_CARRY_SCI_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?)" + _CARRY_SEP + _CARRY_TIMES + _CARRY_SEP + r"10"
+    + r"(?:" + _CARRY_SEP + r"\^" + _CARRY_SEP + r"([-−–+]?)" + _CARRY_SEP + r"(\d+)(?!\d)"
+    + r"|([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))"
+    + r"|(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?)[eE]([-+]?)(\d+)(?![A-Za-z0-9_])"
+)
+#: IK-1189: 3 桁区切りの数（``1\,700``・``1,700``・``1 700``）。区切りを落とした整数に正規化する。
+_CARRY_GROUPED_RE = re.compile(r"(?<![A-Za-z0-9_.,])(\d{1,3}(?:(?:\\,|,|\u2009|\u202f)\d{3})+)(?![\d])")
+_CARRY_GROUP_SEP = r"(?:\\[,;! ]|,|~|[\s\u2009\u202f])?"
+_CARRY_TEX_COMMAND_BEFORE_DIGIT_RE = re.compile(r"(\\[A-Za-z]+)(?=\d)")
+_CARRY_SCI_TOKEN_RE = re.compile(r"^(\d+(?:\.\d+)?)e(-?)(\d+)$")
 _CARRY_SYMBOL_RE = re.compile(r"\\?[A-Za-z]+(?:_\{[^{}$\s]{1,20}\}|_\\?[A-Za-z0-9.]{1,8})(?:\^\{?[0-9]\}?)?")
 _CARRY_QUOTE_RE = re.compile(r"[「“\"]([^「」“”\"\n]{4,40})[」”\"]")
 _CARRY_MARKER_RE = re.compile(r"\[出典\d+\]")
@@ -3412,12 +3471,34 @@ def _carry_value_tokens(answer_text: str) -> list[tuple[str, str]]:
     出典の目印 ``[出典N]`` の番号は数えない。
     """
     text = _CARRY_MARKER_RE.sub(" ", str(answer_text or ""))
+    # IK-1189: ``\sim1\,700`` の ``\sim`` のように数字に接した TeX の命令を数字から離す。
+    text = _CARRY_TEX_COMMAND_BEFORE_DIGIT_RE.sub(r"\1 ", text)
     out: list[tuple[str, str]] = []
 
     def add(kind: str, token: str) -> None:
         if token and (kind, token) not in out:
             out.append((kind, token))
 
+    def blank(m: re.Match) -> str:
+        return " " * len(m.group(0))
+
+    # IK-1189: 科学記法と 3 桁区切りの数を先に拾い、本文から伏せる（仮数・区切りの断片を別の手がかりにしない）。
+    for m in _CARRY_SCI_RE.finditer(text):
+        if m.group(1) is not None:
+            mant = m.group(1)
+            if m.group(3) is not None:
+                sign, exp = m.group(2), m.group(3)
+            else:
+                sup = m.group(4).translate(_CARRY_SUPERSCRIPT)
+                sign, exp = ("-" if sup.startswith("-") else ""), sup.lstrip("+-")
+        else:
+            mant, sign, exp = m.group(5), m.group(6), m.group(7)
+        sign = "-" if sign in ("-", "−", "–") else ""
+        add("number", f"{mant}e{sign}{int(exp)}")
+    text = _CARRY_SCI_RE.sub(blank, text)
+    for m in _CARRY_GROUPED_RE.finditer(text):
+        add("number", re.sub(r"\D", "", m.group(1)))
+    text = _CARRY_GROUPED_RE.sub(blank, text)
     for m in _CARRY_NUMBER_RE.finditer(text):
         add("number", m.group(1))
         if m.group(2):
@@ -3431,6 +3512,37 @@ def _carry_value_tokens(answer_text: str) -> list[tuple[str, str]]:
     return out
 
 
+def _carry_sci_chunk_re(mant: str, negative: bool, exp: str) -> "re.Pattern[str]":
+    r"""IK-1189: 正規化した科学記法 ``{mant}e{-}{exp}`` を、チャンク本文の表記の違い込みで探す正規表現。
+
+    TeX 版（``3\times10^{-3}``・``3 \times 10^{-3}``・``{3}\times{10}^{-3}``・``3\cdot10^{-3}``）、
+    PDF 版（上付きが落ちた ``3 × 10 -3``・``3×10⁻³``）、``3e-3``・``3E-03`` を同じ値と見る。
+    """
+    sep = _CARRY_SEP
+    sign = r"[-−–]" if negative else r"\+?"
+    sup = "".join(_CARRY_SUPERSCRIPT_DIGITS[d] for d in exp)
+    sup_sign = "⁻" if negative else "⁺?"
+    head = r"(?<![\d.])" + re.escape(mant) + sep + _CARRY_TIMES + sep + r"10"
+    return re.compile(
+        head + sep + r"(?:\^" + sep + r")?" + sign + sep + r"0*" + exp + r"(?!\d)"
+        + "|" + head + sup_sign + sup + r"(?![⁰¹²³⁴⁵⁶⁷⁸⁹])"
+        + "|" + r"(?<![A-Za-z0-9_.])" + re.escape(mant) + r"[eE]" + sign + r"0*" + exp + r"(?!\d)"
+    )
+
+
+def _carry_number_chunk_re(token: str) -> "re.Pattern[str]":
+    """数値の手がかり 1 つをチャンク本文で探す正規表現（IK-1160。IK-1189 で科学記法・3 桁区切りを足す）。"""
+    sci = _CARRY_SCI_TOKEN_RE.match(token)
+    if sci:
+        return _carry_sci_chunk_re(sci.group(1), sci.group(2) == "-", sci.group(3))
+    if token.isdigit() and len(token) >= 4:
+        # 区切りの有無（1700・1\,700・1,700・1 700）を問わない。
+        head = len(token) % 3 or 3
+        groups = [token[:head]] + [token[i:i + 3] for i in range(head, len(token), 3)]
+        return re.compile(r"(?<![\d.])" + _CARRY_GROUP_SEP.join(groups) + r"(?![\d])")
+    return re.compile(r"(?<![\d.])" + re.escape(token) + r"(?![\d])")
+
+
 def _carry_token_positions(text: str, tokens: list[tuple[str, str]]) -> list[tuple[int, int, int]]:
     """各手がかりのチャンク内の最初の位置 ``(start, end, weight)``（数値は重み 3、他は 1）。"""
     hits: list[tuple[int, int, int]] = []
@@ -3439,7 +3551,7 @@ def _carry_token_positions(text: str, tokens: list[tuple[str, str]]) -> list[tup
     lowered = text.casefold()
     for kind, token in tokens:
         if kind == "number":
-            m = re.search(r"(?<![\d.])" + re.escape(token) + r"(?![\d])", text)
+            m = _carry_number_chunk_re(token).search(text)
             if m:
                 hits.append((m.start(), m.end(), 3))
         elif kind == "quote":
@@ -3526,8 +3638,10 @@ def _carry_previous_cited_sources(
     - tier は保存時の値を使う（類似度が無いので再判定しない）。
     """
     mapping = numbers.mapping()
+    # IK-1189: 候補は遡り 3 手の引用のあるすべての手から（新しい手が先・同じチャンクは新しい手のもの）。
+    # 天井（limit / _CARRIED_CHUNK_CANDIDATES）は手をまたいだ合計にかける。
     refs = [
-        ref for ref in _previous_turn_cited_refs(history)
+        ref for ref in _previous_turns_cited_refs(history)
         if ref["chunk_id"] not in exclude_chunk_ids and mapping.get(ref["chunk_id"]) == ref["index"]
     ][: (limit if limit is not None else _CARRIED_CHUNK_CANDIDATES)]
     if not refs:
@@ -3535,15 +3649,29 @@ def _carry_previous_cited_sources(
     rows = get_chunks_for_prompt(
         [ref["chunk_id"] for ref in refs], allowed_document_ids=allowed_document_ids
     )
-    tier_by_chunk = {ref["chunk_id"]: ref.get("tier") for ref in refs}
+    ref_by_chunk = {ref["chunk_id"]: ref for ref in refs}
     out: list[dict] = []
     for row in rows or []:
         row = dict(row)
-        stored_tier = tier_by_chunk.get(str(row.get("id") or ""))
+        ref = ref_by_chunk.get(str(row.get("id") or "")) or {}
+        stored_tier = ref.get("tier")
         if stored_tier in (TIER_APPROVED, TIER_SOURCE, TIER_OUT_OF_SOURCE):
             row["tier"] = stored_tier
+        # IK-1189: 窓はこのチャンクを引用した手の本文の値で選ぶ（_select_carried_rows）。
+        row["carry_answer_text"] = ref.get("content") or ""
+        row["carry_turns_back"] = ref.get("turns_back")
         out.append(row)
     return out
+
+
+def _newest_turn_carry_rows(rows: list | None) -> list[dict]:
+    """持ち越しの候補のうち、引用のある直近の手が引用したものだけ（IK-1189: 焦点の段は従来どおり 1 手）。"""
+    rows = [r for r in rows or [] if isinstance(r, dict)]
+    backs = [r.get("carry_turns_back") for r in rows if r.get("carry_turns_back") is not None]
+    if not backs:
+        return rows
+    newest = min(backs)
+    return [r for r in rows if r.get("carry_turns_back") in (None, newest)]
 
 
 def _select_carried_rows(
@@ -3554,7 +3682,7 @@ def _select_carried_rows(
     limit: int = _CARRIED_CHUNK_MAX,
     max_chars: int = _CARRIED_CHUNK_MAX_CHARS,
 ) -> list[dict]:
-    """持ち越しの候補を選ぶ（IK-1160）。
+    """持ち越しの候補を選ぶ（IK-1160・IK-1189）。
 
     今回の文脈に既にあるものを除き、その**後**に上限 ``limit`` 件をかける。並びは、前の回答が
     示した値を含むチャンク（窓の flag が "value"）を先に、窓に入る値の手がかりの重みの多い順、
@@ -3566,12 +3694,16 @@ def _select_carried_rows(
     for order, r in enumerate(rows or []):
         if str(r.get("id") or "") in in_context:
             continue
+        # IK-1189: 行にそれを引用した手の本文があればそれで窓を選ぶ（無ければ answer_text）。
         text, flag, start, score = _carry_window_scored(
-            sanitize_source_text_for_prompt(r.get("text") or ""), answer_text, max_chars
+            sanitize_source_text_for_prompt(r.get("text") or ""),
+            r.get("carry_answer_text") or answer_text,
+            max_chars,
         )
         candidates.append((order, score, {
             "row": r, "text": text, "window": flag, "window_start": start,
             "rank_reason": "value" if flag == "value" else "order",
+            "turns_back": r.get("carry_turns_back"),
         }))
     candidates.sort(key=lambda c: (c[2]["rank_reason"] != "value", -c[1], c[0]))
     return [c[2] for c in candidates[:limit]]
@@ -7703,7 +7835,8 @@ def _learning_chat_core(
         ),
         # FD-note 2: 直前の引用の段は discuss だけ（通常のトピックで前回の論文へ張り付かない）。
         previous_cited_document_ids=(
-            [str(r.get("document_id") or "") for r in _previous_cited_rows if isinstance(r, dict)]
+            # IK-1189: 候補は遡り 3 手から集めるが、焦点の段は従来どおり引用のある直近の手の論文だけ。
+            [str(r.get("document_id") or "") for r in _newest_turn_carry_rows(_previous_cited_rows)]
             if _is_discuss
             else ()
         ),
@@ -7814,12 +7947,18 @@ def _learning_chat_core(
         _carried = [p["row"] for p in _carry_picks]
         _carry_log = {
             "from_turns_back": _carry_turn.get("turns_back"),
+            # IK-1189: 候補を集めた手ごとの引用数（新しい手が先）。
+            "turns": [
+                {"turns_back": t["turns_back"], "refs": len(t["refs"])}
+                for t in (_recent_cited_turns(body.history) if _previous_cited_rows else [])
+            ],
             "candidates": len(_previous_cited_rows),
             "already_in_context": sum(
                 1 for r in _previous_cited_rows if str(r.get("id") or "") in _in_context
             ),
             "carried": [
-                {"chunk_id": str(p["row"].get("id") or ""), "window": p["window"], "rank_reason": p["rank_reason"]}
+                {"chunk_id": str(p["row"].get("id") or ""), "window": p["window"], "rank_reason": p["rank_reason"],
+                 "window_start": p["window_start"], "turns_back": p["turns_back"]}
                 for p in _carry_picks
             ],
         }
