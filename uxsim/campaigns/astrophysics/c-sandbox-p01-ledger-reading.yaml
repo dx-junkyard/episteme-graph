@@ -6,13 +6,17 @@ personas:
   teachers: []
   students: [st-11-m1-neutron-first-sim]
 scenarios:
-  student: [s-read-verification-record-line]
+  student: [s-read-verification-record-line, s-value-two-turns-back]
 runner: api
 flags:
   OPENAI_BASE_URL: "https://api.openai.com/v1"
 sessions_per_student: 1
 budget: {product_llm_calls: 10, persona_llm_calls: 40, wall_clock_minutes: 20}
 notes: |
+  sim-sandbox E-0019（../sim-sandbox/docs/02-experiments/E-0019-*.md）。第 7 周・IK-1189（前の回答の根拠チャンクの持ち越し）の
+  計測。s-value-two-turns-back を足し、2 手前の値（最大質量・出典 5）と科学記法の閾値（第 3 段階の 3×10⁻³・出典 30）が次の手で
+  「今回の抜粋では確かめられない」と取り消されないかを、s-read-verification-record-line とあわせて測る。
+  以下は E-0018 の記述。
   sim-sandbox E-0018（../sim-sandbox/docs/02-experiments/E-0018-*.md）。第 6 周・学生・修正前の計測。教員が確定した
   シミュレーションのスコープ（結果の文 9c458bf5、E-0012〜E-0017）が、要旨を引く回答の出典カードに「検証の記録があります
   （M_max の出力を記載値と比べ、相対差 0.45%。…）」と出る。初学者（P-01）と AI チューターがこの一行を「論文の最大質量が

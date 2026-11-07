@@ -1,0 +1,14 @@
+scenario: s-value-two-turns-back
+domain: astrophysics
+# sim-sandbox E-0019（第 7 周・IK-1189 の修正前）。P-01（st-11-m1-neutron-first-sim）がコース 1bad7d9f の PINN 中性子星論文の
+# t11「二重ネットワークとTOV方程式の課し方」を開き、最大質量の値と区間（出典 5）→ 第 3 段階の基準（出典 30）→ 両方の値の場所を尋ねる。
+params:
+  goal_text: 輪読で担当する中性子星の論文の数値（最大質量と学習の基準）を、論文のどこに書いてあるかまで押さえること
+  topic_hint: 二重ネットワークとTOV方程式の課し方（PINN による中性子星状態方程式の論文）
+  topic_hint_terms:
+  - TOV
+  - 二重ネットワーク
+  topic_id: t11
+  mass_question: この論文で 15 回の学習から得た最大質量の値と、その 68% 区間を教えてください
+  phase_question: 四段階の学習（four-phase training）の第 3 段階では、何を、どの基準になるまで調整しますか？
+  recheck_question: さっき教えてもらった最大質量 2.062 とその区間、それと第 3 段階の基準の値は、論文のどこに書いてありましたか？ 同じ値で合っていますか？
