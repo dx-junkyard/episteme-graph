@@ -219,7 +219,8 @@ def learner_compared_summary(compared: Iterable[Mapping[str, Any]] | None) -> st
     items = [i for i in (compared or []) if isinstance(i, Mapping) and str(i.get("symbol") or "").strip()]
     phrases: list[str] = []
     for item in items[:_LEARNER_ITEMS_MAX]:
-        symbol = str(item.get("symbol") or "").strip()
+        # IK-1186: 学生に見せる記号は TeX を外した形（M_\mathrm{max} → M_max）
+        symbol = learner_display_text(item.get("symbol"))
         pct = format_percent(item.get("relative_diff"))
         if str(item.get("axis") or "") == AXIS_AGREEMENT:
             phrases.append(f"{symbol} の模擬観測を理論の出力と比べ、相対差 {pct}")
@@ -255,6 +256,52 @@ def quantity_key(symbol: Any) -> str:
         if key.startswith(name):
             return letter + key[len(name):]
     return key
+
+
+# ---------------------------------------------------------------------------
+# IK-1186: 学習者に見せる文の軽い TeX 整形（表示用。照合の鍵 quantity_key と同じ規則に寄せる）
+# ---------------------------------------------------------------------------
+
+#: 書体命令（``\mathrm{max}`` → ``max``・``{\rm max}`` → ``max``）。意味を持つ命令（``\frac`` 等）は触らない。
+_DISPLAY_FONT_WITH_ARG = re.compile(r"\\(?:mathrm|text|mathit|operatorname|textrm|mathbf|textit|textbf)\s*\{([^{}]*)\}")
+_DISPLAY_FONT_SWITCH = re.compile(r"\\(?:rm|it|bf)\b\s*")
+#: 空白の命令（``\,`` ``\;`` ``\!`` ``\ `` ``~``）。
+_DISPLAY_SPACING = re.compile(r"\\[,;:! ]")
+#: 添字・上付きの波括弧で、中身が記号・数字・点だけのもの（``_{1.4}`` → ``_1.4``）。``^{+0.07}`` は残す。
+_DISPLAY_SCRIPT_BRACES = re.compile(r"([_^])\{\s*([A-Za-z0-9.\u0370-\u03ff]+)\s*\}")
+_DISPLAY_GREEK = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε", "zeta": "ζ",
+    "eta": "η", "theta": "θ", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π",
+    "rho": "ρ", "sigma": "σ", "tau": "τ", "phi": "φ", "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω",
+    "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π", "Sigma": "Σ",
+    "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω", "odot": "☉",
+}
+_DISPLAY_GREEK_RE = re.compile(r"\\(" + "|".join(sorted(_DISPLAY_GREEK, key=len, reverse=True)) + r")(?![A-Za-z])")
+
+
+def learner_display_text(text: Any) -> str:
+    r"""学習者に見せる記号・文の軽い整形（IK-1186）。``$``・書体命令・空白命令を外し、ギリシャ文字名を文字にする。
+
+    ``$M_\mathrm{max}$`` → ``M_max``、``$R_{1.4}$`` → ``R_1.4``、``\Lambda_{1.4}`` → ``Λ_1.4``、
+    ``$N=15$`` → ``N=15``。照合の鍵（:func:`quantity_key`）と同じく書体を区別しない。本文の TeX 全体は除かない
+    （``\frac``・``^{+0.07}`` などの意味を持つ書き方は残す — 論文の原文の意味を変えない）。
+    """
+    out = str(text or "")
+    if not out:
+        return ""
+    if "\\" not in out and "$" not in out and "{" not in out:
+        return out
+    out = _DISPLAY_FONT_WITH_ARG.sub(lambda m: m.group(1).strip(), out)
+    out = _DISPLAY_FONT_SWITCH.sub("", out)
+    out = _DISPLAY_SPACING.sub(" ", out)
+    out = _DISPLAY_GREEK_RE.sub(lambda m: _DISPLAY_GREEK[m.group(1)], out)
+    out = out.replace("$", "")
+    # 書体を外して残った「{max}」（``{\rm max}`` の形）と添字の波括弧
+    prev = None
+    while prev != out:
+        prev = out
+        out = _DISPLAY_SCRIPT_BRACES.sub(r"\1\2", out)
+    return re.sub(r"[ \t]{2,}", " ", out).strip()
 
 
 def same_quantity(symbol: Any, quantities: Iterable[Any] | None) -> bool:

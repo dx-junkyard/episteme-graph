@@ -4094,11 +4094,28 @@ _LEARNER_WORDING_LINE_KEYS = (
 )
 
 
+#: IK-1186: 学習者に見せる文で TeX を軽く整える欄（``$``・書体命令・空白命令を外す。本文の意味は変えない）。
+#: 正本は ``simulation_bridge.quantity.learner_display_text``（照合の鍵と同じ規則）。
+_LEARNER_DISPLAY_KEYS = _LEARNER_WORDING_LINE_KEYS + ("target_label",)
+_LEARNER_SCOPE_DISPLAY_KEYS = ("condition", "domain", "precision", "system")
+
+
 def _learner_wording(line: dict) -> dict:
     for key in _LEARNER_WORDING_LINE_KEYS:
         value = line.get(key)
         if isinstance(value, str) and value:
             line[key] = learner_atlas_wording(value)
+    for key in _LEARNER_DISPLAY_KEYS:
+        value = line.get(key)
+        if isinstance(value, str) and value:
+            line[key] = simulation_quantity.learner_display_text(value)
+    scopes = line.get("scopes")
+    if isinstance(scopes, list):
+        line["scopes"] = [
+            {k: (simulation_quantity.learner_display_text(v) if k in _LEARNER_SCOPE_DISPLAY_KEYS and isinstance(v, str)
+                 else v) for k, v in scope.items()} if isinstance(scope, dict) else scope
+            for scope in scopes
+        ]
     return line
 
 
