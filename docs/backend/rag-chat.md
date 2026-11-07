@@ -196,6 +196,18 @@ LLM の追加コールは無い（②相当の検索1回 = 通常の RAG ター�
 返す `text` の `[[FORMULA_i]]` を `$<latex>$` に置き換える（`services.resolve_formula_placeholders`。
 LaTeX が空・抽出エラー・対応なしは「（数式）」）。解決前の本文は `raw_text` に残る。
 
+**意図分類の出力に英語の検索語を相乗りさせる**（IK-1191, 2026-11-07）: 英語の論文の節を日本語で言い換えて
+尋ねると、問いに節の英語の語（例: four-phase training・Phase 3）が無く、正しい節のチャンクも無関係な論文も
+類似度 0.23 前後に並んで採用下限 0.30 に届かない（下限は妥当で、下げると雑音が入る）。往復ごとに既に走る意図分類
+（`_classify_intent`・fast モデル・1 回）の出力の 2 行目に、問いが論文の特定の箇所（節・手順・結果）を指すときの
+英語の検索語（節名・固有の語、最大 5 語、`;` 区切り）を書かせ、**分類が DOMAIN_RAG を返した往復だけ**
+`_retrieval_query_with_terms` が `_retrieval_query_for_turn` の問い文の後ろに 1 行で添える。パースは保守的で
+（`_parse_intent_and_terms`: 1 行目のラベル・2 行目の語。英数字・空白・ハイフン・記号少々以外を含む語は捨て、
+各 40 字・5 語・総計 200 字で切る）、分類が失敗したら問い文のまま。一次判定（非LLM の `prejudge`）・型付き
+アクション・casual / discuss / 地図の往復は分類を通らないので添えず、テキスト選択・要素タップ・チャンク指定の往復も
+従来どおり。**検索は 1 回・LLM 呼び出しの回数・採用下限 0.30・top_k・焦点の規則は不変**。`chat_context` ログの
+`retrieval_query`（`intent_source`・`terms`・`appended`）に残す。
+
 ### ③ 出所判定（content_grounding・overall_tier）
 採用チャンクの `material_id` が現在コースの `sources[].material_id` に含まれれば `course_material`、含まれなければ `other_material`、採用チャンクが一つもなければ `model_generated` と判定します（`tier` = 教員承認状況とは別軸）。
 また採用チャンクの tier を `aggregate_overall_tier()` で最弱根拠へ安全側集約し、採用根拠が無ければ `out_of_source` になります。

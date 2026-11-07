@@ -1550,12 +1550,100 @@ def _route_for_typed_action(support_action: str | None) -> str | None:
     return _TYPED_ACTION_INTENT.get(support_action.strip())
 
 
+#: IK-1191: 意図分類の出力に相乗りさせる英語の検索語の上限（語数・1 語の字数・総字数）。
+_RETRIEVAL_TERMS_MAX = 5
+_RETRIEVAL_TERM_MAX_CHARS = 40
+_RETRIEVAL_TERMS_MAX_TOTAL_CHARS = 200
+#: 検索語に許す文字（英数字・空白・ハイフンと記号少々）。日本語・改行・括弧の類は語ごと捨てる。
+_RETRIEVAL_TERM_ALLOWED_RE = re.compile(r"[A-Za-z0-9 \-_.,'()/+]+")
+#: 2 行目の先頭に付きがちな見出し（「検索語:」等）。
+_RETRIEVAL_TERMS_PREFIX_RE = re.compile(
+    r"^\s*(?:2\s*行目|検索語|search\s+terms?|terms?|keywords?)\s*[:：]\s*", re.IGNORECASE
+)
+_RETRIEVAL_TERMS_EMPTY = {"none", "n/a", "na", "empty", "-", "null"}
+_INTENT_LABELS = ("CHIT_CHAT", "LEARNING_ADVICE", "USAGE_HELP", "DOMAIN_RAG")
+
+
+def _parse_retrieval_terms(line: str) -> list[str]:
+    """意図分類の 2 行目から英語の検索語を保守的に取り出す（IK-1191・決定論）。
+
+    ``;``（全角も）区切り。英数字・空白・ハイフン・記号少々だけの語を残し、それ以外の文字
+    （日本語・改行・``[出典``・``〔`` など — プロンプト注入の足場）を含む語は語ごと捨てる。
+    各 40 字・最大 5 語・総計 200 字で切る。大文字小文字を無視して重複を除く。
+    """
+    text = _RETRIEVAL_TERMS_PREFIX_RE.sub("", str(line or ""))
+    if "\n" in text or "\r" in text:
+        return []
+    terms: list[str] = []
+    seen: set[str] = set()
+    total = 0
+    for raw in re.split(r"[;；]", text):
+        term = " ".join(raw.split()).strip(" .,")
+        if not term or term.casefold() in _RETRIEVAL_TERMS_EMPTY:
+            continue
+        if "[出典" in term or "〔" in term or not _RETRIEVAL_TERM_ALLOWED_RE.fullmatch(term):
+            continue
+        if term.upper() in _INTENT_LABELS:
+            continue
+        term = term[:_RETRIEVAL_TERM_MAX_CHARS].strip()
+        key = term.casefold()
+        if not term or key in seen:
+            continue
+        if total + len(term) > _RETRIEVAL_TERMS_MAX_TOTAL_CHARS:
+            break
+        seen.add(key)
+        terms.append(term)
+        total += len(term)
+        if len(terms) >= _RETRIEVAL_TERMS_MAX:
+            break
+    return terms
+
+
+def _parse_intent_and_terms(result: str) -> tuple[str | None, list[str]]:
+    """意図分類の出力を（ラベル, 検索語）に分ける（IK-1191・保守的）。
+
+    1 行目にラベルがあれば、2 行目（空行を除く次の行）を検索語として読む。1 行目にラベルが
+    無ければ従来どおり全文からラベルを探し、検索語は読まない。ラベルが無ければ ``None``。
+    """
+    lines = [ln.strip() for ln in str(result or "").splitlines() if ln.strip()]
+    if not lines:
+        return None, []
+    first = lines[0].upper()
+    for label in _INTENT_LABELS:
+        if label in first:
+            return label, (_parse_retrieval_terms(lines[1]) if len(lines) > 1 else [])
+    whole = str(result).upper()
+    for label in _INTENT_LABELS:
+        if label in whole:
+            return label, []
+    return None, []
+
+
+def _classify_intent_with_terms(
+    message: str,
+    course_title: str,
+    *,
+    on_llm_call: Callable[[], None] | None = None,
+    screen_hint: str = "",
+) -> dict:
+    """意図分類と英語の検索語（IK-1191）を ``{"intent", "search_terms"}`` で返す。
+
+    LLM 呼び出しは :func:`_classify_intent` の 1 回だけ（検索語は同じ出力の 2 行目）。
+    """
+    terms: list[str] = []
+    intent = _classify_intent(
+        message, course_title, on_llm_call=on_llm_call, screen_hint=screen_hint, terms_out=terms,
+    )
+    return {"intent": intent, "search_terms": terms}
+
+
 def _classify_intent(
     message: str,
     course_title: str,
     *,
     on_llm_call: Callable[[], None] | None = None,
     screen_hint: str = "",
+    terms_out: list[str] | None = None,
 ) -> str:
     """ユーザーメッセージの意図を分類する (Intent Routing)。
 
@@ -1571,6 +1659,10 @@ def _classify_intent(
     （``_is_usage_question`` / typed action ``usage_help``）を保守的キーワード判定で
     すり抜けたケースの受け皿として使う。教材内容と迷う場合は誤爆コストの小さい
     ``DOMAIN_RAG`` に倒す（保守設計。プロンプト内にも明記）。
+
+    IK-1191: 同じ 1 回の出力の 2 行目に、問いが論文の特定の箇所（節・手順・結果）を指すときの
+    英語の検索語（最大 5 語）を書かせる。``terms_out`` にリストを渡すと、検索語をそこへ足す
+    （返り値は従来どおりラベルだけ。呼び出し側の 4 ラベルの契約は不変）。
     """
     if _is_greeting(message):
         return "LEARNING_ADVICE"
@@ -1594,7 +1686,12 @@ def _classify_intent(
         # 画面の参照から組んだ 40 字以内の名前だけで、本文は渡さない = SA1）。
         + (f"画面の文脈: {screen_hint}\n" if screen_hint else "")
         + f"質問: {message}\n\n"
-        "上記のルートの中から最も適切な1つだけを返してください（説明不要）:"
+        # IK-1191: 英語の論文に日本語の言い換えで問うと節のチャンクの類似度が採用下限に届かない。
+        # 同じ 1 回の出力に、問いが指す論文の箇所を英語で表す検索語を相乗りさせる（検索は 1 回のまま）。
+        "出力の形式（2行）:\n"
+        "1行目: 上記のルートの中から最も適切な1つだけ（説明不要）\n"
+        "2行目: この質問が論文の特定の箇所（節・手順・結果）を指す場合、その箇所を英語で表す検索語"
+        "（節名・固有の語、最大5語、1行、`;` 区切り）。指さない場合は空\n"
     )
 
     if on_llm_call:
@@ -1605,10 +1702,12 @@ def _classify_intent(
             messages=[{"role": "user", "content": prompt}],
             model=params["model"],
             reasoning_effort=params["reasoning_effort"],
-        ).strip().upper()
-        for label in ("CHIT_CHAT", "LEARNING_ADVICE", "USAGE_HELP", "DOMAIN_RAG"):
-            if label in result:
-                return label
+        )
+        label, terms = _parse_intent_and_terms(result)
+        if label is not None:
+            if terms_out is not None and label == "DOMAIN_RAG":
+                terms_out.extend(terms)
+            return label
     except Exception:
         logger.warning("Intent classification failed, defaulting to DOMAIN_RAG")
 
@@ -5529,6 +5628,28 @@ def _retrieval_query_for_turn(body: "LearningChatRequest", message: str) -> str:
     return msg
 
 
+def _retrieval_query_with_terms(
+    query: str,
+    body: "LearningChatRequest",
+    terms: list[str] | None,
+    *,
+    intent_source: str = "",
+) -> tuple[str, dict]:
+    """問い文に意図分類の英語の検索語を添える（IK-1191・決定論・検索は 1 回のまま）。
+
+    ``terms`` は分類が DOMAIN_RAG を返した往復の検索語（呼び出し側が絞る）。テキスト選択・
+    要素タップ・チャンク指定の往復は画面の箇所を指しているので添えない。返り値は
+    （検索に渡す問い文, ``chat_context`` ログの ``retrieval_query``）。
+    """
+    picked = [str(t) for t in (terms or []) if str(t).strip()]
+    on_screen = bool((body.selection_text or "").strip() or body.element_id or body.chunk_id)
+    appended = bool(picked) and not on_screen
+    log = {"intent_source": intent_source, "terms": picked, "appended": appended}
+    if not appended:
+        return query, log
+    return f"{query}\n{'; '.join(picked)}", log
+
+
 def _history_without_out_of_source_notice(history: list | None) -> list:
     """LLM に再注入する履歴から、表示用の注意書き（out_of_source_notice）を剥がす（IK-0378）。
 
@@ -7439,6 +7560,8 @@ def _learning_chat_core(
     #   - 分野語はコードに書かない（分野非依存語 + コースのカートリッジ ontology 由来語を
     #     渡す。cartridge_id が空なら _cartridge_content_terms を呼ばない）。
     #   - 入力は**当該発話だけ**（履歴・過去の様相・学習者モデルを使わない = LC4）。
+    #: IK-1191: 意図分類の出力に相乗りした英語の検索語（分類の LLM を通った往復だけ埋まる）。
+    _retrieval_terms: list[str] = []
     _prejudged: str | None = None
     if not (_is_casual or _is_discuss or _atlas_ctx) and not _is_greeting(body.message):
         _stance_cartridge_id = course_cartridge_id(course_data) or ""
@@ -7472,6 +7595,7 @@ def _learning_chat_core(
 
     # 2. 意図分類（Intent Routing）— UI ボタン由来の型付きアクションは分類を経由しない。
     #    discuss は casual と同様に意図分類（雑談拒否）をバイパスする（設計 §6.2）。
+    #    IK-1191: 分類（LLM）を通った往復だけ、同じ出力の 2 行目の英語の検索語を _retrieval_terms に受け取る。
     with usage_context("learning:chat", user_id=current_user["id"], course_id=course_id):
         intent = None if (_is_casual or _is_discuss or _atlas_ctx) else (
             _route_for_typed_action(body.support_action)
@@ -7479,6 +7603,7 @@ def _learning_chat_core(
             or _classify_intent(
                 body.message, course_title, on_llm_call=_consume_quota,
                 screen_hint=_intent_screen_hint(body, course_id=course_id),
+                terms_out=_retrieval_terms,
             )
         )
 
@@ -7495,6 +7620,14 @@ def _learning_chat_core(
     # 手前で走り終えているので、前提知識ゲート・プロンプト選択・notice 抑制・誤解検出・
     # U層タグ・痕跡・detour 非化のすべてに自然に効く。使い方についての再誘導は HELP
     # pre-route と分類の USAGE_HELP 委譲が担い、ここでは扱わない（経路の一本化）。
+    # IK-1191: この往復の意図がどこで決まったか（chat_context ログ・検索語を添えるかの判定に使う）。
+    _intent_source = (
+        "bypass" if intent is None
+        else "typed_action" if _route_for_typed_action(body.support_action)
+        else "prejudged" if _prejudged
+        else "classifier"
+    )
+    _classified_intent = intent if _intent_source == "classifier" else None
     if intent == "CHIT_CHAT":
         _is_casual = True
 
@@ -7866,9 +7999,17 @@ def _learning_chat_core(
     _retrieval_feature = _cycle_chat_feature or (
         "learning:chat_discuss" if _is_discuss else ("learning:chat_casual" if _is_casual else "learning:chat")
     )
+    # IK-1191: 分類が DOMAIN_RAG を返した往復だけ、問いの指す論文の箇所の英語の検索語を問い文に添える
+    # （検索は 1 回のまま・採用下限は不変）。画面の箇所を指す往復（選択・要素・チャンク指定）は従来どおり。
+    _retrieval_query, _retrieval_query_log = _retrieval_query_with_terms(
+        _retrieval_query_for_turn(body, _turn_question),
+        body,
+        _retrieval_terms if _classified_intent == "DOMAIN_RAG" else [],
+        intent_source=_intent_source,
+    )
     with usage_context(_retrieval_feature, user_id=current_user["id"], course_id=course_id):
         chunk_results = search_chunks_with_metadata(
-            _retrieval_query_for_turn(body, _turn_question),
+            _retrieval_query,
             top_k=12 if _focus_doc_ids else 8, allowed_document_ids=allowed_document_ids,
             # 第 25 周 第 5 波（IK-0996）: 同じ論文の別の版を畳むとき焦点の論文の版を先に残す。
             prefer_document_ids=tuple(_focus.document_ids),
@@ -8099,6 +8240,7 @@ def _learning_chat_core(
         "cited_numbers": [s["index"] for s in cited_sources],
         "carry": _carry_log,
         "previous_value_rule": bool(_previous_value_rule),
+        "retrieval_query": _retrieval_query_log,
     }, ensure_ascii=False, default=str))
 
     # 入口統合 Phase 1（設計 §4.1 / §4.4）: casual に畳まれていた「様相（軽い調子）」と
