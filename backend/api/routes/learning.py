@@ -2853,7 +2853,11 @@ def _reconcile_citation_markers(answer: str, valid_indices: set[int]) -> str:
 # 検索（top_k・閾値）は変えない。変えるのは番号の振り方だけ。
 
 #: 保存済み履歴から assistant へ戻す描画メタのキー（``persist_chat_history`` の assistant_meta）。
-_HISTORY_META_KEYS = ("sources", "overall_tier", "content_grounding", "manual_citations")
+#: IK-1190: assistant の手に焼き込む「この手の画面文脈で渡した出典カードの台帳の参照」（種別と ID だけ・サーバが書く）。
+SCREEN_LEDGER_REFS_KEY = "screen_ledger_refs"
+_HISTORY_META_KEYS = ("sources", "overall_tier", "content_grounding", "manual_citations", SCREEN_LEDGER_REFS_KEY)
+#: IK-1190: クライアントが sources 付きで送り返す手にも、保存済みから戻すサーバ専用のキー（画面は持たない）。
+_HISTORY_SERVER_ONLY_KEYS = (SCREEN_LEDGER_REFS_KEY,)
 
 
 def _history_meta_match_key(content: object) -> str:
@@ -2910,6 +2914,21 @@ def _rehydrate_history_sources(history: list | None, stored: list | None) -> lis
         return turns
     out: list = []
     for turn in turns:
+        if (
+            isinstance(turn, dict)
+            and turn.get("role") == "assistant"
+            and turn.get("sources")
+            and not any(turn.get(k) for k in _HISTORY_SERVER_ONLY_KEYS)
+        ):
+            # IK-1190: 画面は sources を持って送り返すが、サーバ専用のキーは持たない。保存済みから戻す。
+            meta = (
+                meta_by_id.get(str(turn.get("id") or ""))
+                or meta_by_reply_to.get(str(turn.get("reply_to_id") or ""))
+                or meta_by_content.get(_history_meta_match_key(turn.get("content")))
+            )
+            extra = {k: meta[k] for k in _HISTORY_SERVER_ONLY_KEYS if meta and meta.get(k)}
+            if extra:
+                turn = {**turn, **extra}
         if (
             isinstance(turn, dict)
             and turn.get("role") == "assistant"
@@ -4266,6 +4285,119 @@ def _screen_personal_map_sources(ctx, *, user_id: str) -> dict:
     return {"node_id": node_id, "view": view}
 
 
+def _normalized_ledger_refs(raw) -> list[dict]:
+    """``[{type, id}]`` の参照（claim は UUID のみ・式は短い ID）。形の合わないものは落とす。"""
+    out: list[dict] = []
+    for ref in raw if isinstance(raw, list) else []:
+        if not isinstance(ref, dict):
+            continue
+        target_type = str(ref.get("type") or "")
+        target_id = str(ref.get("id") or "").strip()
+        if target_type not in _SCREEN_SOURCE_CARD_LEDGER_TYPES or not target_id or len(target_id) > 160:
+            continue
+        if target_type == "claim" and not _is_db_uuid(target_id):
+            continue
+        item = {"type": target_type, "id": target_id}
+        if item not in out:
+            out.append(item)
+    return out
+
+
+def _carried_screen_document_id(screen_context) -> str:
+    """画面が申告した焦点論文（式の台帳を引くときだけ使う）。無ければ空。"""
+    try:
+        selection = (screen_context.model_dump() if hasattr(screen_context, "model_dump") else {}).get("selection") or {}
+    except Exception:  # noqa: BLE001
+        return ""
+    return str(selection.get("document_id") or "") if isinstance(selection, dict) else ""
+
+
+def _previous_screen_ledger_refs(history: list | None, *, max_turns: int = 3) -> dict:
+    """IK-1190: 直近 ``max_turns`` 手の assistant のうち、画面文脈で出典カードの台帳を渡した最初の手の参照。
+
+    ``{"refs": [...], "turns_back": 何手前か}``。無ければ ``{"refs": [], "turns_back": None}``。
+    """
+    seen = 0
+    for turn in reversed(list(history or [])):
+        if not isinstance(turn, dict) or turn.get("role") != "assistant":
+            continue
+        seen += 1
+        refs = _normalized_ledger_refs(turn.get(SCREEN_LEDGER_REFS_KEY))
+        if refs:
+            return {"refs": refs, "turns_back": seen}
+        if seen >= max_turns:
+            break
+    return {"refs": [], "turns_back": None}
+
+
+def _current_screen_ledger_refs(screen_context) -> list[dict]:
+    """今の手の画面文脈が出典カードの台帳として申告した参照（重複除去用）。"""
+    try:
+        payload = screen_context.model_dump() if hasattr(screen_context, "model_dump") else dict(screen_context or {})
+    except Exception:  # noqa: BLE001
+        return []
+    entities = [e for e in (payload or {}).get("visible_entities") or []
+                if isinstance(e, dict) and str(e.get("where") or "") == SCREEN_SOURCE_CARD_LEDGER_WHERE]
+    return _normalized_ledger_refs(entities)
+
+
+def _carried_screen_ledger_block(
+    history: list | None,
+    screen_context,
+    *,
+    grounding_document_ids,
+    document_id: str = "",
+) -> tuple[str, dict]:
+    """IK-1190: 前の手で画面文脈として渡した出典カードの台帳の一行を、次の手へ運ぶ（決定論・生成の呼び出しなし）。
+
+    引用のある直近の手と同じく最大 3 手まで遡り、その手の参照を台帳の学習者向けの投影から引き直す
+    （grounding の論文の中・記録のある行だけ — IK-1188 と同じゲート）。今の手の画面文脈にある参照は除く。
+    上限は ``MAX_LEARNING_VERIFICATION_FACTS``。返り値は ``(ブロック, ログ用の内訳)``。
+    """
+    from core.assistant_context.resolvers.learning import source_card_ledger_facts
+    from core.assistant_context.schema import BLOCK_HEADER_LEARNING_CARRIED, MAX_LEARNING_VERIFICATION_FACTS
+
+    previous = _previous_screen_ledger_refs(history, max_turns=_CARRIED_LOOKBACK_TURNS)
+    log: dict = {"from_turns_back": previous["turns_back"], "candidates": len(previous["refs"]),
+                 "already_in_screen": 0, "carried_refs": []}
+    if not previous["refs"]:
+        return "", log
+    # 集合か、集合を返す呼び出し（前の手に参照があるときだけ引く）
+    grounding_document_ids = set(grounding_document_ids() if callable(grounding_document_ids) else grounding_document_ids or ())
+    if not grounding_document_ids:
+        return "", log
+    current = _current_screen_ledger_refs(screen_context)
+    refs = [r for r in previous["refs"] if r not in current]
+    log["already_in_screen"] = len(previous["refs"]) - len(refs)
+    refs = refs[:MAX_LEARNING_VERIFICATION_FACTS]
+    if not refs:
+        return "", log
+    lines: list[dict] = []
+    session = _pg_session()
+    try:
+        for ref in refs:
+            try:
+                line = learner_recorded_ledger_line_in_documents(
+                    session, ref["type"], ref["id"],
+                    document_id=document_id, allowed_document_ids=grounding_document_ids,
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("carry: screen ledger line failed", exc_info=True)
+                session.rollback()
+                continue
+            if line:
+                lines.append(line)
+                log["carried_refs"].append(dict(ref))
+    finally:
+        session.close()
+    facts = source_card_ledger_facts({"source_card_ledgers": lines})
+    if not facts:
+        log["carried_refs"] = []
+        return "", log
+    block = render_block(facts, header=BLOCK_HEADER_LEARNING_CARRIED, max_chars=MAX_BLOCK_CHARS_LEARNING)
+    return block, log
+
+
 def _add_source_card_ledgers(sources: dict, ctx, *, wanted, grounding_document_ids: set[str]) -> None:
     """選択した要素の台帳が無いとき、出典カードに描かれた台帳の一行を ``sources["source_card_ledgers"]`` に足す（IK-1188）。"""
     if wanted is not None and "verification" not in wanted:
@@ -4493,6 +4625,15 @@ def _learning_screen_context_block(
         has_ledger = any(fact and fact in block for fact in verification_facts)
     if diag is not None:
         diag["has_ledger"] = has_ledger
+        # IK-1190: この手のブロックに載った出典カードの台帳の参照（次の手へ運ぶため assistant の手に焼き込む）
+        from core.assistant_context.resolvers.learning import source_card_ledger_facts
+
+        diag["ledger_refs"] = [
+            {"type": str(line.get("target_type") or ""), "id": str(line.get("target_id") or "")}
+            for line in (sources.get("source_card_ledgers") or [])
+            if isinstance(line, dict)
+            and any(f in block for f in source_card_ledger_facts({"source_card_ledgers": [line]}))
+        ]
         diag["kinds"] = _screen_block_kind_counts(ctx, sources, block, kinds=kinds)
         if selected_atlas_node:
             diag["kinds"]["selected_atlas_node"] = sum(
@@ -6151,7 +6292,7 @@ def get_chat_history(
     history = record[0] if isinstance(record[0], list) else []
     # IK-0444: 出典番号の対応表の控えはサーバの内部の記帳。学習者向けの履歴には載せない。
     history = [
-        {k: v for k, v in m.items() if k != CITATION_MAP_KEY} if isinstance(m, dict) else m
+        {k: v for k, v in m.items() if k not in (CITATION_MAP_KEY, SCREEN_LEDGER_REFS_KEY)} if isinstance(m, dict) else m
         for m in history
     ]
     return LearningChatHistoryResponse(history=history)
@@ -7663,6 +7804,7 @@ def _learning_chat_core(
     # IK-1160: ①上限 3 件は今回の文脈に既にあるものを除いた後にかける ②本文は前の回答が示した
     # 値を含む窓で切る（無ければ先頭）③出典 0 件の手を飛ばして直近の引用のある手から運ぶ。
     _carry_log: dict = {}
+    _carried_screen_block = ""
     if _cycle_mode != "elicit":
         _in_context = {s["chunk_id"] for s in cited_sources}
         _carry_turn = _recent_cited_turn(body.history) if _previous_cited_rows else {}
@@ -7681,6 +7823,23 @@ def _learning_chat_core(
                 for p in _carry_picks
             ],
         }
+        # IK-1190: 前の手で画面文脈として渡した出典カードの台帳の一行も運ぶ（casual は画面文脈に台帳を渡さないので運ばない）。
+        if not _is_casual:
+            try:
+                _carried_screen_block, _carried_screen_log = _carried_screen_ledger_block(
+                    body.history,
+                    body.screen_context,
+                    # 前の手に参照があるときだけ引く（参照の無い往復でクエリを増やさない）
+                    grounding_document_ids=lambda: (
+                        set(scope_document_ids) if scope_document_ids is not None
+                        else set(list_course_source_document_ids(course_data))
+                    ),
+                    document_id=_carried_screen_document_id(body.screen_context),
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("carry: screen ledger failed", exc_info=True)
+                _carried_screen_block, _carried_screen_log = "", {}
+            _carry_log["screen_ledger"] = _carried_screen_log
         _pick_by_chunk = {str(p["row"].get("id") or ""): p for p in _carry_picks}
         for r in _carried:
             _pick = _pick_by_chunk[str(r.get("id") or "")]
@@ -8016,6 +8175,10 @@ def _learning_chat_core(
         if body.selection_text and topic_info
         else None,
     )
+    if _carried_screen_block:
+        # IK-1190: 前の手の画面文脈の台帳の一行（引き直した事実）。今の手の画面文脈の後ろに置く。
+        _screen_block = "\n\n".join(p for p in (_screen_block, _carried_screen_block) if p)
+        _screen_has_ledger = True
     if _screen_block or _retrieved_block or _selection_block:
         # 信頼境界（TB1〜TB4）: 画面文脈ブロック（claim 抜粋・逐語引用を含む）・検索由来の
         # 構造ブロック（claim 本文）・選択箇所ブロックは PDF 由来の untrusted 入力を運ぶので、
@@ -8249,6 +8412,8 @@ def _learning_chat_core(
             "content_grounding": content_grounding,
             # IK-0444: 会話全体の対応表の控え（このターンで振った番号を含む）。
             CITATION_MAP_KEY: _citation_numbers.mapping(),
+            # IK-1190: この手の画面文脈で渡した出典カードの台帳の参照（次の手で運ぶ。学習者向けの履歴には出さない）
+            SCREEN_LEDGER_REFS_KEY: list(_screen_diag.get("ledger_refs") or []),
         },
     )
     if _visible_out_of_source_notice:

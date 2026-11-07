@@ -411,7 +411,7 @@ def resolve_verification(ctx: ScreenContext, sources: Mapping[str, Any]) -> list
     if not ledger:
         # IK-1188: 選択した要素の台帳が無いときは、出典カードに描かれた台帳の一行（参照だけを画面から受け、
         # 文はサーバの学習者向けの投影）を上限 3 件で渡す。
-        return _source_card_ledger_facts(sources)
+        return source_card_ledger_facts(sources)
 
     facts: list[str] = []
     fact_line = _safe(ledger.get("fact_line"))
@@ -444,7 +444,7 @@ SOURCE_CARD_LEDGER_FACT_UNNAMED = "出典カードの{kind}に添えられた一
 _SOURCE_CARD_LEDGER_KIND_LABELS = {"claim": "主張", "equation": "数式"}
 
 
-def _source_card_ledger_facts(sources: Mapping[str, Any]) -> list[str]:
+def source_card_ledger_facts(sources: Mapping[str, Any]) -> list[str]:
     """出典カードの台帳の一行（事実の一行 + 根拠の線の一行）を対象ごとに 1 文にする（IK-1188・上限 3）。"""
     facts: list[str] = []
     for raw in _list(sources.get("source_card_ledgers")):

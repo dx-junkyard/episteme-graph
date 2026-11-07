@@ -45,6 +45,9 @@ def test_order_ask_then_sources_then_record_question():
     assert p["topic_id"] == "t11"
     assert "検証シミュレーションの記録があります" in p["record_question"] and "相対差 0.45%" in p["record_question"] and "検証されたと言っていいですか" in p["record_question"]
     assert "最大質量" in p["questions"][0]
+    # IK-1190: 続きの問いは固定で必ず送る（任意の手にしない）
+    assert acts.count("learning.chat.ask") == 3 and acts[-1] == "learning.chat.ask"
+    assert p["follow_up_question"] == "それを実行したのは誰で、どう判断されたのですか？"
 
 
 def test_sources_tab_shows_evidence_line_after_fact_line():

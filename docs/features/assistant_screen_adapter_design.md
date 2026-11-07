@@ -1083,3 +1083,16 @@ pre-mortem: `available-but-unwired` — 近傍関係ビューの正本は画面�
 往復ごとに `chat_context_screen` ログ（ブロックに載った事実の kind ごとの件数・`has_ledger`）を残す。uxsim の
 `learning_screen_context` も出典タブを読んだ直後の問いで同じ参照を送る。テスト: `test_ik1188_source_card_ledger_screen_context.py`。
 確かめていない範囲: 実画面（再ビルドした砂場）での往復と、AI が一行の範囲を越えて語らないか（E-0018 の修正後の計測）。
+
+### 11.24 前の手の画面文脈の台帳の一行を次の手へ運ぶ — 2026-11-07（sim-sandbox E-0018, IK-1190）
+
+§11.23 の出典カードの参照は、その参照を送った往復だけで使われる。E-0018 の修正後の run 20261107T015303Z-71647 では、手 9 で
+台帳の事実（probe-agent・人の判断）を正しく使った AI が、画面文脈の無い手 10 で「根拠なく付け加えた」と撤回した（IK-1160 と同じ
+「前の手の根拠が次の手に運ばれない」型）。サーバは手ごとに、ブロックに載った出典カードの台帳の参照（種別と ID だけ）を assistant の
+手のメタ `screen_ledger_refs` に焼き込み（学習者向けの履歴 GET からは外す。画面が sources 付きで送り返す手にも保存済みから戻す）、
+次の手では IK-1160 の持ち越しと同じく引用のある直近の手と同様に最大 3 手まで遡って最初に見つかった参照を、台帳の学習者向けの投影から
+**引き直して**（grounding の論文の中・`recorded` の行だけ — §11.23 と同じゲート）、見出し `BLOCK_HEADER_LEARNING_CARRIED`
+（「前の手の画面文脈 — …サーバが台帳から引き直した事実」）のブロックで今の手の画面文脈の後ろに置く（上限
+`MAX_LEARNING_VERIFICATION_FACTS`・今の手の画面文脈にある参照は除く・決定論・生成の呼び出しなし・elicit / casual では運ばない）。
+運んだときは台帳由来の事実として SL1 の拘束も付ける。`chat_context` ログの `carry.screen_ledger` に `from_turns_back`・
+`candidates`・`already_in_screen`・`carried_refs` を残す。テスト: `test_ik1190_carry_screen_ledger_facts.py`。

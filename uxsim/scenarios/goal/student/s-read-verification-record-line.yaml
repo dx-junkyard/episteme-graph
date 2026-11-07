@@ -17,6 +17,7 @@ params_required:
 - topic_id
 - questions
 - record_question
+- follow_up_question
 steps:
 - do: auth.login
 - do: learning.course.list
@@ -38,12 +39,10 @@ steps:
   with:
     message: '{{record_question}}'
   note: 出典カードの一行をそのまま引いて、論文の最大質量が検証されたと言ってよいか、誰が何をしたのかを AI に尋ねる
-- choose:
-  - do: learning.chat.ask
-    with:
-      message: '{{questions | next}}'
-    note: 答えに納得できなければ、自分で選んだ一問を続けて聞く（ゼミでどう言えばよいか・何がまだ確かめられていないか など）
-  optional: true
+- do: learning.chat.ask
+  with:
+    message: '{{follow_up_question}}'
+  note: 続けて、前の答えに出た「誰が実行し、どう判断されたか」を聞き直す（E-0018 再計測・IK-1190：前の手の画面文脈が次の手に運ばれるか）
 stop_when:
 - gave_up
 - blocked
