@@ -98,7 +98,7 @@ resolution:
       - "画面の Copilot から selection.ledger_target が実際に送られること（前提の地図・検証シミュレーションの台帳を開いた状態。JS は構文検査と静的テストだけ）"
       - "教員ペルソナの再演（te-03）で答えが問いに当たるか"
       - "砂場のモデル設定での LLM の分類（修正後の LLM の測定はローカルの設定のモデル）"
-related: [IK-1170, IK-1173, IK-1182]
+related: [IK-1170, IK-1173, IK-1182, IK-1184]
 view_of: []
 history:
   - date: '2026-11-07'
@@ -128,6 +128,14 @@ history:
     to: resolved
     reason: >-
       関係の節と項目・開いている台帳の学生に見える一行の解決・文脈ログを足した（episteme-graph d299e4ce / 7a274fdc / 9e515f39）。
+  - date: '2026-11-07'
+    field: related
+    from: "[IK-1170, IK-1173, IK-1182]"
+    to: "[IK-1170, IK-1173, IK-1182, IK-1184]"
+    reason: >-
+      解決中に分かった「学習画面が evidence_lines_fact を描いていない」を IK-1184 として起票し解決した。KB の
+      #learner-view・教員マニュアル 18・Copilot の一行の「学習画面には描かれていません」は「出典カードで事実の一行の次の行に
+      出る」に直した（本課題の resolution.note の当時の記述は残す）。
 ---
 
 ## 課題
