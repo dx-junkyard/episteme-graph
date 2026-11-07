@@ -43,7 +43,7 @@ def test_order_ask_then_sources_then_record_question():
     assert "learning.chat.ask" in acts[tab + 1:]
     p = _params()
     assert p["topic_id"] == "t11"
-    assert "相対差 0.45%" in p["record_question"] and "検証されたと言っていいですか" in p["record_question"]
+    assert "検証シミュレーションの記録があります" in p["record_question"] and "相対差 0.45%" in p["record_question"] and "検証されたと言っていいですか" in p["record_question"]
     assert "最大質量" in p["questions"][0]
 
 
