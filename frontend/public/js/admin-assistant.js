@@ -76,6 +76,15 @@
     return on ? (on.dataset ? on.dataset.tab : on.getAttribute("data-tab")) : "";
   }
 
+  // IK-1177: 検証シミュレーションはどのタブの上にも開くモーダルなので、タブの画面文脈とは別に、
+  // 開いている主張の台帳の参照（種類・対象・論文だけ — SA1）を selection.ledger_target に載せる。
+  function simulationLedgerTarget() {
+    var sb = window.SimulationBridge;
+    if (!sb || typeof sb.isOpen !== "function" || !sb.isOpen() || typeof sb.getScreenContext !== "function") return null;
+    var sc = sb.getScreenContext() || {};
+    return (sc.selection && sc.selection.ledger_target) || null;
+  }
+
   function collectScreenContext() {
     var tab = activeTab();
     var ctx = { tab: tab, selection: {}, visible_entities: [] };
@@ -87,6 +96,15 @@
         if (s.visible_entities) ctx.visible_entities = s.visible_entities;
       } catch (e) { /* 画面提供が壊れても説明モードは動かす */ }
     }
+    try {
+      var lt = simulationLedgerTarget();
+      if (lt) {
+        var sel = {};
+        Object.keys(ctx.selection || {}).forEach(function (k) { sel[k] = ctx.selection[k]; });
+        sel.ledger_target = lt;
+        ctx.selection = sel;
+      }
+    } catch (e2) { /* 画面文脈が取れなくても説明モードは動かす */ }
     return ctx;
   }
 

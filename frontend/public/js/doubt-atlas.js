@@ -168,6 +168,31 @@
      D1-4 / D1-5 / D3-1: ノード詳細ペインの「認識的地位」セクション
      ================================================================= */
 
+  // IK-1177: 開いている台帳の区画（Copilot の画面文脈に参照だけを渡す — SA1）。描いた順に持ち、
+  // 画面に出ている最後の区画を「開いている台帳」とする（閉じた・描き直された区画は DOM から外れる）。
+  var openLedgerSections = [];
+  var OPEN_LEDGER_SECTIONS_MAX = 20;
+
+  function rememberOpenLedger(container, targetType, targetId, documentId) {
+    openLedgerSections = openLedgerSections.filter(function (e) { return e.el !== container && e.el.isConnected; });
+    openLedgerSections.push({ el: container, target_type: String(targetType || ""), target_id: String(targetId || ""),
+      document_id: String(documentId || "") });
+    if (openLedgerSections.length > OPEN_LEDGER_SECTIONS_MAX) {
+      openLedgerSections = openLedgerSections.slice(-OPEN_LEDGER_SECTIONS_MAX);
+    }
+  }
+
+  function getOpenLedgerTarget() {
+    for (var i = openLedgerSections.length - 1; i >= 0; i--) {
+      var e = openLedgerSections[i];
+      if (!e.el || !e.el.isConnected) continue;
+      // 隠れたタブ・閉じたモーダルの中の区画は数えない（表示されていない = 矩形が無い）
+      if (!e.el.getClientRects || e.el.getClientRects().length === 0) continue;
+      return { target_type: e.target_type, target_id: e.target_id, document_id: e.document_id };
+    }
+    return null;
+  }
+
   function renderNodeLedgerSection(detailEl, targetType, targetId, documentId) {
     if (!detailEl || !targetId) return;
     injectStyles();
@@ -176,6 +201,7 @@
     container.setAttribute("data-doubt-target", targetType + ":" + targetId);
     if (documentId) container.setAttribute("data-doubt-document", documentId);
     detailEl.appendChild(container);
+    rememberOpenLedger(container, targetType, targetId, documentId);
 
     apiFetch(ledgerPath(container, targetType, targetId))
       .then(function (res) {
@@ -1929,6 +1955,7 @@
   // ── 公開 API ─────────────────────────────────────────────────────────
   window.DoubtAtlas = {
     renderNodeLedgerSection: renderNodeLedgerSection,
+    getOpenLedgerTarget: getOpenLedgerTarget,
     initTab: initTab,
     counterfactualToolbarHtml: counterfactualToolbarHtml,
     bindCounterfactualToolbar: bindCounterfactualToolbar,

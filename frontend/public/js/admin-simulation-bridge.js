@@ -79,6 +79,7 @@
     // IK-1182 / IK-1172: 開いている主張の台帳（一覧ごとに 1 つ）。{claimId, el}。el は前提の地図と同じ台帳の区画
     // （doubt-atlas.js renderNodeLedgerSection）を描いた要素で、renderAll の描き直しのあとも同じ要素を差し戻す。
     claimLedger: { candidates: null, targets: null },
+    claimLedgerLast: "", // IK-1177: 最後に開いた一覧（"candidates" | "targets"）。Copilot の画面文脈に使う。
   };
 
   // -------------------------------------------------------------------------
@@ -307,6 +308,7 @@
     state.ledgerCandidates = {};
     state.dismissReasons = {};
     state.claimLedger = { candidates: null, targets: null };
+    state.claimLedgerLast = "";
     var modal = ensureModal();
     modal.hidden = false;
     document.getElementById("simulation-title-text").textContent = state.title;
@@ -685,6 +687,7 @@
     }
     var cur = state.claimLedger[list];
     state.claimLedger[list] = (cur && String(cur.claimId) === String(claimId)) ? null : { claimId: String(claimId), el: null };
+    if (state.claimLedger[list]) state.claimLedgerLast = list;
     captureRunForm();
     renderAll();
   }
@@ -1513,16 +1516,36 @@
   // 画面文脈（参照だけを返す。画面の文字列は送らない — SA1）
   // -------------------------------------------------------------------------
 
+  // IK-1177: 開いている主張の台帳（参照だけ。最後に開いた一覧を優先し、無ければもう一方）。
+  function openLedgerTarget() {
+    var order = state.claimLedgerLast === "candidates" ? ["candidates", "targets"] : ["targets", "candidates"];
+    for (var i = 0; i < order.length; i++) {
+      var cur = state.claimLedger[order[i]];
+      if (cur && cur.claimId) {
+        return { target_type: "claim", target_id: String(cur.claimId), document_id: String(state.documentId || "") };
+      }
+    }
+    return null;
+  }
+
+  function isOpen() {
+    var modal = document.getElementById("simulation-bridge-modal");
+    return !!modal && !modal.hidden;
+  }
+
   function getScreenContext() {
     var run = state.overview ? selectedRun() : null;
+    var selection = {
+      document_id: String(state.documentId || ""),
+      program_id: String(state.runProgramId || ""),
+      wiring_id: String(state.runWiringId || ""),
+      run_id: run ? String(run.id || "") : "",
+    };
+    var ledgerTarget = openLedgerTarget();
+    if (ledgerTarget) selection.ledger_target = ledgerTarget;
     return {
       screen: SCREEN_CONTEXT_SCREEN,
-      selection: {
-        document_id: String(state.documentId || ""),
-        program_id: String(state.runProgramId || ""),
-        wiring_id: String(state.runWiringId || ""),
-        run_id: run ? String(run.id || "") : "",
-      },
+      selection: selection,
       view: { step: state.step },
       visible_entities: [],
     };
@@ -1541,6 +1564,7 @@
     },
     open: open,
     close: close,
+    isOpen: isOpen,
     getScreenContext: getScreenContext,
   };
 })();

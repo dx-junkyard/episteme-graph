@@ -811,9 +811,134 @@ def assistant_chat(
     else:
         # guidance（および cap 未解決の locate/action）は説明にまとめる。
         resp = _guidance_response(body.message, role, cap, screen_context, diag=diag)
+        resp = _with_learner_view_block(resp, body.message, cap, screen_context, current_user, diag)
 
     resp.source = res.source
     _log_chat_context(current_user, res, screen_context, resp, diag)
+    return resp
+
+
+# ---------------------------------------------------------------------------
+# IK-1177: 開いている台帳の対象の「学生に見える一行」（画面文脈の解決, SA1〜SA7）
+# ---------------------------------------------------------------------------
+
+#: 関係の項目のうち、開いている台帳の学生向けの一行を添える項目。
+_LEARNER_VIEW_CAPABILITY_ID = "doubt.learner_view"
+#: 項目がほかに解決したときでも、台帳を開いていてこれらの語があれば一行を添える。
+_LEARNER_VIEW_MARKERS = ("学生", "学習者", "見え", "表示", "区別")
+#: 固定の見出し（生成しない。値は台帳の学習者向けの投影の文をそのまま並べる）。
+LEARNER_VIEW_HEADER = "[学生に見える一行]"
+LEARNER_VIEW_NO_TARGET_NOTE = "台帳を開いてから聞くと、その対象の学生に見える一行を示します。"
+LEARNER_VIEW_UNREADABLE_NOTE = "開いている台帳の対象は、あなたの権限では読めないため、学生に見える一行を示せません。"
+LEARNER_VIEW_EVIDENCE_NOT_DRAWN = "学習画面には現在描かれていません"
+_LEDGER_TARGET_ID_MAX = 200
+
+
+def _ledger_target_from_context(screen_context: dict | None) -> dict | None:
+    """``selection.ledger_target``（画面が渡す参照だけ, SA1）を検める。形が合わなければ None。"""
+    selection = (screen_context or {}).get("selection") or {}
+    raw = selection.get("ledger_target") if isinstance(selection, dict) else None
+    if not isinstance(raw, dict):
+        return None
+    target_type = str(raw.get("target_type") or "").strip()
+    target_id = str(raw.get("target_id") or "").strip()
+    document_id = str(raw.get("document_id") or "").strip()
+    if not target_type or not target_id or len(target_id) > _LEDGER_TARGET_ID_MAX:
+        return None
+    if len(document_id) > _LEDGER_TARGET_ID_MAX:
+        return None
+    return {"target_type": target_type, "target_id": target_id, "document_id": document_id or None}
+
+
+def resolve_learner_view_line(target: dict, current_user: dict) -> dict | None:
+    """開いている台帳の対象の学習者向けの一行を、教員の閲覧ゲートを通して読む（読み取りのみ・保存しない）。
+
+    閲覧ゲートは教員の台帳 GET と同じ ``_ledger_target_access``（対象の論文を閲覧できなければ 404）。
+    一行は学生の台帳 GET・学習チャットの画面文脈と同じ正本 ``learner_ledger_line_or_unrecorded``
+    （学生に見えるものを 2 か所に書かない）。読めなければ ``{"unreadable": True}``、
+    DB 等の失敗は None。
+    """
+    from fastapi import HTTPException as _HTTPException
+    from routes import doubt as _doubt
+
+    try:
+        _doubt._require_ledger_target_type(target["target_type"])
+        access = _doubt._ledger_target_access(
+            target["target_type"], target["target_id"], current_user, document_id=target["document_id"],
+        )
+    except _HTTPException:
+        return {"unreadable": True}
+    except Exception:  # noqa: BLE001
+        logger.warning("learner_view: ledger access check failed", exc_info=True)
+        return None
+    row_document = (
+        target["document_id"]
+        if _doubt.target_requires_document(target["target_type"], target["target_id"])
+        else access["document_id"]
+    )
+    session = _pg_session()
+    try:
+        return _doubt.learner_ledger_line_or_unrecorded(
+            session, target["target_type"], target["target_id"], document_id=row_document,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("learner_view: learner ledger line failed", exc_info=True)
+        return None
+    finally:
+        session.close()
+
+
+def format_learner_view_block(line: dict) -> str:
+    """学習者向けの一行を固定の見出しで 1 行に並べる（ID・記帳者は持たない投影の文だけ）。"""
+    parts: list[str] = []
+    label = str(line.get("target_label") or "").strip()
+    if label:
+        parts.append(f"対象「{label}」")
+    status_label = str(line.get("verification_status_label") or "").strip()
+    if status_label:
+        parts.append(f"検証状態の札: {status_label}")
+    fact_line = str(line.get("fact_line") or "").strip()
+    if fact_line:
+        parts.append(f"出典カードの一行: {fact_line}")
+    evidence = str(line.get("evidence_lines_fact") or "").strip()
+    if evidence:
+        parts.append(f"根拠の線の一行（{LEARNER_VIEW_EVIDENCE_NOT_DRAWN}）: {evidence}")
+    note = str(line.get("target_note") or "").strip()
+    if note:
+        parts.append(note)
+    return f"{LEARNER_VIEW_HEADER} " + "／".join(parts)
+
+
+def _with_learner_view_block(
+    resp: AssistantChatResponse, message: str, cap, screen_context: dict,
+    current_user: dict, diag: dict,
+) -> AssistantChatResponse:
+    """学生からの見え方の問いに、開いている台帳の対象の学生に見える一行を KB の節の前に置く（IK-1177）。
+
+    決定論・LLM なし・保存しない（SA 層の規律）。画面からは参照（種類・対象・論文）だけを受け、
+    文はサーバが台帳の学習者向けの投影から引く。台帳を開いていなければ、節の後ろに 1 行の案内を足す。
+    """
+    is_learner_view = cap is not None and cap.id == _LEARNER_VIEW_CAPABILITY_ID
+    target = _ledger_target_from_context(screen_context)
+    asks_learner = any(m in (message or "") for m in _LEARNER_VIEW_MARKERS)
+    if target is None:
+        if is_learner_view:
+            resp.answer = "\n\n".join(p for p in (resp.answer, LEARNER_VIEW_NO_TARGET_NOTE) if p)
+            diag["screen_block"] = "no_target"
+        return resp
+    if not (is_learner_view or asks_learner):
+        return resp
+    line = resolve_learner_view_line(target, current_user)
+    if line is None:
+        diag["screen_block"] = "failed"
+        return resp
+    if line.get("unreadable"):
+        block = LEARNER_VIEW_UNREADABLE_NOTE
+        diag["screen_block"] = "unreadable"
+    else:
+        block = format_learner_view_block(line)
+        diag["screen_block"] = "shown"
+    resp.answer = "\n\n".join(p for p in (block, resp.answer) if p)
     return resp
 
 

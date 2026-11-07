@@ -269,3 +269,208 @@ class TestKbWordingPinnedToCode:
         for fact in s["share"]:
             assert fact in m27
         assert "研究室の外の実行による確認があります（道具: 条件 → 結果）。" in m18
+
+
+# ---------------------------------------------------------------------------
+# 画面文脈の解決: 開いている台帳の対象の「学生に見える一行」（SA1〜SA7）
+# ---------------------------------------------------------------------------
+
+_CLAIM = "9c458bf5-16c5-4ee2-9940-3979703aa504"
+_DOC = "ce667c63-6a22-4292-8c21-c85c5930496e"
+_LEDGER_SC = {"tab": "materials",
+              "selection": {"ledger_target": {"target_type": "claim", "target_id": _CLAIM, "document_id": _DOC}}}
+_LEARNER_LINE = {
+    "exists": True,
+    "target_id": _CLAIM,
+    "target_type": "claim",
+    "target_label": "the inferred maximum mass is M_max=2.06",
+    "verification_status": "indirectly_supported",
+    "verification_status_label": "間接的な支持あり",
+    "scopes": [{"condition": "K235"}],
+    "fact_line": "この内容には検証の記録（記録された条件: 「K235」）があります。",
+    "evidence_lines_fact": "根拠の線が記録されています（種類: 外部検証）。"
+                           "研究室の外の実行による確認があります（probe-agent: K235 → 2.05）。",
+    "falsification_conditions": [],
+}
+
+
+class TestLearnerViewBlockFormat:
+    def test_block_is_fixed_header_and_learner_sentences_only(self):
+        import routes.admin_assistant as route_mod
+
+        block = route_mod.format_learner_view_block(dict(_LEARNER_LINE))
+        assert block == (
+            "[学生に見える一行] 対象「the inferred maximum mass is M_max=2.06」"
+            "／検証状態の札: 間接的な支持あり"
+            "／出典カードの一行: この内容には検証の記録（記録された条件: 「K235」）があります。"
+            "／根拠の線の一行（学習画面には現在描かれていません）: 根拠の線が記録されています（種類: 外部検証）。"
+            "研究室の外の実行による確認があります（probe-agent: K235 → 2.05）。"
+        )
+        assert _CLAIM not in block and "indirectly_supported" not in block
+
+    def test_unrecorded_line_without_evidence(self):
+        import routes.admin_assistant as route_mod
+
+        block = route_mod.format_learner_view_block({
+            "exists": False, "target_id": _CLAIM, "target_type": "claim",
+            "verification_status": "unknown", "verification_status_label": "検証情報なし",
+            "fact_line": "この内容の検証の記録はまだありません。",
+        })
+        assert block == ("[学生に見える一行] 検証状態の札: 検証情報なし"
+                         "／出典カードの一行: この内容の検証の記録はまだありません。")
+
+    def test_ledger_target_shape_is_checked(self):
+        import routes.admin_assistant as route_mod
+
+        f = route_mod._ledger_target_from_context
+        assert f(_LEDGER_SC) == {"target_type": "claim", "target_id": _CLAIM, "document_id": _DOC}
+        assert f({"selection": {"ledger_target": {"target_type": "claim"}}}) is None
+        assert f({"selection": {"ledger_target": "claim:x"}}) is None
+        assert f({"selection": {"ledger_target": {"target_type": "claim", "target_id": "x" * 500}}}) is None
+        assert f({}) is None
+
+
+class TestResolveLearnerViewLine:
+    def test_unreadable_when_teacher_cannot_view(self, monkeypatch):
+        from fastapi import HTTPException
+
+        import routes.admin_assistant as route_mod
+        import routes.doubt as doubt_mod
+
+        def deny(*a, **k):
+            raise HTTPException(status_code=404, detail="Ledger entry not found")
+
+        monkeypatch.setattr(doubt_mod, "_ledger_target_access", deny)
+        called = []
+        monkeypatch.setattr(doubt_mod, "learner_ledger_line_or_unrecorded", lambda *a, **k: called.append(1))
+        out = route_mod.resolve_learner_view_line(
+            {"target_type": "claim", "target_id": _CLAIM, "document_id": _DOC}, {"id": "u1", "role": "TEACHER"})
+        assert out == {"unreadable": True}
+        assert not called  # 閲覧ゲートを通らなければ台帳を引かない
+
+    def test_reads_learner_projection_through_view_gate(self, monkeypatch):
+        import routes.admin_assistant as route_mod
+        import routes.doubt as doubt_mod
+
+        gate_calls, line_calls, closed = [], [], []
+
+        class _FakeSession:
+            def close(self):
+                closed.append(1)
+
+        monkeypatch.setattr(doubt_mod, "_ledger_target_access",
+                            lambda tt, tid, user, document_id=None: gate_calls.append((tt, tid, document_id))
+                            or {"document_id": _DOC, "can_edit": False})
+        monkeypatch.setattr(doubt_mod, "learner_ledger_line_or_unrecorded",
+                            lambda session, tt, tid, document_id=None: line_calls.append((tt, tid, document_id))
+                            or dict(_LEARNER_LINE))
+        monkeypatch.setattr(route_mod, "_pg_session", lambda: _FakeSession())
+        out = route_mod.resolve_learner_view_line(
+            {"target_type": "claim", "target_id": _CLAIM, "document_id": _DOC}, {"id": "u1", "role": "TEACHER"})
+        assert out["fact_line"] == _LEARNER_LINE["fact_line"]
+        assert gate_calls == [("claim", _CLAIM, _DOC)]
+        assert line_calls and line_calls[0][0:2] == ("claim", _CLAIM)
+        assert closed == [1]
+
+    def test_invalid_target_type_is_unreadable(self):
+        import routes.admin_assistant as route_mod
+
+        out = route_mod.resolve_learner_view_line(
+            {"target_type": "table", "target_id": "x", "document_id": None}, {"id": "u1", "role": "TEACHER"})
+        assert out == {"unreadable": True}
+
+
+@pytestmark_api
+class TestChatLearnerViewBlock:
+    def _post(self, client, message, sc):
+        return client.post("/api/admin/assistant/chat", json={"message": message, "screen_context": sc},
+                           headers=_headers("TEACHER"))
+
+    def test_block_precedes_kb_section_when_ledger_open(self, api, caplog):
+        client, _store, mp, _svc = api
+        import routes.admin_assistant as route_mod
+
+        mp.setattr(route_mod, "resolve_learner_view_line", lambda target, user: dict(_LEARNER_LINE))
+        caplog.set_level(logging.INFO, logger="routes.admin_assistant")
+        data = self._post(client, Q_EXTERNAL_SEEN, _LEDGER_SC).json()
+        assert data["intent"] == "guidance"
+        head, _, rest = data["answer"].partition("\n\n")
+        assert head.startswith("[学生に見える一行] ")
+        assert "研究室の外の実行による確認があります（probe-agent: K235 → 2.05）。" in head
+        assert "台帳の記帳が学生にどう見えるか" not in head
+        assert "出典カードの一行" in rest  # KB の節が後ろに続く
+        assert _CLAIM not in data["answer"] and _DOC not in data["answer"]
+        assert data["citations"][0]["doc"] == "admin_operations/doubt.md#learner-view"
+        rec = _chat_context_records(caplog)[-1]
+        assert rec["screen_block"] == "shown"
+        assert rec["selection_keys"] == ["ledger_target"]
+
+    def test_no_ledger_open_adds_one_line(self, api):
+        client, _store, mp, _svc = api
+        import routes.admin_assistant as route_mod
+
+        mp.setattr(route_mod, "resolve_learner_view_line",
+                   lambda target, user: (_ for _ in ()).throw(AssertionError("引かない")))
+        data = self._post(client, Q_EXTERNAL_SEEN, {"tab": "materials"}).json()
+        assert data["answer"].endswith("台帳を開いてから聞くと、その対象の学生に見える一行を示します。")
+        assert not data["answer"].startswith("[学生に見える一行]")
+
+    def test_unreadable_target(self, api):
+        client, _store, mp, _svc = api
+        import routes.admin_assistant as route_mod
+
+        mp.setattr(route_mod, "resolve_learner_view_line", lambda target, user: {"unreadable": True})
+        data = self._post(client, Q_EXTERNAL_SEEN, _LEDGER_SC).json()
+        assert data["answer"].startswith(route_mod.LEARNER_VIEW_UNREADABLE_NOTE)
+
+    def test_other_capability_with_learner_words_also_gets_block(self, api):
+        """承認の問いでも、台帳を開いていて「学生」「区別」を含めば学生に見える一行を添える。"""
+        client, _store, mp, _svc = api
+        import routes.admin_assistant as route_mod
+
+        mp.setattr(route_mod, "resolve_learner_view_line", lambda target, user: dict(_LEARNER_LINE))
+        data = self._post(client, "承認したことと台帳の記帳は、学生にとってつながって見えますか", _LEDGER_SC).json()
+        assert data["answer"].startswith("[学生に見える一行] ")
+
+    def test_unrelated_question_with_ledger_open_has_no_block(self, api):
+        client, _store, mp, _svc = api
+        import routes.admin_assistant as route_mod
+
+        mp.setattr(route_mod, "resolve_learner_view_line",
+                   lambda target, user: (_ for _ in ()).throw(AssertionError("引かない")))
+        data = self._post(client, "教材のアップロード方法を教えて", _LEDGER_SC).json()
+        assert "[学生に見える一行]" not in data["answer"]
+
+
+# ---------------------------------------------------------------------------
+# 画面: 開いている台帳の参照を Copilot の画面文脈に載せる（静的検査）
+# ---------------------------------------------------------------------------
+
+_JS = ROOT / "frontend" / "public" / "js"
+
+
+class TestScreenContextUiStatic:
+    def test_doubt_atlas_exposes_open_ledger_target(self):
+        src = (_JS / "doubt-atlas.js").read_text(encoding="utf-8")
+        assert "getOpenLedgerTarget: getOpenLedgerTarget" in src
+        assert "rememberOpenLedger(container, targetType, targetId, documentId);" in src
+        # 参照だけ（種類・対象・論文）を返す
+        assert "return { target_type: e.target_type, target_id: e.target_id, document_id: e.document_id };" in src
+        assert "getClientRects().length === 0" in src  # 隠れた区画は数えない
+
+    def test_admin_registers_doubt_atlas_screen_context(self):
+        src = (_JS / "admin.js").read_text(encoding="utf-8")
+        assert 'AA.registerScreenContext("doubt-atlas", function () {' in src
+        assert "window.DoubtAtlas.getOpenLedgerTarget()" in src
+        assert "{ ledger_target: lt }" in src
+
+    def test_simulation_bridge_context_has_ledger_target(self):
+        src = (_JS / "admin-simulation-bridge.js").read_text(encoding="utf-8")
+        assert "if (ledgerTarget) selection.ledger_target = ledgerTarget;" in src
+        assert 'return { target_type: "claim", target_id: String(cur.claimId), document_id: String(state.documentId || "") };' in src
+        assert "isOpen: isOpen," in src
+
+    def test_assistant_merges_simulation_ledger_target(self):
+        src = (_JS / "admin-assistant.js").read_text(encoding="utf-8")
+        assert "function simulationLedgerTarget()" in src
+        assert "sel.ledger_target = lt;" in src

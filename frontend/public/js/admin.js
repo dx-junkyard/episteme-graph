@@ -14383,6 +14383,13 @@
     });
 
     // --- 画面コンテキスト（現在の選択・可視要素） ---
+    // IK-1177: 前提の地図で開いている台帳の参照（種類・対象・論文だけ — SA1）。サーバが学生に見える
+    // 一行を台帳から引く（doubt.learner_view）。開いていなければ ledger_target を載せない。
+    AA.registerScreenContext("doubt-atlas", function () {
+      var lt = (window.DoubtAtlas && typeof window.DoubtAtlas.getOpenLedgerTarget === "function")
+        ? window.DoubtAtlas.getOpenLedgerTarget() : null;
+      return { selection: lt ? { ledger_target: lt } : {}, visible_entities: [] };
+    });
     AA.registerScreenContext("lecture-studio", function () {
       return window.LectureStudio ? window.LectureStudio.getScreenContext() : {
         selection: { chunk_id: null, course_id: null },

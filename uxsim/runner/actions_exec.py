@@ -1479,12 +1479,29 @@ def _group_add(ctx: _Ctx) -> None:
     ctx.main(json={"username": ctx.args.get("username"), "email": ctx.args.get("email")})
 
 
+def copilot_screen_context(s: PersonaSession, tab: str) -> dict:
+    """Copilot に送る画面文脈（admin-assistant.js collectScreenContext と同じ形）。
+
+    IK-1177: 台帳を開いている（前提の地図の点・検証シミュレーションの［台帳を開く］= ``doubt_target``）なら、
+    画面と同じく ``selection.ledger_target`` に参照だけ（種類・対象・論文）を載せる。文字列は送らない（SA1）。
+    """
+    sc: dict = {"tab": tab}
+    target = s.scratch.get("doubt_target")
+    if isinstance(target, dict) and target.get("target_type") and target.get("target_id"):
+        sc["selection"] = {"ledger_target": {
+            "target_type": str(target["target_type"]),
+            "target_id": str(target["target_id"]),
+            "document_id": str(target.get("document_id") or ""),
+        }}
+    return sc
+
+
 def _copilot(ctx: _Ctx) -> None:
     s = ctx.session
     history = s.history_for("copilot")
     message = str(ctx.args.get("message") or "")
     status, body = ctx.main(json={"message": message, "history": history[-8:],
-                                  "screen_context": {"tab": str(ctx.args.get("tab") or "")}})
+                                  "screen_context": copilot_screen_context(s, str(ctx.args.get("tab") or ""))})
     if status == 200 and isinstance(body, dict):
         history.append({"role": "user", "content": message})
         history.append({"role": "assistant", "content": str(body.get("answer", ""))})
