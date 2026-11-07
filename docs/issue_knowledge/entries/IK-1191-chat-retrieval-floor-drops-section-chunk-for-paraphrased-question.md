@@ -12,32 +12,42 @@ feature_context:
   layers: [rag_chat]
 classification:
   axes:
-    processing: [none]
+    processing: [logic]
     structure: [none]
     connection: [information]
-    governance: [budget]
+    governance: [none]
   axis_confidence:
     processing: medium
     structure: medium
     connection: high
-    governance: medium
+    governance: high
   proposals: []
   cause_status: confirmed
   review: candidate
   reviewed_by: null
   reviewed_at: null
   basis: >-
-    確定（2026-11-07、sim-sandbox E-0019。campaign c-sandbox-p01-ledger-reading・s-value-two-turns-back・st-11、修正前 3 run・修正後 3 run の
-    api-server chat_context ログ）: 統制軸 budget — 問い「四段階の学習の第 3 段階では、何を、どの基準になるまで調整しますか？」に対し、
-    閾値を含むチャンク ab1cecd4（document ce667c63、節 Four-phase training、`$3\times10^{-3}$`）は検索で返る（origin: retrieved）が
-    score≈0.23 で採用下限 0.30（learning.py の chunk_results のループ）を下回り、文脈に入らない（cited_number: null, chars: 0）。
-    5/6 run で AI は「第 3 段階で何を調整しどの基準まで続けるかは、今回の抜粋では確かめられません」と答えた。残り 1 run は前の手で
-    同じチャンクが [出典30] として引用されており、持ち越し（IK-1189）で値の窓ごと運ばれて答えられた。接続軸 information —
-    問いの節の記述が文脈に届かない。固定の問いはペルソナが言い換えて送り（runner の仕様）、英語の「four-phase training」が落ちたことが
-    類似度を下げた可能性がある（推測・未確認）。
+    確定（2026-11-07、sim-sandbox E-0020。api-server 内で search_chunks_with_metadata を直接呼んだ類似度の探りと、campaign
+    c-sandbox-p01-ledger-reading・st-11 の s-value-two-turns-back 修正前 6 run（E-0019 の流用）・修正後 3 run、s-ask-section-in-japanese
+    修正前 3 run・修正後 3 run の chat_context ログ）。
+    (1) 接続軸 information（主）— 英語の論文に対する日本語の言い換えの問いが、節の英語の語（four-phase training・Phase 3）を持たない。
+    四段階学習の節 ab1cecd4 の類似度: ペルソナの言い換え 0.234（2 位、1 位は別論文 0.235）、手 10 の言い換え 0.236（5 位）、固定の問い
+    （four-phase training つき）0.346（1 位）、英語の問い 0.422（1 位）、言い換え＋「Four-phase training, Phase 3」0.363（1 位）、
+    言い換え＋論文題名 0.569（5 位、全チャンクが 0.57〜0.59 に上がり見分けがつかない）。言い換えだけでは正しい節も無関係な論文も
+    0.23 前後に並ぶ。修正前後の s-value-two-turns-back 問い 2 で ab1cecd4 は 0.230〜0.234（9 run とも不採用）。
+    別の節でも同型: χEFT との整合の結果の節 e357cbbc は「学習の損失に入れていない理論の帯と、結果は整合していますか？」で 0.268、
+    ペルソナの言い換え（「論文の結果の節…出典つきで」を足す）で 0.271〜0.299、6 run とも不採用。AI は同じ趣旨の考察の節（別チャンク）を
+    出典つきで引いて答え、結果の節の具体は「今回の抜粋では確かめられない」と答えた（6 run 中 4 run）。音速の軟化の節 945de6ff は
+    固定の問いで 0.246 だが、ペルソナが「論文」「結果の節」を足すと 0.324〜0.338 に上がり 6 run とも採用（型は出ない）。
+    (2) 処理軸 logic（修正の届かなさ）— 本命の修正（意図分類の出力に英語の検索語を相乗り）は分類の LLM を通る往復にしか効かないが、
+    「論文」「理論」などの内容語を含む問いは非LLM の一次判定（core/learning_stance/heuristic.prejudge、LC5）が DOMAIN_RAG を先に決めて
+    分類を呼ばない。修正後 21 往復のうち 18 往復が prejudged、分類を通ったのは自由な追問の 3 往復（検索語を添えたのは 1 往復）。
+    さらに分類を通しても fast モデルは論文の語を知らず「四段階/第3段階」を four-stage / Stage 3 と訳し、ab1cecd4 は 9 試行中 2 試行
+    （0.311・0.308）しか 0.30 を越えない（e357cbbc は 6 試行とも 0.336〜0.39 で 1 位）。
+    統制軸 none — 採用下限 0.30 は妥当（下げると無関係な論文が入る。言い換えだけでは見分けがつかない）。起票時の budget は外す。
 generalization:
   level: repo_pattern
-  general_form: "検索付きチャットで、問いの言い換え（他言語の語の脱落）により節のチャンクの類似度が採用下限をわずかに下回り、本文にある記述を『抜粋に無い』と答える"
+  general_form: "多言語の検索付きチャットで、資料の言語と違う言語で言い換えた問いは節の固有の語を持たず、正しい節も無関係な資料も類似度が採用下限の手前に並ぶ。問いの側に資料の言語の語を足す手当ては、その語を作る処理を通る往復にしか効かず、作り手が資料の語彙を知らなければ別の訳語になる"
 pattern: context-lost-across-execution-boundary
 discovery:
   perspective: [reproduction, data_inspection]
@@ -47,21 +57,44 @@ discovery:
 resolution:
   perspective: [pending]
   note: >-
-    未着手。候補: 採用下限の近傍（0.2〜0.3）で、問いの節名・見出し語（Four-phase training / Phase 3）との一致を加点する、
-    または問いが論文の節を名指すときは節のチャンクを節名で引く。下限そのものを下げるのは、無関係なチャンクが増える副作用があるので
-    計測してから。
-  landed_in: []
+    未解決（2026-11-07、E-0020）。一部を入れた: 意図分類（_classify_intent・fast・1 回）の出力の 2 行目に、問いが論文の特定の箇所を指す
+    ときの英語の検索語（最大 5 語）を書かせ、分類が DOMAIN_RAG を返した往復だけ検索の問い文に添える（_retrieval_query_with_terms。
+    検索 1 回・LLM 呼び出しの回数・下限 0.30・top_k・焦点の規則は不変。chat_context に retrieval_query）。分類を通る往復では効く
+    （固定の問い A: 0.246 → 0.33〜0.44、問い B: 0.268 → 0.336〜0.374 で 1 位）が、この課題の問いは一次判定で分類を通らないので
+    修正後の 6 run で対象チャンクの採用は 0 件のまま。次点の「前の回答が引用したチャンクの冒頭の英語を添える」は探りで退けた
+    （論文の英語を足すと焦点の論文の全チャンクと別論文が一緒に 0.30 を越え、下限が効かなくなる。12 件中 5〜6 件が焦点外）。
+    解くには次のどれかの判断が要る: (a) 一次判定で DOMAIN_RAG が決まった往復でも検索語のために fast を 1 回呼ぶ（LC5 の
+    「LLM 回数を増やさない」を緩める。探りでは e357cbbc は 1 位で採用、ab1cecd4 は 9 試行中 2 試行のみ）、(b) 論文の英語の節名・
+    固有語を取り込み時に日本語と対にした語彙として持ち（決定論で問いに添える）、分類に論文の語彙を渡す、(c) 回答の生成側で
+    採用できなかった上位の節の見出しを示して聞き直させる。
+  landed_in:
+    - "backend/api/routes/learning.py"
+    - "backend/tests/test_learning_chat_retrieval_terms_ik1191.py"
+    - "uxsim/scenarios/goal/student/s-ask-section-in-japanese.yaml"
+    - "7d31f8fd"
 related: [IK-1189, IK-1160]
 view_of: []
-history: []
+history:
+  - date: '2026-11-07'
+    field: classification
+    from: axes=processing=[none]; connection=[information]; governance=[budget]
+    to: axes=processing=[logic]; connection=[information]; governance=[none]
+    reason: >-
+      sim-sandbox E-0020 の類似度の探りで、下限 0.30 は妥当（言い換えだけでは正しい節も別論文も 0.23 前後）で、原因は問いの側に節の
+      英語の語が無いことと確かめた（budget を外す）。本命の修正が届かない理由（一次判定が分類を省く・fast が論文の訳語を知らない）を
+      processing logic として足した。
 ---
 
 ## 課題
 
-症状: 論文の節の手順と基準の値を日本語で尋ねると、その節のチャンクが検索で返っているのに採用下限で落ち、AI が「今回の抜粋では確かめられない」と答える。
-前の手でそのチャンクを引用していた場合だけ、持ち越しで答えられる。
+症状: 英語の論文の節の手順・基準・結果を日本語で言い換えて尋ねると、その節のチャンクが検索で返っているのに採用下限 0.30 を下回って
+文脈に入らず、AI が「今回の抜粋では確かめられない」と答える（四段階学習の第 3 段階の閾値 3×10⁻³: 修正前後 9 run の問い 2 で採用 0 件、
+答えられたのは前の手からの持ち越しがあった run だけ。χEFT との整合の結果の節: 6 run で採用 0 件、AI は考察の節で答えつつ結果の節の具体は
+「確かめられない」）。
 
-原因（確定）: 類似度 0.23 が採用下限 0.30 を下回る。問いの言い換えで英語の節名が落ちたことが寄与した可能性（推測）。
+原因（確定・2026-11-07）: 問いに節の英語の語が無く、言い換えだけでは正しい節も無関係な論文も類似度 0.23〜0.30 に並ぶ（下限は妥当）。
+英語の節名を添えると正しい節が 1 位で下限を越える。問いの側に英語の語を足す本命の修正は、分類の LLM を通る往復にしか効かず、
+この課題の問いは非LLM の一次判定で分類を省かれる。分類を通しても fast は論文の訳語を知らない（four-stage / Stage 3）。
 
 ## 発見の観点
 
@@ -69,8 +102,10 @@ E-0019 の計測で、前の手の値の取り消し（IK-1189）と区別して
 
 ## 解決の観点
 
-未着手。節名の一致の加点か、節名での引き直しが候補。
+未解決。分類の出力に英語の検索語を相乗りさせる修正（7d31f8fd）は入れたが、この課題の問いには届かない（resolution.note）。
+解くには LLM 回数の約束（LC5）を緩めるか、論文の語彙の対訳を取り込み時に持つか、の判断が要る。
 
 ## 一般化
 
-検索付きチャット全般。確かめ方: 論文の節名を含む問いと、節名を日本語に言い換えた問いで、同じチャンクの score と採否を比べる。
+多言語の検索付きチャット全般。確かめ方: 論文の節の固有の語を含む問いと、それを他言語で言い換えた問いで、同じチャンクの score と採否を比べる。
+問いの側に語を足す手当てを入れたら、その手当てを作る処理を実際に何割の往復が通るか（一次判定などの近道の有無）を chat_context で数える。
