@@ -317,7 +317,11 @@ from routes.lecture import (
 # 画面文脈アダプター Phase 4（§11.3「生テーブルを引かない」）: 台帳・配置の**学習者向け
 # 射影**は各エンドポイントと同じ関数を通す（遮断を2箇所に書かない）。private helper の
 # クロスルーター再利用は routes.lecture / routes.teaching_figures と同じ既存パターン。
-from routes.doubt import learner_ledger_line, learner_unrecorded_ledger_line
+from routes.doubt import (
+    learner_ledger_line,
+    learner_recorded_ledger_line_in_documents,
+    learner_unrecorded_ledger_line,
+)
 from routes.landscape import learner_landscape_for_documents
 # agent 側 ID（DB 行を持たない集約ノード等）を台帳の照会に流さないための事前判定。
 # 正本は routes/theory_components.py（定義を二重化しない）。
@@ -3896,6 +3900,56 @@ def _build_anchor_ladder_hint(
 #: 学習側で台帳を引ける要素型（``core.doubt.schema.TargetType`` に実在する型だけ）。
 _SCREEN_LEDGER_TARGET_TYPES = {"component": "component", "claim": "claim"}
 
+#: IK-1188: 出典カードに台帳の一行が描かれた対象の参照（app.js screenContextEntities の ``where`` と同じ語）。
+SCREEN_SOURCE_CARD_LEDGER_WHERE = "source_card_ledger"
+_SCREEN_SOURCE_CARD_LEDGER_TYPES = ("claim", "equation")
+
+
+def _screen_source_card_ledgers(ctx, *, grounding_document_ids: set[str]) -> list[dict]:
+    """``visible_entities`` のうち出典カードに台帳の一行が描かれた対象（参照だけ・SA1）の、記帳のある一行（IK-1188）。
+
+    上限は ``MAX_LEARNING_VERIFICATION_FACTS``。主張は DB UUID のみ・式は画面の論文（``selection.document_id``）の中で
+    引く。対象が grounding の論文に属さなければ落とす（SA2）。どこで失敗しても空へ縮退する。
+    """
+    from core.assistant_context.schema import MAX_LEARNING_VERIFICATION_FACTS
+
+    refs: list[tuple[str, str]] = []
+    for entity in getattr(ctx, "visible_entities", None) or []:
+        if not isinstance(entity, dict) or str(entity.get("where") or "") != SCREEN_SOURCE_CARD_LEDGER_WHERE:
+            continue
+        target_type = str(entity.get("type") or "")
+        target_id = str(entity.get("id") or "").strip()
+        if target_type not in _SCREEN_SOURCE_CARD_LEDGER_TYPES or not target_id:
+            continue
+        if target_type == "claim" and not _is_db_uuid(target_id):
+            continue
+        if (target_type, target_id) in refs:
+            continue
+        refs.append((target_type, target_id))
+        if len(refs) >= MAX_LEARNING_VERIFICATION_FACTS:
+            break
+    if not refs or not grounding_document_ids:
+        return []
+    document_id = str(ctx.selection.get("document_id") or "")
+    lines: list[dict] = []
+    session = _pg_session()
+    try:
+        for target_type, target_id in refs:
+            try:
+                line = learner_recorded_ledger_line_in_documents(
+                    session, target_type, target_id,
+                    document_id=document_id, allowed_document_ids=grounding_document_ids,
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("screen_context: source card ledger failed", exc_info=True)
+                session.rollback()
+                continue
+            if line:
+                lines.append(line)
+    finally:
+        session.close()
+    return lines
+
 
 def _screen_selected_element_type(ctx) -> str:
     """``selection.element_type`` を学習側の語彙へ落とす（対象外なら ""）。"""
@@ -4211,6 +4265,19 @@ def _screen_personal_map_sources(ctx, *, user_id: str) -> dict:
     return {"node_id": node_id, "view": view}
 
 
+def _add_source_card_ledgers(sources: dict, ctx, *, wanted, grounding_document_ids: set[str]) -> None:
+    """選択した要素の台帳が無いとき、出典カードに描かれた台帳の一行を ``sources["source_card_ledgers"]`` に足す（IK-1188）。"""
+    if wanted is not None and "verification" not in wanted:
+        return
+    try:
+        lines = _screen_source_card_ledgers(ctx, grounding_document_ids=grounding_document_ids)
+    except Exception:  # noqa: BLE001
+        logger.debug("screen_context: source card ledgers failed", exc_info=True)
+        lines = []
+    if lines:
+        sources["source_card_ledgers"] = lines
+
+
 def _learning_screen_sources(
     ctx,
     *,
@@ -4286,6 +4353,7 @@ def _learning_screen_sources(
         sources["element"] = element
 
     if not element:
+        _add_source_card_ledgers(sources, ctx, wanted=wanted, grounding_document_ids=grounding_document_ids)
         return sources
 
     # 台帳（SL1 の閉世界語彙のまま）。対象型は台帳に実在する型だけ・ID は DB UUID のみ
@@ -4316,6 +4384,8 @@ def _learning_screen_sources(
                 logger.debug("screen_context: ledger projection failed", exc_info=True)
             finally:
                 session.close()
+    if "ledger" not in sources:
+        _add_source_card_ledgers(sources, ctx, wanted=wanted, grounding_document_ids=grounding_document_ids)
 
     # 分野の地図での位置づけ（出所ラベルを剥がさない = §11.13-1）。
     document_id = (

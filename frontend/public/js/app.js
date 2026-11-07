@@ -2155,6 +2155,12 @@
   // IK-1184: 根拠の線の一行（evidence_lines_fact。外部検証の「研究室の外の実行による確認があります（…）」を含む）。
   // サーバの学習者向け投影の文をそのまま描く（記帳者・ID・件数は投影が既に落としている — KT7）。キーが無ければ描かない。
   var _ledgerEvidenceLineCache = {};
+  // IK-1188: 台帳の行が実在するか（exists。記帳の無い「まだありません」の行と分ける。fetchLearnerLedgerFactLine と同じキー）。
+  var _ledgerExistsCache = {};
+  function learnerLedgerExists(targetType, targetId) {
+    var key = state.courseId + "|" + targetType + "|" + targetId + "|" + focusQuerySuffix("?");
+    return _ledgerExistsCache[key] === true;
+  }
   function learnerLedgerEvidenceLine(targetType, targetId) {
     var key = state.courseId + "|" + targetType + "|" + targetId + "|" + focusQuerySuffix("?");
     return _ledgerEvidenceLineCache[key] || "";
@@ -2189,6 +2195,7 @@
           // IK-0855: 部品を理論操作グラフの段へ写して引いた記録なら、どの段の記録かを添える
           if (data.target_note) text += " " + data.target_note;
           if (data.evidence_lines_fact) _ledgerEvidenceLineCache[cacheKey] = String(data.evidence_lines_fact);
+          _ledgerExistsCache[cacheKey] = data.exists !== false;
         }
       }
     } catch (_) { /* fail-closed */ }
@@ -3323,7 +3330,23 @@
   // （fail-closed: 台帳未記帳コースでは表示が一切変わらない）。数値は出さない。
   var _chunkEquationIdsCache = {};
   var _chunkClaimIdsCache = {};
+  // IK-1188: 最新の回答の出典カードに、記帳のある台帳の一行を描いた対象の参照（種別と ID だけ・上限 3 = SA1）。
+  // 次の問いの screen_context.visible_entities に where:"source_card_ledger" で載せ、文はサーバが台帳の投影から引く。
+  const SOURCE_CARD_LEDGER_WHERE = "source_card_ledger";
+  const SOURCE_CARD_LEDGER_MAX_REFS = 3;
+  var _sourceCardLedgerRefs = [];
+  var _sourceCardLedgerGen = 0;
+  function noteSourceCardLedgerRef(gen, kind, id) {
+    if (gen !== _sourceCardLedgerGen || !id) return;
+    if (_sourceCardLedgerRefs.length >= SOURCE_CARD_LEDGER_MAX_REFS) return;
+    for (var i = 0; i < _sourceCardLedgerRefs.length; i++) {
+      if (_sourceCardLedgerRefs[i].type === kind && _sourceCardLedgerRefs[i].id === id) return;
+    }
+    _sourceCardLedgerRefs.push({ type: kind, id: String(id) });
+  }
   function annotateSourceCardsWithLedger(root) {
+    _sourceCardLedgerRefs = [];
+    var gen = ++_sourceCardLedgerGen;
     if (!root || !state.courseId) return;
     var cards = root.querySelectorAll("[data-lx-ledger-chunk]");
     var seen = {};
@@ -3331,11 +3354,11 @@
       var chunkId = card.getAttribute("data-lx-ledger-chunk");
       if (!chunkId || seen[chunkId]) return; // 同一チャンクの重複カードは最初の1枚だけ
       seen[chunkId] = true;
-      annotateOneSourceCardLedger(card, chunkId);
+      annotateOneSourceCardLedger(card, chunkId, gen);
     });
   }
 
-  async function annotateOneSourceCardLedger(card, chunkId) {
+  async function annotateOneSourceCardLedger(card, chunkId, gen) {
     try {
       var entries = _chunkEquationIdsCache[chunkId];
       if (!entries) {
@@ -3401,6 +3424,10 @@
         }
         var named = subject ? (combined[i].prefix + subject) : "";
         if (named && group.subjects.indexOf(named) < 0) group.subjects.push(named);
+        // IK-1188: 記帳のある一行を描いた対象だけ、次の問いの画面文脈へ参照を渡す
+        if (learnerLedgerExists(combined[i].kind, combined[i].id)) {
+          noteSourceCardLedgerRef(gen, combined[i].kind, combined[i].id);
+        }
         // IK-1184: 根拠の線の一行は対象ごとの文なので、事実の一行の次に対象を添えて並べる
         var evidence = learnerLedgerEvidenceLine(combined[i].kind, combined[i].id);
         if (evidence) {
@@ -4616,6 +4643,10 @@
     const chunks = state.topicMaterial || [];
     const seen = {};
     const entities = [];
+    // IK-1188: 出典カードに記帳のある台帳の一行を描いた対象（参照だけ・上限 3）を先に載せる（⚓ で 20 件が埋まっても落ちない）。
+    _sourceCardLedgerRefs.slice(0, SOURCE_CARD_LEDGER_MAX_REFS).forEach(function (ref) {
+      entities.push({ type: ref.type, id: ref.id, where: SOURCE_CARD_LEDGER_WHERE });
+    });
     chunks.forEach(function (chunk) {
       ((chunk && chunk.evidence_items) || []).forEach(function (item) {
         if (entities.length >= SCREEN_CONTEXT_MAX_ENTITIES) return;

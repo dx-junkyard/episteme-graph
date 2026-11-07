@@ -1881,6 +1881,8 @@ def _learner_line(ctx, target_type: str, target_id: str) -> Optional[str]:
         if data.get("evidence_lines_fact"):
             # app.js _ledgerEvidenceLineCache（IK-1184）: 根拠の線の一行（外部検証を含む）を同じ鍵で控える
             s.scratch.setdefault("ledger_evidence_line_cache", {})[key] = str(data["evidence_lines_fact"])
+        # app.js _ledgerExistsCache（IK-1188）: 記帳のある行か（「まだありません」の行と分ける）
+        s.scratch.setdefault("ledger_exists_cache", {})[key] = data.get("exists") is not False
     cache[key] = text
     return text
 
@@ -1892,6 +1894,19 @@ def learner_ledger_target_label(session: PersonaSession, target_type: str, targe
     focus = learner_focus_params(session)
     key = f"{session.course_id}|{target_type}|{target_id}|" + "&".join(f"{k}={v}" for k, v in focus.items())
     return str((session.scratch.get("ledger_target_label_cache") or {}).get(key) or "")
+
+
+#: IK-1188: app.js SOURCE_CARD_LEDGER_WHERE / SOURCE_CARD_LEDGER_MAX_REFS と同じ。
+SOURCE_CARD_LEDGER_WHERE = "source_card_ledger"
+SOURCE_CARD_LEDGER_MAX_REFS = 3
+
+
+def _learner_ledger_exists(session: PersonaSession, target_type: str, target_id: str) -> bool:
+    from uxsim.runner.state import learner_focus_params
+
+    focus = learner_focus_params(session)
+    key = f"{session.course_id}|{target_type}|{target_id}|" + "&".join(f"{k}={v}" for k, v in focus.items())
+    return bool((session.scratch.get("ledger_exists_cache") or {}).get(key))
 
 
 def learner_ledger_evidence_line(session: PersonaSession, target_type: str, target_id: str) -> str:
@@ -1914,6 +1929,10 @@ def sources_tab(ctx) -> None:
         return _missing(ctx, "answer_sources")
     out = ["出典タブ「参照した根拠」:"]
     seen_chunks: set[str] = set()
+    # IK-1188（app.js noteSourceCardLedgerRef）: 記帳のある一行を描いた対象の参照（種別・ID だけ・上限 3）。次の問いの
+    # screen_context.visible_entities に where=source_card_ledger で載せる（actions_exec._chat）
+    refs: list[dict] = []
+    s.scratch["source_card_ledger_refs"] = refs
     for no, chunk in sources.items():
         if not chunk or chunk in seen_chunks:
             continue
@@ -1950,6 +1969,9 @@ def sources_tab(ctx) -> None:
             named = f"{prefix}{subject}" if subject else ""
             if named and named not in group["subjects"]:
                 group["subjects"].append(named)
+            if _learner_ledger_exists(s, kind, tid) and len(refs) < SOURCE_CARD_LEDGER_MAX_REFS \
+                    and not any(r["type"] == kind and r["id"] == tid for r in refs):
+                refs.append({"type": kind, "id": tid, "where": SOURCE_CARD_LEDGER_WHERE})
             # IK-1184（app.js annotateOneSourceCardLedger）: 根拠の線の一行は対象ごとの文なので、事実の一行の次に対象を添えて並べる
             evidence = learner_ledger_evidence_line(s, kind, tid)
             if evidence:

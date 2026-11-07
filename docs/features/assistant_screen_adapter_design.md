@@ -1066,3 +1066,18 @@ pre-mortem: `rule-enforced-per-surface` — 原理 `route-all-surfaces-through-o
 pre-mortem: `available-but-unwired` — 近傍関係ビューの正本は画面用に既にあり、新しい射影を作らずに呼ぶだけにした。`condition-not-propagated`
 — 本人ゲート・閲覧可否ゲートは正本の中で掛かる（呼び出し側で再判定しない）。`duplicate-canonical-sources` — 検証の札・条件の語は
 近傍関係ビューの DTO（`learner_atlas_wording` 済み）をそのまま使い、解決器で語の表を持たない。
+
+### 11.23 出典カードに描いた台帳の一行を次の問いへ渡す — 2026-11-07（sim-sandbox E-0018, IK-1188）
+
+台帳の事実文（kind `verification`）は、選択した要素（`selection.kind=element` の claim / component）の台帳だけを引いていたので、
+出典カードの一行（「この内容には検証シミュレーションの記録があります（…）」）を読んでそのまま尋ねた学生には、AI はその一行を
+受け取らず、学生が問いに貼った文だけから「実行者は不明」「記載値が何かは分からない」と答えた（E-0018 の 3 本すべて）。
+`app.js` は出典カードに**記帳のある**一行（`exists: true`）を描いた主張・式の参照（種別と ID だけ・上限 3 = SA1）を
+`visible_entities` の先頭に `{type, id, where: "source_card_ledger"}` で載せる（最新の回答の出典カードを描き直すたびに入れ替え、
+⚓ の参照で 20 件が埋まっても落ちない）。サーバは選択した要素の台帳が無いときだけ、その参照を当該ターンの grounding の論文の中で
+（主張は DB UUID・式は `selection.document_id` の中 — IK-0899）台帳の学習者向けの投影 `doubt.learner_recorded_ledger_line_in_documents`
+から引き、`resolve_verification` が対象ごとに 1 文「出典カードの主張「…」に添えられた一行: {事実の一行} {根拠の線の一行}」を
+`MAX_LEARNING_VERIFICATION_FACTS` 件まで渡す（`_safe`・`MAX_LEARNING_CLAIM_EXCERPT_CHARS`。見出しは既存の [画面文脈] のブロック）。
+記帳の無い「まだありません」の行は渡さない。台帳由来の事実が載れば既存の SL1 の拘束も付く（§11.13-2）。uxsim の
+`learning_screen_context` も出典タブを読んだ直後の問いで同じ参照を送る。テスト: `test_ik1188_source_card_ledger_screen_context.py`。
+確かめていない範囲: 実画面（再ビルドした砂場）での往復と、AI が一行の範囲を越えて語らないか（E-0018 の修正後の計測）。

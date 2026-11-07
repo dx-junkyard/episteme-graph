@@ -409,7 +409,9 @@ def resolve_verification(ctx: ScreenContext, sources: Mapping[str, Any]) -> list
     """
     ledger = _dict(sources.get("ledger"))
     if not ledger:
-        return []
+        # IK-1188: 選択した要素の台帳が無いときは、出典カードに描かれた台帳の一行（参照だけを画面から受け、
+        # 文はサーバの学習者向けの投影）を上限 3 件で渡す。
+        return _source_card_ledger_facts(sources)
 
     facts: list[str] = []
     fact_line = _safe(ledger.get("fact_line"))
@@ -434,6 +436,33 @@ def resolve_verification(ctx: ScreenContext, sources: Mapping[str, Any]) -> list
         facts.append(f"{prefix}: 「{statement}」")
 
     return facts[:MAX_LEARNING_VERIFICATION_FACTS]
+
+
+#: IK-1188: 出典カードに描かれた台帳の一行の事実文（固定の型・値は台帳の学習者向けの投影の文）。
+SOURCE_CARD_LEDGER_FACT = "出典カードの{kind}「{label}」に添えられた一行: {line}"
+SOURCE_CARD_LEDGER_FACT_UNNAMED = "出典カードの{kind}に添えられた一行: {line}"
+_SOURCE_CARD_LEDGER_KIND_LABELS = {"claim": "主張", "equation": "数式"}
+
+
+def _source_card_ledger_facts(sources: Mapping[str, Any]) -> list[str]:
+    """出典カードの台帳の一行（事実の一行 + 根拠の線の一行）を対象ごとに 1 文にする（IK-1188・上限 3）。"""
+    facts: list[str] = []
+    for raw in _list(sources.get("source_card_ledgers")):
+        line = _dict(raw)
+        fact_line = _safe(line.get("fact_line"))
+        if not fact_line:
+            continue
+        evidence = _safe(line.get("evidence_lines_fact"), MAX_TEXT_CHARS)
+        text = f"{fact_line} {evidence}" if evidence else fact_line
+        kind = _SOURCE_CARD_LEDGER_KIND_LABELS.get(_text(line.get("target_type")), "対象")
+        label = _safe(line.get("target_label"), MAX_LEARNING_CLAIM_EXCERPT_CHARS)
+        facts.append(
+            SOURCE_CARD_LEDGER_FACT.format(kind=kind, label=label, line=text)
+            if label else SOURCE_CARD_LEDGER_FACT_UNNAMED.format(kind=kind, line=text)
+        )
+        if len(facts) >= MAX_LEARNING_VERIFICATION_FACTS:
+            break
+    return facts
 
 
 # ---------------------------------------------------------------------------

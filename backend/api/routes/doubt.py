@@ -4196,6 +4196,36 @@ def learner_ledger_line_or_unrecorded(
     return {"exists": True, **line}
 
 
+def learner_recorded_ledger_line_in_documents(
+    session,
+    target_type: str,
+    target_id: str,
+    *,
+    document_id: str | None,
+    allowed_document_ids,
+) -> dict | None:
+    """出典カードに一行が描かれた対象の、記帳のある学習者向けの一行（IK-1188・画面文脈が呼ぶ）。
+
+    画面は参照（種類と ID）だけを渡す（SA1）。対象が ``allowed_document_ids``（当該ターンの grounding の論文）に
+    属するときだけ読む（学習者の台帳 GET の「コース教材 ∩ 対象の論文」ゲートと同じ考え方）。記帳の無い対象は
+    ``None``（「まだありません」の一行は AI の材料にしない — 選択した要素の経路だけが渡す）。
+    """
+    if target_type not in ("claim", "equation"):
+        return None
+    row_document = normalize_document_id(document_id) or None
+    if target_requires_document(target_type, target_id) and not row_document:
+        return None
+    allowed = {normalize_document_id(d) for d in (allowed_document_ids or ())} - {""}
+    documents = {
+        normalize_document_id(d)
+        for d in _target_document_ids(session, target_type, target_id, document_id=row_document)
+    } & allowed
+    if not documents:
+        return None
+    line_document = row_document if row_document in documents else sorted(documents)[0]
+    return learner_ledger_line(session, target_type, target_id, document_id=line_document)
+
+
 def learner_unrecorded_ledger_line(
     session,
     target_type: str,

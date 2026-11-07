@@ -78,3 +78,49 @@ def test_sources_tab_shows_evidence_line_after_fact_line():
     lines = s.scratch["ledger_lines_shown"]
     i = lines.index(f"  主張 maximum mass — {fact}")
     assert lines[i + 1] == f"  主張 maximum mass — {ev}"
+
+
+def test_source_card_ledger_refs_go_to_next_chat_screen_context():
+    """IK-1188: 出典タブで記帳のある一行を読んだ直後の問いは、その対象の参照（種別・ID・where だけ）を visible_entities に載せる。"""
+    import json as _json
+
+    import httpx
+
+    from uxsim.runner.actions_exec import execute
+    from uxsim.runner.client import EpistemeClient
+    from uxsim.runner.state import PersonaSession
+
+    claim = "9c458bf5-16c5-4ee2-9940-3979703aa504"
+    other = "14795f4c-9d6a-48e4-aba3-257663ad8738"
+    chunk = "3082e215-5dd5-4f59-b63e-e24a61ac78fb"
+    bodies: list[dict] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith(f"/source-chunk/{chunk}"):
+            return httpx.Response(200, json={"formulas": []})
+        if r.url.path.endswith(f"/chunks/{chunk}/claim-refs"):
+            return httpx.Response(200, json={"claims": [{"id": other, "label": "x"}, {"id": claim, "label": "y"}]})
+        if r.url.path.endswith(f"/ledger/claim/{claim}"):
+            return httpx.Response(200, json={"exists": True, "fact_line": "記録あり。", "scopes": []})
+        if r.url.path.endswith(f"/ledger/claim/{other}"):
+            return httpx.Response(200, json={"exists": False, "fact_line": "まだありません。", "scopes": []})
+        if r.url.path.endswith("/chat"):
+            bodies.append(_json.loads(r.content.decode("utf-8")))
+            return httpx.Response(200, json={"answer": "a", "sources": []})
+        return httpx.Response(404, json={})
+
+    client = EpistemeClient("http://sandbox.test", transport=httpx.MockTransport(handler))
+    s = PersonaSession(persona_id="st", role="STUDENT")
+    s.course_id = "1bad7d9f"
+    s.topic_id = "t11"
+    s.topic_ids = ["t11"]
+    s.scratch["last_sources"] = {"9": chunk}
+    execute("learning.ledger.sources_tab", {}, s, client)
+    execute("learning.chat.ask", {"message": "検証されたと言っていいですか？"}, s, client)
+    ents = bodies[-1]["screen_context"]["visible_entities"]
+    assert ents[0] == {"type": "claim", "id": claim, "where": "source_card_ledger"}
+    assert all(e.get("id") != other for e in ents)
+    # 送った往復で落とす
+    execute("learning.chat.ask", {"message": "次の問い"}, s, client)
+    assert "screen_context" not in bodies[-1] or not any(
+        e.get("where") == "source_card_ledger" for e in bodies[-1]["screen_context"].get("visible_entities") or [])

@@ -492,9 +492,14 @@ def _chat(ctx: _Ctx, *, topic_id: Optional[str] = None, template: Optional[str] 
     screen = simulation_screen_context(s, ctx.args.get("simulation_run_id"), tid,
                                        mode=str(body.get("screen_mode") or "chat"))
     opened = open_context_selection(s, tid, voice=str(body.get("screen_mode") or "") == "voice")
-    if screen is None and (opened or s.scratch.get("personal_map_seen") or s.scratch.get("atlas_last_node")
+    # IK-1188: 出典タブで記帳のある台帳の一行を読んだ直後の問いは、その対象の参照を visible_entities に載せる（app.js
+    # screenContextEntities と同じ・参照だけ）。送った往復で落とす（app.js は次の回答の出典カードで描き直す）
+    source_refs = list(s.scratch.pop("source_card_ledger_refs", None) or [])
+    if screen is None and (opened or source_refs or s.scratch.get("personal_map_seen") or s.scratch.get("atlas_last_node")
                            or s.scratch.get("personal_map_view")):
         screen = learning_screen_context(s, tid, mode=str(body.get("screen_mode") or "chat"))
+    if screen is not None and source_refs:
+        screen["visible_entities"] = source_refs + list(screen.get("visible_entities") or [])
     if screen is not None and opened:
         screen["selection"].update(opened)
     if screen is not None:
