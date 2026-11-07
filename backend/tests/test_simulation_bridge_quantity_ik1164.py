@@ -202,8 +202,10 @@ class TestLearnerLine:
         scope = doubt._scope_out(self._scope())
         line = doubt._learner_fact_line("claim", "indirectly_supported", [scope])
         assert line == (
-            "この内容には検証の記録があります（M_max の出力を記載値と比べ、相対差 0.45%。"
-            "記録された条件: 入力 Gamma=2.0, K=100.0）。"
+            # IK-1187: どんな実行で・何の値を何の値と比べたか・SB1 の固定文
+            "この内容には検証シミュレーションの記録があります（配線なしの実行 1 回で、M_max の出力 2.07138 を"
+            "論文の記載値 2.07 と比べ、相対差 0.45%。記録された条件: 入力 Gamma=2.0, K=100.0）。"
+            "シミュレーションの一致は検証ではなく、分析の妥当性の候補にとどまります。"
         )
         # KT7: 記帳者・内部 ID を出さない
         assert "teacher-uuid" not in line and "run" not in line

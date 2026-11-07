@@ -91,8 +91,8 @@ _WIRING_AUDIT_ACTIONS = {ACTION_CONFIRM: "wiring_confirmed", ACTION_DISMISS: "wi
 #: 台帳の target_type（migration 029 の CHECK と同じ）。
 LEDGER_TARGET_TYPES: tuple[str, ...] = ("claim", "assumption", "equation", "component")
 
-#: 配線なしで確定したときのスコープの ``system`` 軸。
-NO_WIRING_SYSTEM_LABEL = "配線なし"
+#: 配線なしで確定したときのスコープの ``system`` 軸（正本は schema — IK-1187）。
+NO_WIRING_SYSTEM_LABEL = schema.NO_WIRING_SYSTEM_LABEL
 #: スコープの ``condition`` 軸の上限文字数。
 _CONDITION_MAX_CHARS = 300
 

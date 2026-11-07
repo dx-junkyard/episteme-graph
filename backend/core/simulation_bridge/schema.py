@@ -225,6 +225,8 @@ SEPARATION_LEVELS: tuple[str, ...] = (
 
 FACT_CLOSED_WORLD_PREFIX = "このモデルと配線のもとでは、"
 FACT_NOT_VERIFICATION = "シミュレーションの一致は検証ではなく、分析の妥当性の候補にとどまります。"
+#: 配線なしで確定したときのスコープの ``system`` 軸（store が書き、学生向けの一行が読む — IK-1187）。
+NO_WIRING_SYSTEM_LABEL = "配線なし"
 FACT_RECONSTRUCTED_INPUTS = "入力の式に PDF から復元された式が含まれています。元の式と一致するかは確認されていません。"
 FACT_SANDBOX_UNREACHABLE = "実行環境に到達できません。管理者が sim-runner を起動しているか確認してください。"
 FACT_SANDBOX_NOT_CONFIGURED = "実行環境が構成されていません（SIM_RUNNER_URL が空です）。"

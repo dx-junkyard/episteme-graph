@@ -191,8 +191,10 @@ def _learner_strings() -> dict:
         "refuted": _learner_fact_line("claim", "refuted", []),
         "simulation": _learner_fact_line(
             "claim", "indirectly_supported",
-            [{"compared": [{"symbol": "M_max", "relative_diff": 0.0045, "axis": "literature"}],
-              "condition": "…"}],
+            # IK-1187: どんな実行で・何の値を何の値と比べたか・SB1 の固定文
+            [{"compared": [{"symbol": "M_max", "obtained_value": 2.07138, "reference_value": 2.062,
+                            "relative_diff": 0.0045, "unit": "M☉", "axis": "reference"}],
+              "system": "配線なし", "condition": "…"}],
         ),
         "evidence": learner_atlas_wording(_learner_evidence_lines_fact([
             {"line_kind": "observation"},

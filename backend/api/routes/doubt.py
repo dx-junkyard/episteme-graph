@@ -3909,13 +3909,15 @@ def _learner_fact_line(target_type: str, status: str, scopes: list[dict]) -> str
     """
     if scopes:
         first = scopes[0]
-        # IK-1164 ③: 検証シミュレーションの確定スコープは「何を何と比べた記録か」を言う
-        # （入力条件だけでは何を確かめたかが読めない — E-0012）。記号・相対差・入力条件だけ（KT7）。
-        compared_summary = simulation_quantity.learner_compared_summary(first.get("compared"))
-        if compared_summary and status != "directly_verified":
-            condition = str(first.get("condition") or "").strip()
-            tail = f"。記録された条件: {condition}" if condition else ""
-            return f"この内容には検証の記録があります（{compared_summary}{tail}）。"
+        # IK-1164 ③ / IK-1187: 検証シミュレーションの確定スコープは「どんな実行で・何の値を何の値と比べた記録か」を言い、
+        # 末尾に SB1 の固定文を置く（「検証の記録」だけでは論文の推定が確かめられたと読める — E-0018）。
+        # 値は precision 軸と同じ（学生の API に既に出ている — KT7）。直接検証の文は従来どおり。
+        if status != "directly_verified":
+            record_line = simulation_quantity.learner_simulation_record_line(
+                first.get("compared"), system=first.get("system"), condition=first.get("condition"),
+            )
+            if record_line:
+                return record_line
         axis = next(
             (str(first.get(k) or "").strip() for k in ("condition", "domain", "precision", "system")
              if str(first.get(k) or "").strip()),

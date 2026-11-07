@@ -5,6 +5,8 @@
 - :func:`compared_quantities` — run の比較が持つ「何を何と比べたか」を台帳候補の ``compared`` にする（③）。
 - :func:`precision_text` / :func:`learner_compared_summary` — 確定スコープの ``precision`` 軸と、
   学生向けの一行に入れる「何を何と比べた記録か」の句（③）。
+- :func:`learner_simulation_record_line` — 学生向けの一行の検証シミュレーション由来の文（どんな実行で・何の値を
+  何の値と比べたか・SB1 の固定文 — IK-1187）。
 - :func:`absent_symbols` / :func:`quantity_absent_fact` — 比べた記号が観測系の主張の本文・正規化文・
   概念名のどれにも現れないときの事実文（②）。共有も確定も止めない（判断は教員）。
 
@@ -29,6 +31,8 @@ __all__ = [
     "format_percent",
     "format_value",
     "learner_compared_summary",
+    "learner_compared_values",
+    "learner_simulation_record_line",
     "normalize_symbol",
     "precision_text",
     "quantity_absent_fact",
@@ -231,6 +235,64 @@ def learner_compared_summary(compared: Iterable[Mapping[str, Any]] | None) -> st
     rest = len(items) - len(phrases)
     text = "。".join(phrases)
     return text + (f"（ほか {rest} 件）" if rest > 0 else "")
+
+
+def learner_compared_values(compared: Iterable[Mapping[str, Any]] | None) -> str:
+    """学生向けの一行に入れる「何の値を何の値と比べたか」（IK-1187）。
+
+    例: 「M_max の出力 2.07138 M☉ を論文の記載値 2.062 M☉ と比べ、相対差 0.45%」。値の有効数字・単位は
+    :func:`precision_text`（学生の API に既に出ている ``precision`` 軸）と同じ規則（数を足さない — KT7）。
+    量が多いときは先頭 3 件と「ほか N 件」。比べた量が無ければ空文字。
+    """
+    items = [i for i in (compared or []) if isinstance(i, Mapping) and str(i.get("symbol") or "").strip()]
+    phrases: list[str] = []
+    for item in items[:_LEARNER_ITEMS_MAX]:
+        symbol = learner_display_text(item.get("symbol"))
+        unit = str(item.get("unit") or "").strip()
+        pct = format_percent(item.get("relative_diff"))
+        if str(item.get("axis") or "") == AXIS_AGREEMENT:
+            phrases.append(
+                f"{symbol} の模擬観測 {format_value(item.get('obtained_value'))} を理論の出力 "
+                f"{format_value(item.get('reference_value'))} と比べ、相対差 {pct}"
+            )
+        else:
+            phrases.append(
+                f"{symbol} の{_obtained_word(item)} {_with_unit(item.get('obtained_value'), unit)} を論文の記載値 "
+                f"{_with_unit(item.get('reference_value'), unit)} と比べ、相対差 {pct}"
+            )
+    if not phrases:
+        return ""
+    rest = len(items) - len(phrases)
+    text = "。".join(phrases)
+    return text + (f"（ほか {rest} 件）" if rest > 0 else "")
+
+
+#: IK-1187: 学生向けの一行の検証シミュレーション由来の文（語は「検証シミュレーションの記録」。直接検証の文とは分ける）。
+LEARNER_SIMULATION_RECORD_LINE = "この内容には検証シミュレーションの記録があります（{run}、{values}{tail}）。{not_verification}"
+LEARNER_SIMULATION_RUN_NO_WIRING = "配線なしの実行 1 回で"
+LEARNER_SIMULATION_RUN_WIRED = "配線『{system}』の実行 1 回で"
+
+
+def learner_simulation_record_line(compared: Iterable[Mapping[str, Any]] | None, *, system: Any, condition: Any) -> str:
+    """確定スコープ 1 件（= 候補 1 件 = 実行 1 回からの確定）の学生向けの一行（IK-1187）。
+
+    どんな実行か（配線なし／配線の名前）・何の値を何の値と比べたか・記録された条件を言い、末尾に検証シミュレーションの
+    画面と同じ固定の事実文（SB1: :data:`schema.FACT_NOT_VERIFICATION`）を置く。比べた量が無ければ空文字。
+    """
+    values = learner_compared_values(compared)
+    if not values:
+        return ""
+    system_text = learner_display_text(system).strip()
+    run = (
+        LEARNER_SIMULATION_RUN_WIRED.format(system=system_text)
+        if system_text and system_text != schema.NO_WIRING_SYSTEM_LABEL
+        else LEARNER_SIMULATION_RUN_NO_WIRING
+    )
+    condition_text = str(condition or "").strip()
+    tail = f"。記録された条件: {condition_text}" if condition_text else ""
+    return LEARNER_SIMULATION_RECORD_LINE.format(
+        run=run, values=values, tail=tail, not_verification=schema.FACT_NOT_VERIFICATION,
+    )
 
 
 def normalize_symbol(text: Any) -> str:
