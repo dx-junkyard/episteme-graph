@@ -43,33 +43,53 @@ class _Result:
 # ---------------------------------------------------------------------------
 
 
+_DOC_FILTER = "AND c.document_id = ANY(CAST(:doc_ids AS uuid[]))"
+_IN_FOCUS = "c.document_id = ANY(CAST(:summary_doc_ids AS uuid[]))"
+
+
 class TestSearchSql:
-    def test_score_is_greatest_of_text_and_summary(self):
-        sql = services.search_chunks_sql(3072, "AND c.document_id = ANY(CAST(:doc_ids AS uuid[]))")
+    def test_score_is_greatest_of_text_and_focus_summary(self):
+        sql = services.search_chunks_sql(3072, _DOC_FILTER, summary_in_focus=True)
         assert "GREATEST(text_score, ja_score) AS score" in sql
-        assert "COALESCE(1 - (c.embedding_ja::halfvec(3072) <=> CAST(:query_vector AS halfvec(3072))), -1) AS ja_score" in sql
+        assert (
+            f"CASE WHEN {_IN_FOCUS} THEN COALESCE(1 - (c.embedding_ja::halfvec(3072) <=> "
+            "CAST(:query_vector AS halfvec(3072))), -1) ELSE -1 END AS ja_score"
+        ) in sql
         assert "1 - (c.embedding::halfvec(3072) <=> CAST(:query_vector AS halfvec(3072))) AS text_score" in sql
         assert "ORDER BY GREATEST(text_score, ja_score) DESC" in sql
         assert "CASE WHEN ja_score > text_score THEN 'summary_ja' ELSE 'text' END AS matched_by" in sql
 
-    def test_two_index_friendly_candidate_sets_share_filters(self):
-        doc_filter = "AND c.document_id = ANY(CAST(:doc_ids AS uuid[]))"
-        sql = services.search_chunks_sql(3072, doc_filter)
+    def test_summary_branch_is_confined_to_focus_and_shares_filters(self):
+        sql = services.search_chunks_sql(3072, _DOC_FILTER, summary_in_focus=True)
         assert "UNION" in sql
-        assert sql.count(doc_filter) == 2
+        assert sql.count(_DOC_FILTER) == 2
         assert sql.count(services._NON_CONTENT_SECTION_FILTER_SQL) == 2
         assert "ORDER BY (c.embedding::halfvec(3072) <=> CAST(:query_vector AS halfvec(3072)))" in sql
         assert "ORDER BY (c.embedding_ja::halfvec(3072) <=> CAST(:query_vector AS halfvec(3072)))" in sql
-        assert "c.embedding_ja IS NOT NULL" in sql
+        # 要約の近傍の枝は焦点の論文の中だけ、score の要約側も焦点の外は -1（= 本文だけ）。
+        branch = sql.split("UNION")[1].split("ORDER BY")[0]
+        assert "c.embedding_ja IS NOT NULL" in branch
+        assert f"AND {_IN_FOCUS}" in branch
+        assert "ELSE -1 END AS ja_score" in sql
+
+    def test_without_focus_text_only(self):
+        sql = services.search_chunks_sql(3072, _DOC_FILTER)
+        assert "UNION" not in sql
+        assert "embedding_ja" not in sql
+        assert ":summary_doc_ids" not in sql
+        assert "CAST(-1 AS double precision) AS ja_score" in sql
+        assert sql.count(_DOC_FILTER) == 1
 
 
 class _SearchSession:
     def __init__(self, rows):
         self.rows = rows
         self.sql: list[str] = []
+        self.params: list[dict] = []
 
     def execute(self, sql, params=None):
         self.sql.append(str(sql))
+        self.params.append(dict(params or {}))
         return _Result(self.rows)
 
     def close(self):
@@ -97,10 +117,12 @@ class TestSearchChunksWithMetadata:
         monkeypatch.setattr(services, "get_embedding_dim", lambda: 8)
         monkeypatch.setattr(lx, "approved_chunk_ids", lambda session, ids: set())
 
-        def _run(rows):
+        def _run(rows, prefer=()):
             session = _SearchSession(rows)
             monkeypatch.setattr(services, "_pg_session", lambda: session)
-            result = services.search_chunks_with_metadata("四段階の学習の第3段階", allowed_document_ids=None)
+            result = services.search_chunks_with_metadata(
+                "四段階の学習の第3段階", allowed_document_ids=None, prefer_document_ids=prefer,
+            )
             return result, session, calls
 
         return _run
@@ -155,3 +177,34 @@ class TestChatContextLog:
         src = (_BACKEND / "api" / "routes" / "learning.py").read_text(encoding="utf-8")
         assert 'if r["score"] >= 0.30:' in src
         assert 'if float(r.get("score") or 0.0) < 0.30:' in src
+
+
+class TestSummaryOnlyInsideFocus:
+    @pytest.fixture
+    def run_search(self, monkeypatch):
+        import core.learning_experience as lx
+
+        monkeypatch.setattr(services, "embed_text", lambda q: [0.0] * 8)
+        monkeypatch.setattr(services, "get_embedding_dim", lambda: 8)
+        monkeypatch.setattr(lx, "approved_chunk_ids", lambda session, ids: set())
+
+        def _run(prefer):
+            session = _SearchSession([])
+            monkeypatch.setattr(services, "_pg_session", lambda: session)
+            services.search_chunks_with_metadata("問い", allowed_document_ids=None, prefer_document_ids=prefer)
+            return session
+
+        return _run
+
+    def test_prefer_documents_bound_as_summary_scope(self, run_search):
+        session = run_search(("doc-b", "doc-a", "doc-a", ""))
+        search_sql = next(s for s in session.sql if "WITH candidates AS" in s)
+        assert ":summary_doc_ids" in search_sql
+        params = session.params[session.sql.index(search_sql)]
+        assert params["summary_doc_ids"] == ["doc-a", "doc-b"]
+
+    def test_no_prefer_means_text_only(self, run_search):
+        session = run_search(())
+        search_sql = next(s for s in session.sql if "WITH candidates AS" in s)
+        assert "embedding_ja" not in search_sql
+        assert "summary_doc_ids" not in session.params[session.sql.index(search_sql)]

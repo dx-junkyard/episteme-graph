@@ -378,3 +378,43 @@ class TestBackfill:
         mod = self._mod()
         with pytest.raises(SystemExit):
             mod.main([])
+
+
+class TestNoContentMarker:
+    @pytest.fixture(autouse=True)
+    def _model(self, monkeypatch):
+        monkeypatch.setattr(chunk_summary, "_resolve_model", lambda: ("fast-model", "low"))
+
+    @pytest.mark.parametrize("raw", ["NONE", " none ", "「NONE」", "```\nNONE\n```", "NONE。"])
+    def test_marker_variants(self, raw):
+        assert chunk_summary.is_no_content(raw)
+        assert chunk_summary.clean_summary(raw) == chunk_summary.NO_CONTENT_MARKER
+
+    def test_summary_mentioning_none_is_not_marker(self):
+        assert not chunk_summary.is_no_content("NONE ではない普通の要約")
+
+    def test_prompt_asks_for_marker(self):
+        messages = chunk_summary.build_summary_messages("x")
+        assert "NONE とだけ出力する" in messages[0]["content"]
+
+    def test_marker_rows_stay_null_and_are_counted(self):
+        session = _SummarySession(_targets()[:2])
+        answers = {"Phase 3": "要約その1", "Another": "NONE"}
+
+        def _gen(messages, **kw):
+            body = messages[1]["content"]
+            return next(v for k, v in answers.items() if k in body)
+
+        embedded: list = []
+
+        def _embed(texts):
+            embedded.extend(texts)
+            return [[0.0] for _ in texts]
+
+        stats = chunk_summary.summarize_document_chunks(
+            "doc-1", session_factory=lambda: session, generate=_gen, embed=_embed, max_workers=1,
+        )
+        assert stats.no_content == 1 and stats.summarized == 1 and stats.failed == 0
+        assert embedded == ["要約その1"]
+        assert [u["id"] for u in session.updates] == ["c1"]
+        assert stats.as_dict()["no_content"] == 1

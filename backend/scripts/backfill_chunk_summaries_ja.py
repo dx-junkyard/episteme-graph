@@ -48,7 +48,7 @@ def run(args, *, session_factory=None, summarize=summarize_document_chunks) -> d
     if session_factory is None:
         from core.postgres import get_session as session_factory
 
-    totals = {"documents": 0, "targets": 0, "summarized": 0, "failed": 0, "skipped_empty": 0}
+    totals = {"documents": 0, "targets": 0, "summarized": 0, "failed": 0, "skipped_empty": 0, "no_content": 0}
     language = summary_language()
     if not language:
         logger.warning("CHUNK_SUMMARY_LANGUAGE is empty or unsupported; nothing to do")
@@ -68,7 +68,7 @@ def run(args, *, session_factory=None, summarize=summarize_document_chunks) -> d
             dry_run=args.dry_run,
         )
         totals["documents"] += 1
-        for key in ("targets", "summarized", "failed", "skipped_empty"):
+        for key in ("targets", "summarized", "failed", "skipped_empty", "no_content"):
             totals[key] += getattr(stats, key)
         logger.info("[%d/%d] %s: %s", n, len(documents), document_id, stats.as_dict())
     totals["seconds"] = round(time.monotonic() - started, 1)

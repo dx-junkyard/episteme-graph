@@ -51,7 +51,11 @@ _SYSTEM_PROMPT_JA = """あなたは英語の学術論文の一節を、日本語
 - この一節が「何を」「どういう手順・基準・条件で」「どういう結果・数値で」述べているかを、初学者の言葉で書く。
 - 論文固有の英語の語・記号・手法名は、日本語の言い換えの後に括弧で残す（例: 四段階の学習（Four-phase training）の第 3 段階（Phase 3）、カイラル有効場理論（χEFT））。
 - 本文にある数値・閾値・単位は書いてよい。本文に無いことは足さない。
-- 参考文献の列・謝辞・数式だけの断片のように中身の乏しい一節は、何の一節かを 1 文で書く。"""
+- 参考文献の列・謝辞・数式だけの断片・文の切れ端のように、要約できる中身の無い一節には、要約を書かず NONE とだけ出力する。"""
+
+#: 中身の無い一節に fast が返す印（要約も埋め込みも保存しない = NULL のまま）。
+#: 「数式の断片で読み取れない」のような要約はどの日本語の問いにも寄る雑音になる（第 9 周の探り）。
+NO_CONTENT_MARKER = "NONE"
 
 
 @dataclass
@@ -63,6 +67,8 @@ class SummaryStats:
     summarized: int = 0
     failed: int = 0
     skipped_empty: int = 0
+    #: 中身の無い一節として NONE が返った数（NULL のまま。再実行ではまた問い合わせる）。
+    no_content: int = 0
     seconds: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
@@ -71,6 +77,7 @@ class SummaryStats:
             "summarized": self.summarized,
             "failed": self.failed,
             "skipped_empty": self.skipped_empty,
+            "no_content": self.no_content,
             "seconds": round(self.seconds, 1),
         }
 
@@ -114,8 +121,16 @@ _FENCE_RE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
 _LABEL_RE = re.compile(r"^(?:日本語の)?要約\s*[:：]\s*")
 
 
+def is_no_content(raw: Any) -> bool:
+    """fast の出力が「中身の無い一節」の印（NONE）か。"""
+    s = _FENCE_RE.sub("", str(raw or "").strip()).strip().strip("「」\"'`*。.").strip()
+    return s.upper() == NO_CONTENT_MARKER
+
+
 def clean_summary(raw: Any) -> str:
-    """LLM の出力を 1 段落の要約に整える（空なら空文字）。"""
+    """LLM の出力を 1 段落の要約に整える（空なら空文字。NONE の印は :data:`NO_CONTENT_MARKER`）。"""
+    if is_no_content(raw):
+        return NO_CONTENT_MARKER
     s = str(raw or "").strip()
     s = _FENCE_RE.sub("", s).strip()
     s = _LABEL_RE.sub("", s).strip()
@@ -251,6 +266,8 @@ def summarize_document_chunks(
             for row, summary in zip(batch, summaries):
                 if not (row.get("text") or "").strip():
                     stats.skipped_empty += 1
+                elif summary == NO_CONTENT_MARKER:
+                    stats.no_content += 1
                 elif summary:
                     pending.append((row, summary))
                 else:
