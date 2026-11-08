@@ -1,9 +1,9 @@
 ---
 id: IK-1191
 title: "学習チャットの検索が、問いの節のチャンク（四段階学習の第 3 段階の閾値 3×10⁻³、ab1cecd4）を類似度 0.23 で返しながら採用下限 0.30 で落とし、「今回の抜粋では確かめられない」と答える"
-status: open
+status: resolved
 recorded_at: 2026-11-07
-resolved_at: null
+resolved_at: 2026-11-08
 sources:
   - "docs/architecture/persona_enactment_testing_design.md"
   - "docs/backend/rag-chat.md"
@@ -55,9 +55,18 @@ discovery:
     sim-sandbox E-0019（2026-11-07）。IK-1189 の計測で、取り消しではない「確かめられない」として分離した。chat_context ログの
     chunks[].score と origin/chars の突き合わせ（E-0019-data/{before,after}/carry_analysis.txt）。
 resolution:
-  perspective: [pending]
+  perspective: [representation_change, guardrail_fix]
   note: >-
-    未解決（2026-11-07、E-0020）。一部を入れた: 意図分類（_classify_intent・fast・1 回）の出力の 2 行目に、問いが論文の特定の箇所を指す
+    解決（2026-11-08、sim-sandbox E-0021・第 9 周 第 2 版 936aeb75）: 資料の側に学習者の言語の鍵を持たせ、言語の橋渡しを焦点の論文の中に
+    閉じた。取り込みの段 source_summary_ja が各チャンクの日本語の要約（fast・中身の無い一節は NONE で持たない）と埋め込みを
+    chunks.summary_ja / embedding_ja（migration 098）に持ち、search_chunks_with_metadata は prefer_document_ids（焦点の論文と版の兄弟）の
+    行だけ GREATEST(本文, 要約) で測り、焦点の外は本文の類似度だけ（SQL 1 本・問いの埋め込み 1 回・下限 0.30・top_k・FD3 は不変）。
+    探り（8 文書・prefer=焦点）: ab1cecd4 は (i) 0.354・(ii) 0.342 で 1 位、英語 0.419 で 1 位、945de6ff は 2 位 0.371（1 位は同じ論文の
+    PDF 版 1bd659e1 で同じ事実を含む）、e357cbbc は 3 位 0.346。無関係な論文の 0.30 以上は 5 問いとも 0 件（最高 0.266・本文）。
+    実機 6 run: s-value-two-turns-back の問い 2 で ab1cecd4 を 3/3 run 採用（0.327〜0.339・summary_ja）し、3×10⁻³ を出典つきで 3/3 run 回答、
+    続く手でも値の取り消しなし（IK-1189 の退行なし）。s-ask-section-in-japanese で 945de6ff・e357cbbc を 3/3 run 採用し、
+    「15 回すべて」・χEFT との整合を 3/3 run 回答。焦点の外の論文の採用は 0 件。
+    経緯（2026-11-07、E-0020）: 一部を入れた: 意図分類（_classify_intent・fast・1 回）の出力の 2 行目に、問いが論文の特定の箇所を指す
     ときの英語の検索語（最大 5 語）を書かせ、分類が DOMAIN_RAG を返した往復だけ検索の問い文に添える（_retrieval_query_with_terms。
     検索 1 回・LLM 呼び出しの回数・下限 0.30・top_k・焦点の規則は不変。chat_context に retrieval_query）。分類を通る往復では効く
     （固定の問い A: 0.246 → 0.33〜0.44、問い B: 0.268 → 0.336〜0.374 で 1 位）が、この課題の問いは一次判定で分類を通らないので
@@ -87,6 +96,7 @@ resolution:
     - "backend/api/services.py"
     - "75dd1705"
     - "f4f1fc86"
+    - "936aeb75"
 related: [IK-1189, IK-1160]
 view_of: []
 history:
@@ -105,6 +115,13 @@ history:
     reason: >-
       sim-sandbox 第 9 周。ab1cecd4 は 1 位で 0.35 に届いたが、日本語どうしの類似度の底が上がり、別の節の問い 2 つで順位が下がり
       無関係な論文が 0.30 を大量に越えた。
+  - date: '2026-11-08'
+    field: status
+    from: open
+    to: resolved
+    reason: >-
+      sim-sandbox E-0021。要約の一致を焦点の論文の中に閉じ（936aeb75）、探りで無関係な論文の 0.30 以上が 0 件、実機 6 run で対象チャンクの
+      採用と節の値・結果の回答が全 run で揃った。
 ---
 
 ## 課題
@@ -124,12 +141,17 @@ E-0019 の計測で、前の手の値の取り消し（IK-1189）と区別して
 
 ## 解決の観点
 
-未解決。分類の出力に英語の検索語を相乗りさせる修正（7d31f8fd）は入れたが、この課題の問いには届かない（resolution.note）。
+経緯（2026-11-07）: 分類の出力に英語の検索語を相乗りさせる修正（7d31f8fd）は入れたが、この課題の問いには届かない（resolution.note）。
 解くには LLM 回数の約束（LC5）を緩めるか、論文の語彙の対訳を取り込み時に持つか、の判断が要る。
 
 追記（2026-11-08）: 取り込み時の日本語の要約（設計 (b)）を入れた。四段階学習の節は 1 位で 0.35 になったが、日本語の要約どうしの
 類似度の底が上がり、別の節の問いでは無関係な論文の要約が下限 0.30 を大量に越えて順位も下がった（resolution.note）。
-要約の側の類似度を本文と同じ絶対下限で扱えないことが分かったので、未解決のまま。
+要約の側の類似度を本文と同じ絶対下限で扱えないことが分かった。
+
+解決（2026-11-08・第 2 版）: 要約の一致を焦点の論文（と版の兄弟）の中だけで使い、焦点の外は英語の本文の類似度だけで測る
+（無関係な論文の本文の類似度は日本語の問いに対して 0.30 未満なので下限がそのまま効く）。中身の無い一節には要約を持たない。
+探りで無関係な論文の 0.30 以上が 0 件、実機 6 run で対象の節の採用と回答が全 run で揃い、焦点の外の採用は 0 件。
+残る限界: 焦点の論文が決まっていない往復では日本語の言い換えは従来どおり届かない。
 
 ## 一般化
 
