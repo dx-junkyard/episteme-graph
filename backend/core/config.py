@@ -69,6 +69,14 @@ class Settings(BaseSettings):
         default=3072,
         validation_alias=AliasChoices("LLM_EMBEDDING_DIM"),
     )
+    # IK-1191: 取り込み時に各チャンクへ学習者の言語の要約（検索の鍵）を作る言語。
+    # "ja" で段 source_summary_ja が chunks.summary_ja / embedding_ja を埋め、検索は
+    # 英語の本文と日本語の要約の類似度の大きい方で並べる。空文字で段を無効にする
+    # （要約の無いチャンクは本文の埋め込みだけで引く）。"ja" 以外の値は無効として扱う。
+    chunk_summary_language: str = Field(
+        default="ja",
+        validation_alias=AliasChoices("CHUNK_SUMMARY_LANGUAGE"),
+    )
     llm_max_retries: int = Field(
         default=3,
         validation_alias=AliasChoices("LLM_MAX_RETRIES", "EPISTEME_LLM_MAX_RETRIES"),

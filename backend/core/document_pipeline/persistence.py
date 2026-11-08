@@ -877,6 +877,10 @@ def persist_source_chunks(
                     sa_text(
                         """
                         UPDATE chunks SET
+                            -- IK-1191: 本文が変わった行の日本語の要約は外す（段 source_summary_ja が
+                            -- 作り直す）。SET の右辺の text は更新前の値。
+                            summary_ja = CASE WHEN text IS DISTINCT FROM :text THEN NULL ELSE summary_ja END,
+                            embedding_ja = CASE WHEN text IS DISTINCT FROM :text THEN NULL ELSE embedding_ja END,
                             text = :text,
                             embedding = :embedding,
                             display_text = :display_text,

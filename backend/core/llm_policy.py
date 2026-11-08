@@ -432,6 +432,8 @@ _FEATURE_DIRECT_ENV: dict[str, tuple[str, str]] = {
 # （設計書 §11-6）が壊れる。env 変数は持たないので `_FEATURE_ENV_SETTINGS` には
 # 載せられず、tier だけを宣言する専用マップに置く。
 _FEATURE_TIER_ONLY: dict[str, str] = {
+    # IK-1191: 各チャンクの日本語の要約（検索の鍵）。本数がチャンク数だけあるので fast tier。
+    "pipeline:source_summary_ja": "fast",
     "admin:lecture_rewrite": "fast",
     "admin:lecture_generate": "fast",
     # コース内容生成（course_content_builder）・理論コンポーネント抽出/補完

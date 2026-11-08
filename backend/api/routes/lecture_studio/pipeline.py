@@ -75,6 +75,7 @@ DOCUMENT_PIPELINE_STAGE_LABELS: dict[str, str] = {
     "figure_image_extraction": "図画像の抽出",
     "source_chunking": "チャンクの生成",
     "source_embedding": "チャンクの埋め込み保存",
+    "source_summary_ja": "チャンクの日本語の要約",
     "paper_skeleton": "論文アウトラインの推定",
     "rhetorical_role": "論述の役割分類",
     "claim_qualification": "主張の抽出・分類",

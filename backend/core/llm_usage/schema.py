@@ -31,6 +31,7 @@ KNOWN_FEATURES = (
     "pipeline:figure_image_extraction",
     "pipeline:source_chunking",
     "pipeline:source_embedding",
+    "pipeline:source_summary_ja",
     "pipeline:evidence_registry",
     "pipeline:paper_skeleton",
     "pipeline:rhetorical_role",
