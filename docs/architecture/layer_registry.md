@@ -22,7 +22,7 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
   序数を主張する文言は今後の設計書では避け、migration 番号ベースの参照に置き換えること。
 - **E層の migration 番号は衝突している**: `exposition_layer_design.md` §5 は「migration 034」を
   提案しているが、034 は Admin Copilot が使用済み。E層は未実装のため実害はまだ無いが、
-  着手時は次の空き番号（2026-10-31 時点で **098 以降**。044〜097 は使用済み — §3 参照。
+  着手時は次の空き番号（2026-10-31 時点で **099 以降**。044〜098 は使用済み — §3 参照。
   採番前に必ず `ls backend/db/` で確認する）へ採番し直すこと。
   また設計書は「設計時に migration 番号を書かない」運用を推奨する（下記のずれの再発防止）。
 - **設計時想定と実装後の migration 番号がずれている組が複数ある**: 状態管理・通知基盤
@@ -207,8 +207,9 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | 095 | `095_verification_proposal_completion` | D層 / SL層 — `verification_proposals.completed_by` / `completed_at` / `completion_note`（検証提案の完了の帰属・日時・根拠。既存の完了行は監査から 1 回だけ埋める。完了しても検証状態は変えない。IK-1121・第 25 周 第 10 波。正本は `docs/features/stakes_ledger_design.md`） |
 | 096 | `096_atlas_edge_decision_direction` | 分野の地図 RE層 — `atlas_edge_decisions.from_node_id` / `to_node_id`（採用のときに教員が選ぶ有向の関係の記載の向き。edge_key は無向のまま・既存行は NULL = 向きの記録なし。IK-1149・第 25 周 第 11 波。正本は `docs/features/atlas_relation_edges_design.md`） |
 | 097 | `097_verification_proposal_reachability_by_document` | D層 / SL層 — `verification_proposals.reachability` の CHECK に `by_document`（本文・文献の読み直しで確かめられる）を足す（067 の自動名の CHECK を名前付きに置き換え・既存行は不変。語彙の正本は `core/doubt/schema.py::REACHABILITY_LEVELS`。IK-1148・第 25 周 第 11 波。正本は `docs/features/stakes_ledger_design.md`） |
+| 098 | `098_chunk_summary_ja` | RAG / 取り込み — `chunks.summary_ja` と `chunks.embedding_ja`（HNSW・halfvec）を足す（段 `source_summary_ja` が埋める検索の鍵。IK-1191・sim-sandbox 第 9 周。正本は `docs/backend/rag-chat.md` §②） |
 
-次の空き番号は **098**（E層など新規レイヤーはここから採番する）。
+次の空き番号は **099**（E層など新規レイヤーはここから採番する）。
 番号の手書き案内は陳腐化しやすいため、採番前に必ず `ls backend/db/` で確認すること
 （機械固定の提案は [機能整備提案](feature_consolidation_proposals_2026-08-13.md) §3）。
 

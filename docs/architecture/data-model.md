@@ -567,6 +567,7 @@ claim 紐づけの最終確定は必ず教員が行い、AI 候補は `backing_c
 | `095_verification_proposal_completion.sql` | D層 / SL層 — `verification_proposals` に `completed_by UUID REFERENCES users(id) ON DELETE SET NULL` / `completed_at TIMESTAMPTZ` / `completion_note TEXT`（検証提案の完了の帰属・日時・根拠。台帳の提案カードに「完了: 名前（日時）」と「確かめたこと」を出す。既存の完了行は `theory_review_events` の監査から 1 回だけ埋める・行削除なし。完了しても `epistemic_ledger.verification_status` は変えない。IK-1121） |
 | `096_atlas_edge_decision_direction.sql` | 分野の地図 RE層 — `atlas_edge_decisions` に `from_node_id` / `to_node_id`（教員が採用のときに選ぶ記載の向き。edge_key は無向のまま・既存行は NULL = 向きの記録なし）。IK-1149 |
 | `097_verification_proposal_reachability_by_document.sql` | D層 / SL層 — `verification_proposals.reachability` の CHECK を `verification_proposals_reachability_vocab_check`（`reachable` / `next_generation` / `by_document` / `unreachable` / `unassessed`）に置き換える。`by_document` = 本文・文献の読み直しで確かめられる（定義の疑義から作る提案向け）。既存行は書き換えない。IK-1148 |
+| `098_chunk_summary_ja.sql` | RAG / 取り込み — `chunks.summary_ja`（各チャンクの日本語の要約・検索の鍵）と `chunks.embedding_ja vector(3072)`、HNSW 索引 `idx_chunks_embedding_ja`（halfvec(3072)）を足す。既存行は NULL のまま（埋め戻しは `backend/scripts/backfill_chunk_summaries_ja.py`）。段 `source_summary_ja` が埋め、`search_chunks_with_metadata` が本文と要約の類似度の大きい方で並べる。IK-1191 |
 
 > 注（2026-07 アーキテクチャ整理 Tier 3-13 で更新）: マイグレーションの実行方式を一本化した。
 > かつては `backend/db/*.sql` を正本リファレンスとしつつ、実際の適用は `backend/api/main.py` の

@@ -208,6 +208,22 @@ LaTeX が空・抽出エラー・対応なしは「（数式）」）。解決�
 従来どおり。**検索は 1 回・LLM 呼び出しの回数・採用下限 0.30・top_k・焦点の規則は不変**。`chat_context` ログの
 `retrieval_query`（`intent_source`・`terms`・`appended`）に残す。
 
+**チャンクの日本語の要約にも問いを当てる**（IK-1191, 2026-11-08・migration 098）: 上の相乗りは一次判定の往復では
+通らず、fast も論文固有の語（four-phase）を知らないので、資料の側に学習者の言語の鍵を持たせた。取り込みの段
+`source_summary_ja`（`source_embedding` の直後・fast・非致命）が各チャンクの日本語の要約（150〜300 字。何を・どういう
+手順や基準で・どういう結果かを初学者の日本語で書き、論文固有の英語の語は括弧で残す）を `chunks.summary_ja` に、その
+埋め込みを `chunks.embedding_ja` に保存する（既存のチャンクは `backend/scripts/backfill_chunk_summaries_ja.py` で埋め戻す）。
+`search_chunks_with_metadata` の score は **`GREATEST(本文の類似度, COALESCE(要約の類似度, -1))`** で、候補は本文の近傍と
+要約の近傍をそれぞれの HNSW 索引で引いた和（`services.search_chunks_sql`。可視性・非本文の節の述語は両方に掛ける）。
+要約の無い行は本文の類似度のまま。どちらが勝ったかを行の `matched_by`（`text` / `summary_ja`）に持ち、`chat_context` ログの
+`chunks[]` と `carry.carried[]` に残す（検索を経ない持ち越しの行は `null`）。**要約は検索の鍵で、AI に渡す本文・出典表示は
+英語の本文のまま**。問いの埋め込みは 1 回・SQL は 1 本・採用下限 0.30・top_k・焦点の規則（FD3）・非本文の除外・版の畳み込みは不変
+（増えるのは取り込み時の fast 呼び出しがチャンク数だけ）。`search_relevant_chunks` / `search_relevant_chunks_with_scores`
+（material_id で絞る旧経路。api・core に呼び出し元が無い）と `core/embedder.py` の検索は変えていない。
+**限界（2026-11-08 の探り・sim-sandbox 第 9 周）**: 四段階学習の節（ab1cecd4）は言い換えの問いで 0.23 → 0.35 の 1 位に
+なったが、同じ分野の日本語の要約どうしの類似度は底が 0.30 前後まで上がり、別の節の問いでは無関係な論文の要約が下限 0.30 を
+多数越えて対象の順位も下がった（IK-1191 は open）。要約の側の類似度を本文と同じ絶対下限で採否に使うのは不十分。
+
 ### ③ 出所判定（content_grounding・overall_tier）
 採用チャンクの `material_id` が現在コースの `sources[].material_id` に含まれれば `course_material`、含まれなければ `other_material`、採用チャンクが一つもなければ `model_generated` と判定します（`tier` = 教員承認状況とは別軸）。
 また採用チャンクの tier を `aggregate_overall_tier()` で最弱根拠へ安全側集約し、採用根拠が無ければ `out_of_source` になります。
