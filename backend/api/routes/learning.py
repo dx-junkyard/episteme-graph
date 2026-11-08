@@ -3830,6 +3830,8 @@ def _chat_context_log_entry(
         "document_id": r.get("document_id"),
         "chunk_index": r.get("chunk_index"),
         "score": r.get("score"),
+        # IK-1191: 検索の score が本文と日本語の要約のどちらの類似度か（検索を経ない行は None）。
+        "matched_by": r.get("matched_by"),
         "cited_number": source["index"] if source else None,
         "origin": origin,
         "truncated": bool(max_chars is not None and len(text) > max_chars),
@@ -8099,7 +8101,8 @@ def _learning_chat_core(
             ),
             "carried": [
                 {"chunk_id": str(p["row"].get("id") or ""), "window": p["window"], "rank_reason": p["rank_reason"],
-                 "window_start": p["window_start"], "turns_back": p["turns_back"]}
+                 "window_start": p["window_start"], "turns_back": p["turns_back"],
+                 "matched_by": p["row"].get("matched_by")}
                 for p in _carry_picks
             ],
         }

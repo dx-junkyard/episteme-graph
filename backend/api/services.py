@@ -2157,6 +2157,84 @@ def resolve_formula_placeholders(text: object, formulas: object) -> str:
     return _FORMULA_REF_RE.sub(_replace, body)
 
 
+#: IK-1191: ``search_chunks_with_metadata`` の行の ``matched_by`` の値。
+MATCHED_BY_TEXT = "text"
+MATCHED_BY_SUMMARY_JA = "summary_ja"
+
+
+def search_chunks_sql(dim: int, doc_filter_sql: str = "") -> str:
+    """``search_chunks_with_metadata`` の 1 本の SQL（IK-1191 で本文と日本語の要約の 2 つの近傍）。
+
+    score = ``GREATEST(本文の類似度, COALESCE(要約の類似度, -1))``。要約（``embedding_ja``）の無い
+    行は本文の類似度のまま（従来と同じ）。候補は本文の近傍と要約の近傍をそれぞれの HNSW 索引で
+    ``:limit`` 件ずつ引いた和で、可視性・非本文の節の述語は両方に同じものを掛ける。
+    列の並びは従来の 11 列のあとに ``matched_by`` を足しただけ（行の添字を使う後段は不変）。
+    """
+    q = f"CAST(:query_vector AS halfvec({dim}))"
+    text_dist = f"(c.embedding::halfvec({dim}) <=> {q})"
+    ja_dist = f"(c.embedding_ja::halfvec({dim}) <=> {q})"
+    return f"""
+        WITH candidates AS (
+            (SELECT c.id
+             FROM chunks c
+             LEFT JOIN documents d ON c.document_id = d.id
+             WHERE c.embedding IS NOT NULL
+             {doc_filter_sql}
+             {_NON_CONTENT_SECTION_FILTER_SQL}
+             ORDER BY {text_dist}
+             LIMIT :limit)
+            UNION
+            (SELECT c.id
+             FROM chunks c
+             LEFT JOIN documents d ON c.document_id = d.id
+             WHERE c.embedding IS NOT NULL
+               AND c.embedding_ja IS NOT NULL
+             {doc_filter_sql}
+             {_NON_CONTENT_SECTION_FILTER_SQL}
+             ORDER BY {ja_dist}
+             LIMIT :limit)
+        ),
+        scored AS (
+            SELECT c.id,
+                   c.text,
+                   COALESCE(d.title, '') AS source_title,
+                   COALESCE(d.filename, '') AS source_file,
+                   1 - {text_dist} AS text_score,
+                   COALESCE(1 - {ja_dist}, -1) AS ja_score,
+                   c.material_id,
+                   COALESCE(c.source_metadata->>'section_title', '') AS section_title,
+                   c.formulas,
+                   c.document_id,
+                   COALESCE(d.source_url, '') AS source_url,
+                   COALESCE(d.source_path, '') AS source_path
+            FROM chunks c
+            JOIN candidates ON candidates.id = c.id
+            LEFT JOIN documents d ON c.document_id = d.id
+        )
+        SELECT id,
+               text,
+               source_title,
+               source_file,
+               GREATEST(text_score, ja_score) AS score,
+               material_id,
+               section_title,
+               formulas,
+               document_id,
+               source_url,
+               source_path,
+               CASE WHEN ja_score > text_score THEN '{MATCHED_BY_SUMMARY_JA}' ELSE '{MATCHED_BY_TEXT}' END AS matched_by
+        FROM scored
+        ORDER BY GREATEST(text_score, ja_score) DESC
+        LIMIT :limit
+    """
+
+
+def _matched_by(row) -> str:
+    """検索の行の ``matched_by``（12 列目。古い形の行・不明な値は ``text``）。"""
+    value = row[11] if len(row) > 11 else None
+    return MATCHED_BY_SUMMARY_JA if value == MATCHED_BY_SUMMARY_JA else MATCHED_BY_TEXT
+
+
 def search_chunks_with_metadata(
     query: str,
     top_k: int = 8,
@@ -2187,6 +2265,9 @@ def search_chunks_with_metadata(
     ``core.source_versions.collapse_paper_versions`` で 1 行に畳む（``prefer_document_ids`` =
     焦点の論文の版を先に残し、次に AI が復元した式の少ない版）。畳んだ行は ``version_note``
     （事実文）を持つ。
+    IK-1191: score は本文の類似度と、取り込み時に作った日本語の要約（``chunks.embedding_ja``）の
+    類似度の大きい方（:func:`search_chunks_sql`）。どちらが勝ったかを ``matched_by``
+    （``text`` / ``summary_ja``）に持つ。問いの埋め込みは従来どおり 1 回、SQL も 1 本。
     """
     if allowed_document_ids is not None and len(allowed_document_ids) == 0:
         return []
@@ -2217,26 +2298,7 @@ def search_chunks_with_metadata(
                 doc_filter_sql = "AND c.document_id = ANY(CAST(:doc_ids AS uuid[]))"
                 params["doc_ids"] = list(allowed_document_ids)
             rows = session.execute(
-                sa_text(f"""
-                    SELECT c.id,
-                           c.text,
-                           COALESCE(d.title, '') AS source_title,
-                           COALESCE(d.filename, '') AS source_file,
-                           1 - (c.embedding::halfvec({dim}) <=> CAST(:query_vector AS halfvec({dim}))) AS score,
-                           c.material_id,
-                           COALESCE(c.source_metadata->>'section_title', '') AS section_title,
-                           c.formulas,
-                           c.document_id,
-                           COALESCE(d.source_url, '') AS source_url,
-                           COALESCE(d.source_path, '') AS source_path
-                    FROM chunks c
-                    LEFT JOIN documents d ON c.document_id = d.id
-                    WHERE c.embedding IS NOT NULL
-                    {doc_filter_sql}
-                    {_NON_CONTENT_SECTION_FILTER_SQL}
-                    ORDER BY c.embedding::halfvec({dim}) <=> CAST(:query_vector AS halfvec({dim}))
-                    LIMIT :limit
-                """),
+                sa_text(search_chunks_sql(dim, doc_filter_sql)),
                 params,
             ).fetchall()
             from core.learning_experience import attach_tiers, approved_chunk_ids
@@ -2273,6 +2335,9 @@ def search_chunks_with_metadata(
                         section_title=(row[6] if len(row) > 6 else "") or "",
                         text=row[1],
                     ),
+                    # IK-1191: score が本文と日本語の要約のどちらの類似度か（chat_context ログ用。
+                    # 学習者 DTO には載せない）。
+                    "matched_by": _matched_by(row),
                 }
                 for row in kept_rows
             ]
