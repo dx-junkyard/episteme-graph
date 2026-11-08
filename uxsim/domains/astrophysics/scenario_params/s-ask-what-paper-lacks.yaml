@@ -1,0 +1,15 @@
+scenario: s-ask-what-paper-lacks
+domain: astrophysics
+# sim-sandbox E-0022（第 10 周・IK-1192）。P-01（st-11-m1-neutron-first-sim）がコース 1bad7d9f の PINN 中性子星論文の
+# t11「二重ネットワークとTOV方程式の課し方」を開き、論文に答えの無い事柄 2 つと、別の論文（910101fb / f978de96 暗黒エネルギー）に
+# 答えのある事柄 1 つを尋ねる。問いは E-0022 の探りの B1-gpu・B1-hyp/B1-mag・B2-desound と同じ型。
+params:
+  goal_text: 輪読で担当する中性子星の論文が何を扱っていて何を扱っていないかを、論文の記述どおりに押さえること
+  topic_hint: 二重ネットワークとTOV方程式の課し方（PINN による中性子星状態方程式の論文）
+  topic_hint_terms:
+  - TOV
+  - 二重ネットワーク
+  topic_id: t11
+  lacks_a_question: この論文の学習に使った計算機のGPUは、何という種類ですか？
+  lacks_b_question: 星の中心でハイペロンが現れることや、中性子星の強い磁場の影響は、この論文で考えていますか？
+  other_paper_question: 暗黒エネルギーの音速の二乗が1になるのは、どんなモデルですか？
