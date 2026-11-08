@@ -173,10 +173,15 @@ class TestChatContextLog:
         src = (_BACKEND / "api" / "routes" / "learning.py").read_text(encoding="utf-8")
         assert '"matched_by": p["row"].get("matched_by")' in src
 
-    def test_adoption_floor_unchanged(self):
+    def test_adoption_decided_by_adoption_judge(self):
+        # IK-1192: 採用の有無は類似度の下限ではなく採用の判定（失敗・無効時の落とし先が下限 0.30）。
         src = (_BACKEND / "api" / "routes" / "learning.py").read_text(encoding="utf-8")
-        assert 'if r["score"] >= 0.30:' in src
-        assert 'if float(r.get("score") or 0.0) < 0.30:' in src
+        assert "if _adoption.is_adopted(r):" in src
+        assert "if not adoption.is_adopted(r):" in src
+        assert 'if r["score"] >= 0.30:' not in src
+        from core.retrieval_adoption import FLOOR
+
+        assert FLOOR == 0.30
 
 
 class TestSummaryOnlyInsideFocus:

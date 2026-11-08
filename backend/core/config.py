@@ -77,6 +77,23 @@ class Settings(BaseSettings):
         default="ja",
         validation_alias=AliasChoices("CHUNK_SUMMARY_LANGUAGE"),
     )
+    # IK-1192: 学習チャットの根拠の採用の有無を、類似度の上位 K 件それぞれが問いの答えを含むかの
+    # fast の判定（1 往復 1 回）で決める（core/retrieval_adoption.py）。false で従来の類似度の下限
+    # （score >= 0.30）に戻す。判定の失敗・時間切れ・形式の誤りも下限に落ちる。
+    chat_adoption_judge: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("CHAT_ADOPTION_JUDGE"),
+    )
+    #: 判定にかける候補の数（類似度の順の上位 K 件）。
+    chat_adoption_judge_k: int = Field(
+        default=5,
+        validation_alias=AliasChoices("CHAT_ADOPTION_JUDGE_K"),
+    )
+    #: 判定に渡す 1 件の本文の上限字数（1200 字では答えの文が切れた側に落ちた。E-0022）。
+    chat_adoption_judge_max_chars: int = Field(
+        default=2400,
+        validation_alias=AliasChoices("CHAT_ADOPTION_JUDGE_MAX_CHARS"),
+    )
     llm_max_retries: int = Field(
         default=3,
         validation_alias=AliasChoices("LLM_MAX_RETRIES", "EPISTEME_LLM_MAX_RETRIES"),

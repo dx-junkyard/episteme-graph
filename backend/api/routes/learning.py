@@ -248,6 +248,7 @@ from core.element_context import (
 # 概念レジストリ P3-5（concept_registry_design.md §7）: 記号の「直前の定義」。
 # 読み取り専用・LLM 0 回・コース sources へ SQL 内でスコープ強制する。
 from core.symbol_lookup import lookup_symbol_definition
+from core.retrieval_adoption import select_adopted_chunks
 from core.focus_document import (
     FocusDocument,
     prefer_focus,
@@ -2022,7 +2023,8 @@ def _shape_advice_answer(answer: str, message: str, *, plain: bool) -> str:
 #      コース sources 外のヒットは既存判定どおり `other_material` になる）
 #   ③ どこにも無ければ LLM の説明を返すが `content_grounding="model_generated"` を必ず設定し、
 #      閉世界の事実文（SL1 継承）を添える。
-# LLM の追加コールは無い（②は検索1回=通常の RAG ターンと同じ、③は既存 advice 経路）。
+# ②は検索1回=通常の RAG ターンと同じ、③は既存 advice 経路。IK-1192: ②の採用の有無は本体 RAG と同じ
+# fast の判定 1 回（core/retrieval_adoption.py。失敗・無効のときは従来の下限 0.30）。
 
 #: 解決できなかった前提について学習者に告げる固定文（SL1 の閉世界語彙）。
 #: 言えるのは「このコーパスの中には資料が無い」だけで、分野レベルの不在
@@ -2096,6 +2098,8 @@ def _resolve_prerequisite_context(
     blocks: list[str] = []
     cited_sources: list[dict] = []
     has_course_topic_material = False
+    #: IK-1192: 採用の判定の記録（検索した往復だけ）。
+    adoption_log: dict | None = None
     if citation_numbers is None:
         citation_numbers = _SessionCitationNumbers()
 
@@ -2151,12 +2155,21 @@ def _resolve_prerequisite_context(
                 prefer_document_ids=_prefer,
                 prefer_chunk_ids=tuple(citation_numbers.mapping()),
             )
+            # IK-1192: 採用の有無は fast の判定（失敗・無効のときは従来の下限 0.30）。問いは前提の説明。
+            adoption = select_adopted_chunks(
+                "次の前提知識の意味・説明: " + "、".join(f"「{t}」" for t in pending[:max_search_terms]),
+                chunk_results,
+                focus_doc_ids=_prefer,
+                user_id=user_id,
+                course_id=str(course_data.get("id") or "") or None,
+            )
             if _prefer:
                 # 焦点の論文を優先し、他論文はそれより類似度が高いときだけ残す（FD3 の1規則）。
-                chunk_results = prefer_focus(chunk_results, _prefer, limit=6)
+                chunk_results = prefer_focus(chunk_results, _prefer, limit=6, adopted_ids=adoption.adopted_ids)
+            adoption_log = adoption.as_log()
             matched_text: list[str] = []
             for r in chunk_results:
-                if float(r.get("score") or 0.0) < 0.30:
+                if not adoption.is_adopted(r):
                     continue
                 text = str(r.get("text") or "")
                 # 出典番号は会話の中で固定（IK-0432。本体 RAG と同じ採番器・同じ組み立て）。
@@ -2205,6 +2218,7 @@ def _resolve_prerequisite_context(
         "content_grounding": content_grounding,
         "resolved": resolved,
         "unresolved": unresolved,
+        "adoption": adoption_log,
     }
 
 
@@ -7697,6 +7711,12 @@ def _learning_chat_core(
                     ).get("document_id"),
                 ).document_ids,
             )
+            if prereq_context.get("adoption"):
+                # IK-1192: 前提の説明の経路の採用の判定（本体 RAG の chat_context と同じ形）。
+                logger.info("prereq_adoption %s", json.dumps({
+                    "user_id": current_user["id"], "course_id": course_id, "topic_id": topic_id,
+                    "adoption": prereq_context["adoption"],
+                }, ensure_ascii=False, default=str))
         # 第 18 周（G2）: 学習相談の一般アドバイスにも表示中の教材の出典チャンクを番号付きで渡し、
         # 教材に触れた箇所の出典チップを本文の引用どおりに出す（可視性は get_chunks_for_prompt が
         # SQL 内で強制。前提の説明は前提の資料を引くので対象外）。
@@ -8018,8 +8038,17 @@ def _learning_chat_core(
             # 第 6 波: 前の往復で番号を振った版のチャンクを残す（出典番号を会話の中で揃える）。
             prefer_chunk_ids=tuple(_citation_numbers.mapping()),
         )
+    # IK-1192: 根拠の採用の有無は、類似度の上位 K 件それぞれが問いの答えを含むかの fast の判定で決める
+    # （順位は類似度のまま。判定の失敗・時間切れ・形式の誤り・設定で無効のときは従来の下限 0.30）。
+    _adoption = select_adopted_chunks(
+        _turn_question,
+        chunk_results,
+        focus_doc_ids=tuple(_focus.document_ids),
+        user_id=current_user["id"],
+        course_id=course_id,
+    )
     if _focus_doc_ids:
-        chunk_results = prefer_focus(chunk_results, _focus, limit=8)
+        chunk_results = prefer_focus(chunk_results, _focus, limit=8, adopted_ids=_adoption.adopted_ids)
     cited_chunks = []
     cited_sources: list[dict] = []  # L1: 文脈に採用した根拠の tier 一覧
     has_topic_material = False
@@ -8051,9 +8080,9 @@ def _learning_chat_core(
             if _topic_formula_facts:
                 cited_chunks.append(offscreen_formula_fact_block(_topic_formula_facts))
     for r in chunk_results:
-        if r["score"] < 0.30:
+        if not _adoption.is_adopted(r):
             _context_log_chunks.append(_chat_context_log_entry(r, None, "retrieved"))
-        if r["score"] >= 0.30:
+        if _adoption.is_adopted(r):
             # 出典番号は会話の中で固定（IK-0432）。cited_sources と 1 対 1 のまま。
             _source = _adopted_source_entry(_citation_numbers, r, course_material_ids)
             cited_sources.append(_source)
@@ -8244,6 +8273,8 @@ def _learning_chat_core(
         "carry": _carry_log,
         "previous_value_rule": bool(_previous_value_rule),
         "retrieval_query": _retrieval_query_log,
+        # IK-1192: 採用の判定（rule = judge / floor_fallback、判定した行と yes/no、遅延）。
+        "adoption": _adoption.as_log(),
     }, ensure_ascii=False, default=str))
 
     # 入口統合 Phase 1（設計 §4.1 / §4.4）: casual に畳まれていた「様相（軽い調子）」と

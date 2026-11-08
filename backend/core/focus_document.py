@@ -213,6 +213,8 @@ def prefer_focus(
     limit: int | None = None,
     reorder: bool = True,
     drop_off_focus: bool = True,
+    adopted_ids: "Iterable[str] | None" = None,
+    id_key: str = "id",
 ) -> list:
     """検索結果に焦点の論文を優先する**唯一の規則**（FD3・決定論・純関数）。
 
@@ -226,6 +228,10 @@ def prefer_focus(
        経路を塞がない）。並びは変えない。
 
     焦点が空なら入力をそのまま（list にして）返す。
+
+    IK-1192: ``adopted_ids`` を渡すと「採用できる行」を類似度の下限ではなくその集合で決める
+    （学習チャットの採用の判定 ``core.retrieval_adoption.select_adopted_chunks`` の結果）。
+    並べ替え・除外の規則は同じで、採用の判定だけを差し替える。
     """
     items = list(rows or [])
     ids = _focus_id_set(focus)
@@ -235,16 +241,23 @@ def prefer_focus(
     def _in_focus(row: Mapping[str, Any]) -> bool:
         return str(row.get(doc_key) or "") in ids
 
+    _adopted_set = None if adopted_ids is None else {str(x) for x in adopted_ids}
+
+    def _adoptable(row: Mapping[str, Any]) -> bool:
+        if _adopted_set is not None:
+            return str(row.get(id_key) or "") in _adopted_set
+        return _score(row, score_key) >= adoption
+
     if reorder:
         items = sorted(
             items,
-            key=lambda r: (_score(r, score_key) < adoption, not _in_focus(r), -_score(r, score_key)),
+            key=lambda r: (not _adoptable(r), not _in_focus(r), -_score(r, score_key)),
         )
     if limit is not None:
         items = items[:limit]
     if not drop_off_focus:
         return items
-    focus_scores = [_score(r, score_key) for r in items if _in_focus(r) and _score(r, score_key) >= adoption]
+    focus_scores = [_score(r, score_key) for r in items if _in_focus(r) and _adoptable(r)]
     if not focus_scores:
         return items
     best = max(focus_scores)

@@ -62,6 +62,8 @@ KNOWN_FEATURES = (
     "learning:chat",
     "learning:chat_casual",
     "learning:chat_discuss",
+    # IK-1192: 学習チャットの根拠の採用の判定（上位 K 件が問いの答えを含むか。1 往復 1 回・fast）。
+    "learning:chat_adoption_judge",
     # レクチャー一時停止中の割込み質問（routes/lecture.py::lecture_interrupt_chat）。
     # 講義中の1往復で、履歴も同じトピックのスレッドへ保存される。従来は帰属なし
     # （unattributed）で記録されていた配線漏れの是正。

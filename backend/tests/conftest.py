@@ -31,6 +31,9 @@ def _override_settings(monkeypatch):
         minio_endpoint="localhost:9000",
         minio_access_key="testaccess",
         minio_secret_key="testsecret",
+        # IK-1192: 根拠の採用の判定（fast を 1 回呼ぶ）はテストの既定では切る（実 LLM に出ない・
+        # 従来の下限 0.30 の挙動）。判定そのものを主題にするテストが各自で有効にする。
+        chat_adoption_judge=False,
     )
 
     _getter = lambda: test_settings

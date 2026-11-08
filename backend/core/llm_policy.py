@@ -121,6 +121,9 @@ def scene_for_feature(feature: str) -> str | None:
         "learning:chat",
         "learning:chat_casual",
         "learning:chat_discuss",
+        # IK-1192: 根拠の採用の判定（1 往復 1 回）。既定は fast tier（_FEATURE_TIER_ONLY）。
+        # learning_chat の場面にポリシー行を置くと判定もそのモデルになる（遅いモデルは往復の遅延に効く）。
+        "learning:chat_adoption_judge",
         "learning:cycle_elicit",
         "learning:cycle_diff",
         "learning:understanding_check",
@@ -434,6 +437,8 @@ _FEATURE_DIRECT_ENV: dict[str, tuple[str, str]] = {
 _FEATURE_TIER_ONLY: dict[str, str] = {
     # IK-1191: 各チャンクの日本語の要約（検索の鍵）。本数がチャンク数だけあるので fast tier。
     "pipeline:source_summary_ja": "fast",
+    # IK-1192: 学習チャットの根拠の採用の判定（1 往復 1 回）。意図分類と同じ fast tier。
+    "learning:chat_adoption_judge": "fast",
     "admin:lecture_rewrite": "fast",
     "admin:lecture_generate": "fast",
     # コース内容生成（course_content_builder）・理論コンポーネント抽出/補完

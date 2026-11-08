@@ -107,6 +107,7 @@ class TestSceneForFeature:
             "learning:chat_discuss",
             "learning:understanding_check",
             "learning:help_usage",
+            "learning:chat_adoption_judge",
         ):
             assert llm_policy.scene_for_feature(feature) == "learning_chat"
 
