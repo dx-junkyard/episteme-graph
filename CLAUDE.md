@@ -3624,6 +3624,116 @@ D層の台帳へ**候補**として戻る。
 - **非スコープ（v1.1）**: 自動反復 / 複数配線の自動探索 / Python 以外 / 実測データの取り込み /
   装置候補から `instrument_model` への自動昇格 / `evidence_lines` への記帳。
 
+### 論文の図解（Paper Visual Explainer, PV層 — 図と音声解説で論文を一望する, migration 099/100, 2026-11-13）
+
+取り込み済みの論文 1 本を **4〜6 枚の図と図ごとの音声解説**で一望できるようにし、1 枚ずつ送るスライドとして
+再生できる層。教材図スタジオ（コースの教材の 1 箇所に置く図）とは別で、対象は論文（document）、素材は
+パイプラインの解析成果。正本は `docs/features/paper_visual_explainer_design.md`（PV1〜PV10・§2 見本と原本照合の
+記録・§13 pre-mortem・§16 実装記録）。見本は `docs/features/samples/paper_visual_explainer_2407_01221.html`。
+
+- **不変条項の要点**: PV1 図は候補で始まり、教員の操作なしに承認済みにならない。学習者に届くのは承認済みの図と、独立照合が行われ指摘が付かなかった承認前の図（出所ラベル「AI による図解（未確認）」+ 事実文つき。2026-11-18 PV-O1 裁定「見せる」。選別は `projection.project_plates_for_learner` の 1 箇所）/ PV2 記号と数値は素材の式に
+  逐語で現れるものだけ（満たさない図はその図だけ落とす）/ **PV3 AI は図の型と項目を選ぶだけで、描くのは決まった
+  部品**（AI に SVG・HTML を書かせない。図は閉じた語彙の JSON 仕様）/ PV4 A層非改変・新しい格納庫を作らない
+  （新設は音声キャッシュの表だけ）/ PV5 出所を図ごとに持ち見せる・復元由来の式に拠る図には事実文 / PV6 作り直しで
+  倒すのは候補だけ（承認済み・見送り済みは AI が上書きも復活もさせない）/ PV7 内部の数値を見せない / **PV8 学習者の
+  経路で AI も音声合成も呼ばない** / PV9 自動で開かない・自動で鳴らさない・視聴を記録しない / PV10 図は検証の状態を
+  語らない（SL1）。
+- **設計の出発点（§2.3）**: 解析成果だけから図を作ると、数値・記号は合っても**言い回し**がずれる（解析成果の語を
+  論文の語として引用する・一部の記述を全体に広げる・消えるものだけ書いて残るものを書かない・見積もりを結果として
+  書く）。機械検査では拾えないので、**生成とは別の呼び出しによる独立照合**と、**教員が原文と並べて確かめる画面**を
+  手続に入れた。照合の指摘は候補で、図には自動で反映しない。
+- **図の型（閉じた語彙 6 種）**: `glance`（問い・やり方・分かったこと）/ `chain`（流れ）/ `lanes`（使うもの → 決まるもの →
+  残るもの → 関係）/ `comparison`（場合ごとの表）/ `range`（数値の範囲。条件の欄は必須）/ `premises`（仮定）。役割は
+  4 語（`target` / `nuisance` / `observable` / `neutral`）で、色は役割にだけ結び付ける。型・役割・上限・Pydantic
+  モデルの正本は `backend/core/visual_explainer/schema.py`。**分野の語を語彙・プロンプトに入れない**。
+- **保存**: `element_explanations` に相乗り（`element_type='document'`・`kind='contextual'`・**`role='visual_plate'`**。
+  role の語彙の正本は `core/element_explanations.py::ROLES`）。`body` = 説明文、`evidence` = `plate_type` / `order` /
+  `title` / `spec` / `narration` / `sources` / `notes` / `flags` / `review_findings` / `source_fingerprint` / `language`。
+  図は中身（式の LaTeX）を自分で持ち、読むたびに成果へ結合しない。鮮度は議論のきっかけと同じ
+  `core/discuss/authoring.compute_source_fingerprint`。作り直しは既存の `insert_candidates`（倒す範囲のキーに role を
+  含むので議論のきっかけを巻き込まない）。説明文の無い図は `body` に題を入れ `flags.caption_is_title`。
+  **説明レビューキュー（`deliberation.js`）は document スコープの行を role で分ける** —「この論文の図解」は独立の
+  グループ。
+- **core（`backend/core/visual_explainer/`、FastAPI 非 import・`DELETE FROM` なし）**: `schema.py` / `material.py`
+  （素材表。持ち手 `B`/`T`/`E`/`Y`/`M`/`S`/`C`。成果は `document_run_artifacts(policy="adopted")` だけ）/ `prompt.py`
+  （生成と照合の規則を定数に分ける）/ `validator.py`（V1〜V9。図単位で落とす。内部 ID の語彙は
+  `core/display_projection` を import して使う）/ `verify.py`（独立照合）/ `builder.py`（**`build_and_store_plates` が
+  唯一の生成経路**: 素材 → 生成 → 検査 → 0 枚か絵の型不足なら 1 回修復 → 照合 → 指摘があれば 1 回作り直して再照合 → 保存。LLM は最大 5 回）/ `store.py` /
+  `projection.py`（許可したキーだけ。学習者向けに `review_findings`・`flags`・指紋・状態を出さない）/ `audio.py`。
+- **生成の入口は教員の明示操作だけ**（パイプラインのステージにしていない）。教材管理の行メニュー「図解…」→
+  「図解を作る」。`POST /api/admin/documents/{id}/visual-explainer/propose`（編集権限 → `consume_daily_quota` →
+  builder → 監査）。上限 `VISUAL_EXPLAINER_MAX_CALLS_PER_DAY`（**操作の回数**）、モデルは scene `visual_explainer`
+  （env `VISUAL_EXPLAINER_LLM_MODEL`・空は analysis）、U層 feature `admin:visual_explainer` /
+  `admin:visual_explainer_verify` / `admin:visual_explainer_tts`。
+- **音声**: 教員の明示操作で 1 枚ずつ生成し、新表 `document_plate_audio_cache`（`UNIQUE(explanation_id, voice)`・
+  `text_hash`）にキャッシュ。**配信はいまの原稿のハッシュと一致するときだけ**（原稿の編集は行の ID も変わるので
+  二重の歯止め）。学習者の配信 2 本（`/api/learning/courses/{cid}/visual-plates/{pid}/audio`・
+  `/api/learning/documents/{ref}/visual-plates/{pid}/audio`）は、受講できるコースのソースであること（後者は閲覧可）・
+  承認済み・document の一致・音声が在ること、のどれが欠けても同じ 404。**既存のレクチャー音声の配信の形
+  （受講の確認が無い — IK-1193）は踏襲しない**。
+- **API**: admin = `routes/visual_explainer.py`（GET・propose・`PATCH /api/admin/visual-plates/{id}` = 説明文と原稿の
+  編集。新しい行を作って旧行を倒す）+ `routes/visual_explainer_audio.py`（音声の POST・GET）。承認・見送り・一括は
+  **既存の説明レビュー API をそのまま使う**。DELETE ルートなし。
+- **学習者**: discuss の開幕 DTO の `documents[].visual_plates`（承認済み + ラベル付きの承認前。出せる図が無ければキーを足さない）→ 論文の区画
+  「図で見る」（既定は閉じた details）→「▶ 音声解説つきで再生」。図の仕様は DTO の `plate_spec` に入れ、
+  `display_projection.VERBATIM_KEYS` で射影を素通しにする（LaTeX の添字が内部 ID の形に当たって壊れないため。
+  同じ語彙の検査は保存の前に 1 回通す。**仕様のキー名に禁止キーを使わない**ことを schema のテストが固定）。
+- **フロント**: 共有レンダラ `paper-plates.js`（ES5・`window.PaperPlates.render / openPlayer`。学習・管理の両方が
+  読む。文字は `textContent`、数式は KaTeX。**スライド再生の時間換算は `app.js` の `simulatePlayback` と同じ値**で、
+  一致をテストが固定）+ `css/paper-plates.css` + `admin-visual-explainer.js`（ES5・`window.VisualExplainer`。図の横に
+  出所と照合の指摘を並べる）。**図の描画を画面ごとに再実装しない**。アンカー・マニュアル
+  （`docs/manual/teacher/28-admin-visual-explainer.md`・`student/02-student.md#visual-plates`）・Copilot capability
+  `materials.visual_explainer`（道案内のみ）。件数の正本は `test_admin_help_ui_anchors.py`。
+- **音声解説つきの動画（2026-11-18・migration 100・設計書 §17）**: 承認済みの図を順に写し、図ごとの読み上げを重ね、
+  **読み上げの文ごとに図のどこを見るかを切り替える** MP4。絵は共有レンダラのまま（**映像生成 API は使わない** — PV3）。AI が
+  決めるのは演出だけで、`core/visual_explainer/direction.py` が原稿を決定論で文に割り（`split_narration`）、
+  `targets.py::enumerate_targets` が仕様から列挙した部品のキー（`paper-plates.js` の `data-pp-key` と同じ文字列）の中から
+  文ごとの `focus` と 1 枚に 1 つまでの `emphasis` を 1 コールで選ばせる（feature `admin:visual_explainer_direction`。失敗は
+  演出なしで続行）。描画は別コンテナ `videorenderer/`（Playwright の Chromium + ffmpeg・`render-internal` だけに参加・
+  `VIDEO_RENDERER_URL`・クライアントは `render_client.py`）で、**レンダラの複製を書かずビルド時に同じ JS / CSS を COPY する**。
+  保存は `document_plate_videos`（1 論文 1 本・`status` = rendering / ready / failed・`content_hash`）。**配信は ready かつ
+  いまの承認済みの図から計算したハッシュと一致するときだけ**（無効化を入口に書かない）。生成は教員の明示操作
+  `POST /api/admin/documents/{id}/visual-explainer/video`（202・裏スレッド・`VISUAL_EXPLAINER_VIDEO_MAX_CALLS_PER_DAY`）、
+  学習者は開幕 DTO の `visual_video` → `GET /api/learning/courses/{cid}/documents/{did}/visual-video` /
+  `/api/learning/documents/{ref}/visual-video`（fail-closed・この経路で AI / 音声合成 / 描画を呼ばない）。動画に入るのは承認済みの
+  図だけ（PV-O1 で見せる承認前の図は入れない）。画面はポーリングせず手動の「更新」。
+- **初学者に伝わる絵（2026-11-19・migration なし・設計書 §18）**: 受け手（その分野に初めてふれる学生の役）に動画を見せて「わかりにくい」
+  と評価されたことから、①構成の型（図の `section` = stage / term / question / mechanism / result / limits / summary。validator が
+  この順に並べる・1 本 7〜9 枚・glance はまとめだけ・premises は限界だけ）②**絵の型 12 種**（`schema.PICTURE_PLATE_TYPES` =
+  scene / peaks / plane_regions / elimination / scatter_pair / dist_shape / curve_window / fraction_bars / inflow / rescaled_ruler /
+  mix_separate / scale_layers。AI は型と欄を選ぶだけで描くのは `paper-plates.js` = PV3 不変・軸に数値目盛りなし・
+  「模式図です」を固定表示・2 枚未満なら作り直し）③一般的な説明の帯 `general_note`（論文の記述と分けて表示・数字や式を含めば空に・
+  照合の種別 `general_error`。**オーナー判断 PV-O2 は 2026-11-20 に「入れたままにする」で裁定済み** — 帯とラベルで分ける・数字や式を含めば空にする検査と照合は外さない）④読み上げの規則（並べた順に話す・全部品に触れる・数字は条件と組）
+  ⑤照合で指摘が付いたら 1 回だけ作り直して再照合（1 操作の LLM は最大 5 回）⑥強調で部品を拡大しない。**解説物は原文との
+  一致だけでなく、受け手が見て分かるかで評価する。部品キーは Python（`targets.py`）と JS で同じ文字列**（fixture
+  `picture_plates.json` を両側のテストが読む）。
+- **対象の像と絵に重ねる札（2026-11-20〜21・migration なし・設計書 §19）**: 初学者役の「グラフは読めるが、軸の『もの』を見たことがない」から、
+  対象そのものの像の型 20 種を足して絵の型は **32 種**（空間・宇宙 = curved_space / expanding_grid / structure_web / sightline_distortion /
+  point_tuples / nested_zoom / sky_shells / clump_anatomy / worldlines / mesh_scales / fluid_response / structure_growth / field_map /
+  question_fork、粒子・装置・立体の面 = particle_decay / collision_event / apparatus / landscape_surface / projection_shadow / model_knobs）。
+  描画は `paper-plates-space.js` / `paper-plates-matter.js` が共有レンダラの登録口 `PaperPlates.registerPicture` に足す（PV3 不変・
+  遠近法と陰影で立体に・宇宙の中を描く型は暗い窓に光る点と線）。**型ごとに「画面に実際に描かれるもの」を宣言し
+  （`schema.PICTURE_DRAWN_CONTENT`・`COSMIC_PLATE_TYPES` / `PARTICLE_PLATE_TYPES`）、違う種類の対象に使わせない**。図の共通の欄
+  `overlay`（限界 = scope: 扱った部品は通常・ほかは霧と斜線 / まとめ = pins: 結論の絵に 問い・やり方・分かったこと の札をピンで刺す。
+  target は部品キーで `display_projection.VERBATIM_KEYS` に登録）。構成の検査は `validator.composition_issues`（作り直しの理由に回し、
+  1 本 1 枚の型の 2 枚目だけ外す）。動画の舞台は絵を画面いっぱいに合わせ（`stage.js` の `fitPicture`・`layout: "wide"`）、ピンは部品の
+  `data-pp-anchor` に刺す。**新しい絵の型は、契約（欄・部品キー）→ schema / targets / fixture → 描画 → 見本を撮って目で確かめる、の順で足し、
+  受け手役には「何を・なぜ・何が分かったかを 3 文で書けるか」で評価させる。**
+- **絵の部品ライブラリ（2026-11-23・migration なし・設計書 §20）**: 図解の絵の部品を機能の外からも使える部品集にした。①目録 =
+  `core/visual_explainer/catalog.py::build_catalog`（schema / targets / label_vocab からの導出・見本の正本は `catalog_samples.json`）と
+  `GET /api/admin/visual-plates/catalog`（教員以上・読み取り専用）②呼び出し口 = `PaperPlates.pictureTypes()` / `renderPicture(…)`（図解の枠なしで
+  絵 1 枚）/ `describeKeys(…)` ③部品ギャラリー = 図解のモーダルの「部品の一覧」（`admin-plates-gallery.js`）。描画は登録口
+  `registerPicture(type, fn, {group, wide})` にそろえ、`paper-plates.js`（核）/ `-chart.js`（量の模式図 12）/ `-space.js` / `-matter.js` の 4 本。
+  **新しい絵の型は設計書 §20.5 の順で足し、型の一覧・見本・日本語の表を別の場所に書き写さない。外から仕様を渡す側は必ず validator を通す。**
+- **照合の指摘の種別（2026-11-22・設計書 §19.4d）**: 学習者への表示を止めるのは論文との食い違いの指摘だけ（`projection.blocks_learner_display` の
+  1 箇所）。伝わり方の指摘 `clarity` は教員の画面と作り直しに使い、表示は止めない。山・領域の絵は欄 `relation` から位置と幅を決める（§19.4c）。
+- **ガードレール**: `test_visual_explainer_{schema,store,api,opening,material,validator,builder,guardrails,audio,audio_api,admin_ui_static,direction,video,video_api,video_ui_static,picture_plates}.py` / `test_videorenderer_static.py` /
+  `test_paper_plates_ui_static.py`。
+- **非スコープ（v1）**: パイプラインのステージ化 / 論文の原図に注釈を付ける型 / 学習者が自分で作る・図への異議 /
+  教材への埋め込み・学習チャットの文脈への供給 / 図の仕様の対話編集 / 視聴の計測。**オーナー判断 PV-O1**
+  （承認前の図を出所ラベル付きで学習者に見せるか）は 2026-11-18 に「見せる」で裁定済み（設計書 §15・§16.7。
+  音声は承認済みの図だけのまま）。
+
 ### 論文の再現性レビューと是正（migration なし, 2026-09-19）
 
 Phase 0〜4 実装後の**再照合**（実論文 12 本の原本 ⇄ 成果）。正本は

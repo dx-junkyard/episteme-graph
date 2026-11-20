@@ -73,7 +73,7 @@ purge も同スイーパに相乗り、migration 068/069）→ ⑧論文ディ�
   （/cartridges 配下）/ `atlas_vectors`（/cartridges 配下）/ `atlas_edges`（/cartridges 配下）/
   `doubt.admin_router`（/doubt）/ `admin_assistant.admin_router`（/assistant）/
   `reconstruction.admin_router` / `seminar_brief.admin_router`（/documents 配下）/
-  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `course_prerequisites`（/course-builder/prerequisite-check）/
+  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
   `cartridge_shape`（/cartridges/{id}/fit。cartridge の形の宣言に対する適合事実の読み取り専用1本）/ `reference_health`（/documents/{id}/reference-health。DB live 行の参照整合の読み取り専用1本）/ `versioning` / `status`
   （/status）/ `notifications`（/notifications）/ `deliberation`（/deliberation）/ `teaching_figures` /
   `landscape.router`（/landscape）/ `admin_assistant.help_kb_router`（/help-kb）
@@ -1059,6 +1059,37 @@ DTO は射影が記号キーを落とさないよう `[{symbol, value}]` / `[{sy
 | GET | `/api/learning/courses/{course_id}/simulation/runs` / `/api/learning/simulation/runs/{run_id}` | 本人の run だけ |
 | POST | `/api/learning/simulation/runs/{run_id}/share` | 共有（`shared_at` を刻む・冪等）。初回だけ、成功した run の観測系の主張の台帳に `simulation_candidates` を追記（`created_by` = 学習者・確定は教員 = SB13） |
 | POST | `/api/learning/simulation/runs/{run_id}/propose-revision` | 本人の配線の改訂候補（`origin='llm_candidate'`・本人所有の candidate。学習者向けの確定経路は v1.1 では持たない） |
+
+### 論文の図解（`routes/visual_explainer.py` router / `routes/visual_explainer_audio.py` admin_router・learning_router、PV層）
+
+論文 1 本を 4〜6 枚の図と図ごとの音声解説で一望させる層（正本: [features/paper_visual_explainer_design.md](../features/paper_visual_explainer_design.md) §11、
+不変条項 PV1〜PV10・migration 099）。**2026-11-13 時点は骨組みだけ**（ルーターの登録まで。エンドポイントは第 1 波で足す）。
+3 つのルーターはどれも自分のプレフィックス（`/api/admin` / `/api/learning`）を持ち、main.py が直接 include する。学習側は
+`LearnerDisplayRoute` で、図の仕様は DTO のキー `plate_spec`（`display_projection.VERBATIM_KEYS`）にまとめて射影を素通しにする。
+
+| メソッド | パス | 権限 | 説明 |
+|---|---|---|---|
+| GET | `/api/admin/documents/{id}/visual-explainer` | 教員・閲覧 | 図の行（候補・承認済み・見送り）、鮮度、音声の有無、照合の指摘 |
+| POST | `/api/admin/documents/{id}/visual-explainer/propose` | 教員・編集 | 生成 + 照合（AI 2 回）。body `{use_findings?}`。上限超過は 429、素材なしは 422 |
+| PATCH | `/api/admin/visual-plates/{plate_id}` | 教員・編集 | 説明文・読み上げ原稿の編集（新しい行を作って旧行を倒す） |
+| GET | `/api/admin/visual-plates/catalog` | 教員 | 絵の部品ライブラリの目録（§20。`core/visual_explainer/catalog.py::build_catalog`。型ごとの名前・グループ・描かれるもの・使いどころ・1 本の上限・仕様の JSON schema・部品キー・舞台の横長の配置の有無・見本の仕様、札の語彙と見本。LLM 0 回・DB 非アクセス。見本の正本は `core/visual_explainer/catalog_samples.json`） |
+| POST / GET | `/api/admin/visual-plates/{plate_id}/audio` | 教員・編集 / 閲覧 | 1 枚ぶんの音声の生成（承認済みのみ）/ 試聴 |
+| GET | `/api/learning/courses/{course_id}/visual-plates/{plate_id}/audio` / `/api/learning/documents/{ref}/visual-plates/{plate_id}/audio` | 学習者 | キャッシュの配信だけ（範囲・承認・原稿のハッシュの不一致はすべて同じ 404） |
+
+承認・見送り・一括は既存の説明レビュー API（`routes/element_explanations.py`）に乗る。
+
+#### 音声解説つきの動画（`routes/visual_explainer_video.py`、§17・migration 100）
+
+承認済みの図を順に写し、図ごとの読み上げと文ごとの強調を重ねた MP4。生成は教員の明示操作だけで、描画は別コンテナ
+`video-renderer`。`GET …/visual-explainer` の応答には `video: {status, status_label, stale, stale_notice?, notice,
+degraded, has_video, can_generate, renderer_configured}` が足される（画面は手動の「更新」で読み直す）。
+
+| メソッド | パス | 権限 | 説明 |
+|---|---|---|---|
+| POST | `/api/admin/documents/{id}/visual-explainer/video` | 教員・編集 | 動画の作成を始める（202 `{status, status_label, notice}`）。承認済みの図なし 422・描画の仕組みが未設定 503・作成中 409・日次上限 429（`detail` は日本語の事実文） |
+| GET | `/api/admin/documents/{id}/visual-explainer/video` | 教員・閲覧 | 試写（`video/mp4`。無ければ 404） |
+| GET | `/api/learning/courses/{course_id}/documents/{document_id}/visual-video` | 学習者 | コースの開幕からの配信（受講できるコースのソース・`ready`・いまの承認済みの図とハッシュ一致。欠ければ同じ 404。AI・音声合成・描画を呼ばない） |
+| GET | `/api/learning/documents/{ref}/visual-video` | 学習者 | document 直付けの開幕からの配信（閲覧可・条件は同上） |
 
 ### W層 — 要素検討ワークスペース `/api/admin/deliberation`（`routes/deliberation.py`）
 

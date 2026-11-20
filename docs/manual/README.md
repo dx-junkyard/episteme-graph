@@ -28,7 +28,7 @@
 | ディレクトリ | ファイル | 内容 |
 |---|---|---|
 | teacher/ | `10-admin-common.md` | 管理画面の共通操作（ヘッダー・タブ・確認モーダル） |
-| teacher/ | `11-admin-materials.md` 〜 `27-admin-simulation-bridge.md` | 教材管理・コースビルダー・コース管理・原稿スタジオ・グループ・学生管理・分野の地図・前提の地図・ナレッジライブラリ・つまづき・関心ダッシュボード・スキーマ提案・スキーマ・要素検討・共有版・グラフレビュー・検証シミュレーション |
+| teacher/ | `11-admin-materials.md` 〜 `28-admin-visual-explainer.md` | 教材管理・コースビルダー・コース管理・原稿スタジオ・グループ・学生管理・分野の地図・前提の地図・ナレッジライブラリ・つまづき・関心ダッシュボード・スキーマ提案・スキーマ・要素検討・共有版・グラフレビュー・検証シミュレーション・論文の図解 |
 | system_admin/ | `10-admin-teachers.md` | 教員管理（アカウント作成とアカウントライフサイクル運用） |
 | system_admin/ | `11-admin-system-stats.md` 〜 `17-admin-url-fetch-domains.md` | システム統計・エラー解析・LLM使用量・マニュアル編集・discuss観測・AIモデル・URL取得の許可ドメイン |
 

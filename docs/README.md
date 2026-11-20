@@ -274,6 +274,7 @@ PDF アップロード（ファイル / URL 指定 / arXiv ディスカバリー
 - [研究調査による再審 2026-09-04（討論の結論を関連研究と照合し、支持 / 条件付き支持 / 要修正 / 未証明を区別。中心比喩を「答責の階段」から「検証可能な判断の循環を学ぶ、保護された共有地」へ置き換え、14原則の改訂案と 12か月 pilot を提示）](architecture/vision-research-evaluation-and-reframed-direction-2026-09-04.md)
 - [ビジョン草案「問いが公の知へ育つ共有地」（復元版, 2026-09-04）](architecture/vision-draft-2026-09-04.md) — 原本消失のため討論記録から §骨格を復元したもの。**正本ではない**（正本は [vision.md](vision.md)）。各節の「→ 再審後の扱い」が採用/不採用の対応表を兼ねる
 - [段階的翻訳レイヤー（E層・**未実装**）](features/exposition_layer_design.md)
+- [論文の図解（Paper Visual Explainer・PV層）](features/paper_visual_explainer_design.md) — 取り込み済みの論文を 4〜6 枚の図と図ごとの音声解説で一望する。図は閉じた語彙の仕様で保存し、教員が原文と並べて確かめた図だけを学習者に出す（PV1〜PV10・見本と原本照合の記録つき）。§17 = 承認済みの図に読み上げと文ごとの強調を重ねた音声解説つきの動画（migration 100・描画コンテナ `video-renderer`）
 
 ### 調査・レビュー記録（完了済みのスナップショット）
 

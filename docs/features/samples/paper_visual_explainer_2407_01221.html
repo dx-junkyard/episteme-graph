@@ -1,0 +1,448 @@
+<title>尖度整合関係の図解</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,500;1,400;1,600&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<style>
+/* Layout: one reading column of numbered figure plates; three role colors
+   (theory / bias / observable) carry the same meaning in every figure. */
+:root {
+  --bg: #f5f7fb;
+  --surface: #ffffff;
+  --ink: #152030;
+  --muted: #586579;
+  --line: #d4dbe6;
+  --theory: #4a3db0;
+  --theory-bg: #ebe9fb;
+  --bias: #9a5a06;
+  --bias-bg: #fbefd9;
+  --obs: #0b7566;
+  --obs-bg: #ddf2ee;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+  --font-math: "STIX Two Text", "Times New Roman", "Hiragino Mincho ProN", serif;
+  --step--1: 0.8125rem;
+  --step-0: 1rem;
+  --step-1: 1.1875rem;
+  --step-2: 1.5rem;
+  --step-3: 2rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e131b; --surface: #161d28; --ink: #e5eaf2; --muted: #98a5b7; --line: #2b3545;
+    --theory: #aea2ff; --theory-bg: #262250; --bias: #f1b65e; --bias-bg: #3b2c11;
+    --obs: #62d2bf; --obs-bg: #12342f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e131b; --surface: #161d28; --ink: #e5eaf2; --muted: #98a5b7; --line: #2b3545;
+  --theory: #aea2ff; --theory-bg: #262250; --bias: #f1b65e; --bias-bg: #3b2c11;
+  --obs: #62d2bf; --obs-bg: #12342f; color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: var(--step-0); line-height: 1.8;
+  padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.page { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 56px; }
+p { margin: 0; }
+h1, h2, h3 { margin: 0; text-wrap: balance; line-height: 1.35; }
+.m { font-family: var(--font-math); font-style: italic; font-size: 1.08em; }
+.mu { font-family: var(--font-math); font-style: normal; font-size: 1.05em; }
+sub, sup { font-size: 0.68em; line-height: 0; font-style: normal; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* header */
+.head { display: flex; flex-direction: column; gap: 14px; }
+.kicker { font-size: var(--step--1); color: var(--muted); letter-spacing: 0.06em; }
+h1 { font-size: var(--step-3); font-weight: 700; }
+.paper { font-size: var(--step--1); color: var(--muted); line-height: 1.6; }
+.paper em { font-style: normal; color: var(--ink); }
+.stance { align-self: flex-start; font-size: var(--step--1); border: 1px dashed var(--muted); color: var(--muted); padding: 2px 10px; border-radius: 999px; }
+
+/* legend */
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: var(--step--1); color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.dot.t { background: var(--theory); } .dot.b { background: var(--bias); } .dot.o { background: var(--obs); }
+
+/* one-glance strip */
+.glance { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line); }
+.glance > div { padding: 18px 20px 20px 0; min-width: 0; }
+.glance > div + div { padding-left: 20px; border-left: 1px solid var(--line); }
+.glance h3 { font-size: var(--step--1); font-weight: 700; color: var(--muted); letter-spacing: 0.08em; margin-bottom: 6px; }
+.glance p { font-size: 0.9375rem; line-height: 1.75; }
+
+/* figure plates */
+.opening { display: flex; flex-direction: column; gap: 40px; }
+.plate { display: flex; flex-direction: column; gap: 20px; }
+.plate-head { display: flex; flex-direction: column; gap: 4px; }
+.fig-no { font-size: var(--step--1); font-weight: 700; color: var(--muted); letter-spacing: 0.1em; }
+.plate h2 { font-size: var(--step-2); font-weight: 700; }
+.board { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 24px; min-width: 0; }
+.cap { max-width: 42em; }
+.src { font-size: var(--step--1); color: var(--muted); }
+
+/* fig 1: chain */
+.chain { display: grid; grid-template-columns: 1fr 22px 1fr 22px 1.25fr 22px 0.85fr 22px 1fr; align-items: stretch; }
+.node { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 4px; border: 1.5px solid var(--line); min-width: 0; }
+.node .role { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); }
+.node .name { font-weight: 700; font-size: 0.9375rem; line-height: 1.4; }
+.node .what { font-size: var(--step--1); line-height: 1.6; color: var(--muted); }
+.node.t { border-color: var(--theory); background: var(--theory-bg); } .node.t .role, .node.t .name { color: var(--theory); }
+.node.b { border-color: var(--bias); background: var(--bias-bg); } .node.b .role, .node.b .name { color: var(--bias); }
+.node.o { border-color: var(--obs); background: var(--obs-bg); } .node.o .role, .node.o .name { color: var(--obs); }
+.node.t .what, .node.b .what, .node.o .what { color: var(--ink); }
+.arr { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 1.1rem; }
+.arr::before { content: "→"; }
+
+/* fig 2: elimination lanes */
+.lanes { display: flex; flex-direction: column; gap: 14px; }
+.lane { display: grid; grid-template-columns: 96px 1.25fr 52px 1.25fr 52px 1fr 30px 1.3fr; align-items: center; gap: 0 6px; }
+.lane-name { font-weight: 700; font-size: 0.9375rem; }
+.lane-name small { display: block; font-weight: 400; font-size: var(--step--1); color: var(--muted); }
+.cell { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cell .lbl { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }
+.tiles { display: flex; flex-wrap: wrap; gap: 6px; }
+.tile { display: inline-block; box-sizing: border-box; min-width: 46px; height: 38px; line-height: 35px; text-align: center; padding: 0 8px; border-radius: 4px; border: 1.5px solid; font-size: 1.05rem; white-space: nowrap; }
+.tile.o { border-color: var(--obs); background: var(--obs-bg); color: var(--obs); }
+.tile.b { border-color: var(--bias); background: var(--bias-bg); color: var(--bias); }
+.step { display: flex; flex-direction: column; align-items: center; color: var(--muted); font-size: 0.6875rem; font-weight: 700; line-height: 1.2; }
+.step::after { content: "→"; font-size: 1.1rem; font-weight: 400; }
+.eqs { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 1.1rem; }
+.eqs::before { content: "⇒"; }
+.result { border: 2px solid var(--ink); border-radius: 4px; padding: 10px 12px; font-weight: 700; font-size: 0.9375rem; line-height: 1.45; }
+.result small { display: block; font-weight: 400; font-size: var(--step--1); color: var(--muted); }
+.carry { font-size: var(--step--1); color: var(--muted); padding-left: 102px; display: flex; gap: 8px; align-items: baseline; }
+.carry::before { content: "↓"; color: var(--bias); font-weight: 700; }
+.tally { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+.tally b { font-size: var(--step-2); font-weight: 700; line-height: 1.2; }
+.tally .op { color: var(--muted); font-size: var(--step-1); }
+.tally .o { color: var(--obs); } .tally .b { color: var(--bias); }
+.tally span.u { font-size: var(--step--1); color: var(--muted); margin-left: 4px; }
+.formula { margin-top: 18px; overflow-x: auto; }
+.formula .lbl { font-size: var(--step--1); color: var(--muted); }
+.formula .eq { font-family: var(--font-math); font-size: 1.25rem; white-space: nowrap; padding: 6px 0 2px; }
+.formula .o { color: var(--obs); } .formula .t { color: var(--theory); font-weight: 600; }
+
+/* fig 3: parameter table */
+.scroll { overflow-x: auto; }
+table.params { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 0.9375rem; }
+table.params th, table.params td { padding: 9px 6px; text-align: center; border-bottom: 1px solid var(--line); }
+table.params thead th { font-weight: 400; color: var(--theory); border-bottom: 2px solid var(--ink); font-size: 1.05rem; }
+table.params thead th.grp { font-family: var(--font-body); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); border-bottom: none; padding-bottom: 0; }
+table.params tbody th { text-align: left; font-weight: 700; white-space: nowrap; padding-right: 14px; }
+table.params tbody th small { display: block; font-weight: 400; font-size: var(--step--1); color: var(--muted); }
+td.fix { color: var(--muted); font-family: var(--font-math); font-size: 1.1rem; }
+td.free { color: var(--theory); background: var(--theory-bg); font-weight: 700; font-size: var(--step--1); }
+th.key { box-shadow: inset 0 -3px 0 var(--theory); }
+.keynote { margin-top: 14px; font-size: var(--step--1); color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.keynote i { display: inline-block; width: 22px; height: 3px; background: var(--theory); flex: none; }
+
+/* fig 4: forecast */
+.forecast { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px; align-items: center; }
+.forecast svg { width: 100%; height: auto; display: block; }
+.ax { stroke: var(--ink); stroke-width: 1.2; fill: none; }
+.grid { stroke: var(--line); stroke-width: 1; fill: none; }
+.tick { fill: var(--muted); font-size: 13px; font-family: var(--font-body); }
+.axt { fill: var(--ink); font-size: 17px; font-family: var(--font-math); font-style: italic; }
+.box { fill: var(--theory-bg); stroke: var(--theory); stroke-width: 2; }
+.drop { stroke: var(--theory); stroke-width: 1; stroke-dasharray: 3 3; fill: none; }
+.edge { fill: var(--theory); font-size: 13px; font-weight: 700; font-family: var(--font-body); }
+.pt { fill: var(--ink); }
+.lead { stroke: var(--muted); stroke-width: 1; fill: none; }
+.note { fill: var(--ink); font-size: 13px; font-family: var(--font-body); }
+.out { stroke: var(--bias); stroke-width: 3; fill: none; }
+.outt { fill: var(--bias); font-size: 13px; font-weight: 700; font-family: var(--font-body); }
+.range { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.range div { font-family: var(--font-math); font-size: 1.4rem; color: var(--theory); white-space: nowrap; }
+dl.cond { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: var(--step--1); line-height: 1.6; }
+dl.cond dt { color: var(--muted); white-space: nowrap; }
+dl.cond dd { margin: 0; }
+
+/* limits + materials */
+.limits { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 32px; }
+.limits > div { padding: 14px 0; border-top: 1px solid var(--line); min-width: 0; }
+.limits h3 { font-size: 0.9375rem; font-weight: 700; margin-bottom: 2px; }
+.limits p { font-size: var(--step--1); color: var(--muted); line-height: 1.7; }
+table.mat { border-collapse: collapse; width: 100%; font-size: var(--step--1); line-height: 1.65; }
+table.mat th, table.mat td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-top: 1px solid var(--line); }
+table.mat th { white-space: nowrap; font-weight: 700; width: 5.5em; }
+table.mat td.v { color: var(--muted); }
+.section-h { font-size: var(--step-1); font-weight: 700; margin-bottom: 4px; }
+.lede { color: var(--muted); font-size: 0.9375rem; max-width: 42em; }
+
+@media (max-width: 760px) {
+  body { padding-block: 24px 56px; }
+  .page { gap: 44px; }
+  h1 { font-size: 1.625rem; }
+  .plate h2 { font-size: 1.25rem; }
+  .board { padding: 16px; }
+  .glance { grid-template-columns: 1fr; }
+  .glance > div { padding: 14px 0; }
+  .glance > div + div { padding-left: 0; border-left: none; border-top: 1px solid var(--line); }
+  .chain { grid-template-columns: 1fr; }
+  .arr { padding: 2px 0; } .arr::before { content: "↓"; }
+  .lane { grid-template-columns: 1fr; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .lane:first-child { border-top: none; padding-top: 0; }
+  .step { flex-direction: row; gap: 6px; justify-content: flex-start; }
+  .step::after { content: "↓"; }
+  .eqs { justify-content: flex-start; } .eqs::before { content: "⇓"; }
+  .carry { padding-left: 0; }
+  .forecast { grid-template-columns: 1fr; }
+  .limits { grid-template-columns: 1fr; }
+}
+</style>
+
+<div class="page">
+
+  <div class="opening" data-slide="s0">
+  <header class="head">
+    <div class="kicker">論文の図解・試作</div>
+    <h1>銀河の分布の「歪み」と「尖り」から、重力理論を確かめる</h1>
+    <p class="paper"><em>Kurtosis consistency relation in large-scale structure as a probe of gravity theories</em><br>arXiv:2407.01221 ／ episteme-graph に取り込み済みの解析成果から作成</p>
+    <span class="stance">AI による図解（教員未確認）</span>
+    <!--PLAY_BUTTON-->
+    <div class="legend" aria-label="色の意味">
+      <span><i class="dot t"></i>重力理論のパラメータ（知りたいもの）</span>
+      <span><i class="dot b"></i>銀河バイアス（観測から決めにくいもの）</span>
+      <span><i class="dot o"></i>観測量（測れるもの）</span>
+    </div>
+  </header>
+
+  <section class="glance" aria-label="一枚で">
+    <div>
+      <h3>問い</h3>
+      <p>銀河の分布の統計から重力理論を確かめたい。ところが銀河は物質の分布をそのまま映さず、そのずれ方（バイアス）のうち非線形の部分は観測から決めにくい。非線形のバイアスに左右されない確かめ方は作れるか。</p>
+    </div>
+    <div>
+      <h3>やり方</h3>
+      <p>歪度の式には 2 次のバイアスが、尖度の式には 3 次のバイアスが、それぞれ 1 次式の形で入っている。一部の式でバイアスを解き、残りの式に代入すると、非線形のバイアスを含まない関係式が残る。</p>
+    </div>
+    <div>
+      <h3>わかったこと</h3>
+      <p>歪度で 1 本、尖度で新しく 2 本、合わせて 3 本の整合関係が得られる。3 本を同時に使うと、重力理論のパラメータを 1 本ずつ使うより狭く絞り込めると予測している。</p>
+    </div>
+  </section>
+  </div>
+
+  <section class="plate" data-slide="s1">
+    <div class="plate-head">
+      <div class="fig-no">図 1</div>
+      <h2>理論と観測のあいだに、銀河バイアスが挟まっている</h2>
+    </div>
+    <div class="board">
+      <div class="chain">
+        <div class="node t">
+          <span class="role">知りたい</span>
+          <span class="name">重力理論</span>
+          <span class="what">パラメータは 9 個。2 次の <span class="m">κ</span>, <span class="m">λ</span> と、3 次の <span class="m">d</span> が 7 個。</span>
+        </div>
+        <div class="arr" aria-hidden="true"></div>
+        <div class="node">
+          <span class="role">計算できる</span>
+          <span class="name">物質の密度ゆらぎ <span class="m">δ</span></span>
+          <span class="what">摂動論で 3 次まで展開する。理論の違いは、展開の核 <span class="m">F</span><sub>2</sub>, <span class="m">F</span><sub>3</sub> の中のパラメータに入る。</span>
+        </div>
+        <div class="arr" aria-hidden="true"></div>
+        <div class="node b">
+          <span class="role">邪魔になる</span>
+          <span class="name">銀河の数密度ゆらぎ <span class="m">δ</span><sub>g</sub></span>
+          <span class="what">線形の <span class="m">b</span><sub>1</sub> と、決めにくい非線形のバイアス 5 個：<span class="m">β</span><sub>2</sub>, <span class="m">β</span><sub>K²</sub>, <span class="m">β</span><sub>3</sub>, <span class="m">β</span><sub>K³</sub>, <span class="m">β</span><sub>δK²</sub></span>
+        </div>
+        <div class="arr" aria-hidden="true"></div>
+        <div class="node">
+          <span class="role">選ぶ</span>
+          <span class="name">平滑化</span>
+          <span class="what">半径 <span class="m">R</span> のガウス窓でならす。</span>
+        </div>
+        <div class="arr" aria-hidden="true"></div>
+        <div class="node o">
+          <span class="role">測れる</span>
+          <span class="name">歪度 <span class="m">S</span> と尖度 <span class="m">K</span></span>
+          <span class="what">空間微分を含めて、歪度が 3 個、尖度が 5 個。</span>
+        </div>
+      </div>
+    </div>
+    <p class="cap">重力理論の違いは物質のゆらぎの成長に現れますが、観測できるのは銀河の分布です。物質から銀河へ移るところで決めにくい非線形のバイアスが 5 個入るため、歪度や尖度を測っても、そのままでは理論のパラメータとバイアスを切り分けられません。</p>
+    <p class="src">論文の節：Evolution of the matter density fluctuation ／ Bias model ／ Skewness and kurtosis parameters</p>
+  </section>
+
+  <section class="plate" data-slide="s2">
+    <div class="plate-head">
+      <div class="fig-no">図 2</div>
+      <h2>8 本の式から 5 個のバイアスを消すと、3 本の関係が残る</h2>
+    </div>
+    <div class="board">
+      <div class="lanes">
+        <div class="lane">
+          <div class="lane-name">歪度<small>式は 3 本</small></div>
+          <div class="cell"><span class="lbl">解くのに使う式</span>
+            <div class="tiles"><span class="tile o"><span class="m">S</span><sup>(0)</sup></span><span class="tile o"><span class="m">S</span><sup>(1)</sup></span></div></div>
+          <div class="step">解く</div>
+          <div class="cell"><span class="lbl">決まるバイアス</span>
+            <div class="tiles"><span class="tile b"><span class="m">β</span><sub>2</sub></span><span class="tile b"><span class="m">β</span><sub>K²</sub></span></div></div>
+          <div class="step">代入</div>
+          <div class="cell"><span class="lbl">残りの式</span>
+            <div class="tiles"><span class="tile o"><span class="m">S</span><sup>(2)</sup></span></div></div>
+          <div class="eqs" aria-hidden="true"></div>
+          <div class="result">歪度の整合関係 1 本<small>先行研究で知られていた関係を再現</small></div>
+        </div>
+        <div class="carry">歪度の段で決めた <span class="m">β</span><sub>2</sub>, <span class="m">β</span><sub>K²</sub> は尖度の式にも入っているので、そのまま使う</div>
+        <div class="lane">
+          <div class="lane-name">尖度<small>式は 5 本</small></div>
+          <div class="cell"><span class="lbl">解くのに使う式</span>
+            <div class="tiles"><span class="tile o"><span class="m">K</span><sup>(0)</sup></span><span class="tile o"><span class="m">K</span><sup>(1)</sup></span><span class="tile o"><span class="m">K</span><sup>(3)</sup></span></div></div>
+          <div class="step">解く</div>
+          <div class="cell"><span class="lbl">決まるバイアス</span>
+            <div class="tiles"><span class="tile b"><span class="m">β</span><sub>3</sub></span><span class="tile b"><span class="m">β</span><sub>K³</sub></span><span class="tile b"><span class="m">β</span><sub>δK²</sub></span></div></div>
+          <div class="step">代入</div>
+          <div class="cell"><span class="lbl">残りの式</span>
+            <div class="tiles"><span class="tile o"><span class="m">K</span><sup>(2<span class="mu">I</span>)</sup></span><span class="tile o"><span class="m">K</span><sup>(2<span class="mu">II</span>)</sup></span></div></div>
+          <div class="eqs" aria-hidden="true"></div>
+          <div class="result">尖度の整合関係 2 本<small>この論文で新しく導いた関係</small></div>
+        </div>
+      </div>
+
+      <div class="tally">
+        <b class="o num">8</b><span class="u">本の式</span>
+        <span class="op">−</span>
+        <b class="b num">5</b><span class="u">個の非線形バイアス</span>
+        <span class="op">＝</span>
+        <b class="num">3</b><span class="u">本の、非線形バイアスを含まない関係</span>
+      </div>
+
+      <div class="formula">
+        <div class="lbl">歪度の整合関係の実際の形（<span class="m">R</span> = 10 Mpc/<span class="m">h</span> のとき。係数は線形パワースペクトルと最低次の近似から計算した値）</div>
+        <div class="eq num">0 = −17.26 <span class="o"><i>S</i><sup>(0)</sup></span> + 18.93 <span class="o"><i>S</i><sup>(1)</sup></span> − <span class="o"><i>S</i><sup>(2)</sup></span> − 3.542 <span class="t"><i>κ</i></span> / <i>b</i><sub>1</sub></div>
+      </div>
+    </div>
+    <p class="cap">消去できるのは、歪度の式には 2 次のバイアス（<span class="m">β</span><sub>2</sub>, <span class="m">β</span><sub>K²</sub>）が、尖度の式には 3 次のバイアス（<span class="m">β</span><sub>3</sub>, <span class="m">β</span><sub>K³</sub>, <span class="m">β</span><sub>δK²</sub>）が、1 次式の形で入っているからです。尖度の式には 2 次のバイアスの 2 乗も現れますが、歪度の段で先に決まっているので妨げになりません。残った 3 本の関係に含まれるのは、線形バイアス <span class="m">b</span><sub>1</sub>、理論のパラメータ、そして測れる歪度と尖度だけになります。線形バイアス <span class="m">b</span><sub>1</sub> は消えずに 3 本すべてに残ります。上の歪度の関係では、理論のパラメータは <span class="m">κ</span> だけが残っています。</p>
+    <p class="src">論文の節：Consistency relations ／ 図の式では銀河を表す添字 g を省いています</p>
+  </section>
+
+  <section class="plate" data-slide="s3">
+    <div class="plate-head">
+      <div class="fig-no">図 3</div>
+      <h2>どのパラメータがずれるかで、理論の族が見分けられる</h2>
+    </div>
+    <div class="board">
+      <div class="scroll">
+        <table class="params">
+          <thead>
+            <tr><th class="grp"></th><th class="grp" colspan="2">2 次</th><th class="grp" colspan="7">3 次</th></tr>
+            <tr>
+              <th></th>
+              <th class="key"><span class="m">κ</span></th>
+              <th><span class="m">λ</span></th>
+              <th class="key"><span class="m">d</span><sub>αα</sub></th>
+              <th><span class="m">d</span><sub>αγ</sub></th>
+              <th><span class="m">d</span><sub>γγ</sub></th>
+              <th><span class="m">d</span><sub>ξ</sub></th>
+              <th class="key"><span class="m">d</span><sub>αα−</sub></th>
+              <th class="key"><span class="m">d</span><sub>αγ−</sub></th>
+              <th class="key"><span class="m">d</span><sub>ζ</sub></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th>一般相対論<small>EdS 宇宙の極限</small></th>
+              <td class="fix">1</td><td class="fix">1</td><td class="fix">1</td><td class="fix">1</td><td class="fix">1</td><td class="fix">1</td><td class="fix">0</td><td class="fix">0</td><td class="fix">0</td>
+            </tr>
+            <tr>
+              <th>Horndeski 理論</th>
+              <td class="fix">1</td><td class="free">ずれうる</td><td class="fix">1</td><td class="free">ずれうる</td><td class="free">ずれうる</td><td class="free">ずれうる</td><td class="fix">0</td><td class="fix">0</td><td class="fix">0</td>
+            </tr>
+            <tr>
+              <th>DHOST 理論<small>Horndeski を超える</small></th>
+              <td class="free">ずれうる</td><td class="free">ずれうる</td><td class="free">ずれうる</td><td class="free">ずれうる</td><td class="free">ずれうる</td><td class="free">ずれうる</td><td class="free">ずれうる</td><td class="free">ずれうる</td><td class="free">ずれうる</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="keynote"><i></i><span>下線の 5 個は Horndeski 理論では値が決まっている。ここにずれが見つかれば、Horndeski の族は棄却される。</span></div>
+    </div>
+    <p class="cap">整合関係に残る理論のパラメータは、理論の族ごとに取りうる値が違います。観測した歪度と尖度を図 2 の関係に入れて、パラメータが表のどの行と両立するかを調べることが、整合関係を使った重力理論の検証になります。なお、<span class="m">R</span> = 10 Mpc/<span class="m">h</span> での尖度の関係 2 本には <span class="m">d</span><sub>ξ</sub> が現れません。</p>
+    <p class="src">論文の節：Evolution of the matter density fluctuation</p>
+  </section>
+
+  <section class="plate" data-slide="s4">
+    <div class="plate-head">
+      <div class="fig-no">図 4</div>
+      <h2>3 本を合わせると、どこまで絞り込めるか</h2>
+    </div>
+    <div class="board">
+      <div class="forecast">
+        <svg viewBox="0 0 420 360" role="img" aria-label="κ と λ の平面に、3 本の整合関係を合わせた許容範囲 κ 0.92〜1.08、λ 0.62〜1.41 を箱で示した図">
+          <line class="grid" x1="235" y1="30" x2="235" y2="300"/>
+          <line class="grid" x1="70" y1="165" x2="400" y2="165"/>
+          <line class="grid" x1="70" y1="30" x2="400" y2="30"/>
+          <line class="grid" x1="400" y1="30" x2="400" y2="300"/>
+          <line class="drop" x1="169" y1="216.3" x2="169" y2="300"/>
+          <line class="drop" x1="301" y1="216.3" x2="301" y2="300"/>
+          <line class="drop" x1="70" y1="109.65" x2="169" y2="109.65"/>
+          <line class="drop" x1="70" y1="216.3" x2="169" y2="216.3"/>
+          <rect class="box" x="169" y="109.65" width="132" height="106.65"/>
+          <line class="ax" x1="70" y1="30" x2="70" y2="300"/>
+          <line class="out" x1="70" y1="300" x2="400" y2="300"/>
+          <circle class="pt" cx="235" cy="165" r="4.5"/>
+          <polyline class="lead" points="239,162 306,146 312,146"/>
+          <text class="note" x="316" y="143">基準：EdS</text>
+          <text class="note" x="316" y="161">(κ = λ = 1)</text>
+          <text class="edge" x="235" y="98" text-anchor="middle">3 本を合わせた許容範囲</text>
+          <text class="outt" x="394" y="290" text-anchor="end">λ = 0 は範囲の外</text>
+          <text class="tick" x="70" y="320" text-anchor="middle">0.8</text>
+          <text class="tick" x="235" y="320" text-anchor="middle">1.0</text>
+          <text class="tick" x="400" y="320" text-anchor="middle">1.2</text>
+          <text class="edge" x="169" y="320" text-anchor="middle">0.92</text>
+          <text class="edge" x="301" y="320" text-anchor="middle">1.08</text>
+          <text class="tick" x="60" y="304" text-anchor="end">0</text>
+          <text class="tick" x="60" y="170" text-anchor="end">1</text>
+          <text class="tick" x="60" y="35" text-anchor="end">2</text>
+          <text class="edge" x="60" y="114" text-anchor="end">1.41</text>
+          <text class="edge" x="60" y="221" text-anchor="end">0.62</text>
+          <text class="axt" x="235" y="348" text-anchor="middle">κ</text>
+          <text class="axt" x="18" y="170" text-anchor="middle">λ</text>
+        </svg>
+        <div>
+          <div class="range num">
+            <div>0.92 ≲ <i>κ</i> ≲ 1.08</div>
+            <div>0.62 ≲ <i>λ</i> ≲ 1.41</div>
+          </div>
+          <dl class="cond">
+            <dt>平滑化</dt><dd><span class="m">R</span> = 10 Mpc/<span class="m">h</span></dd>
+            <dt>誤差</dt><dd>N 体シミュレーション（1 <span class="m">h</span><sup>−3</sup>Gpc<sup>3</sup> を 300 回）で見積もった誤差。<span class="m">λ</span> = 0 の除外は、誤差を 1σ の 1/3 にした設定（論文の右側の図）で示されている</dd>
+            <dt>固定</dt><dd>3 次のパラメータは EdS の値（結論の記述による）</dd>
+            <dt>基準値</dt><dd>EdS（<span class="m">κ</span> = <span class="m">λ</span> = 1。歪度と尖度も EdS での値）</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+    <p class="cap">歪度の関係と尖度の関係 2 本は、それぞれ単独では広い範囲を許します。3 本すべてを満たす重なりはずっと狭くなり、誤差を 1/3 にした設定では <span class="m">λ</span> = 0 を除外できます。上の範囲は、きわめて大きなサーベイ体積を想定した見積もりとして結論に書かれているものです。図の箱は論文が述べている範囲の両端を描いたもので、重なり領域の実際の形は論文の図にあります。</p>
+    <p class="src">論文の節：Consistency relations ／ Conclusion</p>
+  </section>
+
+  <section data-slide="s5">
+    <h2 class="section-h">この結果が拠っている前提</h2>
+    <p class="lede" style="margin-bottom:14px">論文が結論で挙げている 4 つの仮定です。はじめの 2 つは、制約の精度に影響しうると書かれています。論文の目的は単純なバイアスモデルで方法を示すことで、より複雑なバイアスモデルには、高次の微分を含む歪度と尖度を増やして対応できるとしています。</p>
+    <div class="limits">
+      <div><h3>局所バイアスモデル</h3><p>係数は定数とし、速度の項は無視している。</p></div>
+      <div><h3>平滑化の順序</h3><p>バイアスモデルを当てはめたあとで平滑化している。</p></div>
+      <div><h3>最低次の近似</h3><p>歪度と尖度は最低次（ツリーレベル）で計算している。高次の寄与を入れると、理論とバイアスのパラメータが増える。</p></div>
+      <div><h3>実空間のみ</h3><p>実際の銀河のゆらぎは赤方偏移空間で定義される。赤方偏移空間への拡張は今後の課題とされている。</p></div>
+    </div>
+  </section>
+
+  <section data-slide-skip>
+    <h2 class="section-h">各図に使った解析成果</h2>
+    <p class="lede" style="margin-bottom:14px">図の中身はすべて、取り込み時にパイプラインが作った成果と原本から取っています。図のために新しく読み取ったものはありません。</p>
+    <table class="mat">
+      <tr><th>一枚で</th><td>論文の骨格（目的・主結論）と、再構成した中心命題</td><td class="v">文章はそのまま使える</td></tr>
+      <tr><th>図 1</th><td>骨格の論理ブロック（課題設定・方法の選択）、式（密度ゆらぎの展開・バイアス展開・平滑化）</td><td class="v">流れは骨格、中身は式</td></tr>
+      <tr><th>図 2</th><td>中心命題の「導出の核」、式（歪度と尖度の式・バイアスの解・整合関係）</td><td class="v">論文自身の概念図と同じ構造</td></tr>
+      <tr><th>図 3</th><td>原本 TeX の式（EdS と Horndeski での値）</td><td class="v">本文テキストでは記号が抜けていたため原本で確認</td></tr>
+      <tr><th>図 4</th><td>結論の数値、図のキャプション</td><td class="v">同上。範囲の両端だけを描画</td></tr>
+      <tr><th>前提</th><td>中心命題の「不確かさの源」「今後必要なこと」</td><td class="v">文章はそのまま使える</td></tr>
+    </table>
+  </section>
+
+</div>

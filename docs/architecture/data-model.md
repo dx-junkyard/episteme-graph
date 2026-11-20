@@ -312,6 +312,16 @@ AI 対話で生成した説明図（SVG）を `![[figure:id]]` で教材に埋�
 | `course_teaching_figures`（063） | 生成図。`svg_source` が正本で MinIO の `teaching/{course_id}/{id}.svg` は配信スナップショット。`status`(draft/adopted/retired)・行削除 API なし・`revisions(JSONB)` に旧版を append |
 | `teaching_figure_suggestions`（063） | 「図があると良さそうな箇所」のギャップ候補。再生成は candidate のみ superseded |
 
+### 論文の図解（PV層, マイグレーション 099）
+論文 1 本を 4〜6 枚の図と図ごとの音声解説で一望させる層。正本は
+`docs/features/paper_visual_explainer_design.md`。図は `element_explanations` に相乗りする（新しい格納庫を作らない — PV4）。
+
+| テーブル | 役割 |
+|---|---|
+| `element_explanations`（099, ALTER） | `role` の CHECK に `'visual_plate'` を追加。1 行 = 図 1 枚（`element_type='document'` / `kind='contextual'`）。`body` = 説明文、`evidence` = 図の仕様・原稿・出所・照合の指摘ほか（保存形の正本は `backend/core/visual_explainer/schema.py`） |
+| `document_plate_audio_cache`（099） | 図ごとの読み上げ音声のキャッシュ。`UNIQUE(explanation_id, voice)`・`text_hash` がいまの原稿のハッシュと一致するときだけ配信。`explanation_id` に FK なし、`documents(id)` へは `ON DELETE CASCADE`、users 参照なし |
+| `document_plate_videos`（100） | 音声解説つきの動画（派生キャッシュ・1 論文 1 本・`UNIQUE(document_id)`・作り直しは上書き）。`status`（rendering / ready / failed）・`content_hash`（動画に入れた承認済みの図の列の sha256。配信はいまの図から計算した値と一致するときだけ）・`direction`（JSONB・文ごとの強調の演出）・`video_data`（BYTEA）/ `duration_ms` / `language`・`degraded` / `notice`・`created_by`（TEXT・FK なし）/ `started_at` / `finished_at`。`documents(id)` へは `ON DELETE CASCADE`。正本は設計書 §17.4 |
+
 ### 知識ランドスケープ（配置層, マイグレーション 065）
 論文（document）を分野の地図のアンカーへ複数観点で配置する層。正本は
 `docs/features/knowledge_landscape_design.md`（LS1〜LS10。**weight / confidence は DB のみで
@@ -568,6 +578,8 @@ claim 紐づけの最終確定は必ず教員が行い、AI 候補は `backing_c
 | `096_atlas_edge_decision_direction.sql` | 分野の地図 RE層 — `atlas_edge_decisions` に `from_node_id` / `to_node_id`（教員が採用のときに選ぶ記載の向き。edge_key は無向のまま・既存行は NULL = 向きの記録なし）。IK-1149 |
 | `097_verification_proposal_reachability_by_document.sql` | D層 / SL層 — `verification_proposals.reachability` の CHECK を `verification_proposals_reachability_vocab_check`（`reachable` / `next_generation` / `by_document` / `unreachable` / `unassessed`）に置き換える。`by_document` = 本文・文献の読み直しで確かめられる（定義の疑義から作る提案向け）。既存行は書き換えない。IK-1148 |
 | `098_chunk_summary_ja.sql` | RAG / 取り込み — `chunks.summary_ja`（各チャンクの日本語の要約・検索の鍵）と `chunks.embedding_ja vector(3072)`、HNSW 索引 `idx_chunks_embedding_ja`（halfvec(3072)）を足す。既存行は NULL のまま（埋め戻しは `backend/scripts/backfill_chunk_summaries_ja.py`）。段 `source_summary_ja` が埋め、`search_chunks_with_metadata` が本文と要約の類似度の大きい方で並べる。IK-1191 |
+| `099_paper_visual_explainer.sql` | 論文の図解（PV層） — `element_explanations_role_check` を `role IS NULL OR role IN ('discussion_seed','visual_plate')` に張り直す（定義に `visual_plate` が無いときだけ DROP → ADD・062 は編集しない）。新表 `document_plate_audio_cache`（図ごとの読み上げ音声・`UNIQUE(explanation_id, voice)`・`document_id` で索引）。正本は `docs/features/paper_visual_explainer_design.md` §8・§9.2 |
+| `100_paper_visual_explainer_video.sql` | 論文の図解（PV層）の拡張 — 新表 `document_plate_videos`（音声解説つきの動画の派生キャッシュ・`UNIQUE(document_id)`・`status` の CHECK（rendering / ready / failed）・`content_hash` で読み時に突き合わせ・`created_by` は TEXT で users への FK なし・documents への FK は CASCADE）。正本は `docs/features/paper_visual_explainer_design.md` §17.4 |
 
 > 注（2026-07 アーキテクチャ整理 Tier 3-13 で更新）: マイグレーションの実行方式を一本化した。
 > かつては `backend/db/*.sql` を正本リファレンスとしつつ、実際の適用は `backend/api/main.py` の

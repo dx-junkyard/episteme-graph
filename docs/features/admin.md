@@ -276,6 +276,53 @@ AL1〜AL10、migration 068/069）。
   [graph_paper_layer_design.md](graph_paper_layer_design.md)。フレームは書き換えない・LLM 0 回）。
 - 権限は閲覧・対話 = document viewable / 承認・却下 = document editable（GR6）。
 
+## 10. 論文の図解（教員の確認画面）
+
+教材行の「⋯」メニュー「図解…」（`materials.row-visual-explainer`）から開くモーダル
+（`admin-visual-explainer.js` / `window.VisualExplainer`・ES5・`init({apiFetch})` の DI。正本:
+[paper_visual_explainer_design.md](paper_visual_explainer_design.md) §7.3〜7.4・§8・§9・§10.1、PV1〜PV10）。
+AI が論文の解析結果から作った図の候補を、学習者と同じ共有レンダラ（`window.PaperPlates.render`）で並びの順に
+描き、各図の横に確認の欄（状態・DTO の事実文・出所・照合の指摘・読み上げ原稿）を置く。
+
+- **読み込み**: `GET /api/admin/documents/{id}/visual-explainer`（閲覧権限）。ポーリングしない・再読込は操作の
+  成功後だけ。事実文（前の解析結果から作られている・数え上げ・照合なし・音声なし・復元由来）は DTO にあるもの
+  だけを描き、JS に持たない。confidence・点数・件数は出さない（PV7）。
+- **全体の操作**: 「図解を作る」/「作り直す」/「指摘を反映して作り直す」=
+  `POST …/visual-explainer/propose`（`use_findings`・任意の `model` = M層チップ scene `visual_explainer` の
+  run-only 選択）。押す前に事実文の confirm、結果の `notice` と `dropped`（題と理由）をそのまま出す。
+  「承認済みの図の音声をまとめて生成」は音声の無い承認済みの図を 1 枚ずつ順に
+  `POST /api/admin/visual-plates/{id}/audio`（進み具合は図の題・429 で止める）。「スライドで試す」は
+  `PaperPlates.openPlayer`（候補も含む・音声は教員の試聴 GET）。
+- **1 枚ごと**: 承認・見送りは既存の説明レビュー API（`POST /api/admin/element-explanations/{id}/approve|dismiss`。
+  承認はボタンのクリックハンドラからだけ呼ぶ = PV1）。説明文・原稿の編集は `PATCH /api/admin/visual-plates/{id}`
+  （新しい行ができて旧行は置き換え済み。新しい行の状態は旧行のまま＝承認済みの図は承認済みのまま。音声は
+  行の ID に結び付くので作り直しになる — 保存前にその事実を出す）。「音声を生成」は承認済みで音声が無い図だけ、
+  「試聴」は `GET …/audio`。押せないボタンは無効にし、理由を title と近くの文で出す。
+- **見送った図**は末尾の折りたたみに題と型だけ（戻す API は無い）。
+- **音声解説つきの動画**（§17・migration 100）: 図の一覧の上の区画（`visual-explainer.video`）。状態の 1 行は
+  応答 `video.status_label`、事実文は `video.notice` / `video.stale_notice` をそのまま描く（状態の日本語表を JS に
+  持たない）。「動画を作る」（`visual-explainer.video-generate`）は `video.can_generate` が偽なら無効 + 理由
+  （承認済みの図なし / 描画の仕組みが未設定 = `renderer_configured` 偽 / 作成中 / 編集権限なし）、押す前に事実文の
+  confirm → `POST …/visual-explainer/video`（202）。「更新」（`video-refresh`）は手動の GET の読み直し（ポーリング
+  しない）。`has_video` のとき「動画を見る」（`video-preview`・区画内の `<video controls>`・自動再生しない）と
+  「ダウンロード」（`video-download`・`<a download>`）。動画は `GET …/visual-explainer/video` を `fetch` → `blob` →
+  `URL.createObjectURL` で読み、閉じる・作り直す・更新で `revokeObjectURL`。ガードレールは
+  `test_visual_explainer_video_ui_static.py`。
+- **説明レビューキュー**（`deliberation.js`）: document スコープの行を role で分け、`role === "visual_plate"` は
+  独立のグループ「この論文の図解」（`deliberation.visual-plate-group`）。カードは題・型・説明文と
+  「図解の画面で確かめる」（`deliberation.visual-plate-open` → `VisualExplainer.open`。閉じたときに状態が
+  変わっていれば一覧を 1 回読み直す）。承認・却下・一括はそのまま効き、鮮度の合流も role で振り分ける。
+- **部品の一覧**（絵の部品ライブラリ・設計書 §20）: 図解の画面の「部品の一覧」（`visual-explainer.parts-gallery`）から
+  ギャラリーのオーバーレイ（`admin-plates-gallery.js` / `window.PlatesGallery`・ES5）を開く。目録
+  `GET /api/admin/visual-plates/catalog` を 1 回読み、グループ別（文の箱 / 量の模式図 / 空間・宇宙 / 粒子・装置・立体の面）に
+  見本の絵（`PaperPlates.renderPicture`）・名前・描かれるもの・使いどころ・部品キーを並べ、札（scope / pins）の見本も 1 区画。
+  グループの切替（`parts-gallery-filter`）と「仕様をコピー」（`parts-gallery-copy`・見本の spec の JSON）。読み取り専用・
+  数値や点数は出さない。目録の正本はサーバ（`core/visual_explainer/catalog.py`）で、JS に型の表を持たない。
+- 図の型の日本語は `core/label_vocab.py::PLATE_TYPE_LABELS` の逐語ミラー（JS 2 箇所）。
+- アンカー・マニュアル（`docs/manual/teacher/28-admin-visual-explainer.md`）・capability
+  `materials.visual_explainer`（道案内のみ）の 3 点セット。ガードレールは
+  `test_visual_explainer_admin_ui_static.py`。
+
 ---
 
 [← 学習機能](learning.md) ｜ 次へ: [認証・権限・開示範囲 →](auth-visibility.md)

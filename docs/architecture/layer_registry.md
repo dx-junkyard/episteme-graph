@@ -22,7 +22,7 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
   序数を主張する文言は今後の設計書では避け、migration 番号ベースの参照に置き換えること。
 - **E層の migration 番号は衝突している**: `exposition_layer_design.md` §5 は「migration 034」を
   提案しているが、034 は Admin Copilot が使用済み。E層は未実装のため実害はまだ無いが、
-  着手時は次の空き番号（2026-10-31 時点で **099 以降**。044〜098 は使用済み — §3 参照。
+  着手時は次の空き番号（2026-11-18 時点で **101 以降**。044〜100 は使用済み — §3 参照。
   採番前に必ず `ls backend/db/` で確認する）へ採番し直すこと。
   また設計書は「設計時に migration 番号を書かない」運用を推奨する（下記のずれの再発防止）。
 - **設計時想定と実装後の migration 番号がずれている組が複数ある**: 状態管理・通知基盤
@@ -67,6 +67,7 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | **R層** | 再構成ループ（Reconstruction Loop） | `docs/features/reconstruction_loop_design.md` | `backend/core/reconstruction/` + `routes/reconstruction.py` + `reconstruction.js` | 036 | 実装済み |
 | **S層**（便宜ラベル） | 分野の地図（Field Atlas） | `field_atlas_overlay_spec.md`（オーバーレイ仕様の正本。原本消失のため **2026-08-14 の再構成版**が現行 — [不具合報告](doc_review_findings_2026-08-13.md) §1-1 は解消済み）+ `field_atlas_*.md`（骨格 / バインディング / 修正報告 / DB管理化 / 詳細パネル / 骨格エディタ）+ `atlas_binding_lifecycle_design.md` + 追補 [ノード版間対応](../features/atlas_node_correspondence_design.md)（NC1〜NC8。凍結時に教員が確定した `id_migrations` で版をまたいだ node_id を読み替える。migration なし） | `backend/core/atlas*.py` + `routes/atlas.py` / `atlas_view.py` + `atlas-*.js` | 023, 024, 026, 027, 028, 046, **057（ドメイン lifecycle）** | 実装済み |
 | **SB層** | 検証シミュレーション層（Simulation Bridge — 理論⇔シミュレーション⇔実験の翻訳層） | `features/simulation_bridge_design.md`（SB1〜SB10） | `backend/core/simulation_bridge/` | 088 / 089 | v1 実装済み（2026-10-02）・v1.1「主語は学習者」実装済み（2026-10-03・学習者 API `routes/simulation_lab.py`） |
+| **PV層** | 論文の図解（Paper Visual Explainer — 図と音声解説で論文を一望する） | `features/paper_visual_explainer_design.md`（PV1〜PV10） | `backend/core/visual_explainer/` + `backend/api/routes/visual_explainer{,_audio,_video}.py` + `videorenderer/`（描画コンテナ `video-renderer`） | 099, 100 | **実装中**（2026-11-13 土台のみ・中身は第 1 波） |
 | **SL層** | 賭け金の台帳（Stakes Ledger）＝理解サイクル Phase 3 | `docs/features/stakes_ledger_design.md`（SL1〜SL10・§15 実装記録） | `backend/core/doubt/` 配下の SL 系モジュール + `routes/doubt.py` 拡張（D層の双対拡張・既存意味論は非改変） | 067 | 実装済み（SL-1〜SL-5） |
 | **U層** | LLM トークン使用量推計（Usage Metering） | `docs/features/llm_usage_metering_design.md` | `backend/core/llm_usage/` + `routes/llm_usage.py` | 043, **069（ユーザー別集計軸）** | 実装済み |
 | **（運営基盤）** | アカウントライフサイクル管理（一覧・停止・削除・リセット・最終ログイン・利用実績照会） | `docs/features/account_lifecycle_management_design.md`（AL1〜AL10） | `backend/core/account_status.py` / `auth_events.py` / `account_lifecycle.py` + `routes/admin.py` User Management 節 + `routes/auth.py` | 068, 069 | 実装済み（Phase 0〜3） |
@@ -208,8 +209,10 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | 096 | `096_atlas_edge_decision_direction` | 分野の地図 RE層 — `atlas_edge_decisions.from_node_id` / `to_node_id`（採用のときに教員が選ぶ有向の関係の記載の向き。edge_key は無向のまま・既存行は NULL = 向きの記録なし。IK-1149・第 25 周 第 11 波。正本は `docs/features/atlas_relation_edges_design.md`） |
 | 097 | `097_verification_proposal_reachability_by_document` | D層 / SL層 — `verification_proposals.reachability` の CHECK に `by_document`（本文・文献の読み直しで確かめられる）を足す（067 の自動名の CHECK を名前付きに置き換え・既存行は不変。語彙の正本は `core/doubt/schema.py::REACHABILITY_LEVELS`。IK-1148・第 25 周 第 11 波。正本は `docs/features/stakes_ledger_design.md`） |
 | 098 | `098_chunk_summary_ja` | RAG / 取り込み — `chunks.summary_ja` と `chunks.embedding_ja`（HNSW・halfvec）を足す（段 `source_summary_ja` が埋める検索の鍵。IK-1191・sim-sandbox 第 9 周。正本は `docs/backend/rag-chat.md` §②） |
+| 099 | `099_paper_visual_explainer` | **論文の図解（PV層）** — `element_explanations.role` の CHECK に `visual_plate`（図 1 枚 = 1 行・中身は evidence。列は足さない）、新表 `document_plate_audio_cache`（図ごとの読み上げ音声のキャッシュ・`UNIQUE(explanation_id, voice)`・explanation への FK なし・documents への FK は CASCADE・users 参照なし）。正本は `docs/features/paper_visual_explainer_design.md` §8・§9.2 |
+| 100 | `100_paper_visual_explainer_video` | **論文の図解（PV層）の拡張** — 新表 `document_plate_videos`（音声解説つきの動画の派生キャッシュ・1 論文 1 本 `UNIQUE(document_id)`・`status` rendering / ready / failed・`content_hash` を配信のたびにいまの承認済みの図と突き合わせる・`created_by` は TEXT で users への FK なし・documents への FK は CASCADE）。正本は `docs/features/paper_visual_explainer_design.md` §17.4 |
 
-次の空き番号は **099**（E層など新規レイヤーはここから採番する）。
+次の空き番号は **101**（E層など新規レイヤーはここから採番する）。
 番号の手書き案内は陳腐化しやすいため、採番前に必ず `ls backend/db/` で確認すること
 （機械固定の提案は [機能整備提案](feature_consolidation_proposals_2026-08-13.md) §3）。
 
