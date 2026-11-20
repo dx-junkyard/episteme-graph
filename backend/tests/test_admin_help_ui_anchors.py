@@ -276,7 +276,11 @@ class TestAdminUiAnchorsModule:
         #   音声を所有者に頼む文を写す — IK-1071）。
         # sim-sandbox E-0013（2026-11-07）: +1 = simulation.open-claim-ledger（検証シミュレーションの観測系の主張・
         #   共有された実行の候補の主張から主張の台帳を開く — IK-1182 / IK-1172）。
-        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 410
+        # 論文の図解（2026-11-13・paper_visual_explainer_design.md §10.1）: +18 = materials.row-visual-explainer /
+        #   visual-explainer.*（確認画面の操作 15）/ deliberation.visual-plate-{group,open}（説明レビューキュー）。
+        # 論文の図解の動画（2026-11-18・paper_visual_explainer_design.md §17.5）: +5 = visual-explainer.video
+        #   （区画）/ visual-explainer.video-{generate,refresh,preview,download}。
+        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 436
 
     def test_resolve_against_real_docs_has_no_broken_mapping_for_system_admin(self):
         """docs/manual/{teacher,system_admin}/ の実データに対し、マップした全アンカーが解決できる。"""

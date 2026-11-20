@@ -12883,3 +12883,114 @@ button.element-card-item:focus-visible .element-card-item-label {
   background: rgba(37, 99, 235, 0.12);
   transition: background 0.4s ease;
 }
+
+/* ===========================================================================
+   論文の図解 — 教員の確認画面（paper_visual_explainer_design.md §10.1）
+   admin-visual-explainer.js。外枠は graph-review-modal を再利用。接頭辞は ve-。
+   説明レビューキュー（z-index 9500）から開くことがあるので、その上に置く。
+   スライド再生（paper-plates.css の .pp-player）はこの画面の上に出す。
+   =========================================================================== */
+.visual-explainer-modal { z-index: 9600; }
+html.pp-player-open .pp-player { z-index: 9700; }
+.ve-frame { max-width: 1400px; }
+.ve-lead { padding: 10px 16px 0; font-size: 12.5px; color: var(--color-text-secondary, #475569); }
+.ve-lead-text { margin: 0 0 4px; }
+.ve-body { flex: 1 1 auto; overflow: auto; padding: 12px 16px 24px; }
+.ve-toolbar { position: sticky; top: -12px; z-index: 2; background: var(--color-bg, #fff); padding: 8px 0 10px; border-bottom: 1px solid var(--color-border, #e2e8f0); margin-bottom: 12px; }
+.ve-toolbar-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ve-spacer { flex: 1 1 auto; }
+.ve-progress { margin: 6px 0 0; font-size: 12.5px; color: var(--color-text-info, #3730a3); }
+.ve-reasons { margin-top: 6px; }
+.ve-reason { margin: 2px 0; font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.ve-muted { margin: 4px 0; font-size: 12.5px; color: var(--color-text-secondary, #64748b); }
+.ve-notice-box { margin: 0 0 12px; }
+.ve-notice { margin: 4px 0; font-size: 12.5px; color: var(--color-text-secondary, #475569); }
+.ve-notice.is-error { color: var(--color-text-danger, #b91c1c); }
+.ve-notice-sub { margin: 6px 0 2px; font-size: 12px; font-weight: 600; }
+.ve-dropped { margin: 0; padding-left: 18px; font-size: 12.5px; }
+.ve-dropped-reason { margin-left: 6px; color: var(--color-text-secondary, #64748b); }
+.ve-plates { gap: 20px; }
+.ve-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 18px; align-items: start; padding-bottom: 20px; border-bottom: 1px solid var(--color-border, #e2e8f0); }
+.ve-figure { min-width: 0; }
+.ve-review { font-size: 12.5px; display: flex; flex-direction: column; gap: 8px; background: var(--color-background-secondary, #f8fafc); border: 1px solid var(--color-border, #e2e8f0); border-radius: 8px; padding: 10px 12px; }
+@media (max-width: 900px) { .ve-row { grid-template-columns: minmax(0, 1fr); } }
+.ve-review-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ve-status, .ve-type { display: inline-block; border: 1px solid var(--color-border, #cbd5e1); border-radius: 999px; padding: 0 8px; font-size: 11.5px; }
+.ve-status-candidate { border-style: dashed; }
+.ve-status-approved { background: var(--color-background-info, #eef2ff); }
+.ve-facts { margin: 0; padding-left: 18px; color: var(--color-text-secondary, #475569); }
+.ve-section { border-top: 1px dashed var(--color-border, #e2e8f0); padding-top: 6px; }
+.ve-section-title { margin: 0 0 4px; font-size: 12px; font-weight: 700; cursor: default; }
+details.ve-section > summary.ve-section-title, details.ve-dismissed > summary.ve-section-title { cursor: pointer; }
+.ve-source { margin-bottom: 6px; }
+.ve-source-line, .ve-finding-line { margin: 2px 0; }
+.ve-quote { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--color-border, #cbd5e1); color: var(--color-text-secondary, #475569); }
+.ve-finding { margin-bottom: 8px; }
+.ve-finding-kind { display: inline-block; font-size: 11.5px; font-weight: 700; color: var(--color-text-danger, #b91c1c); }
+.ve-narration-text { margin: 4px 0; white-space: pre-wrap; }
+.ve-editor { display: flex; flex-direction: column; gap: 4px; }
+.ve-editor-label { margin: 0; font-weight: 700; }
+.ve-editor-note { margin: 0; font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.ve-textarea { width: 100%; box-sizing: border-box; font-size: 12.5px; }
+.ve-editor-actions, .ve-actions-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ve-dismissed { margin-top: 16px; font-size: 12.5px; }
+.ve-dismissed-list { margin: 4px 0; padding-left: 18px; }
+.ve-dismissed-list .ve-type { margin-left: 6px; }
+
+/* 音声解説つきの動画（paper_visual_explainer_design.md §17.5）— 教員の確認画面の区画。
+   状態の文字はサーバの値。試写は <video controls>（自動再生しない）。 */
+.ve-video { margin: 0 0 16px; padding: 10px 12px; font-size: 12.5px; display: flex; flex-direction: column; gap: 6px; background: var(--color-background-secondary, #f8fafc); border: 1px solid var(--color-border, #e2e8f0); border-radius: 8px; }
+.ve-video .ve-section-title { margin: 0; }
+.ve-video-status { margin: 0; }
+.ve-video-status-ready { background: var(--color-background-info, #eef2ff); }
+.ve-video-status-rendering { border-style: dashed; }
+.ve-video-player { display: block; width: 100%; max-width: 960px; max-height: 70vh; margin-top: 6px; background: var(--color-background-tertiary); border-radius: 6px; }
+
+/* 音声解説つきの動画 — 学習者の「図で見る」の中の入口と全画面のオーバーレイ（discuss.js）。
+   自動再生しない・閉じるボタンと Esc で閉じる。配色はテーマ変数（動画の余白もテーマ変数）。 */
+.pv-video-entry { display: flex; flex-direction: column; gap: 4px; }
+.pv-video-entry .discuss-section-sub { margin-bottom: 0; }
+.pv-video-msg { color: var(--color-text-danger); }
+.pv-video-overlay { position: fixed; inset: 0; z-index: 9800; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.78); }
+.pv-video-frame { display: flex; flex-direction: column; gap: 8px; width: min(1100px, 100%); max-height: 100%; padding: 10px; border-radius: 10px; background: var(--color-background-primary); color: var(--color-text-primary); border: 1px solid var(--color-border-secondary); }
+.pv-video-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pv-video-title { font-size: 13px; font-weight: 600; }
+.pv-video-close { font-size: 12.5px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--color-border-primary); background: var(--color-background-secondary); color: var(--color-text-primary); cursor: pointer; }
+.pv-video-close:focus-visible { outline: 2px solid var(--color-border-info); outline-offset: 2px; }
+.pv-video-player { display: block; width: 100%; max-height: calc(100vh - 110px); background: var(--color-background-tertiary); border-radius: 6px; }
+
+/* =========================================================================
+   絵の部品の一覧（部品ギャラリー, paper_visual_explainer_design.md §20）
+   admin-plates-gallery.js。外枠は graph-review-modal を再利用。接頭辞は pg-。
+   ========================================================================= */
+.plates-gallery-modal { z-index: 9700; }
+.pg-frame { max-width: 1500px; }
+.pg-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.pg-body { flex: 1 1 auto; overflow: auto; padding: 12px 16px 24px; }
+.pg-status { color: var(--color-text-secondary, #475569); font-size: 13px; }
+.pg-error { color: var(--color-text-danger, #b91c1c); }
+.pg-group { margin: 0 0 22px; }
+.pg-group-title { font-size: 15px; margin: 6px 0 10px; }
+.pg-note { font-size: 12.5px; color: var(--color-text-secondary, #475569); margin: 0 0 8px; }
+.pg-tags { list-style: none; padding: 0; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; }
+.pg-tag code { margin-right: 6px; }
+.pg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 600px), 1fr)); gap: 14px; }
+/* 見本の絵は学習画面と同じ最小幅（520px）を保つ。狭い画面では絵の中だけが横に動く（崩さない）。 */
+.pg-card { border: 1px solid var(--color-border, #e2e8f0); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; background: var(--color-bg, #fff); }
+.pg-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.pg-card-name { margin: 0; font-size: 14px; }
+.pg-card-type { font-size: 11.5px; color: var(--color-text-secondary, #475569); overflow-wrap: anywhere; }
+.pg-pic { min-width: 0; overflow: hidden; border-radius: 6px; }
+.pg-pic .pp-plates { gap: 0; }
+.pg-pic-dark { background: var(--pp-surface, #161d28); padding: 4px; }
+.pg-facts { margin: 0; font-size: 12.5px; display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; }
+.pg-facts dt { color: var(--color-text-secondary, #475569); }
+.pg-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.pg-keys { display: flex; flex-wrap: wrap; gap: 4px; }
+.pg-key { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--color-background-secondary, #f1f5f9); overflow-wrap: anywhere; }
+.pg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pg-copy-note { font-size: 12px; color: var(--color-text-secondary, #475569); }
+.pg-copy-buffer { position: fixed; left: -9999px; top: 0; }
+@media (max-width: 640px) {
+  .pg-facts { grid-template-columns: 1fr; }
+}

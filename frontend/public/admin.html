@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Episteme Graph — 管理画面</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=sim-claim-ledger-20261107">
+  <link rel="stylesheet" href="/css/styles.css?v=pv8-library-20261123">
+  <!-- 論文の図解の共有レンダラの見た目（paper_visual_explainer_design.md §10.3。学習画面と共有） -->
+  <link rel="stylesheet" href="/css/paper-plates.css?v=pv8-library-20261123-1">
   <script defer src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
 </head>
 <body>
@@ -1030,7 +1032,7 @@
   <!-- 原稿スタジオ（Lecture Script Studio, Issue #70）— admin.js から分離（Tier 3-17b） -->
   <script src="/js/admin-lecture-studio.js?v=round25-share-r3-20261023-1-studio3-share4-studio4-share5-studio5-studio6-share6-studio7-share7-studio8-share9-studio9-studio10"></script>
   <!-- W層（要素検討ワークスペース, Phase 0）— 「深く検討」統合パネル -->
-  <script src="/js/deliberation.js?v=share-r3-20261023-1-share4-share7-share8-share9-share10"></script>
+  <script src="/js/deliberation.js?v=share-r3-20261023-1-share4-share7-share8-share9-share10-pv2"></script>
   <!-- 制度指標カタログ（indicator_governance_design.md, IG1）— 計器の定義の1行表示。
        計器パネル（admin-llm-usage / admin-discuss-observation / admin.js の関心集約）が
        window.AdminIndicators.mount() を呼ぶため、それらより前に読み込む。 -->
@@ -1065,10 +1067,20 @@
        フルモーダル（グラフレビューのモーダル CSS を再利用）。admin-indicators.js と
        admin-llm-models.js に任意で依存し、admin.js から DI 注入するため admin.js より前。 -->
   <script src="/js/admin-simulation-bridge.js?v=simulation-bridge-20261107-ik1182"></script>
+  <!-- 論文の図解（paper_visual_explainer_design.md §10）— 共有レンダラ（学習画面と同じファイル）を先に、
+       教員の確認画面（教材行の「⋯」→「図解…」）をその後に読む。admin-visual-explainer.js は
+       admin-llm-models.js / disclosure-note.js に任意で依存し、admin.js から DI 注入するため admin.js より前。
+       説明レビューキュー（deliberation.js）の図解のカードも window.VisualExplainer を開く。 -->
+  <script src="/js/paper-plates.js?v=pv8-library-20261123-1"></script>
+  <script src="/js/paper-plates-chart.js?v=pv8-library-20261123-1"></script>
+  <script src="/js/paper-plates-space.js?v=pv8-library-20261123-1"></script>
+  <script src="/js/paper-plates-matter.js?v=pv8-library-20261123-1"></script>
+  <script src="/js/admin-plates-gallery.js?v=pv8-library-20261123-1"></script>
+  <script src="/js/admin-visual-explainer.js?v=pv8-library-20261123-1"></script>
   <!-- 束の取り込み（knowledge_transfer_design.md §4.3）— 教材行の「⋯」から開く
        dry-run → 確定の 2 段モーダル。admin.js から DI 注入するため admin.js より前。 -->
   <script src="/js/admin-knowledge-import.js?v=knowledge-transfer-20260913-1"></script>
-  <script src="/js/admin.js?v=round25-share-r3-20261023-2-db3-atlas3-studio3-atlas4-doubt4-share4-atlas5-share5-name5-atlas6-share6-atlas7-share7-atlas8-share8-share9-atlas10-share10-share11-atlas11"></script>
+  <script src="/js/admin.js?v=round25-share-r3-20261023-2-db3-atlas3-studio3-atlas4-doubt4-share4-atlas5-share5-name5-atlas6-share6-atlas7-share7-atlas8-share8-share9-atlas10-share10-share11-atlas11-pv2"></script>
   <script src="/js/profile-name.js?v=round25-name5"></script>
 </body>
 </html>

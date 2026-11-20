@@ -752,6 +752,26 @@ _SPECS: tuple[DisclosureSpec, ...] = (
                 sends="比較結果の事実文・現在の配線・部品の目録",
                 feature="simulation:revision",
             ),
+            AiTouchpoint(
+                operation="論文の図解の生成",
+                sends="論文の骨格・中心命題・式・節の見出しと本文の抜粋",
+                feature="admin:visual_explainer",
+            ),
+            AiTouchpoint(
+                operation="論文の図解の照合",
+                sends="作った図の文言と、論文の骨格・中心命題・式・節の本文の抜粋",
+                feature="admin:visual_explainer_verify",
+            ),
+            AiTouchpoint(
+                operation="論文の図解の読み上げ",
+                sends="図の読み上げ原稿（教員が確認した文）",
+                feature="admin:visual_explainer_tts",
+            ),
+            AiTouchpoint(
+                operation="論文の図解の動画の演出",
+                sends="図に書いてある文字と、図の読み上げ原稿（教員が確認した文）",
+                feature="admin:visual_explainer_direction",
+            ),
         ),
         without_ai=(
             "開示範囲の変更・承認・却下・版の発行は、外部の AI を通りません。",

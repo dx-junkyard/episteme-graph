@@ -341,6 +341,12 @@ _NON_INDICATOR_ROUTES: dict[str, str] = {
     "/api/admin/simulation/documents/{document_id}/wirings": _R_OBJECT,
     "/api/admin/simulation/parts": _R_OBJECT,
     "/api/admin/simulation/runs/{run_id}": _R_OBJECT,
+    # -- PV層（論文の図解。1 本の教材の図の行と、1 枚の図の音声。集約ではない） ------
+    "/api/admin/documents/{document_id}/visual-explainer": _R_OBJECT,
+    "/api/admin/visual-plates/{plate_id}/audio": _R_OBJECT,
+    # 絵の部品ライブラリの目録（型の一覧と見本の仕様。人ごとの値を持たない静的な目録）。
+    "/api/admin/visual-plates/catalog": _R_SETTING,
+    "/api/admin/documents/{document_id}/visual-explainer/video": _R_OBJECT,
     "/api/admin/url-fetch-domains": _R_SETTING,
     # -- AL層（アカウント運用。個票は account-activity が計器） ---------------
     "/api/admin/users": _R_ACCOUNT,

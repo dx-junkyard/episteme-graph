@@ -44,6 +44,17 @@ from types import MappingProxyType
 from core.status import schema as status_schema
 
 __all__ = [
+    "PLATE_FINDING_KIND_LABELS",
+    "PLATE_GENERAL_NOTE_LABEL",
+    "PLATE_OVERLAY_TAG_LABELS",
+    "PLATE_SCHEMATIC_NOTICE",
+    "PLATE_SECTION_LABELS",
+    "PLATE_ROLE_LABELS",
+    "PLATE_TYPE_LABELS",
+    "PLATE_VIDEO_STATUS_LABELS",
+    "VISUAL_PLATE_UNREVIEWED_NOTICE",
+    "VISUAL_PLATE_APPROVED_LABEL",
+    "VISUAL_PLATE_CANDIDATE_LABEL",
     "VERSION_AUDIENCE_NOTE_COURSE",
     "VERSION_CHANGED_TOPICS_LABEL",
     "AI_READING_LABEL",
@@ -1933,4 +1944,117 @@ SYMBOL_LINK_CONFIRMED_FACT = (
     "記号と概念の結び付きを確定しました（{line}）。学生の記号の吹き出しに概念名として出るのは、"
     "この共通部品に凍結した版があるときです。取り消すときは、エントリの詳細の［確定を取り消す］から"
     "理由を書いて取り消します。"
+)
+
+
+# ---------------------------------------------------------------------------
+# 論文の図解（PV層, docs/features/paper_visual_explainer_design.md §4・§7.3・§10）
+# ---------------------------------------------------------------------------
+
+#: 図の役割（色と結び付く唯一の語彙・語彙の正本は ``core/visual_explainer/schema.py::PLATE_ROLES``）。
+#: ``neutral`` は凡例に出さない（空文字）。``frontend/public/js/paper-plates.js`` は逐語ミラー。
+PLATE_ROLE_LABELS = MappingProxyType({
+    "target": "知りたいもの",
+    "nuisance": "決めにくいもの",
+    "observable": "測れるもの",
+    "neutral": "",
+})
+
+#: 独立照合の指摘の種類（語彙の正本は ``core/visual_explainer/schema.py::FINDING_KINDS``）。
+PLATE_FINDING_KIND_LABELS = MappingProxyType({
+    "error": "誤り",
+    "overstatement": "言い過ぎ",
+    "unsupported": "根拠が見当たらない",
+    "omission": "省略",
+    "general_error": "一般的な説明の誤り",
+    "clarity": "伝わり方",
+})
+
+#: 図解の動画の状態の日本語（語彙の正本は migration 100 の CHECK と
+#: ``core/visual_explainer/video.py::VIDEO_STATUSES``）。``none`` = まだ作っていない。JS にミラーしない
+#: （サーバが解決済みのラベルを返す）。
+PLATE_VIDEO_STATUS_LABELS = MappingProxyType({
+    "none": "動画はまだありません",
+    "rendering": "作成中",
+    "ready": "作成済み",
+    "failed": "作成できませんでした",
+})
+
+#: 図の型の日本語（語彙の正本は ``core/visual_explainer/schema.py::PLATE_TYPES``）。教員の確認画面
+#: （``frontend/public/js/admin-visual-explainer.js``）と説明レビューキュー（``deliberation.js``）が逐語ミラー
+#: （``backend/tests/test_visual_explainer_admin_ui_static.py`` が一致を固定する）。
+PLATE_TYPE_LABELS = MappingProxyType({
+    "glance": "一枚で",
+    "chain": "流れ",
+    "lanes": "段取り",
+    "comparison": "比較の表",
+    "range": "数値の範囲",
+    "premises": "前提",
+    "scene": "舞台",
+    "peaks": "山の比較",
+    "plane_regions": "平面の領域",
+    "elimination": "消える量と残る量",
+    "scatter_pair": "場と選ばれた点",
+    "dist_shape": "分布の形",
+    "curve_window": "曲線の読みどころ",
+    "fraction_bars": "割合の棒",
+    "inflow": "流れ込み",
+    "rescaled_ruler": "2 つの物差し",
+    "mix_separate": "混ざりと分離",
+    "scale_layers": "大小のスケール",
+    "curved_space": "曲がった空間",
+    "expanding_grid": "広がる空間",
+    "structure_web": "網の目の構造",
+    "sightline_distortion": "視線方向のずれ",
+    "point_tuples": "点の組",
+    "nested_zoom": "大きさの段階",
+    "sky_shells": "距離ごとの殻",
+    "clump_anatomy": "塊の内と外",
+    "worldlines": "時間の中の軌跡",
+    "mesh_scales": "網目の粗さごとの強さ",
+    "fluid_response": "流れるものの性質",
+    "structure_growth": "構造の育ち方",
+    "field_map": "場の地図",
+    "question_fork": "大きな問いの分かれ道",
+    "particle_decay": "粒子の崩壊",
+    "collision_event": "衝突と跡",
+    "apparatus": "装置",
+    "landscape_surface": "起伏の面",
+    "projection_shadow": "押しつぶした影",
+    "model_knobs": "模型のつまみ",
+})
+
+#: 図の構成の中の役割（語彙の正本は ``core/visual_explainer/schema.py::PLATE_SECTIONS``）。
+#: JS にミラーしない（投影 ``section_label`` としてサーバが解決済みの日本語を返す）。
+PLATE_SECTION_LABELS = MappingProxyType({
+    "stage": "何の話か",
+    "term": "ことば",
+    "question": "問い",
+    "mechanism": "しくみ",
+    "result": "結果",
+    "limits": "限界",
+    "summary": "まとめ",
+})
+#: 絵に重ねる札（overlay・v4）の見出し（語彙の正本は ``core/visual_explainer/schema.py::OVERLAY_TAGS``）。
+#: JS にミラーしない（投影の各項目の ``tag_label`` としてサーバが解決済みの日本語を返す）。
+PLATE_OVERLAY_TAG_LABELS = MappingProxyType({
+    "covered": "この論文が扱った範囲",
+    "outside": "扱っていない範囲",
+    "question": "問い",
+    "method": "やり方",
+    "finding": "分かったこと",
+})
+#: 一般的な説明（``general_note``）に添えるラベル（論文の記述と区別する）。
+PLATE_GENERAL_NOTE_LABEL = "一般的な説明（論文の記述ではありません）"
+#: 絵の型の図に固定で添える注記（模式図であって実データではない）。
+PLATE_SCHEMATIC_NOTICE = "模式図です（実際のデータではありません）"
+
+#: 教員が承認した図の出所ラベル（学習者・教員の両方に出す — PV1）。
+VISUAL_PLATE_APPROVED_LABEL = "教員確認済みの図解"
+#: まだ承認していない図の出所ラベル。教員の確認画面に加えて、学習者にもこのラベルを付けて見せる
+#: （オーナー裁定 PV-O1「見せる」・2026-11-18）。
+VISUAL_PLATE_CANDIDATE_LABEL = "AI による図解（未確認）"
+#: 承認前の図を学習者に見せるときに添える事実文（ラベルだけでなく文でも伝える）。
+VISUAL_PLATE_UNREVIEWED_NOTICE = (
+    "この図は AI が解析結果から作ったもので、教員はまだ確認していません。論文の原文と照らして読んでください。"
 )

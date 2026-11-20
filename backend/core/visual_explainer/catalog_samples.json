@@ -1,0 +1,1194 @@
+{
+  "_about": "論文の図解の絵の部品ライブラリの見本の正本（catalog.py が読む）。全 38 型の見本と札の見本。tests/fixtures/visual_explainer/picture_plates.json は、ここから絵の型だけを写したもの（一致をテストが固定する）。",
+  "plates": [
+    {
+      "plate_type": "scene",
+      "section": "stage",
+      "title": "空の地図から、銀河の数え上げへ",
+      "spec": {
+        "items": [
+          {
+            "icon": "instrument",
+            "label": "望遠鏡",
+            "line": "空の広い範囲を同じ明るさまで撮る"
+          },
+          {
+            "icon": "map",
+            "label": "銀河の地図",
+            "line": "見つかった銀河の位置を並べる"
+          },
+          {
+            "icon": "table",
+            "label": "数の分布",
+            "line": "小さな区画ごとに銀河を数える"
+          },
+          {
+            "icon": "number",
+            "label": "ゆらぎの大きさ",
+            "line": "数のばらつきを 1 つの量にまとめる"
+          },
+          {
+            "icon": "balance",
+            "label": "理論と比べる",
+            "line": "ゆらぎの大きさを予想と比べる"
+          }
+        ]
+      },
+      "narration": "この論文は、空に散らばる銀河の数を数えて、物質の分布のでこぼこを測る話です。まず望遠鏡で空の広い範囲を撮ります。次に、見つかった銀河の位置を地図に並べます。その地図を小さな区画に分けて、区画ごとに銀河を数えます。最後に、数のばらつきを、ゆらぎの大きさという 1 つの量にまとめます。そして、その数を理論の予想と比べます。",
+      "general_note": "",
+      "caption": "観測から数になるまでの流れ。"
+    },
+    {
+      "plate_type": "dist_shape",
+      "section": "term",
+      "title": "ゆがみ：分布が片側に裾を引くこと",
+      "spec": {
+        "axis_label": "区画ごとの銀河の数",
+        "shapes": [
+          {
+            "label": "観測された分布",
+            "role": "observable",
+            "skew": "right",
+            "tail": "heavy"
+          }
+        ],
+        "reference": true,
+        "reference_label": "左右対称の山"
+      },
+      "narration": "ここで、ゆがみという言葉を押さえます。点線は左右対称の山です。実線の観測された分布は、大きい値の側に長い裾を引いています。この片側への偏りを、ゆがみと呼びます。",
+      "general_note": "一般に、ゆがみ（歪度）は分布が左右対称からどれだけ偏っているかを表す量で、右に長い裾を引くときに正になる。",
+      "caption": "左右対称の山と比べた、裾の偏り。"
+    },
+    {
+      "plate_type": "curve_window",
+      "section": "question",
+      "title": "曲線の形と高さ、どちらを読むか",
+      "spec": {
+        "x_label": "スケール",
+        "y_label": "ゆらぎの強さ",
+        "curve": "wiggles",
+        "features": [
+          {
+            "label": "波の位置",
+            "role": "target",
+            "part": "position"
+          },
+          {
+            "label": "全体の高さ",
+            "role": "nuisance",
+            "part": "amplitude"
+          }
+        ],
+        "variant": "shape_changed",
+        "variant_label": "形だけ変えた曲線",
+        "readout_label": "位置だけを読む"
+      },
+      "narration": "この論文の問いは、曲線のどこを読めば知りたい量が分かるか、です。横軸はスケール、縦軸はゆらぎの強さです。波の位置は知りたい量に結び付きます。全体の高さは別の要因でも変わるので、そのままでは使えません。点線は形だけを変えた曲線で、位置だけを読めば高さに左右されないことを示します。",
+      "general_note": "",
+      "caption": "知りたい量は波の位置に、邪魔な量は高さに現れる。"
+    },
+    {
+      "plate_type": "peaks",
+      "section": "mechanism",
+      "title": "2 つの山の幅と面積の違い",
+      "spec": {
+        "axis_label": "測った量",
+        "peaks": [
+          {
+            "label": "信号",
+            "role": "target",
+            "width": "narrow",
+            "height": "high",
+            "position": "left"
+          },
+          {
+            "label": "背景",
+            "role": "nuisance",
+            "width": "wide",
+            "height": "low",
+            "position": "right"
+          }
+        ],
+        "area_bars": true,
+        "area_label": "山の面積",
+        "reference_label": "入力した値",
+        "reference_position": "left"
+      },
+      "narration": "信号の山と背景の山を並べています。信号の山は細く高く、背景の山は広く低くなっています。下の棒は、それぞれの山の面積を長さで比べたものです。高さだけでなく、面積で比べると背景の寄与も無視できないことが分かります。入力した値の縦線を見ると、信号の山はその位置にそろっています。",
+      "general_note": "",
+      "caption": "山の幅・高さ・面積の比較（模式図）。"
+    },
+    {
+      "plate_type": "plane_regions",
+      "section": "mechanism",
+      "title": "2 つの測り方が許す領域の重なり",
+      "spec": {
+        "x_label": "量 A",
+        "y_label": "量 B",
+        "regions": [
+          {
+            "label": "測り方 1",
+            "role": "observable",
+            "kind": "ellipse",
+            "tilt": "up",
+            "place": "center",
+            "size": "large",
+            "style": "solid"
+          },
+          {
+            "label": "測り方 2",
+            "role": "target",
+            "kind": "band",
+            "tilt": "down",
+            "place": "center",
+            "size": "medium",
+            "style": "dashed"
+          }
+        ],
+        "marker_label": "基準の値",
+        "overlap_label": "両方が許す範囲"
+      },
+      "narration": "横軸が量 A、縦軸が量 B の平面です。実線の楕円は、測り方 1 が許す範囲です。点線の帯は、測り方 2 が許す範囲です。2 つは傾きが逆なので、重なる部分は小さくまとまります。中央の印は基準の値で、両方が許す範囲の中にあります。",
+      "general_note": "",
+      "caption": "傾きの違う 2 つの制限を重ねると、許される範囲が狭まる。"
+    },
+    {
+      "plate_type": "elimination",
+      "section": "mechanism",
+      "title": "分からない量を消して関係を残す",
+      "spec": {
+        "tokens": [
+          {
+            "label": "知りたい量",
+            "role": "target",
+            "fate": "kept"
+          },
+          {
+            "label": "偏りの係数",
+            "role": "nuisance",
+            "fate": "eliminated"
+          },
+          {
+            "label": "観測された比",
+            "role": "observable",
+            "fate": "kept"
+          }
+        ],
+        "steps": [
+          "2 つの式を割る",
+          "係数を消す"
+        ],
+        "result_label": "知りたい量と観測された比だけの関係"
+      },
+      "narration": "使う量は、知りたい量、偏りの係数、観測された比の 3 つです。偏りの係数は分からないので、このままでは答えが決まりません。そこで 2 つの式を割り算すると、偏りの係数が打ち消されて消えます。残るのは、知りたい量と観測された比だけの関係です。",
+      "general_note": "",
+      "caption": "取り消し線の量は消え、太枠の量が残る。"
+    },
+    {
+      "plate_type": "scatter_pair",
+      "section": "mechanism",
+      "title": "なめらかな場から選ばれた点",
+      "spec": {
+        "left": {
+          "label": "物質の濃さ",
+          "texture": "smooth"
+        },
+        "right": {
+          "label": "見えている銀河",
+          "sampling": "amplified"
+        },
+        "link_label": "濃い所ほど多く選ばれる"
+      },
+      "narration": "左は物質の濃さを表す、なめらかな場です。右は実際に見えている銀河の点です。濃い所ほど点が多く選ばれるので、点の分布は場のでこぼこを強めて写します。",
+      "general_note": "",
+      "caption": "点の分布は、場のでこぼこを強めて写す。"
+    },
+    {
+      "plate_type": "inflow",
+      "section": "mechanism",
+      "title": "中心へ流れ込む向きの偏り",
+      "spec": {
+        "panels": [
+          {
+            "label": "偏りなし",
+            "pattern": "isotropic",
+            "strength": "weak",
+            "center_label": "集まり",
+            "effect_label": "丸く見える"
+          },
+          {
+            "label": "一方向に偏る",
+            "pattern": "one_direction",
+            "strength": "strong",
+            "center_label": "集まり",
+            "effect_label": "つぶれて見える"
+          }
+        ]
+      },
+      "narration": "左は、まわりから均等に物が流れ込む場合です。この集まりは丸く見えます。右は、一方向から強く流れ込む場合です。こちらの集まりは、その向きにつぶれて見えます。",
+      "general_note": "",
+      "caption": "流れ込む向きの偏りが、見かけの形を変える。"
+    },
+    {
+      "plate_type": "rescaled_ruler",
+      "section": "mechanism",
+      "title": "同じ幅を 2 つの物差しで測る",
+      "spec": {
+        "rulers": [
+          {
+            "label": "角度の物差し",
+            "role": "observable",
+            "state": "fixed"
+          },
+          {
+            "label": "距離の物差し",
+            "role": "target",
+            "state": "varies"
+          }
+        ],
+        "link_label": "距離の物差しは仮定した値で伸び縮みする",
+        "span_label": "同じ幅"
+      },
+      "narration": "上と下で、同じ幅を 2 つの物差しで測っています。上の角度の物差しは、観測そのものなので変わりません。下の距離の物差しは、仮定した値によって伸び縮みします。片方だけが動くので、2 つを比べるとその仮定を確かめる手がかりになります。",
+      "general_note": "",
+      "caption": "角度は固定、距離は仮定に応じて伸び縮みする。"
+    },
+    {
+      "plate_type": "mix_separate",
+      "section": "mechanism",
+      "title": "混ざった効果を手続で分ける",
+      "spec": {
+        "sources": [
+          {
+            "label": "効果 A",
+            "role": "target"
+          },
+          {
+            "label": "効果 B",
+            "role": "nuisance"
+          }
+        ],
+        "mixed_label": "観測された 1 つの量",
+        "separator_label": "向きで分ける手続",
+        "outputs": [
+          {
+            "label": "効果 A の部分",
+            "role": "target",
+            "kind": "separated"
+          },
+          {
+            "label": "分けきれない残り",
+            "role": "neutral",
+            "kind": "remainder"
+          }
+        ]
+      },
+      "narration": "効果 A と効果 B は、観測された 1 つの量に混ざって入っています。向きで分ける手続を通すと、効果 A の部分を取り出せます。ただし、分けきれない残りが少し出ます。",
+      "general_note": "",
+      "caption": "混ざった量から、目的の効果を取り出す。"
+    },
+    {
+      "plate_type": "fraction_bars",
+      "section": "result",
+      "title": "取り出せた割合",
+      "spec": {
+        "bars": [
+          {
+            "label": "効果 A の取り出し",
+            "value": 85,
+            "value_text": "85%",
+            "role": "target"
+          },
+          {
+            "label": "背景の除去",
+            "value": 60,
+            "value_text": "60%",
+            "role": "nuisance"
+          }
+        ],
+        "conditions": [
+          "十分に広い範囲を観測した場合",
+          "雑音が小さい場合"
+        ]
+      },
+      "narration": "結果を割合で見ます。上の棒は、効果 A を取り出せた割合で、85 パーセントです。下の棒は、背景を取り除けた割合で、60 パーセントです。これらは十分に広い範囲を観測し、雑音が小さい場合に成り立つ値です。2 本は別の量なので、積み上げずに並べています。",
+      "general_note": "",
+      "caption": "それぞれ別の量の割合（積み上げない）。"
+    },
+    {
+      "plate_type": "scale_layers",
+      "section": "limits",
+      "title": "大きな波に乗る小さな構造",
+      "spec": {
+        "large_label": "大きなスケールのゆるやかな波",
+        "small_label": "小さな塊",
+        "small": "clumps",
+        "window": true,
+        "window_label": "観測できる範囲",
+        "effect": "small_to_large",
+        "effect_label": "小さな塊が大きな波の見え方を変える"
+      },
+      "narration": "限界を一つ確かめます。大きなスケールにはゆるやかな波があり、その上に小さな塊が乗っています。観測できる範囲は枠の中だけです。小さな塊は大きな波の見え方を変えるので、その影響を取り除ききれない点が残ります。",
+      "general_note": "",
+      "caption": "小さな構造が大きなスケールの読み取りに影響する。"
+    },
+    {
+      "plate_type": "curved_space",
+      "section": "term",
+      "title": "重さが空間をくぼませ、光の道筋を曲げる",
+      "spec": {
+        "surface_label": "空間の面",
+        "bodies": [
+          {
+            "label": "重い塊",
+            "role": "target",
+            "mass": "heavy",
+            "place": "center"
+          },
+          {
+            "label": "軽い星",
+            "role": "neutral",
+            "mass": "light",
+            "place": "right"
+          }
+        ],
+        "path": "bent_ray",
+        "path_label": "曲がる光の道筋",
+        "compare_flat": true,
+        "flat_label": "重さのない空間"
+      },
+      "narration": "左は重さのない平らな空間で、光はまっすぐ進みます。右では、重い塊が空間の面をくぼませています。そのそばを通る光の道筋は、くぼみに沿って曲がります。軽い星のくぼみは浅く、道筋はほとんど曲がりません。",
+      "general_note": "一般に、重さのあるものはまわりの空間をゆがめ、光の進む道筋を曲げると説明される。",
+      "caption": "平らな空間と、重さでくぼんだ空間の比較。"
+    },
+    {
+      "plate_type": "expanding_grid",
+      "section": "mechanism",
+      "title": "空間が広がると、点どうしの間も光の波も伸びる",
+      "spec": {
+        "stages": [
+          {
+            "label": "はじめ"
+          },
+          {
+            "label": "あと"
+          }
+        ],
+        "objects_label": "遠くの銀河",
+        "wave": true,
+        "wave_label": "伸びる光の波",
+        "pace": "speeding_up"
+      },
+      "narration": "はじめの段では、格子は細かく、遠くの銀河どうしは近くにあります。あとの段では、同じ格子が引き伸ばされ、銀河どうしの間が広がっています。一緒に進む光の波も、空間と同じだけ伸びます。",
+      "general_note": "",
+      "caption": "同じ格子が段階ごとに引き伸ばされる様子。"
+    },
+    {
+      "plate_type": "structure_web",
+      "section": "stage",
+      "title": "銀河は網の目のような構造に並ぶ",
+      "spec": {
+        "node_label": "銀河の集まる節",
+        "filament_label": "節をつなぐ糸",
+        "void_label": "銀河の少ない空洞",
+        "highlight": "filaments",
+        "observer": true,
+        "observer_label": "私たち",
+        "box_label": "見渡す範囲"
+      },
+      "narration": "見渡す範囲の箱の中に、銀河が網の目のように並んでいます。銀河の集まる節を、細い糸がつないでいます。糸のあいだには、銀河の少ない空洞があります。私たちは箱の手前から、この構造を見ています。",
+      "general_note": "",
+      "caption": "網の目の構造と、それを見る位置。"
+    },
+    {
+      "plate_type": "sightline_distortion",
+      "section": "mechanism",
+      "title": "動きのせいで、奥行き方向の位置だけがずれて見える",
+      "spec": {
+        "observer_label": "私たち",
+        "real_label": "実際の配置",
+        "seen_label": "見かけの配置",
+        "effect": "both",
+        "motion_label": "銀河の動き",
+        "squashed_label": "つぶれて見える集まり",
+        "stretched_label": "伸びて見える塊"
+      },
+      "narration": "左は実際の配置、右は私たちから見た見かけの配置です。大きな集まりは、中へ流れ込む動きのせいで、視線方向につぶれて見えます。小さな塊は、中のばらばらな動きのせいで、視線方向に細長く伸びて見えます。",
+      "general_note": "",
+      "caption": "実際の配置と見かけの配置の比較。"
+    },
+    {
+      "plate_type": "point_tuples",
+      "section": "term",
+      "title": "点の組で、散らばり方の特徴を読む",
+      "spec": {
+        "points_label": "散らばる銀河",
+        "tuples": [
+          {
+            "size": 2,
+            "label": "2 個組",
+            "role": "observable"
+          },
+          {
+            "size": 3,
+            "label": "3 個組",
+            "role": "target"
+          },
+          {
+            "size": 4,
+            "label": "4 個組",
+            "role": "neutral"
+          }
+        ],
+        "note_label": "組の形を数える"
+      },
+      "narration": "空間に銀河が散らばっています。そのうち 2 個を結んだ組、3 個を結んだ組、4 個を結んだ組を考えます。組の形がどれだけよく現れるかを数えると、散らばり方の特徴が分かります。",
+      "general_note": "",
+      "caption": "2 個組・3 個組・4 個組の例。"
+    },
+    {
+      "plate_type": "nested_zoom",
+      "section": "stage",
+      "title": "網の目の構造から、1 つの塊の大きさへ",
+      "spec": {
+        "levels": [
+          {
+            "image": "web",
+            "label": "網の目の構造"
+          },
+          {
+            "image": "cluster",
+            "label": "塊の集まり"
+          },
+          {
+            "image": "clump",
+            "label": "1 つの塊"
+          },
+          {
+            "image": "spiral",
+            "label": "1 つの銀河"
+          }
+        ],
+        "focus": 2
+      },
+      "narration": "いちばん大きな段は、網の目の構造です。その一部を拡大すると、塊の集まりが見えます。さらに拡大した 1 つの塊が、この論文の話の大きさです。いちばん小さな段は、1 つの銀河です。",
+      "general_note": "",
+      "caption": "大きさの段階と、いま話している段。"
+    },
+    {
+      "plate_type": "sky_shells",
+      "section": "mechanism",
+      "title": "遠い殻ほど、昔の姿を見ている",
+      "spec": {
+        "observer_label": "私たち",
+        "shells": [
+          {
+            "label": "近い殻",
+            "role": "neutral"
+          },
+          {
+            "label": "遠い殻",
+            "role": "target"
+          }
+        ],
+        "depth_label": "遠いほど昔",
+        "wedge": true,
+        "wedge_label": "観測する方向"
+      },
+      "narration": "中心に私たちがいて、まわりに距離ごとの殻があります。遠い殻ほど、光が出たのは昔です。観測する方向のくさび形の切り口に、銀河の点が並んでいます。",
+      "general_note": "",
+      "caption": "距離ごとの殻と、観測するくさび。"
+    },
+    {
+      "plate_type": "clump_anatomy",
+      "section": "mechanism",
+      "title": "塊の中ではばらばらに動き、外からは流れ込む",
+      "spec": {
+        "clump_label": "1 つの塊",
+        "core_label": "中心",
+        "members_label": "中の銀河",
+        "surround_label": "まわりの物質",
+        "motion": "both",
+        "motion_label": "中と外の動き"
+      },
+      "narration": "1 つの塊の断面です。中心のまわりで、中の銀河はばらばらに動いています。まわりの物質は、外から塊へ流れ込んでいます。",
+      "general_note": "",
+      "caption": "塊の中心・中の粒・まわりの物質。"
+    },
+    {
+      "plate_type": "worldlines",
+      "section": "mechanism",
+      "title": "2 つの物体の軌跡が近づき、波でやりとりする",
+      "spec": {
+        "time_label": "時間",
+        "space_label": "空間",
+        "background": "curved",
+        "bodies": [
+          {
+            "label": "物体 A",
+            "role": "target"
+          },
+          {
+            "label": "物体 B",
+            "role": "neutral"
+          }
+        ],
+        "exchange": "wave",
+        "exchange_label": "やりとりする波",
+        "background_label": "曲がった時空"
+      },
+      "narration": "縦が時間、横が空間です。物体 A と物体 B の軌跡が、時間とともに近づきます。曲がった時空の上で、2 つは波でやりとりします。",
+      "general_note": "",
+      "caption": "2 つの物体の軌跡とやりとり。"
+    },
+    {
+      "plate_type": "particle_decay",
+      "section": "mechanism",
+      "title": "親の粒子が、2 通りの組み合わせに変わる",
+      "spec": {
+        "channels": [
+          {
+            "parent": {
+              "label": "親の粒子",
+              "role": "target",
+              "parts": [
+                "構成要素 1",
+                "構成要素 2"
+              ]
+            },
+            "products": [
+              {
+                "label": "飛び出す粒子",
+                "role": "observable",
+                "kind": "track"
+              },
+              {
+                "label": "見えない粒子",
+                "role": "nuisance",
+                "kind": "invisible"
+              }
+            ],
+            "via_label": "仲立ち"
+          },
+          {
+            "parent": {
+              "label": "親の粒子",
+              "role": "target",
+              "parts": []
+            },
+            "products": [
+              {
+                "label": "中身のある粒子",
+                "role": "observable",
+                "kind": "composite"
+              },
+              {
+                "label": "飛び出す粒子",
+                "role": "observable",
+                "kind": "track"
+              }
+            ],
+            "via_label": ""
+          }
+        ],
+        "compare_label": "2 通りの変わり方"
+      },
+      "narration": "1 つ目の変わり方では、親の粒子が仲立ちを通して、飛び出す粒子と見えない粒子に変わります。見えない粒子は検出されません。2 つ目の変わり方では、中身のある粒子と飛び出す粒子に変わります。この 2 通りの変わり方を比べます。",
+      "general_note": "",
+      "caption": "2 通りの変わり方の比較。"
+    },
+    {
+      "plate_type": "collision_event",
+      "section": "result",
+      "title": "中心の衝突から、粒子の跡が放射状に出る",
+      "spec": {
+        "center_label": "衝突点",
+        "layers": [
+          {
+            "label": "内側の層"
+          },
+          {
+            "label": "外側の層"
+          }
+        ],
+        "tracks": [
+          {
+            "label": "まっすぐな跡",
+            "role": "observable",
+            "kind": "straight"
+          },
+          {
+            "label": "曲がる跡",
+            "role": "observable",
+            "kind": "curved"
+          },
+          {
+            "label": "見えない粒子",
+            "role": "nuisance",
+            "kind": "invisible"
+          }
+        ],
+        "displaced": true,
+        "displaced_label": "離れた点から出る跡"
+      },
+      "narration": "輪切りの検出器の中心が衝突点です。内側の層と外側の層を通って、まっすぐな跡と曲がる跡が出ていきます。見えない粒子は跡を残しません。中心から少し離れた点から出る 2 本の跡は、途中で崩壊した印です。",
+      "general_note": "",
+      "caption": "輪切りの検出器と、粒子の跡。"
+    },
+    {
+      "plate_type": "apparatus",
+      "section": "stage",
+      "title": "望遠鏡で空を撮り、光を記録に変える",
+      "spec": {
+        "form": "survey_telescope",
+        "callouts": [
+          {
+            "part": "source",
+            "label": "空",
+            "line": "広い範囲を同じ明るさまで撮る"
+          },
+          {
+            "part": "collector",
+            "label": "鏡",
+            "line": ""
+          },
+          {
+            "part": "sensor",
+            "label": "検出器",
+            "line": "光を数に変える"
+          },
+          {
+            "part": "output",
+            "label": "記録",
+            "line": ""
+          }
+        ],
+        "caption_label": "観測の装置"
+      },
+      "narration": "観測の装置です。光の記録が取れれば、空の明るさの分布を確かめられます。空から来た光を、鏡で集めます。集めた光を検出器が数に変えます。最後に記録が残ります。",
+      "general_note": "",
+      "caption": "装置の部位と、光が記録になるまで。"
+    },
+    {
+      "plate_type": "landscape_surface",
+      "section": "term",
+      "title": "谷の底の玉は動かず、坂の玉は転がる",
+      "spec": {
+        "shape": "double_well",
+        "surface_label": "エネルギーの起伏",
+        "ball_label": "状態を表す玉",
+        "motion": "roll",
+        "height_label": "エネルギー",
+        "position_label": "状態"
+      },
+      "narration": "起伏の面には二つの谷があります。高さはエネルギーを、横の位置は状態を表します。状態を表す玉は、坂を転がって谷の底へ向かいます。",
+      "general_note": "",
+      "caption": "二つの谷の起伏と玉。"
+    },
+    {
+      "plate_type": "projection_shadow",
+      "section": "limits",
+      "title": "見ない量を足し合わせると、影の山がずれる",
+      "spec": {
+        "kept_label": "知りたい量",
+        "hidden_label": "見ない量",
+        "region": "banana",
+        "true_label": "本当の値",
+        "shadow_label": "押しつぶした影",
+        "shift": "shifted",
+        "shift_label": "山のずれ"
+      },
+      "narration": "面の上に、知りたい量と見ない量の領域があります。見ない量の方向に押しつぶすと、知りたい量の軸に影の山ができます。影の山の頂上は、本当の値の印からずれています。",
+      "general_note": "",
+      "caption": "領域と、押しつぶした影のずれ。"
+    },
+    {
+      "plate_type": "mesh_scales",
+      "section": "mechanism",
+      "title": "粗い網目と細かい網目で、集まりの強さが変わる",
+      "spec": {
+        "points_label": "散らばる点",
+        "coarse_label": "粗い網目",
+        "fine_label": "細かい網目",
+        "strength_label": "大きさごとの強さ",
+        "bars": [
+          {
+            "label": "大きな集まり",
+            "role": "neutral",
+            "level": "low"
+          },
+          {
+            "label": "中くらいの集まり",
+            "role": "observable",
+            "level": "medium"
+          },
+          {
+            "label": "小さな集まり",
+            "role": "target",
+            "level": "high"
+          }
+        ]
+      },
+      "narration": "同じ点の分布を、粗い網目と細かい網目で数えます。柱の高さは、その升目に入った点の数です。下の棒は、大きさごとの集まりの強さで、小さな集まりほど強く出ています。",
+      "general_note": "",
+      "caption": "網目の粗さを変えて数えた 2 枚と、大きさごとの強さ。"
+    },
+    {
+      "plate_type": "fluid_response",
+      "section": "term",
+      "title": "流れるものは、押すと押し返し、波を伝える",
+      "spec": {
+        "panels": [
+          {
+            "kind": "push_back",
+            "label": "押し返す",
+            "line": "押し縮めると元に戻ろうとする",
+            "role": "target"
+          },
+          {
+            "kind": "wave_travel",
+            "label": "波が伝わる",
+            "line": "",
+            "role": "observable"
+          },
+          {
+            "kind": "rubbing",
+            "label": "こすれて遅れる",
+            "line": "となりどうしがこすれて動きが遅れる",
+            "role": "nuisance"
+          }
+        ],
+        "medium_label": "流れるもの"
+      },
+      "narration": "流れるものの性質を 3 つのコマで見ます。押し縮めると、元に戻ろうとして押し返します。その押し返しが次々に伝わると、波になります。となりどうしがこすれると、動きが遅れます。",
+      "general_note": "一般に、流れるものの押し返す強さは圧力、波の伝わる速さは音の速さ、こすれによる遅れは粘りと呼ばれる。",
+      "caption": "流れるものの 3 つの性質。"
+    },
+    {
+      "plate_type": "model_knobs",
+      "section": "mechanism",
+      "title": "つまみを理論で決めると、データを知りたい量に回せる",
+      "spec": {
+        "machines": [
+          {
+            "label": "これまでの模型",
+            "knobs": [
+              {
+                "label": "知りたい量",
+                "role": "target",
+                "state": "free"
+              },
+              {
+                "label": "補助のつまみ",
+                "role": "nuisance",
+                "state": "absorbs_data"
+              }
+            ]
+          },
+          {
+            "label": "新しい模型",
+            "knobs": [
+              {
+                "label": "知りたい量",
+                "role": "target",
+                "state": "free"
+              },
+              {
+                "label": "補助のつまみ",
+                "role": "nuisance",
+                "state": "fixed_by_theory"
+              }
+            ]
+          }
+        ],
+        "input_label": "観測データ",
+        "output_label": "推定",
+        "compare_label": "つまみの決め方の違い"
+      },
+      "narration": "上は、これまでの模型です。観測データの流れの一部が、補助のつまみに吸い込まれています。下の新しい模型では、補助のつまみが理論で留められています。そのぶん、データは知りたい量の推定に回ります。",
+      "general_note": "",
+      "caption": "2 つの模型のつまみの比較。"
+    },
+    {
+      "plate_type": "structure_growth",
+      "section": "term",
+      "title": "ほぼ一様な点が、時間とともに網と塊に育つ",
+      "spec": {
+        "stages": [
+          {
+            "label": "はじめ"
+          },
+          {
+            "label": "なかごろ"
+          },
+          {
+            "label": "いま"
+          }
+        ],
+        "variants": [
+          {
+            "label": "ふつうの重力",
+            "role": "neutral",
+            "growth": "standard"
+          },
+          {
+            "label": "強い重力",
+            "role": "target",
+            "growth": "fast"
+          }
+        ],
+        "time_label": "時間",
+        "box_label": "同じ箱"
+      },
+      "narration": "同じ箱を、はじめ、なかごろ、いまの 3 つの時点で並べます。はじめはほぼ一様な点が、時間とともに寄り集まって網と塊になります。上の行はふつうの重力、下の行は強い重力で、下の方が速く育ちます。",
+      "general_note": "",
+      "caption": "2 つの条件での構造の育ち方。"
+    },
+    {
+      "plate_type": "field_map",
+      "section": "term",
+      "title": "場所ごとに値をもつ場の坂を、粒が転がり下りる",
+      "spec": {
+        "field_label": "場",
+        "pattern": "smooth_hill",
+        "probe": "rolls_downhill",
+        "probe_label": "動く粒",
+        "value_label": "場の値"
+      },
+      "narration": "面の色の濃さと高さが、場所ごとの場の値を表します。中央が盛り上がった丘になっています。動く粒は、場の坂を感じて低い方へ転がり下ります。",
+      "general_note": "",
+      "caption": "場の起伏と、坂を下る粒。"
+    },
+    {
+      "plate_type": "question_fork",
+      "section": "question",
+      "title": "同じ観測から、答えの候補が 2 つに分かれる",
+      "spec": {
+        "fact_label": "量 B が大きく見える",
+        "fact_line": "観測で分かっている事実",
+        "candidates": [
+          {
+            "label": "量 A が原因",
+            "line": "式 1 の関係から説明する",
+            "role": "target"
+          },
+          {
+            "label": "別の原因",
+            "line": "量 A 以外の効果",
+            "role": "nuisance"
+          }
+        ],
+        "probe_label": "この論文の測定",
+        "outcome": "undecided",
+        "supported": 0
+      },
+      "narration": "量 B が大きく見えるという事実から、道が 2 つに分かれます。1 つは量 A が原因という道、もう 1 つは別の原因という道です。この論文の測定は、どちらの道かを照らす明かりです。どちらの道かは、まだ決まっていません。",
+      "general_note": "",
+      "caption": "大きな問いと答えの候補。"
+    },
+    {
+      "plate_type": "glance",
+      "section": "summary",
+      "title": "量 B は式から求まる",
+      "spec": {
+        "question": "量 B は量 A から求まるか",
+        "approach": "量 A と量 B の関係を式で結ぶ",
+        "finding": "量 B は式から求まる"
+      },
+      "narration": "問いは、量 B が量 A から求まるかでした。量 A と量 B の関係を式で結びました。その結果、量 B は式から求まると分かりました。",
+      "general_note": "",
+      "caption": ""
+    },
+    {
+      "plate_type": "chain",
+      "section": "mechanism",
+      "title": "量 A から量 B へ",
+      "spec": {
+        "nodes": [
+          {
+            "role": "observable",
+            "tag": "測れる",
+            "name": "量 A",
+            "line": "直接測る量"
+          },
+          {
+            "role": "neutral",
+            "tag": "つなぐ",
+            "name": "式",
+            "line": "量 A と量 B を結ぶ"
+          },
+          {
+            "role": "target",
+            "tag": "知りたい",
+            "name": "量 B",
+            "line": "式から求める量"
+          }
+        ]
+      },
+      "narration": "まず量 A を測ります。次に、式で量 A と量 B を結びます。最後に量 B が求まります。",
+      "general_note": "",
+      "caption": "測る量から知りたい量までの流れ。"
+    },
+    {
+      "plate_type": "lanes",
+      "section": "mechanism",
+      "title": "2 つの量の関係を式で結ぶ",
+      "spec": {
+        "lanes": [
+          {
+            "name": "量 A から",
+            "note": "",
+            "cells": [
+              {
+                "label": "使う",
+                "tiles": [
+                  {
+                    "text": "量 A",
+                    "role": "observable"
+                  }
+                ]
+              },
+              {
+                "label": "決まる",
+                "tiles": [
+                  {
+                    "text": "量 B",
+                    "role": "target"
+                  }
+                ]
+              }
+            ],
+            "steps": [
+              "式で結ぶ"
+            ],
+            "result": {
+              "text": "量 B が求まる",
+              "note": ""
+            }
+          }
+        ],
+        "carry_notes": [],
+        "tally": null,
+        "formula": {
+          "label": "関係",
+          "latex": "B = 2.75\\,\\alpha A + 125",
+          "conditions": "線形の範囲で成り立つ"
+        }
+      },
+      "narration": "量 A を使うと、式で結んで量 B が決まります。この関係は線形の範囲で成り立ちます。",
+      "general_note": "",
+      "caption": "使うものから決まるものへの段取り。"
+    },
+    {
+      "plate_type": "comparison",
+      "section": "result",
+      "title": "場合ごとに決まる量",
+      "spec": {
+        "column_groups": [],
+        "columns": [
+          {
+            "latex": "A",
+            "key": false
+          },
+          {
+            "latex": "B",
+            "key": true
+          }
+        ],
+        "rows": [
+          {
+            "name": "線形の範囲",
+            "note": "",
+            "cells": [
+              {
+                "kind": "fixed",
+                "text": "決まる"
+              },
+              {
+                "kind": "fixed",
+                "text": "決まる"
+              }
+            ]
+          },
+          {
+            "name": "それ以外",
+            "note": "",
+            "cells": [
+              {
+                "kind": "fixed",
+                "text": "決まる"
+              },
+              {
+                "kind": "free",
+                "text": ""
+              }
+            ]
+          }
+        ],
+        "free_label": "ずれうる",
+        "key_note": "量 B が鍵になる"
+      },
+      "narration": "線形の範囲では、量 A も量 B も決まります。それ以外では、量 B はずれることがあります。",
+      "general_note": "",
+      "caption": "場合ごとに何が決まるか。"
+    },
+    {
+      "plate_type": "range",
+      "section": "result",
+      "title": "量 A の傾きの範囲",
+      "spec": {
+        "axes": [
+          {
+            "symbol": "A",
+            "low": 0,
+            "high": 5,
+            "ticks": []
+          }
+        ],
+        "box": {
+          "x": [
+            1,
+            2.75
+          ],
+          "y": null
+        },
+        "box_label": "許される範囲",
+        "reference": null,
+        "excluded": [],
+        "readout": [],
+        "conditions": [
+          {
+            "term": "線形の範囲",
+            "text": "量 A が小さいときに限る"
+          }
+        ],
+        "shape_note": ""
+      },
+      "narration": "量 A の許される範囲を示します。これは量 A が小さいときに限ります。",
+      "general_note": "",
+      "caption": "数値の範囲と、それが成り立つ条件。"
+    },
+    {
+      "plate_type": "premises",
+      "section": "limits",
+      "title": "結果が拠っている仮定",
+      "spec": {
+        "lede": "この結果は、次の仮定のもとで成り立ちます。",
+        "items": [
+          {
+            "title": "線形の範囲",
+            "line": "量 A が小さいときに限る"
+          },
+          {
+            "title": "測り方",
+            "line": "量 A を直接測れるとする"
+          }
+        ]
+      },
+      "narration": "この結果は、2 つの仮定のもとで成り立ちます。1 つは線形の範囲に限ることです。もう 1 つは、量 A を直接測れるとすることです。",
+      "general_note": "",
+      "caption": "結果の前提。"
+    }
+  ],
+  "overlay_samples": [
+    {
+      "plate_type": "apparatus",
+      "section": "limits",
+      "title": "この論文が扱った範囲",
+      "spec": {
+        "form": "survey_telescope",
+        "callouts": [
+          {
+            "part": "source",
+            "label": "空",
+            "line": "広い範囲を同じ明るさまで撮る"
+          },
+          {
+            "part": "collector",
+            "label": "鏡",
+            "line": ""
+          },
+          {
+            "part": "sensor",
+            "label": "検出器",
+            "line": "光を数に変える"
+          },
+          {
+            "part": "output",
+            "label": "記録",
+            "line": ""
+          }
+        ],
+        "caption_label": "観測の装置"
+      },
+      "overlay": {
+        "kind": "scope",
+        "items": [
+          {
+            "target": "callouts/0",
+            "tag": "covered",
+            "label": "空の広い範囲",
+            "line": ""
+          },
+          {
+            "target": "",
+            "tag": "outside",
+            "label": "ほかの装置",
+            "line": "比べていない"
+          }
+        ]
+      }
+    },
+    {
+      "plate_type": "peaks",
+      "section": "summary",
+      "title": "問い・やり方・分かったこと",
+      "spec": {
+        "axis_label": "測った量",
+        "peaks": [
+          {
+            "label": "信号",
+            "role": "target",
+            "width": "narrow",
+            "height": "high",
+            "position": "left"
+          },
+          {
+            "label": "背景",
+            "role": "nuisance",
+            "width": "wide",
+            "height": "low",
+            "position": "right"
+          }
+        ],
+        "area_bars": true,
+        "area_label": "山の面積",
+        "reference_label": "入力した値",
+        "reference_position": "left"
+      },
+      "overlay": {
+        "kind": "pins",
+        "items": [
+          {
+            "target": "reference",
+            "tag": "question",
+            "label": "入れた値にそろうか",
+            "line": ""
+          },
+          {
+            "target": "areas",
+            "tag": "method",
+            "label": "面積で比べる",
+            "line": ""
+          },
+          {
+            "target": "peaks/0",
+            "tag": "finding",
+            "label": "信号の山がそろう",
+            "line": ""
+          }
+        ]
+      }
+    }
+  ]
+}

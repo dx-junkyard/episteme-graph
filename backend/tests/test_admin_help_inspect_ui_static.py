@@ -221,6 +221,12 @@ _ADMIN_FRONTEND_SOURCES = [
     ROOT / "frontend" / "public" / "js" / "admin-graph-review.js",
     # 検証シミュレーション層（simulation_bridge_design.md §7）。モーダル本体とアンカー担体を持つ。
     ROOT / "frontend" / "public" / "js" / "admin-simulation-bridge.js",
+    # 論文の図解（paper_visual_explainer_design.md §10.1）。確認画面のモーダル本体とアンカー担体を持つ。
+    ROOT / "frontend" / "public" / "js" / "admin-visual-explainer.js",
+    # 絵の部品ライブラリのギャラリー（paper_visual_explainer_design.md §20）。オーバーレイ本体とアンカー担体を持つ。
+    ROOT / "frontend" / "public" / "js" / "admin-plates-gallery.js",
+    # 共有レンダラ（学習画面と共用。アンカーは持たないが、将来の登録漏れを検出するため対象に入れる）。
+    ROOT / "frontend" / "public" / "js" / "paper-plates.js",
     # DOM 非依存の音声エンジン（アンカー担体は admin-graph-review.js 側）。
     # 将来ここに UI が生えたときの登録漏れを検出するため対象に入れる。
     ROOT / "frontend" / "public" / "js" / "admin-voice-chat.js",

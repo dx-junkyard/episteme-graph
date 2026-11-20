@@ -79,6 +79,28 @@ class TestManualDeleteTeardown:
         for tbl in ("epistemic_ledger", "challenges", "counterfactual_sessions"):
             assert tbl in _DELETION_SRC, tbl
 
+    def test_purge_document_cleans_visual_plate_audio_cache(self):
+        # 論文の図解の音声キャッシュ（migration 099）。FK CASCADE でも消えるが、
+        # 何が教材と一緒に消えるかを読めるよう明示 DELETE を置く（図の行より先）。
+        stmt = "DELETE FROM document_plate_audio_cache WHERE document_id = CAST(:a AS uuid)"
+        assert stmt in _DELETION_SRC
+        assert _DELETION_SRC.index(stmt) < _DELETION_SRC.index(
+            "DELETE FROM element_explanations WHERE document_id"
+        )
+        # 明示 DELETE が抜けても取り残さない二重の歯止め: documents への CASCADE の FK。
+        mig = (BACKEND / "db" / "099_paper_visual_explainer.sql").read_text(encoding="utf-8")
+        assert "document_id     UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE" in mig
+        # users への FK を張らない（account_lifecycle の PURGE / RETAIN 宣言を要しない）。
+        assert "REFERENCES users" not in mig
+
+    def test_purge_document_cleans_visual_plate_videos(self):
+        # 論文の図解の動画（migration 100）。音声キャッシュと同じ扱い。
+        stmt = "DELETE FROM document_plate_videos WHERE document_id = CAST(:a AS uuid)"
+        assert stmt in _DELETION_SRC
+        mig = (BACKEND / "db" / "100_paper_visual_explainer_video.sql").read_text(encoding="utf-8")
+        assert "document_id   UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE" in mig
+        assert "REFERENCES users" not in mig
+
 
 class TestNotificationRecipientsLegacyGroup:
     """Issue 2c: レガシー単一グループ共有（documents.visibility='group'）の閲覧者も通知宛先に含む。

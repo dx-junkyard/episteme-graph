@@ -114,6 +114,9 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "deliberation.decomposition",
         "deliberation.discussion-seed-group",
         "deliberation.explanation-body-edit",
+        # 論文の図解（paper_visual_explainer_design.md §10.1）: 説明レビューキューの図解のグループと入口。
+        "deliberation.visual-plate-group",
+        "deliberation.visual-plate-open",
         "deliberation.figure-expand",
         "deliberation.figure-reanalyze",
         "deliberation.identity-link-create",
@@ -405,6 +408,8 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "materials.row-seminar-brief",
         # 検証シミュレーション層（simulation_bridge_design.md §7）: 「⋯」メニューの入口。
         "materials.row-simulation",
+        # 論文の図解（paper_visual_explainer_design.md §10.1）: 「⋯」メニューの入口。
+        "materials.row-visual-explainer",
         "materials.row-share",
         "materials.row-version",
         "materials.seminar-brief-modal",
@@ -475,6 +480,32 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "versioning.publish",
         "versioning.schedule-deletion",
         "versioning.version-history",
+        # 論文の図解（paper_visual_explainer_design.md §10.1）: 教員の確認画面。
+        "visual-explainer.approve",
+        "visual-explainer.audio-generate",
+        "visual-explainer.audio-generate-all",
+        "visual-explainer.audio-preview",
+        "visual-explainer.create",
+        "visual-explainer.dismiss",
+        "visual-explainer.dismissed",
+        "visual-explainer.edit-caption",
+        "visual-explainer.edit-narration",
+        "visual-explainer.findings",
+        "visual-explainer.modal",
+        "visual-explainer.regenerate",
+        "visual-explainer.regenerate-with-findings",
+        "visual-explainer.slideshow",
+        "visual-explainer.sources",
+        # 音声解説つきの動画（paper_visual_explainer_design.md §17.5）: 確認画面の動画の区画。
+        "visual-explainer.video",
+        "visual-explainer.video-download",
+        "visual-explainer.video-generate",
+        "visual-explainer.video-preview",
+        "visual-explainer.video-refresh",
+        # 絵の部品ライブラリ（paper_visual_explainer_design.md §20）: 確認画面の「部品の一覧」。
+        "visual-explainer.parts-gallery",
+        "visual-explainer.parts-gallery-copy",
+        "visual-explainer.parts-gallery-filter",
     }
 )
 
@@ -776,6 +807,34 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "simulation.run": "teacher/27-admin-simulation-bridge.md#simulation-run",
     "simulation.wiring-decide": "teacher/27-admin-simulation-bridge.md#simulation-wiring-decide",
     "simulation.wiring-new": "teacher/27-admin-simulation-bridge.md#simulation-wiring-new",
+
+    # --- visual-explainer.* — 論文の図解（paper_visual_explainer_design.md §10.1） --------
+    "visual-explainer.approve": "teacher/28-admin-visual-explainer.md#visual-explainer-approve",
+    "visual-explainer.audio-generate": "teacher/28-admin-visual-explainer.md#visual-explainer-audio-generate",
+    "visual-explainer.audio-generate-all": "teacher/28-admin-visual-explainer.md#visual-explainer-audio-generate-all",
+    "visual-explainer.audio-preview": "teacher/28-admin-visual-explainer.md#visual-explainer-audio-preview",
+    "visual-explainer.create": "teacher/28-admin-visual-explainer.md#visual-explainer-create",
+    "visual-explainer.dismiss": "teacher/28-admin-visual-explainer.md#visual-explainer-dismiss",
+    "visual-explainer.dismissed": "teacher/28-admin-visual-explainer.md#visual-explainer-dismissed",
+    "visual-explainer.edit-caption": "teacher/28-admin-visual-explainer.md#visual-explainer-edit-caption",
+    "visual-explainer.edit-narration": "teacher/28-admin-visual-explainer.md#visual-explainer-edit-narration",
+    "visual-explainer.findings": "teacher/28-admin-visual-explainer.md#visual-explainer-findings",
+    "visual-explainer.modal": "teacher/28-admin-visual-explainer.md#visual-explainer-modal",
+    "visual-explainer.regenerate": "teacher/28-admin-visual-explainer.md#visual-explainer-regenerate",
+    "visual-explainer.regenerate-with-findings": "teacher/28-admin-visual-explainer.md#visual-explainer-regenerate-with-findings",
+    "visual-explainer.slideshow": "teacher/28-admin-visual-explainer.md#visual-explainer-slideshow",
+    "visual-explainer.sources": "teacher/28-admin-visual-explainer.md#visual-explainer-sources",
+    "visual-explainer.video": "teacher/28-admin-visual-explainer.md#visual-explainer-video",
+    "visual-explainer.video-download": "teacher/28-admin-visual-explainer.md#visual-explainer-video-download",
+    "visual-explainer.video-generate": "teacher/28-admin-visual-explainer.md#visual-explainer-video-generate",
+    "visual-explainer.video-preview": "teacher/28-admin-visual-explainer.md#visual-explainer-video-preview",
+    "visual-explainer.video-refresh": "teacher/28-admin-visual-explainer.md#visual-explainer-video-refresh",
+    "visual-explainer.parts-gallery": "teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery",
+    "visual-explainer.parts-gallery-filter": "teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery-filter",
+    "visual-explainer.parts-gallery-copy": "teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery-copy",
+    # 説明レビューキュー：この論文の図解（グループ全体）と「図解の画面で確かめる」
+    "deliberation.visual-plate-group": "teacher/28-admin-visual-explainer.md#review-queue-group",
+    "deliberation.visual-plate-open": "teacher/28-admin-visual-explainer.md#review-queue-open",
 
     # --- groups.* — グループタブ --------------------------------------------------------
     # グループを作成
@@ -1196,6 +1255,7 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     # ゼミ前ブリーフ…（seminar_brief_mirroring_design.md §1: 輪講前の read-only 合成ビュー）
     "materials.row-seminar-brief": "teacher/11-admin-materials.md#seminar-brief-open",
     "materials.row-simulation": "teacher/27-admin-simulation-bridge.md#row-simulation",
+    "materials.row-visual-explainer": "teacher/28-admin-visual-explainer.md#row-visual-explainer",
     # 共有設定
     "materials.row-share": "teacher/11-admin-materials.md#row-share",
     # 版の管理

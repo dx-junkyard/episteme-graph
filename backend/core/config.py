@@ -563,6 +563,44 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("SIMULATION_LEARNER_MAX_CALLS_PER_DAY"),
     )
 
+    # --- 論文の図解（PV層、docs/features/paper_visual_explainer_design.md §12） ---
+    # 図の生成・独立照合のモデル（空 = analysis tier。M層の scene visual_explainer で上書き可）
+    visual_explainer_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_LLM_MODEL"),
+    )
+    # 1 回の生成で作る図の上限（schema.DEFAULT_MAX_PLATES と同値が既定）
+    visual_explainer_max_plates: int = Field(
+        default=9,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_MAX_PLATES"),
+    )
+    # 1 日あたりの「図解を作る」操作の上限（1 回の操作で LLM は生成・作り直し・照合・指摘による作り直し・再照合の最大 5 回）
+    visual_explainer_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_MAX_CALLS_PER_DAY"),
+    )
+    # 1 日あたりの読み上げ音声の生成上限（図 1 枚 = 1 回）
+    visual_explainer_audio_max_calls_per_day: int = Field(
+        default=60,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_AUDIO_MAX_CALLS_PER_DAY"),
+    )
+    # --- 論文の図解の動画（同設計書 §17） ---
+    # 描画コンテナ（video-renderer）の到達先。空 = 未構成（動画は作れない・compose が設定する）
+    video_renderer_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("VIDEO_RENDERER_URL"),
+    )
+    # 描画 1 回の上限秒数
+    visual_explainer_video_timeout_seconds: int = Field(
+        default=600,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_VIDEO_TIMEOUT_SECONDS"),
+    )
+    # 1 日あたりの「動画を作る」操作の上限（1 回の操作で LLM は演出の 1 回・音声合成は音声の無い図の枚数ぶん）
+    visual_explainer_video_max_calls_per_day: int = Field(
+        default=10,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_VIDEO_MAX_CALLS_PER_DAY"),
+    )
+
     # --- ISOM ---
     isom_output_dir: str = "output/incoming"
 

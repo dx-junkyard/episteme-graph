@@ -20,7 +20,8 @@
   一切載せない（OA2）。承認済みが無い document は投影のまま（OA4）。ここでも LLM は
   呼ばない（読み出しのみ・OA3）。
 - DB 読み出し部（``_document_titles`` / ``_load_graph_nodes`` / `_claim_label_index`` /
-  ``_load_approved_discussion_seeds`` / ``_compile_open_assumptions``）はこのモジュール内で
+  ``_load_approved_discussion_seeds`` / ``_load_learner_visual_plates`` /
+  ``_compile_open_assumptions``）はこのモジュール内で
   完結させ、都度セッションを開いて
   ``finally`` で閉じる（``core/component_context.py`` と同じ流儀）。1文書の読み出し失敗が
   画面全体を壊さないよう、呼び出し側で fail-soft に握る。
@@ -1023,6 +1024,77 @@ def _load_approved_discussion_seeds(document_id: str) -> list[dict[str, Any]]:
             session.close()
 
 
+def _load_visual_video_flag(document_id: str) -> bool:
+    """配信できる図解の動画（``ready`` かつ承認済みの図と一致）が在るか。
+
+    ``docs/features/paper_visual_explainer_design.md`` §17.5。BYTEA は読まない
+    （``video.has_ready_video``）。読み出しの失敗は False（fail-soft）。この経路で AI・音声合成・
+    描画を呼ばない（PV8）。
+    """
+    from core.postgres import get_session
+
+    session = None
+    try:
+        from core.visual_explainer import store as plate_store
+        from core.visual_explainer import video as plate_video
+
+        session = get_session()
+        rows = plate_store.approved_plates_for_document(session, document_id)
+        if not rows:
+            return False
+        return bool(plate_video.has_ready_video(session, document_id, rows))
+    except Exception:  # noqa: BLE001
+        logger.warning("discuss opening: visual video flag lookup failed", exc_info=True)
+        return False
+    finally:
+        if session is not None:
+            session.close()
+
+
+def _load_learner_visual_plates(document_id: str) -> list[dict[str, Any]]:
+    """document の図（論文の図解・``role='visual_plate'``）を学習者向けに投影して返す。
+
+    出すのは承認済みの図と、出所ラベル「AI による図解（未確認）」を付けた承認前の図
+    （オーナー裁定 PV-O1「見せる」。照合の指摘が付いた候補・見送り済みは出さない — 選別は
+    ``projection.project_plates_for_learner``）。
+
+    ``docs/features/paper_visual_explainer_design.md`` §9.3。``_load_approved_discussion_seeds``
+    と同じ流儀で、読み出しの失敗は空リストに倒す（fail-soft）。出せる図が無ければ空リストで、
+    呼び出し側はキー自体を足さない（図の無いときの DTO を従来と一致させる）。
+    音声は「キャッシュがあるか」の真偽だけを読む（担当 C の ``audio.audio_flags``・関数の中で
+    import・例外はすべて「音声なし」）。この経路で AI も音声合成も呼ばない（PV8）。
+    """
+    from core.postgres import get_session
+
+    session = None
+    try:
+        from core.visual_explainer import projection as plate_projection
+        from core.visual_explainer import store as plate_store
+
+        session = get_session()
+        rows = plate_store.learner_plates_for_document(session, document_id)
+        if not rows:
+            return []
+        audio_flags: dict[str, bool] = {}
+        try:
+            from core.visual_explainer import audio as plate_audio
+
+            flags = plate_audio.audio_flags(session, rows)
+            audio_flags = flags if isinstance(flags, dict) else {}
+        except Exception:  # noqa: BLE001 — 音声の有無が引けなければ「音声なし」
+            audio_flags = {}
+        return plate_projection.project_plates_for_learner(rows, audio_flags=audio_flags)
+    except Exception:  # noqa: BLE001
+        logger.warning(
+            "discuss opening: visual plate read failed for %s",
+            document_id, exc_info=True,
+        )
+        return []
+    finally:
+        if session is not None:
+            session.close()
+
+
 def _compile_open_assumptions(course_id: str, *, document_ids) -> list[dict[str, Any]]:
     """D層台帳の未検証合意リスト（``core.doubt.open_assumptions.compile_open_assumptions``）
     を学習者向け設定（``include_challenger_names=False``。既存の学習者向け
@@ -1128,6 +1200,17 @@ def build_opening(
         seeds = project_discussion_seeds(_load_approved_discussion_seeds(document_id))
         if seeds:
             document_dto["discussion_seeds"] = seeds
+
+        # 論文の図解（paper_visual_explainer_design.md §9.3）。教員が承認した図だけを、
+        # 承認済みが 1 枚以上あるときだけ載せる（キー自体を足さない = 従来の DTO と一致）。
+        visual_plates = _load_learner_visual_plates(document_id)
+        if visual_plates:
+            document_dto["visual_plates"] = visual_plates
+
+        # 音声解説つきの動画（同設計書 §17.5）。ready かつ いまの承認済みの図と一致するときだけ
+        # 有無のキーを足す（動画本体は読まない・無ければキー自体を足さない）。
+        if _load_visual_video_flag(document_id):
+            document_dto["visual_video"] = {"available": True}
 
         # 「論文の骨格（章の流れ）」（P0-9）。paper_skeleton artifact が無い document では
         # **キー自体を足さない** — discussion_seeds と同じ部分適用の流儀で、Phase 0 の

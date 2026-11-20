@@ -91,6 +91,12 @@ KNOWN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         # 動かして確かめる（docs/features/simulation_bridge_design.md §14.4 / v1.1）:
         # 教材区画の「🧪 動かして確かめる」ボタンと、開いたパネル（本人の試行のみ）。
         "material.simulation-lab",
+        # 論文の図解（docs/features/paper_visual_explainer_design.md §10.2）:
+        # discuss の開幕の「図で見る」区画と、その中の「▶ 音声解説つきで再生」ボタン。
+        "discuss.visual-plates",
+        "discuss.visual-plates-play",
+        # 音声解説つきの動画（paper_visual_explainer_design.md §17.5）: 「図で見る」の中の「🎬 動画で見る」。
+        "discuss.visual-video-play",
     }
 )
 
@@ -194,6 +200,11 @@ UI_ANCHORS: dict[str, str] = {
     "material.symbol-lookup": "student/02-student.md#symbol-lookup",
     # 理論モジュールをコードにして予想を書いてから動かす（検証シミュレーション v1.1）。
     "material.simulation-lab": "student/02-student.md#simulation-lab",
+    # discuss の開幕の「図で見る」区画（教員が確認した図解）と、スライド再生の入口。
+    "discuss.visual-plates": "student/02-student.md#visual-plates",
+    "discuss.visual-plates-play": "student/02-student.md#visual-plates-play",
+    # 教員が確認した図だけでできた音声解説つきの動画を全画面で見る。
+    "discuss.visual-video-play": "student/02-student.md#visual-video-play",
 }
 
 

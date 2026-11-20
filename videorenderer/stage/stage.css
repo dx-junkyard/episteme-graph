@@ -1,0 +1,161 @@
+/*
+ * video-renderer の舞台（1280×720 を既定とし、幅と高さは server.py がビューポートで与える）。
+ * 色は paper-plates.css の変数を使う。
+ */
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+  background: var(--pp-bg); color: var(--pp-ink);
+  font-family: "Noto Sans CJK JP", "Noto Sans JP", "Noto Sans", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.st-stage { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; box-sizing: border-box; padding: 10px 32px 0; }
+.st-top { position: absolute; top: 14px; right: 40px; z-index: 2; }
+.st-counter { font-size: 20px; font-weight: 700; color: var(--pp-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 出所の小さな帯（字幕の帯の直上。字幕とは重ならない — 縦の flex の別の段）。 */
+.st-foot {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px 18px; flex-wrap: nowrap;
+  min-height: 22px; max-height: 26px; overflow: hidden; padding: 1px 0;
+  border-top: 1px solid var(--pp-line); font-size: 14px; color: var(--pp-muted); line-height: 1.4;
+}
+.st-doc { flex: 0 100 auto; max-width: 28%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 60px; }
+.st-prov { flex: 1 0 auto; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: 4px 12px; flex-wrap: nowrap; overflow: hidden; max-height: 22px; white-space: nowrap; }
+.st-prov .pp-label, .st-prov .pp-reconstructed { font-size: 14px; white-space: nowrap; }
+/* 未確認の表示・復元式の表示は必ず全部見せる（縮めない）。1 行に入らなければ論文の節の側を省略する。 */
+.st-prov .pp-label, .st-prov .pp-reconstructed, .st-prov .pp-unreviewed { flex: none; }
+.st-prov .pp-unreviewed { margin: 0; font-size: 14px; white-space: nowrap; }
+.st-prov .pp-sources { flex: 1 1 0; min-width: 0; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.st-prov .pp-src { display: inline; font-size: 14px; margin-right: 12px; }
+.st-prov .pp-quote { display: none; }
+.st-viewport { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; }
+/* 図は広い段組みの幅で描き、収まらなければ等比で縮める（stage.js の fit）。 */
+.st-plate { position: absolute; top: 6px; left: 50%; width: 1000px; transform-origin: top center; }
+.st-plate.st-plate-text { width: 1180px; }
+/* 図の説明文（caption）は読み上げと字幕が担うので、舞台では図を大きく見せるために省く。
+   注記（notes）は教員向けの確認の文なので舞台では出さない（確認画面・学習画面の通常表示は不変）。
+   出所（ラベル・復元の事実文・論文の節）は下部の帯へ移して残す（PV5）。 */
+.st-plate .pp-caption, .st-plate .pp-notes { display: none; }
+.st-plate .pp-plates { font-size: 22px; gap: 12px; }
+.st-plate .pp-plate-head { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.st-plate .pp-plate-head .pp-title { flex: 1 1 60%; }
+.st-plate .pp-title { font-size: 30px; }
+.st-plate .pp-section { font-size: 16px; padding: 3px 12px; }
+.st-plate .pp-general-text { font-size: 18px; }
+.st-plate .pp-general-label { font-size: 14px; }
+.st-plate .pp-schematic, .st-plate .pp-pic-legend { font-size: 14px; }
+/* 図の板は枠の高さまで伸びる（stage.js の fit が min-height を与える）。中身は縦の中央。 */
+.st-plate .pp-board { padding: 22px; display: flex; flex-direction: column; justify-content: center; box-sizing: border-box; }
+
+/* ── 文の箱の型（舞台専用。学習画面の通常表示は paper-plates.css のまま） ──
+   1280×720 で本文 26px・見出し 30px 前後に見える大きさ（舞台は約 1.19 倍に拡大して撮る）。 */
+.st-plate .pp-type-glance .pp-board > .pp-glance,
+.st-plate .pp-type-premises .pp-board > .pp-premises-wrap,
+.st-plate .pp-type-chain .pp-board > .pp-chain { flex: 1 1 auto; }
+.st-plate .pp-glance { grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr) 48px minmax(0, 1fr); }
+.st-plate .pp-glance-cell { display: flex; flex-direction: column; justify-content: center; padding: 22px 24px; border-width: 2px; border-radius: 12px; }
+.st-plate .pp-glance-finding { border-width: 3.5px; }
+.st-plate .pp-glance-hd { font-size: 30px; gap: 12px; margin-bottom: 12px !important; }
+.st-plate .pp-glance-num { width: 40px; height: 40px; font-size: 22px; }
+.st-plate .pp-glance-text { font-size: 26px; line-height: 1.6; }
+.st-plate .pp-glance-arrow { font-size: 40px; }
+.st-plate .pp-node { justify-content: center; padding: 18px 16px; gap: 8px; border-width: 2px; border-radius: 10px; }
+.st-plate .pp-node-tag { font-size: 16px; }
+.st-plate .pp-node-name { font-size: 29px; }
+.st-plate .pp-node-line { font-size: 24px; line-height: 1.5; }
+.st-plate .pp-chain-arrow { flex-basis: 40px; font-size: 32px; }
+.st-plate .pp-lanes { gap: 22px; }
+.st-plate .pp-lane-name { font-size: 25px; }
+.st-plate .pp-lane-note, .st-plate .pp-lane-result-note, .st-plate .pp-compare-row-note { font-size: 16px; }
+.st-plate .pp-lane-cell-label { font-size: 16px; }
+.st-plate .pp-tile { font-size: 24px; padding: 6px 12px; }
+.st-plate .pp-lane-step { font-size: 16px; }
+.st-plate .pp-lane-step::after, .st-plate .pp-lane-yield { font-size: 28px; }
+.st-plate .pp-lane-result { font-size: 24px; padding: 12px 14px; }
+.st-plate .pp-carry { font-size: 17px; }
+.st-plate .pp-compare { font-size: 25px; }
+.st-plate .pp-compare th, .st-plate .pp-compare td { padding: 12px 8px; }
+.st-plate .pp-compare thead th.pp-compare-group { font-size: 16px; }
+.st-plate .pp-compare-free { font-size: 18px; }
+.st-plate .pp-keynote { font-size: 17px; }
+.st-plate .pp-premises-wrap { gap: 18px; }
+.st-plate .pp-lede { font-size: 23px; }
+.st-plate .pp-premises { flex: 1 1 auto; gap: 18px 22px; grid-auto-rows: 1fr; }
+.st-plate .pp-premise {
+  display: flex; flex-direction: column; justify-content: center; gap: 8px;
+  padding: 18px 22px; border: 2px solid var(--pp-line-strong); border-radius: 12px; background: var(--pp-surface);
+}
+.st-plate .pp-premise-title { font-size: 30px; }
+.st-plate .pp-premise-line { font-size: 26px; line-height: 1.55; }
+.st-plate .pp-cond { font-size: 21px; }
+.st-plate .pp-readout { font-size: 26px; }
+.st-plate .pp-r-legend { font-size: 18px; }
+.st-plate .pp-shape-note { font-size: 18px; }
+.st-plate .pp-pic-conds { font-size: 20px; }
+.st-plate .pp-pic-conds-hd { font-size: 17px; }
+.st-plate .pp-key-badge { font-size: 16px; padding: 5px 10px; }
+.st-plate .pp-scroll, .st-plate .pp-formula, .st-plate .pp-readout-line { overflow: visible; }
+/* 字幕の帯: 2 行ぶんの固定の高さ（長い文は stage.js が文字を小さくして 2 行に収める）。
+   行の長さをそろえ、最終行が「す。」だけにならないようにする。 */
+.st-caption {
+  flex: 0 0 auto; box-sizing: border-box; height: 112px; margin: 0 -32px; padding: 14px 64px;
+  background: var(--pp-surface); border-top: 1px solid var(--pp-line);
+  font-size: 26px; line-height: 1.5; text-align: center;
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.st-caption-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: balance; line-break: strict; word-break: auto-phrase; overflow-wrap: anywhere; }
+.st-caption:empty { visibility: hidden; }
+.st-title {
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 10;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  padding: 0 120px; background: var(--pp-bg); text-align: center;
+}
+.st-title[hidden] { display: none; }
+.st-title-kicker { margin: 0; font-size: 20px; letter-spacing: 0.12em; color: var(--pp-muted); }
+.st-title-main { margin: 0; font-size: 44px; line-height: 1.4; font-weight: 700; }
+.st-title-sub { margin: 0; font-size: 20px; color: var(--pp-muted); }
+/* 段の多い chain（4 つ以上）は列が狭くなるので一段小さく（行が細切れにならない大きさ）。 */
+.st-plate .pp-chain:has(> .pp-node:nth-child(7)) .pp-node-name { font-size: 24px; }
+.st-plate .pp-chain:has(> .pp-node:nth-child(7)) .pp-node-line { font-size: 20px; }
+.st-plate .pp-chain:has(> .pp-node:nth-child(7)) .pp-chain-arrow { flex-basis: 28px; }
+.st-plate .pp-legend { font-size: 16px; }
+
+/* ── 絵の型の図（舞台専用）: 絵そのものが画面をできるだけ使う（v4 第 7 回の講評）────────────
+   題は 1 行・一般的な説明の帯は低く細く・絵の枠の余白を詰める。図の幅は stage.js の fitPicture が
+   絵の縦横比から決める（横長の絵は幅いっぱい、縦長の絵は高さいっぱい）。絵の中のラベルは絵の幅に
+   比例する（cqw）ので、絵が大きくなるほど文字も大きくなる。 */
+.st-plate.st-plate-picture { top: 0; }
+.st-plate-picture .pp-plates { gap: 4px; }
+.st-plate-picture .pp-plate { gap: 5px; }
+.st-plate-picture .pp-plate-head { flex-wrap: nowrap; gap: 4px 10px; padding-right: 72px; }
+/* 題は 1 行に収まるまで字を縮め（stage.js の fitTitle。26px → 下限 20px）、それでも入らなければ 2 行。 */
+.st-plate-picture .pp-plate-head .pp-title { flex: 1 1 auto; min-width: 0; font-size: 26px; line-height: 1.3; white-space: nowrap; }
+.st-plate-picture .pp-plate-head .pp-title.st-title-2 { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: balance; }
+.st-plate-picture .pp-section { flex: none; font-size: 15px; padding: 2px 10px; }
+.st-plate-picture .pp-fig-no { flex: none; }
+.st-plate-picture .pp-board { padding: 6px 10px 8px; }
+.st-plate-picture .pp-pic { gap: 2px; }
+.st-plate-picture .pp-pic-top { min-height: 18px; }
+.st-plate-picture .pp-schematic, .st-plate-picture .pp-pic-legend { font-size: 13px; }
+.st-plate-picture .pp-general { flex-direction: row; align-items: baseline; gap: 10px; padding: 3px 10px; border-left-width: 3px; }
+.st-plate-picture .pp-general-label { flex: none; font-size: 12px; }
+/* 説明は 3 行まで。入らなければ stage.js の fitGeneral が字を 13px まで縮め、それでも入らないときだけ切る。 */
+.st-plate-picture .pp-general-text { font-size: 15px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: auto-phrase; line-break: strict; }
+.st-plate-picture .pp-pic-conds { font-size: 16px; padding: 3px 10px; }
+.st-plate-picture .pp-ov-cards { flex-basis: 260px; }
+
+/* 縦長の絵 + 一般的な説明: 説明を右の列へ（stage.js の fitPicture が st-side-note を付ける）。 */
+.st-side-note .pp-plate { display: grid; grid-template-columns: minmax(0, 1fr) 236px; column-gap: 12px; row-gap: 5px; align-items: start; }
+.st-side-note .pp-plate > * { grid-column: 1 / -1; }
+.st-side-note .pp-plate > .pp-board { grid-column: 1; grid-row: 2; }
+.st-side-note .pp-plate > .pp-general { grid-column: 2; grid-row: 2; flex-direction: column; align-self: stretch; gap: 6px; padding: 10px 12px; }
+.st-side-note .pp-general-text { -webkit-line-clamp: 14; font-size: 16px; line-height: 1.55; }
+/* 帯が 1 行に入らないとき（JS の fitFoot）: 題を隠し、それでも入らなければ字を 1 段小さく */
+.st-foot.st-foot-tight .st-doc { display: none; }
+.st-foot.st-foot-nosrc .st-prov .pp-sources { display: none; }
+/* それでも入らなければ 2 行に折る（字は 14px のまま。未確認の表示・復元式の表示は縮めない）。 */
+.st-foot.st-foot-wrap { max-height: 48px; flex-wrap: wrap; }
+.st-foot.st-foot-wrap .st-prov { flex-wrap: wrap; max-height: 46px; row-gap: 2px; }
+/* 横長の絵で縦が余るとき: 凡例・注記は上に残し、絵（と札の列）だけを板の縦の中央に置く。 */
+.st-plate-picture .pp-board { justify-content: flex-start; }
+.st-plate-picture .pp-board > .pp-pic { flex: 1 1 auto; display: flex; flex-direction: column; }
+.st-plate-picture .pp-pic > .pp-pic-scroll, .st-plate-picture .pp-pic > .pp-ov-row { margin-top: auto; margin-bottom: auto; }

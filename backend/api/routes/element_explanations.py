@@ -60,6 +60,12 @@ _BULK_REOPEN_PATH_APPROVE = "PATCH /api/admin/element-explanations/{explanation_
 #: 却下を覆す実際の経路は再解析による**新しい candidate の再生成**なので、承認と同じ
 #: PATCH を書かずにこちらを記帳する（DC2: 使えない経路を再審経路として残さない）。
 _BULK_REOPEN_PATH_DISMISS = "POST /api/admin/documents/{document_id}/reanalyze"
+#: 論文の図解（``role='visual_plate'``）の承認を覆す経路。図の説明文・読み上げ原稿の編集は
+#: 専用の PATCH（旧行を superseded にして新しい行を作る）。却下（見送り）を覆すのは
+#: 再解析ではなく「図解を作る」操作による新しい候補なので、こちらも図専用の経路を記帳する
+#: （DC2: 実際に使える経路だけを書く）。
+_BULK_REOPEN_PATH_APPROVE_PLATE = "PATCH /api/admin/visual-plates/{plate_id}"
+_BULK_REOPEN_PATH_DISMISS_PLATE = "POST /api/admin/documents/{document_id}/visual-explainer/propose"
 
 
 # ---------------------------------------------------------------------------
@@ -163,11 +169,20 @@ def _public_row(row: dict, *, stale: bool | None = None) -> dict:
 # ---------------------------------------------------------------------------
 
 
+#: 鮮度を突き合わせる document スコープの role。論文の図解（``visual_plate``・migration 099）も
+#: 生成時に議論のきっかけと**同じ関数**（``compute_source_fingerprint``）で指紋を入れるので、
+#: レビューキューでも同じ判定で鮮度を出す（``paper_visual_explainer_design.md`` §8・§10.1
+#: 「鮮度の合流も role で絞る」）。図をここから外すと、キューの図のカードは「鮮度不明」と
+#: 「新鮮」を区別できない形になる。図解専用の画面（GET visual-explainer）は図向けの事実文で
+#: 同じ判定を出す。
+_FRESHNESS_TRACKED_ROLES = (store.ROLE_DISCUSSION_SEED, store.ROLE_VISUAL_PLATE)
+
+
 def _is_freshness_tracked(row: dict) -> bool:
-    """鮮度突合の対象行か（開幕素材のみ。既存4要素型の説明本文は対象外）。"""
+    """鮮度突合の対象行か（document スコープの開幕素材と論文の図解。既存4要素型の説明本文は対象外）。"""
     return (
         row.get("element_type") == store.ELEMENT_TYPE_DOCUMENT
-        and row.get("role") == store.ROLE_DISCUSSION_SEED
+        and row.get("role") in _FRESHNESS_TRACKED_ROLES
     )
 
 
@@ -459,11 +474,23 @@ def bulk_review_element_explanations(
     if body.action == "approve":
         alternatives.append(decision_context.ALT_DISMISS)
     updated_rows = result["updated"]
+    # 論文の図解（role='visual_plate'）も document スコープで、説明文（caption = body 列）の
+    # 編集経路がある（図解の確認画面の「説明文の編集」= PATCH /visual-plates/{id}。汎用の
+    # PATCH /element-explanations/{id} も body だけを直して evidence を写すので事実と食い違わない）。
+    # したがって ALT_EDIT の条件は document スコープのままでよい（図を除外しない）。
     if updated_rows and all(
         str(r.get("element_type") or "") == store.ELEMENT_TYPE_DOCUMENT
         for r in updated_rows
     ):
         alternatives.append(decision_context.ALT_EDIT)
+    # 再審経路: 適用した行がすべて図なら図専用の経路、それ以外は従来の経路を記帳する。
+    all_plates = bool(updated_rows) and all(
+        r.get("role") == store.ROLE_VISUAL_PLATE for r in updated_rows
+    )
+    if body.action == "approve":
+        reopen_path = _BULK_REOPEN_PATH_APPROVE_PLATE if all_plates else _BULK_REOPEN_PATH_APPROVE
+    else:
+        reopen_path = _BULK_REOPEN_PATH_DISMISS_PLATE if all_plates else _BULK_REOPEN_PATH_DISMISS
     # 是正 F7（DC4）: 「根拠が画面に出ていた」はクライアントの来歴申告であって
     # サーバが検証できる事実ではない。以前は「キューの各行は本文と evidence_quote を
     # 描いている」というコード上の観察を根拠に、サーバが根拠提示を真と断言して
@@ -487,11 +514,7 @@ def bulk_review_element_explanations(
         presented_ids=ids,
         applied_ids=[r.get("id") for r in updated_rows],
         alternatives=alternatives,
-        reopen_path=(
-            _BULK_REOPEN_PATH_APPROVE
-            if body.action == "approve"
-            else _BULK_REOPEN_PATH_DISMISS
-        ),
+        reopen_path=reopen_path,
         # 却下は再解析による新しい candidate が唯一の復帰経路（同じ行は却下のまま保持）。
         reopen_statuses=(
             () if body.action == "approve" else (store.STATUS_CANDIDATE,)

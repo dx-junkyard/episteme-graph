@@ -109,6 +109,14 @@ KNOWN_FEATURES = (
     # ギャップ検出 + 図タイプ提案の単発コール。どちらも教員の明示操作のみ。---
     "admin:figure_studio",
     "admin:figure_suggest",
+    # --- 論文の図解（PV層, migration 099、正本 docs/features/paper_visual_explainer_design.md
+    # §12）。visual_explainer は図の生成 1 コール、visual_explainer_verify は独立照合 1 コール、
+    # visual_explainer_tts は図 1 枚ぶんの読み上げ。いずれも教員の明示操作のみ。---
+    "admin:visual_explainer",
+    "admin:visual_explainer_verify",
+    "admin:visual_explainer_tts",
+    # 動画の演出（読み上げの文ごとに図のどこを強調するかを閉じた候補から選ぶ 1 コール・§17.3）。
+    "admin:visual_explainer_direction",
     # --- D層（Doubt Layer） ---
     "doubt:scope_candidates",
     "doubt:assumption_normalize",

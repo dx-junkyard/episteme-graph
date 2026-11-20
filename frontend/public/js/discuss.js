@@ -756,6 +756,208 @@
     return html;
   }
 
+  // ── 図で見る（論文の図解, docs/features/paper_visual_explainer_design.md §10.2）────
+  // 図（documents[].visual_plates = 承認済み + 出所ラベル付きの承認前）が在る論文だけに区画を出す。既定は閉じた
+  // <details>（自動で開かない・PV9）。開いたときに共有レンダラ（paper-plates.js）で描き、
+  // 「▶ 音声解説つきで再生」でスライド再生に入る。音声はキャッシュの配信 API を呼ぶだけで、
+  // 無ければ字幕とタイマーで進む（PV8）。視聴は記録しない・ポーリングしない。
+  // 取得先は学習者の音声 GET 2 本だけ（コースの開幕 / document 直付けの開幕）。
+  function visualPlatesOf(doc) {
+    var plates = (doc && Array.isArray(doc.visual_plates)) ? doc.visual_plates : [];
+    return plates.filter(function (p) { return p && p.plate_id; });
+  }
+
+  function renderVisualPlatesSection(doc) {
+    if (!window.PaperPlates) return "";
+    var plates = visualPlatesOf(doc);
+    if (!plates.length || !doc.document_id) return "";
+    var docId = String(doc.document_id);
+    var html = '<details class="discuss-section discuss-section-plates pp-entry" data-ui-anchor="discuss.visual-plates"' +
+      ' data-discuss-plates-doc="' + esc(docId) + '">';
+    html += '<summary class="discuss-section-hd">図で見る</summary>';
+    html += '<div class="pp-entry-body">';
+    html += '<div class="discuss-section-sub">この論文が何を問い、どう解き、何が分かったかを、図と音声解説でたどれます。</div>';
+    // 承認前の図が混ざるときは、開く前にも分かるよう区画の頭に事実文を 1 行出す（文言はサーバの値）。
+    var unreviewed = plates.filter(function (p) { return p.unreviewed_notice; });
+    if (unreviewed.length) {
+      html += '<div class="discuss-section-sub pp-entry-unreviewed">' + esc(String(unreviewed[0].unreviewed_notice)) + '</div>';
+    }
+    html += '<button type="button" class="pp-entry-play" data-ui-anchor="discuss.visual-plates-play"' +
+      ' data-discuss-plates-play="' + esc(docId) + '">▶ 音声解説つきで再生</button>';
+    html += renderVisualVideoEntry(doc, docId);
+    html += '<div class="pp-entry-plates" data-discuss-plates-host></div>';
+    html += '</div></details>';
+    return html;
+  }
+
+  // ── 音声解説つきの動画（paper_visual_explainer_design.md §17.5）────────────────
+  // 開幕 DTO の documents[].visual_video.available が true のときだけ「🎬 動画で見る」を出す。
+  // 押したときに 1 回だけ取得し（Authorization が要るので fetch → blob → object URL）、全画面の
+  // オーバーレイに <video controls> を出す。自動再生しない・視聴を記録しない・ポーリングしない。
+  // 取得先は学習者の動画 GET 2 本だけ（コースの開幕 / document 直付けの開幕。音声の取得先と同じ判定）。
+  var VIDEO_FETCH_FAILED = "動画を取得できませんでした。";
+  var VIDEO_REVIEWED_ONLY_NOTE = "動画に入っているのは、教員が確認した図だけです。";
+
+  function renderVisualVideoEntry(doc, docId) {
+    var video = doc && doc.visual_video;
+    if (!video || video.available !== true) return "";
+    var html = '<div class="pv-video-entry">';
+    html += '<button type="button" class="pp-entry-play pv-video-play" data-ui-anchor="discuss.visual-video-play"' +
+      ' data-discuss-video-play="' + esc(docId) + '">🎬 動画で見る</button>';
+    html += '<div class="discuss-section-sub pv-video-note">' + esc(VIDEO_REVIEWED_ONLY_NOTE) + '</div>';
+    html += '<div class="discuss-section-sub pv-video-msg" data-discuss-video-msg hidden></div>';
+    html += '</div>';
+    return html;
+  }
+
+  function visualVideoPath(docId) {
+    if (ctx.kind === "document") {
+      return "/learning/documents/" + encodeURIComponent(ctx.documentId) + "/visual-video";
+    }
+    return "/learning/courses/" + encodeURIComponent(ctx.courseId) +
+      "/documents/" + encodeURIComponent(docId) + "/visual-video";
+  }
+
+  var videoOverlay = { node: null, url: "", onKey: null, returnFocus: null };
+
+  function closeVisualVideo() {
+    var ov = videoOverlay;
+    if (ov.onKey) document.removeEventListener("keydown", ov.onKey);
+    if (ov.node) {
+      var v = ov.node.querySelector("video");
+      if (v) { try { v.pause(); } catch (e) { /* noop */ } v.removeAttribute("src"); }
+      if (ov.node.parentNode) ov.node.parentNode.removeChild(ov.node);
+    }
+    if (ov.url) URL.revokeObjectURL(ov.url);
+    var back = ov.returnFocus;
+    videoOverlay = { node: null, url: "", onKey: null, returnFocus: null };
+    if (back && typeof back.focus === "function") { try { back.focus(); } catch (e) { /* noop */ } }
+  }
+
+  function openVisualVideo(url, returnFocus) {
+    closeVisualVideo();
+    var node = document.createElement("div");
+    node.className = "pv-video-overlay";
+    node.setAttribute("role", "dialog");
+    node.setAttribute("aria-modal", "true");
+    node.setAttribute("aria-label", "音声解説つきの動画");
+    var frame = document.createElement("div");
+    frame.className = "pv-video-frame";
+    var head = document.createElement("div");
+    head.className = "pv-video-head";
+    var title = document.createElement("span");
+    title.className = "pv-video-title";
+    title.textContent = "音声解説つきの動画";
+    var closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "pv-video-close";
+    closeBtn.textContent = "閉じる";
+    closeBtn.addEventListener("click", closeVisualVideo);
+    head.appendChild(title);
+    head.appendChild(closeBtn);
+    var video = document.createElement("video");
+    video.className = "pv-video-player";
+    video.controls = true;
+    video.autoplay = false;
+    video.preload = "metadata";
+    video.setAttribute("playsinline", "");
+    video.src = url;
+    frame.appendChild(head);
+    frame.appendChild(video);
+    node.appendChild(frame);
+    node.addEventListener("click", function (e) { if (e.target === node) closeVisualVideo(); });
+    var onKey = function (e) { if (e.key === "Escape") closeVisualVideo(); };
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(node);
+    videoOverlay = { node: node, url: url, onKey: onKey, returnFocus: returnFocus || null };
+    try { closeBtn.focus(); } catch (e) { /* noop */ }
+  }
+
+  function bindVisualVideo(containerEl) {
+    containerEl.querySelectorAll("[data-discuss-video-play]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var docId = btn.getAttribute("data-discuss-video-play") || "";
+        var box = btn.closest(".pv-video-entry");
+        var msg = box ? box.querySelector("[data-discuss-video-msg]") : null;
+        if (msg) { msg.hidden = true; msg.textContent = ""; }
+        if (!docId) return;
+        btn.disabled = true;
+        apiFetch(visualVideoPath(docId))
+          .then(function (res) {
+            if (!res.ok) throw new Error("not ok");
+            return res.blob();
+          })
+          .then(function (blob) {
+            btn.disabled = false;
+            if (!blob || !blob.size) throw new Error("empty");
+            openVisualVideo(URL.createObjectURL(blob), btn);
+          })
+          .catch(function () {
+            btn.disabled = false;
+            if (msg) { msg.textContent = VIDEO_FETCH_FAILED; msg.hidden = false; }
+          });
+      });
+    });
+  }
+
+  // 開幕は送信のたびに描き直されるので、本人が開いた「図で見る」だけを覚えておき、
+  // 描き直しのあとも開いたままにする（メモリだけ。保存しない・計測しない）。
+  var platesOpenKeys = {};
+
+  function platesForDocument(docId) {
+    var docs = (openingCache.data && Array.isArray(openingCache.data.documents)) ? openingCache.data.documents : [];
+    for (var i = 0; i < docs.length; i++) {
+      if (String(docs[i].document_id || "") === docId) return visualPlatesOf(docs[i]);
+    }
+    return [];
+  }
+
+  // 音声の取得（PaperPlates.openPlayer の fetchAudio）。404・失敗は null（字幕とタイマーで進む）。
+  function plateAudioFetcher() {
+    var base = ctx.kind === "document"
+      ? "/learning/documents/" + encodeURIComponent(ctx.documentId)
+      : "/learning/courses/" + encodeURIComponent(ctx.courseId);
+    return function (plate) {
+      var plateId = plate && plate.plate_id ? String(plate.plate_id) : "";
+      if (!plateId) return Promise.resolve(null);
+      return apiFetch(base + "/visual-plates/" + encodeURIComponent(plateId) + "/audio")
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) { return data && data.audio_base64 ? data : null; }, function () { return null; });
+    };
+  }
+
+  function bindVisualPlates(containerEl) {
+    if (!window.PaperPlates) return;
+    var fetchAudio = plateAudioFetcher();
+    var scopeKey = openingCache.courseId || "";
+    containerEl.querySelectorAll("[data-discuss-plates-doc]").forEach(function (det) {
+      var docId = det.getAttribute("data-discuss-plates-doc") || "";
+      var key = scopeKey + "|" + docId;
+      function draw() {
+        if (det.getAttribute("data-pp-drawn") === "1") return;
+        var host = det.querySelector("[data-discuss-plates-host]");
+        if (!host) return;
+        window.PaperPlates.render(host, platesForDocument(docId), { labels: true });
+        det.setAttribute("data-pp-drawn", "1");
+      }
+      det.addEventListener("toggle", function () {
+        if (det.open) { platesOpenKeys[key] = true; draw(); }
+        else { delete platesOpenKeys[key]; }
+      });
+      if (platesOpenKeys[key]) { det.open = true; draw(); }
+      var playBtn = det.querySelector("[data-discuss-plates-play]");
+      if (playBtn) {
+        playBtn.addEventListener("click", function () {
+          window.PaperPlates.openPlayer(platesForDocument(docId), {
+            labels: true,
+            fetchAudio: fetchAudio,
+            returnFocus: playBtn,
+          });
+        });
+      }
+    });
+  }
+
   // 「別の見方（AI の提示）」（主語=AI の推測）。alternative_theses は出典（claim_ids /
   // evidence_block_ids）を持たない artifact なので、サーバが付ける出所ラベル
   // （attribution_label）を必ず添えて出す。無署名で論文の主張として並べない。
@@ -951,6 +1153,8 @@
       html += renderThesisSection(doc);
       // 承認済みの「議論のきっかけ」は一等地（折りたたみの外）に置く。無ければ何も出ない。
       html += renderDiscussionSeedsSection(doc);
+      // 教員が承認した図解（論文の図解・§10.2）。きっかけの区画の後・既定は閉じている。
+      html += renderVisualPlatesSection(doc);
       // IK-0935: この論文の前提（台帳行の document_id で振り分け）をこの論文の範囲に置く。
       if (doc.document_id) html += renderPaperUnverifiedSection(fragile, "", doc.document_id);
       html += '<details class="discuss-more">';
@@ -1031,6 +1235,8 @@
         if (text && window.discussPostSeedPrompt) window.discussPostSeedPrompt(text);
       });
     });
+    bindVisualPlates(containerEl);
+    bindVisualVideo(containerEl);
     // 中心命題の本文は既定で3行に抑える（CSS）。全文表示は明示操作のみ。
     containerEl.querySelectorAll("[data-discuss-expand]").forEach(function (btn) {
       btn.addEventListener("click", function () {

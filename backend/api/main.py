@@ -69,6 +69,9 @@ from routes import reference_health as reference_health_routes
 from routes import seminar_brief as seminar_brief_routes
 from routes import simulation_bridge as simulation_bridge_routes
 from routes import simulation_lab as simulation_lab_routes
+from routes import visual_explainer as visual_explainer_routes
+from routes import visual_explainer_audio as visual_explainer_audio_routes
+from routes import visual_explainer_video as visual_explainer_video_routes
 from routes import discuss_observation as discuss_observation_routes
 from routes import cycle as cycle_routes
 from routes import descent as descent_routes
@@ -493,6 +496,15 @@ app.include_router(simulation_bridge_routes.admin_router, prefix="/api/admin")
 # 学習者が作って試す「動かして確かめる」（/api/learning/...）。ルーター自身が /api/learning
 # プレフィックスを持つ（cycle / descent と同型）。
 app.include_router(simulation_lab_routes.learning_router)
+# 論文の図解（paper_visual_explainer_design.md §11, migration 099）。教員向けの生成・確認
+# （/api/admin/documents/{id}/visual-explainer ほか）と、図ごとの読み上げ音声（教員の生成・試聴 +
+# 学習者のキャッシュ配信）。どのルーターも自分のプレフィックスを持つ（Tier 3-17c と同型）。
+app.include_router(visual_explainer_routes.router)
+app.include_router(visual_explainer_audio_routes.admin_router)
+app.include_router(visual_explainer_audio_routes.learning_router)
+# 音声解説つきの動画（同設計書 §17, migration 100）。
+app.include_router(visual_explainer_video_routes.admin_router)
+app.include_router(visual_explainer_video_routes.learning_router)
 # コースビルダーの前提知識 半順序チェック（learning_units_design.md §6.4 / P2-4）。
 # 下書きだけを入力に取る読み取り専用 API 1本（POST /api/admin/course-builder/prerequisite-check）。
 # routes/admin.py の /course-builder/* とはパスが衝突しないためフラット登録で足りる。

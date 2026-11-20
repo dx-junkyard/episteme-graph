@@ -1392,6 +1392,35 @@ _REGISTRY: list[Capability] = [
                   precondition="material_menu_open"),
         ),
     ),
+    # 論文の図解（paper_visual_explainer_design.md §10.1）: 道案内のみ。図の生成は LLM を 2 回呼び、
+    # 承認は教員の明示ボタンなので Copilot の代行に載せない（PV1）。
+    Capability(
+        id="materials.visual_explainer",
+        screen="materials",
+        title="論文の図解の候補を確かめて承認する",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/materials.md#visual-explainer",
+        description="AI が論文の解析結果から作った図の候補（4〜6 枚）を、各図の横の出所（節の見出し・"
+                    "式の番号・逐語引用）と照合の指摘を見ながら 1 枚ずつ承認・見送りし、説明文と読み上げ"
+                    "原稿を直し、承認済みの図の音声を作る。承認した図は「教員確認済みの図解」として、照合の指摘が付かなかった候補は承認の前から"
+                    "「AI による図解（未確認）」の表示つきで学習者の「図で見る」に出る（出したくない図は見送る）。"
+                    "照合の指摘は自動では図に反映されず、反映するには「指摘を反映して作り直す」を押す。"
+                    "作り直しで置き換わるのは候補だけで、承認済みと見送った図は変わらない。承認済みの図を"
+                    "編集しても承認済みのまま残り、音声は作り直しになる。生成・承認・編集・音声には教材の"
+                    "編集権限が要る。同じ画面の「音声解説つきの動画」の区画で「動画を作る」を押すと、承認済みの"
+                    "図だけを写した音声解説つきの動画を作れる（状態は「更新」で読み直す。図を承認・見送り・"
+                    "編集すると作り直しが要る。アシスタントは道案内だけで、作成は代行しない）。"
+                    "同じ画面の「部品の一覧」では、図解に使える絵の型と札を見本の絵と一緒に確かめ、見本の仕様をコピーできる。",
+        api={"method": "GET", "path": "/api/admin/documents/{document_id}/visual-explainer"},
+        locate_steps=(
+            _step("materials", "material_row:{material_id}", "対象の教材の行を選びます"),
+            _step("materials", "material_row_menu", "行の「⋯」メニューを開きます",
+                  precondition="material_selected"),
+            _step("materials", "visual_explainer_button", "「図解…」を押します",
+                  precondition="material_menu_open"),
+        ),
+    ),
     # 制度指標カタログ（indicator_governance_design.md IG1）: 計器の**定義だけ**を全当事者に
     # 開く読み取り専用 API。値は返さないので、この capability も定義の在り処を案内するだけ。
     Capability(

@@ -40,6 +40,30 @@ services:
     networks:
       - sim-internal
 
+  # ── 論文の図解（PV層）の動画の描画 ──────────────────────────────────
+  # 正本: docs/features/paper_visual_explainer_design.md §17.6。ヘッドレスブラウザで共有レンダラ
+  # （frontend/public/js/paper-plates.js をビルド時に COPY）を動かして 1 コマずつ撮り、ffmpeg で音声と結合する。
+  # ports なし・外へ出られない内部ネットワーク（render-internal）にだけ参加し、api-server からは
+  # http://video-renderer:8090 で到達する（VIDEO_RENDERER_URL 既定）。api-server の depends_on には入れない
+  # （描画コンテナが無くても api-server は起動でき、動画の生成だけが事実文で失敗する）。
+  video-renderer:
+    build:
+      context: .
+      dockerfile: videorenderer/Dockerfile
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    pids_limit: 512
+    # Chromium は /dev/shm を使う（--disable-dev-shm-usage も付けるが、小さすぎると落ちるので広げる）。
+    shm_size: 1gb
+    restart: unless-stopped
+    networks:
+      - render-internal
+
   # ── Application ───────────────────────────────────────────────────
   api-server:
     build:
@@ -87,6 +111,8 @@ services:
       GROBID_URL: ${GROBID_URL:-http://grobid:8070}
       # ① sandbox もサービス名で解決する（ホスト側の localhost:8080 とは別。Settings の既定は空 = 未構成）
       SIM_RUNNER_URL: ${SIM_RUNNER_URL:-http://sim-runner:8080}
+      # 論文の図解の動画の描画コンテナ（§17.6）。
+      VIDEO_RENDERER_URL: ${VIDEO_RENDERER_URL:-http://video-renderer:8090}
     # ローカルの .gcp/ をコンテナに読み取り専用でマウントする。
     # ファイルが存在しない場合は空ディレクトリとしてマウントされる（エラーにはならない）。
     # サービスアカウントキーを使う場合: .gcp/credentials.json に配置する。
@@ -106,6 +132,7 @@ services:
     networks:
       - episteme
       - sim-internal
+      - render-internal
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
@@ -129,5 +156,9 @@ networks:
     driver: bridge
   # sim-runner 専用。internal: true で外部（インターネット）への経路を持たない。
   sim-internal:
+    driver: bridge
+    internal: true
+  # video-renderer 専用。internal: true で外部（インターネット）への経路を持たない。
+  render-internal:
     driver: bridge
     internal: true

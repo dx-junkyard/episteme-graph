@@ -2929,6 +2929,52 @@
   var explanationReviewState = { documentId: null, items: null, selected: {}, sortOrder: "default" };
   var EXPLANATION_REVIEW_MAX_BULK = 200;
   var EXPLANATION_DOCUMENT_GROUP_LABEL = "この論文の議論のきっかけ";
+  // 論文の図解（paper_visual_explainer_design.md §8・§10.1, role='visual_plate'）は議論の
+  // きっかけと同じ document スコープだが、独立のグループに分ける。カードは本文の編集欄では
+  // なく、図の題・型・説明文と「図解の画面で確かめる」（window.VisualExplainer.open）だけを持つ
+  // （キューの中で図を全部描かない）。承認・却下・一括のボタンは他のカードと同じく効く。
+  var EXPLANATION_VISUAL_PLATE_GROUP_LABEL = "この論文の図解";
+  // 図の型の日本語（正本 core/label_vocab.py::PLATE_TYPE_LABELS の逐語ミラー）。
+  var VISUAL_PLATE_TYPE_LABELS = {
+    "glance": "一枚で",
+    "chain": "流れ",
+    "lanes": "段取り",
+    "comparison": "比較の表",
+    "range": "数値の範囲",
+    "premises": "前提",
+    "scene": "舞台",
+    "peaks": "山の比較",
+    "plane_regions": "平面の領域",
+    "elimination": "消える量と残る量",
+    "scatter_pair": "場と選ばれた点",
+    "dist_shape": "分布の形",
+    "curve_window": "曲線の読みどころ",
+    "fraction_bars": "割合の棒",
+    "inflow": "流れ込み",
+    "rescaled_ruler": "2 つの物差し",
+    "mix_separate": "混ざりと分離",
+    "scale_layers": "大小のスケール",
+    "curved_space": "曲がった空間",
+    "expanding_grid": "広がる空間",
+    "structure_web": "網の目の構造",
+    "sightline_distortion": "視線方向のずれ",
+    "point_tuples": "点の組",
+    "nested_zoom": "大きさの段階",
+    "sky_shells": "距離ごとの殻",
+    "clump_anatomy": "塊の内と外",
+    "worldlines": "時間の中の軌跡",
+    "mesh_scales": "網目の粗さごとの強さ",
+    "fluid_response": "流れるものの性質",
+    "structure_growth": "構造の育ち方",
+    "field_map": "場の地図",
+    "question_fork": "大きな問いの分かれ道",
+    "particle_decay": "粒子の崩壊",
+    "collision_event": "衝突と跡",
+    "apparatus": "装置",
+    "landscape_surface": "起伏の面",
+    "projection_shadow": "押しつぶした影",
+    "model_knobs": "模型のつまみ"
+  };
   var EXPLANATION_STALE_NOTICE = "元の解析結果が変わっています";
   var EXPLANATION_REVIEW_STATUS_LABELS = {
     candidate: "候補",
@@ -2966,6 +3012,11 @@
     return !!exp && exp.element_type === "document";
   }
 
+  // 論文の図解の行か（document スコープ かつ role='visual_plate'）。議論のきっかけと分ける。
+  function _isVisualPlateExplanation(exp) {
+    return _isDocumentScopeExplanation(exp) && exp.role === "visual_plate";
+  }
+
   // 一括選択・単件承認/却下の対象になるのは candidate のみ（E2）。鮮度で並ぶ
   // approved 行はチェックボックスも承認/却下ボタンも持たない（API も 422 を返す）。
   function _explanationReviewSelectable(exp) {
@@ -2976,7 +3027,13 @@
     var groups = [];
     var index = {};
     var documentItems = [];
+    var visualPlateItems = [];
     (items || []).forEach(function (exp) {
+      // 鮮度で合流した承認済みの行も role で振り分ける（図を議論のきっかけに混ぜない）。
+      if (_isVisualPlateExplanation(exp)) {
+        visualPlateItems.push(exp);
+        return;
+      }
       if (_isDocumentScopeExplanation(exp)) {
         documentItems.push(exp);
         return;
@@ -2993,6 +3050,16 @@
       }
       index[key].items.push(exp);
     });
+    if (visualPlateItems.length) {
+      groups.unshift({
+        elementType: "document",
+        elementId: "",
+        label: EXPLANATION_VISUAL_PLATE_GROUP_LABEL,
+        items: visualPlateItems,
+        documentScope: true,
+        visualPlate: true
+      });
+    }
     if (documentItems.length) {
       groups.unshift({
         elementType: "document",
@@ -3005,8 +3072,54 @@
     return groups;
   }
 
+  // 論文の図解のカード（題・型・説明文と「図解の画面で確かめる」）。本文の編集欄は持たない
+  // （説明文・読み上げ原稿の編集は図解の画面で行う）。承認・却下と一括の選択は他のカードと同じ。
+  function _visualPlateReviewCardHtml(exp) {
+    exp = exp || {};
+    var evidence = exp.evidence || {};
+    var flags = evidence.flags || {};
+    var checked = explanationReviewState.selected[exp.id] ? " checked" : "";
+    var selectable = _explanationReviewSelectable(exp);
+    var statusLabel = selectable ? "" : (EXPLANATION_REVIEW_STATUS_LABELS[exp.status] || exp.status || "");
+    var typeLabel = VISUAL_PLATE_TYPE_LABELS[evidence.plate_type] || "";
+    var title = evidence.title || exp.body || "";
+    var caption = flags.caption_is_title ? "" : (exp.body || "");
+    return '<div class="deliberation-annotation-card deliberation-explanation-review-card deliberation-visual-plate-card" data-explanation-id="' +
+        escHtml(exp.id) + '">' +
+      '<label style="display:flex;align-items:flex-start;gap:6px;cursor:pointer">' +
+        (selectable
+          ? '<input type="checkbox" data-explanation-review-checkbox="true" data-explanation-id="' +
+              escHtml(exp.id) + '"' + checked + ' style="margin-top:3px">'
+          : '') +
+        '<span class="deliberation-annotation-kind">' +
+          escHtml(typeLabel ? "図解（" + typeLabel + "）" : "図解") +
+          (statusLabel
+            ? ' <span class="deliberation-annotation-status">' + escHtml(statusLabel) + '</span>'
+            : '') +
+          (exp.stale
+            ? ' <span class="deliberation-annotation-status">' +
+                escHtml(exp.stale_notice || EXPLANATION_STALE_NOTICE) + '</span>'
+            : '') +
+        '</span>' +
+      '</label>' +
+      '<div class="deliberation-annotation-body" style="margin-top:4px;font-weight:600">' + escHtml(title) + '</div>' +
+      (caption && caption !== title
+        ? '<div class="deliberation-annotation-body" style="margin-top:2px">' + escHtml(caption) + '</div>'
+        : '') +
+      '<div class="deliberation-annotation-error" style="display:none"></div>' +
+      '<div class="deliberation-annotation-actions">' +
+        (selectable
+          ? '<button type="button" class="deliberation-annotation-btn commit" data-explanation-review-action="approve">承認</button>' +
+            '<button type="button" class="deliberation-annotation-btn dismiss" data-explanation-review-action="dismiss">却下</button>'
+          : '') +
+        '<button type="button" class="deliberation-annotation-btn" data-visual-plate-open="true" data-ui-anchor="deliberation.visual-plate-open">図解の画面で確かめる</button>' +
+      '</div>' +
+    '</div>';
+  }
+
   function _explanationReviewCardHtml(exp) {
     exp = exp || {};
+    if (_isVisualPlateExplanation(exp)) return _visualPlateReviewCardHtml(exp);
     var kindLabel = EXPLANATION_KIND_LABELS[exp.kind] || exp.kind || "";
     var evidence = exp.evidence || {};
     var checked = explanationReviewState.selected[exp.id] ? " checked" : "";
@@ -3076,15 +3189,20 @@
   function _explanationReviewGroupHtml(group) {
     // document スコープのグループは、係留先の要素が無いこと（＝「深く検討」導線を
     // 持たないこと）を事実文で1行添える。要素グループの見た目は変えない。
-    var note = group.documentScope
+    var note = group.visualPlate
       ? '<p style="margin:0 0 6px;font-size:11.5px;color:var(--color-text-tertiary)">' +
-          '論文全体に対する素材です。本文を編集してから承認できます。</p>'
-      : '';
+          '論文の図解の候補です。図そのもの・出所・照合の指摘は「図解の画面で確かめる」で見られます。</p>'
+      : (group.documentScope
+        ? '<p style="margin:0 0 6px;font-size:11.5px;color:var(--color-text-tertiary)">' +
+            '論文全体に対する素材です。本文を編集してから承認できます。</p>'
+        : '');
     // 「？使い方」の係留: 開幕素材グループだけは専用の節を持つ（要素グループは
-    // 一括操作のツールバー側 deliberation.inventory-bulk-review が説明する）。
-    var anchorAttr = group.documentScope
-      ? ' data-ui-anchor="deliberation.discussion-seed-group"'
-      : '';
+    // 一括操作のツールバー側 deliberation.inventory-bulk-review が説明する）。図解のグループも専用の節。
+    var anchorAttr = group.visualPlate
+      ? ' data-ui-anchor="deliberation.visual-plate-group"'
+      : (group.documentScope
+        ? ' data-ui-anchor="deliberation.discussion-seed-group"'
+        : '');
     return '<section class="deliberation-explanation-review-group"' + anchorAttr + ' style="margin-bottom:10px">' +
       '<h4 style="margin:0 0 6px;font-size:13px;color:var(--color-text-primary)">' + escHtml(group.label) + '</h4>' +
       note +
@@ -3274,6 +3392,21 @@
         var card = btn.closest(".deliberation-explanation-review-card");
         if (!card) return;
         _decideExplanationReviewCard(card.getAttribute("data-explanation-id"), btn.getAttribute("data-explanation-review-action"), card);
+      });
+    });
+    // 論文の図解のカード: 図解の画面（admin-visual-explainer.js）を開く。閉じたときに図の状態が
+    // 変わっていれば、この一覧を読み直す（ポーリングではなく、操作のあとの 1 回）。
+    Array.prototype.forEach.call(root.querySelectorAll("[data-visual-plate-open]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var documentId = explanationReviewState.documentId;
+        if (!documentId || !window.VisualExplainer) return;
+        window.VisualExplainer.open(documentId, inventoryState.title || "", {
+          onChanged: function () {
+            _loadExplanationReviewQueue(documentId).then(function () {
+              _renderExplanationReviewList();
+            });
+          }
+        });
       });
     });
     Array.prototype.forEach.call(root.querySelectorAll("[data-explanation-edit-action]"), function (btn) {

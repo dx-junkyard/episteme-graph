@@ -518,6 +518,12 @@
       var simulationBtn = m.document_id
         ? '<button class="ls-menu-item admin-simulation-bridge-btn" type="button" data-ui-anchor="materials.row-simulation" data-document-id="' + escHtml(m.document_id) + '" data-title="' + escHtml(m.title || m.filename || "教材") + '" title="理論モジュールをコード化し、実験機の配線を通した模擬観測と比べます（一致は検証ではなく候補です）">検証シミュレーション…</button>'
         : "";
+      // 論文の図解（paper_visual_explainer_design.md §10.1）: AI が作った図の候補を原文の出所・照合の
+      // 指摘と並べて確かめ、承認・見送り・説明文と原稿の編集・音声の生成を行う（document_id が必要。
+      // 閲覧できる教員に出す。生成・承認などの編集操作の権限はサーバ側が判定する）。
+      var visualExplainerBtn = m.document_id
+        ? '<button class="ls-menu-item admin-visual-explainer-btn" type="button" data-ui-anchor="materials.row-visual-explainer" data-document-id="' + escHtml(m.document_id) + '" data-title="' + escHtml(m.title || m.filename || "教材") + '" title="AI が論文から作った図解の候補を、原文の出所・照合の指摘と並べて確かめ、承認します">図解…</button>'
+        : "";
       // 束の取り込み（knowledge_transfer_design.md P4-1 / §4.3）: 別インスタンスで
       // 書き出した束（zip）をこの教材の知識として取り込む。取り込みは編集権限が要る操作で、
       // 実行前に必ず dry-run（確認）を挟む（document_id が必要）。
@@ -571,6 +577,7 @@
             landscapeBtn +
             seminarBriefBtn +
             simulationBtn +
+            visualExplainerBtn +
             referenceHealthBtn +
             importBtn +
             estimateBtn +
@@ -674,6 +681,15 @@
       btn.addEventListener("click", function () {
         if (window.SimulationBridge) {
           window.SimulationBridge.open(this.getAttribute("data-document-id"), this.getAttribute("data-title"));
+        }
+      });
+    });
+
+    // 論文の図解（paper_visual_explainer_design.md §10.1）: 教員の確認画面
+    tbody.querySelectorAll(".admin-visual-explainer-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (window.VisualExplainer) {
+          window.VisualExplainer.open(this.getAttribute("data-document-id"), this.getAttribute("data-title"));
         }
       });
     });
@@ -14006,6 +14022,14 @@
       if (window.SimulationBridge) {
         window.SimulationBridge.init({ apiFetch: apiFetch, escHtml: escHtml, getToken: getAuthToken });
       }
+      // 論文の図解（paper_visual_explainer_design.md §10.1）— 教材行の ⋯ メニューと説明レビューキューから開く。
+      if (window.VisualExplainer) {
+        window.VisualExplainer.init({ apiFetch: apiFetch });
+      }
+      // 絵の部品の一覧（paper_visual_explainer_design.md §20）— 図解のモーダルの「部品の一覧」から開く。
+      if (window.PlatesGallery) {
+        window.PlatesGallery.init({ apiFetch: apiFetch });
+      }
     }
     initStumbles();
     initAtlas();
@@ -14189,6 +14213,10 @@
       // 検証シミュレーション: 教材行の「検証シミュレーション…」ボタン（⋯メニュー内）。
       simulation_bridge_button: function (id) {
         return _matRowActionAnchor(id, ".admin-simulation-bridge-btn");
+      },
+      // 論文の図解: 教材行の「図解…」ボタン（⋯メニュー内）。
+      visual_explainer_button: function (id) {
+        return _matRowActionAnchor(id, ".admin-visual-explainer-btn");
       },
       // 開幕素材レビュー（discuss の「議論のきっかけ」）: 要素インベントリ内の
       // 「説明レビュー」ボタン。インベントリを開くまでは DOM に存在しないので、

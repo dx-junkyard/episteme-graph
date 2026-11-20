@@ -401,6 +401,8 @@ class TestArtifactsFetchedOncePerDocument:
         # Phase 3（承認済み素材の配信）の DB 読み出しもここでは無効化する（この test の
         # 対象は artifacts の再取得回数だけ）。
         monkeypatch.setattr(opening, "_load_approved_discussion_seeds", lambda document_id: [])
+        monkeypatch.setattr(opening, "_load_learner_visual_plates", lambda document_id: [])
+        monkeypatch.setattr(opening, "_load_visual_video_flag", lambda document_id: False)
 
         result = opening.build_opening("course1", ["doc1"])
 
