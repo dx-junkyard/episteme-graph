@@ -78,7 +78,7 @@ jobs:
       - name: Run backend tests
         run: python -m pytest tests/ -q
 
-      # src/tests（PDF 解析 agent 群）。CLAUDE.md の「テスト実行（全件 / agents）」と同じ経路。
+      # src/tests（PDF 解析 agent 群）。AGENTS.md の「テスト実行（全件 / agents）」と同じ経路。
       # 2026-09-19 まで CI に含まれていなかった。
       - name: Run agent tests (src)
         working-directory: src

@@ -424,7 +424,7 @@ pytest src/tests/
 ```
 
 開発ルール（環境変数・Pydanticスキーマ・LLM呼び出し・フロントエンド規約など）は
-[CLAUDE.md](CLAUDE.md) と [docs/](docs/README.md) を参照してください。
+[AGENTS.md](AGENTS.md) と [docs/](docs/README.md) を参照してください。
 
 ## ライセンス
 

@@ -44,7 +44,8 @@ LAYER_REGISTRY_DOC = DOCS_DIR / "architecture" / "layer_registry.md"
 API_DOC = DOCS_DIR / "backend" / "api.md"
 PIPELINE_DOC = DOCS_DIR / "pipeline" / "overview.md"
 DOCS_INDEX_DOC = DOCS_DIR / "README.md"
-CLAUDE_DOC = ROOT / "CLAUDE.md"
+# 指示書の正本は AGENTS.md（CLAUDE.md は `@AGENTS.md` の取り込み 1 行）。
+CLAUDE_DOC = ROOT / "AGENTS.md"
 
 # リポジトリ走査から外すディレクトリ（依存物・キャッシュ・VCS 内部）。
 _EXCLUDED_DIR_PARTS = frozenset(
@@ -370,3 +371,18 @@ class TestFeatureDocStateHeader:
             f"状態行が付いた（または削除された）のに allowlist に残っている: {stale} "
             "（allowlist は減らす方向のみ — 解消したら削除すること）"
         )
+
+
+class TestAgentInstructionFile:
+    """指示書の正本は AGENTS.md の 1 つだけ。CLAUDE.md は取り込み 1 行に保つ（二重管理の防止）。"""
+
+    def test_claude_md_only_imports_agents_md(self):
+        claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        lines = [ln.strip() for ln in claude.splitlines() if ln.strip()]
+        assert lines == ["@AGENTS.md"], "CLAUDE.md に内容を書かず、正本の AGENTS.md に書く"
+
+    def test_agents_md_is_the_full_guide(self):
+        assert CLAUDE_DOC.name == "AGENTS.md"
+        text = CLAUDE_DOC.read_text(encoding="utf-8")
+        assert text.startswith("# AGENTS.md")
+        assert "## 開発ルール" in text
