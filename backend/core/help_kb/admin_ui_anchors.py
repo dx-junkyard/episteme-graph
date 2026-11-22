@@ -206,6 +206,7 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "header.notifications",
         "header.profile-name",
         "header.tab-bar",
+        "header.workbench",
         "interest-dashboard.bridge-insights-section",
         "interest-dashboard.course-select",
         "interest-dashboard.dashboard-body",
@@ -877,6 +878,8 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "header.profile-name": "teacher/10-admin-common.md#profile-name",
     # タブナビゲーション（グループ別プルダウン）
     "header.tab-bar": "teacher/10-admin-common.md#tab-groups",
+    # 作業台（別ページ workbench.html を開くリンク。workbench_design.md §8）
+    "header.workbench": "teacher/10-admin-common.md#workbench",
 
     # --- interest-dashboard.* — 関心集約ダッシュボードタブ -------------------------------------
     # 橋の候補（学習者の重ね合わせ）

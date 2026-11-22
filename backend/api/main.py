@@ -86,6 +86,7 @@ from routes import paper_discovery as paper_discovery_routes
 from routes import corpus as corpus_routes
 from routes import indicators as indicators_routes
 from routes import disclosure as disclosure_routes
+from routes import workbench as workbench_routes  # 作業台（workbench_design.md・本人のみ）
 # Tier 3-17c: 旧 routes/admin.py 末尾で `router.include_router(...)` されていた
 # 子ルーター群を、admin.py 経由の二段ネストではなく main.py から直接
 # `/api/admin` prefix でフラットにマウントする（下記「ルーターのマウント」参照）。
@@ -440,6 +441,9 @@ app.include_router(personal_map_routes.me_router)
 app.include_router(my_records_routes.me_router)
 # 人に見せる名前の登録（本人のみ・migration 094。IK-0848 / IK-1007）。
 app.include_router(my_profile_routes.me_router)
+# 作業台（workbench_design.md §5）。全ロール・本人のみ（/api/me/workbench 配下）。数（置けた・
+# はみ出した・増減）を本人に見せるため LearnerDisplayRoute を付けない（WB6 / WB-O4）。
+app.include_router(workbench_routes.me_router)
 # 知識ランドスケープ（knowledge_landscape_design.md §9.2）の学習者向け読み取り。
 # ルーター自身が /api/learning プレフィックスを持つため追加 prefix は付けない。
 app.include_router(landscape_routes.learning_router)

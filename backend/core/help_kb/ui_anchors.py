@@ -60,6 +60,8 @@ KNOWN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         # 主権台帳 v1（docs/features/trace_registry_sovereignty_ledger_design.md §3.4）:
         # トップバーの「わたしの記録」ボタン。
         "topbar.my-records",
+        # 作業台（docs/features/workbench_design.md §8）: トップバーの「作業台」リンク（別ページを開く）。
+        "topbar.workbench",
         # 帰還の扉（docs/features/return_door_design.md §2.1）:
         # コースビュー最上部の再入口インレイ（書き置き・持ち越しの問い・確定した引っかかり）。
         "material.return-door",
@@ -179,6 +181,8 @@ UI_ANCHORS: dict[str, str] = {
     "material.quick-anchor": "student/02-student.md#quick-anchor",
     # 「わたしの記録」ボタン＝主権台帳 v1（本人の全痕跡の一覧と持ち出し）。
     "topbar.my-records": "student/02-student.md#my-records",
+    # 「作業台」リンク＝自分の枠と部品を立てて論文にぶつける別ページ（workbench_design.md §8）。
+    "topbar.workbench": "student/02-student.md#workbench",
     # 帰還の扉＝コースビュー最上部の再入口インレイ（書き置き・欄外の印の説明節）。
     "material.return-door": "student/02-student.md#return-door",
     # 構造の降下路＝要素文脈パネル内の「降下路」枠（段階ヒント・楽屋）。

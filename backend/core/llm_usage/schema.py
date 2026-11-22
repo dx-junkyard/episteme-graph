@@ -156,6 +156,10 @@ KNOWN_FEATURES = (
     # v1.1（§14.3）: 学習者が「動かして確かめる」から起動する生成・改訂提案（教員の操作と帰属を分ける）
     "learning:simulation_codegen",
     "learning:simulation_revision",
+    # --- 作業台（正本 docs/features/workbench_design.md §7）---
+    # 反例役（枠にはみ出す論文の指摘）と対立する枠（丸ごとの別案）。各 1 コール・本人キーの日次上限。
+    "workbench:counterexample",
+    "workbench:rival_frame",
     # --- 埋め込み ---
     "embedding:chunks",
     "embedding:library_search",
@@ -169,6 +173,9 @@ KNOWN_FEATURES = (
     # §4/§5）。骨格ノードのプロトタイプ埋め込みとギャップ候補ラベルの埋め込みが使う。
     # VA5 でモデル切替は非対応（`embedding:` プレフィックスにより scene 対象外）。
     "embedding:atlas_anchors",
+    # 作業台の当てはまりの計算（正本 docs/features/workbench_design.md §6）。枠のノード（題 + 説明）を
+    # 1 回の計算につき 1 バッチ埋め込む。`embedding:` プレフィックスで scene 対象外（M5）。
+    "embedding:workbench_fit",
 )
 
 

@@ -1,0 +1,305 @@
+"""作業台（Workbench）の語彙・日本語ラベル・上限定数（FastAPI / DB / LLM 非 import の純データ）。
+
+正本: ``docs/features/workbench_design.md`` §4（データ）・§3（WB1〜WB8）。
+DDL の正本は ``backend/db/102_workbench.sql``（CHECK の語彙とここが一致することを
+``tests/test_workbench_migration.py`` が固定する）。
+"""
+
+from __future__ import annotations
+
+# ---------------------------------------------------------------------------
+# 枠
+# ---------------------------------------------------------------------------
+
+SCOPE_ALL_VISIBLE = "all_visible"
+SCOPE_SELECTED = "selected"
+SCOPE_MODES: tuple[str, ...] = (SCOPE_ALL_VISIBLE, SCOPE_SELECTED)
+
+FRAME_STATUS_ACTIVE = "active"
+FRAME_STATUS_ARCHIVED = "archived"
+FRAME_STATUSES: tuple[str, ...] = (FRAME_STATUS_ACTIVE, FRAME_STATUS_ARCHIVED)
+
+FRAME_ORIGIN_SELF = "self"
+FRAME_ORIGIN_AI_RIVAL = "ai_rival"
+FRAME_ORIGINS: tuple[str, ...] = (FRAME_ORIGIN_SELF, FRAME_ORIGIN_AI_RIVAL)
+
+# ---------------------------------------------------------------------------
+# ノード
+# ---------------------------------------------------------------------------
+
+NODE_KIND_AXIS = "axis"
+NODE_KIND_REGION = "region"
+NODE_KIND_CONCEPT = "concept"
+NODE_KINDS: tuple[str, ...] = (NODE_KIND_AXIS, NODE_KIND_REGION, NODE_KIND_CONCEPT)
+#: 論文を置けるノードの種類（軸は論文を受けない — §6 の 3）。
+PLACEABLE_NODE_KINDS: tuple[str, ...] = (NODE_KIND_REGION, NODE_KIND_CONCEPT)
+
+NODE_STATUS_ACTIVE = "active"
+NODE_STATUS_RETIRED = "retired"
+NODE_STATUSES: tuple[str, ...] = (NODE_STATUS_ACTIVE, NODE_STATUS_RETIRED)
+
+# ---------------------------------------------------------------------------
+# 置き方
+# ---------------------------------------------------------------------------
+
+PLACEMENT_SOURCE_SELF = "self"
+PLACEMENT_SOURCE_VECTOR = "vector"
+PLACEMENT_SOURCES: tuple[str, ...] = (PLACEMENT_SOURCE_SELF, PLACEMENT_SOURCE_VECTOR)
+
+PLACEMENT_STATUS_PROPOSED = "proposed"
+PLACEMENT_STATUS_CONFIRMED = "confirmed"
+PLACEMENT_STATUS_REJECTED = "rejected"
+PLACEMENT_STATUSES: tuple[str, ...] = (
+    PLACEMENT_STATUS_PROPOSED,
+    PLACEMENT_STATUS_CONFIRMED,
+    PLACEMENT_STATUS_REJECTED,
+)
+
+NEARNESS_NEAR = "near"
+NEARNESS_MID = "mid"
+NEARNESS_VALUES: tuple[str, ...] = (NEARNESS_NEAR, NEARNESS_MID)
+
+#: 本人の置き方の操作（``PUT /frames/{id}/placements/{document_id}`` の ``action``）。
+#: - ``place``   … 本人がノードに置く（source=self / confirmed / node あり）
+#: - ``confirm`` … 自動で置かれた位置をそのまま自分の判断にする（source=self / confirmed）
+#: - ``overflow``… 本人がはみ出しとする（source=self / confirmed / node なし）
+#: - ``reject``  … 自動の位置を退ける（source=self / rejected / node なし = はみ出し扱い）
+#: - ``release`` … 本人の判断を外し、自動の計算に戻す（source=vector / proposed / node なし）
+PLACEMENT_ACTION_PLACE = "place"
+PLACEMENT_ACTION_CONFIRM = "confirm"
+PLACEMENT_ACTION_OVERFLOW = "overflow"
+PLACEMENT_ACTION_REJECT = "reject"
+PLACEMENT_ACTION_RELEASE = "release"
+PLACEMENT_ACTIONS: tuple[str, ...] = (
+    PLACEMENT_ACTION_PLACE,
+    PLACEMENT_ACTION_CONFIRM,
+    PLACEMENT_ACTION_OVERFLOW,
+    PLACEMENT_ACTION_REJECT,
+    PLACEMENT_ACTION_RELEASE,
+)
+
+# ---------------------------------------------------------------------------
+# 部品
+# ---------------------------------------------------------------------------
+
+PART_LAYER_TERM = "term"
+PART_LAYER_EQUATION = "equation"
+PART_LAYER_PROCEDURE = "procedure"
+PART_LAYER_ASSUMPTION = "assumption"
+PART_LAYER_VERIFICATION = "verification"
+PART_LAYERS: tuple[str, ...] = (
+    PART_LAYER_TERM,
+    PART_LAYER_EQUATION,
+    PART_LAYER_PROCEDURE,
+    PART_LAYER_ASSUMPTION,
+    PART_LAYER_VERIFICATION,
+)
+
+PART_STATUS_DRAFT = "draft"
+PART_STATUS_ACTIVE = "active"
+PART_STATUS_RETIRED = "retired"
+PART_STATUSES: tuple[str, ...] = (PART_STATUS_DRAFT, PART_STATUS_ACTIVE, PART_STATUS_RETIRED)
+
+#: 部品の ``interface`` が持つ欄（どれも文字列の配列）。
+PART_INTERFACE_KEYS: tuple[str, ...] = ("inputs", "assumptions", "outputs", "not_applicable")
+
+#: 共通ライブラリに出すときの layer → entry_type の写像（§5 ``POST /parts/{id}/share``）。
+#: ``equation`` は共通ライブラリ側の式の種別に依存せず ``theory`` に置く（別担当の作業と独立）。
+PART_LAYER_TO_ENTRY_TYPE: dict[str, str] = {
+    PART_LAYER_TERM: "concept",
+    PART_LAYER_EQUATION: "theory",
+    PART_LAYER_PROCEDURE: "method",
+    PART_LAYER_ASSUMPTION: "assumption",
+    PART_LAYER_VERIFICATION: "observable",
+}
+
+INSTANCE_ELEMENT_TYPES: tuple[str, ...] = (
+    "equation",
+    "theory_claim",
+    "theory_component",
+    "theory_module",
+    "passage",
+)
+
+# ---------------------------------------------------------------------------
+# AI の指摘（書き込みは後続の AI 実装。store までは語彙を持つ）
+# ---------------------------------------------------------------------------
+
+CHALLENGE_KIND_COUNTEREXAMPLE = "counterexample"
+CHALLENGE_KINDS: tuple[str, ...] = (CHALLENGE_KIND_COUNTEREXAMPLE,)
+
+CHALLENGE_STATUS_OPEN = "open"
+CHALLENGE_STATUS_ADDRESSED = "addressed"
+CHALLENGE_STATUS_DISMISSED = "dismissed"
+CHALLENGE_STATUSES: tuple[str, ...] = (
+    CHALLENGE_STATUS_OPEN,
+    CHALLENGE_STATUS_ADDRESSED,
+    CHALLENGE_STATUS_DISMISSED,
+)
+#: 本人が応じるときに選べる状態（open へ戻す操作は作らない）。
+CHALLENGE_RESPONSE_STATUSES: tuple[str, ...] = (
+    CHALLENGE_STATUS_ADDRESSED,
+    CHALLENGE_STATUS_DISMISSED,
+)
+
+#: 反例役の指摘の細かい種別（§7）。DB の ``kind`` 列は ``counterexample`` だけを許す
+#: （migration 102 の CHECK）ので、細かい種別は**列を足さず** ``statement`` の頭に
+#: 日本語ラベル ``〔…〕`` を付けて持つ。読み手は :func:`split_counterexample_kind` で戻す。
+COUNTEREXAMPLE_DOES_NOT_FIT = "does_not_fit"
+COUNTEREXAMPLE_STRADDLES = "straddles"
+COUNTEREXAMPLE_AXIS_CANNOT_DISTINGUISH = "axis_cannot_distinguish"
+COUNTEREXAMPLE_MISSING_REGION = "missing_region"
+COUNTEREXAMPLE_KINDS: tuple[str, ...] = (
+    COUNTEREXAMPLE_DOES_NOT_FIT,
+    COUNTEREXAMPLE_STRADDLES,
+    COUNTEREXAMPLE_AXIS_CANNOT_DISTINGUISH,
+    COUNTEREXAMPLE_MISSING_REGION,
+)
+#: 論文を指さなければ成り立たない種別（document が無い項目は落とす）。
+COUNTEREXAMPLE_KINDS_REQUIRING_DOCUMENT: tuple[str, ...] = (
+    COUNTEREXAMPLE_DOES_NOT_FIT,
+    COUNTEREXAMPLE_STRADDLES,
+)
+WORKBENCH_COUNTEREXAMPLE_KIND_LABELS: dict[str, str] = {
+    COUNTEREXAMPLE_DOES_NOT_FIT: "どこにも収まらない",
+    COUNTEREXAMPLE_STRADDLES: "2 つの領域にまたがる",
+    COUNTEREXAMPLE_AXIS_CANNOT_DISTINGUISH: "この軸では区別できない",
+    COUNTEREXAMPLE_MISSING_REGION: "対応する領域が無い",
+}
+
+
+def format_counterexample_statement(kind: str, statement: str) -> str:
+    """細かい種別を ``〔ラベル〕`` として statement の頭に付ける（保存の形）。"""
+    label = WORKBENCH_COUNTEREXAMPLE_KIND_LABELS.get(kind, "")
+    body = str(statement or "").strip()
+    return f"〔{label}〕{body}" if label else body
+
+
+def split_counterexample_kind(statement: str) -> tuple[str | None, str]:
+    """保存された statement から ``(細かい種別 | None, 本文)`` を取り出す。"""
+    text = str(statement or "")
+    for kind, label in WORKBENCH_COUNTEREXAMPLE_KIND_LABELS.items():
+        prefix = f"〔{label}〕"
+        if text.startswith(prefix):
+            return kind, text[len(prefix):]
+    return None, text
+
+# ---------------------------------------------------------------------------
+# 日本語ラベル（画面は値を素通しで描く）
+# ---------------------------------------------------------------------------
+
+WORKBENCH_NODE_KIND_LABELS: dict[str, str] = {
+    NODE_KIND_AXIS: "軸",
+    NODE_KIND_REGION: "領域",
+    NODE_KIND_CONCEPT: "概念",
+}
+
+WORKBENCH_PLACEMENT_SOURCE_LABELS: dict[str, str] = {
+    PLACEMENT_SOURCE_SELF: "あなたが置いた",
+    PLACEMENT_SOURCE_VECTOR: "ベクトルによる自動の配置",
+}
+
+WORKBENCH_NEARNESS_LABELS: dict[str, str] = {
+    NEARNESS_NEAR: "かなり近い（自動）",
+    NEARNESS_MID: "近い可能性（自動）",
+}
+
+WORKBENCH_PART_LAYER_LABELS: dict[str, str] = {
+    PART_LAYER_TERM: "語",
+    PART_LAYER_EQUATION: "式",
+    PART_LAYER_PROCEDURE: "手続き",
+    PART_LAYER_ASSUMPTION: "前提",
+    PART_LAYER_VERIFICATION: "確かめ方",
+}
+
+WORKBENCH_CHALLENGE_STATUS_LABELS: dict[str, str] = {
+    CHALLENGE_STATUS_OPEN: "未対応",
+    CHALLENGE_STATUS_ADDRESSED: "直した",
+    CHALLENGE_STATUS_DISMISSED: "見送った",
+}
+
+# ---------------------------------------------------------------------------
+# 上限（コード定数。env で緩めない）
+# ---------------------------------------------------------------------------
+
+MAX_TITLE_CHARS = 200
+MAX_QUESTION_CHARS = 2000
+MAX_LABEL_CHARS = 200
+MAX_DESCRIPTION_CHARS = 2000
+MAX_NOTE_CHARS = 2000
+MAX_STATEMENT_CHARS = 4000
+MAX_QUOTE_CHARS = 2000
+MAX_INTERFACE_ITEMS = 30
+MAX_INTERFACE_ITEM_CHARS = 300
+MAX_SCOPE_DOCUMENTS = 500
+#: 1 枠に置けるノードの上限（退いたノードも数える — 行を消さないため）。
+MAX_NODES_PER_FRAME = 200
+#: 1 回の当てはまり計算で埋め込むノード数の上限（1 バッチ）。
+MAX_NODES_PER_EMBED_BATCH = 100
+#: 埋め込みに渡すノードのテキストの上限文字数（題 + 説明）。
+MAX_NODE_EMBED_TEXT_CHARS = 2000
+#: AI に渡す素材表の論文数の上限（超えたら、はみ出し → まだ置かれていない → 置けた、の順に残す）。
+MAX_MATERIAL_DOCUMENTS = 30
+#: 素材表の 1 項目（題・中心の問い・中心命題）の上限文字数。
+MAX_MATERIAL_TEXT_CHARS = 600
+#: AI に渡す枠のノード数の上限（生きたノードだけ・並び順）。
+MAX_MATERIAL_NODES = 60
+#: 反例役の 1 回の呼び出しで受け取る指摘の上限。
+MAX_CHALLENGES_PER_CALL = 6
+#: 対立する枠のノード数の上限。
+MAX_RIVAL_NODES = 12
+#: 逐語の根拠として受け付ける引用の最短文字数（空白を詰めた後）。
+MIN_EVIDENCE_QUOTE_CHARS = 2
+
+# ---------------------------------------------------------------------------
+# 事実文
+# ---------------------------------------------------------------------------
+
+FACT_EMBEDDING_LIMIT = (
+    "本日の当てはまり計算の上限に達したため、ノードの埋め込みを作れませんでした。"
+    "今回の記録は、あなたが置いた論文だけを数えています。"
+)
+FACT_EMBEDDING_FAILED = (
+    "ノードの埋め込みを作れませんでした。"
+    "今回の記録は、あなたが置いた論文だけを数えています。"
+)
+FACT_NO_PLACEABLE_NODES = (
+    "領域か概念のノードがまだ無いため、自動では置けません。"
+    "今回の記録は、あなたが置いた論文だけを数えています。"
+)
+FACT_NO_DOCUMENTS = "範囲に読める論文がありません。"
+FACT_UNMEASURED_DOCUMENTS = "解析が済んでいない論文は、自動の配置の対象にしていません。"
+FACT_STALE_FIT = "直近の当てはまりは、いまの枠より前の版で計算したものです。"
+
+# --- AI の 2 つの役割（§7） ---
+FACT_MATERIAL_TRUNCATED = (
+    "範囲の論文が多いため、はみ出した論文を優先して一部の論文だけを AI に渡しました。"
+)
+FACT_MATERIAL_TITLE_ONLY = "中心命題がまだ取り出されていない論文は、題だけを AI に渡しました。"
+FACT_NO_NODES_FOR_CHALLENGE = "反例を探すには、枠に生きたノードが 1 つ以上必要です。"
+FACT_CHALLENGE_FAILED = (
+    "AI の呼び出しに失敗したため、反例を探せませんでした。指摘が無かったという意味ではありません。"
+)
+FACT_CHALLENGE_NONE = "AI は、渡した論文の中から根拠つきの反例を挙げませんでした。"
+FACT_CHALLENGE_ALL_DROPPED = (
+    "AI は指摘を返しましたが、どれも渡した資料から一字一句の根拠を引用できていなかったため、"
+    "すべて落としました。指摘が無かったという意味ではありません。"
+)
+FACT_CHALLENGE_SOME_DROPPED = (
+    "渡した資料から一字一句の根拠を引用できていない指摘、または範囲に無い論文を指す指摘は落としました。"
+)
+FACT_RIVAL_FAILED = (
+    "AI の呼び出しに失敗したため、対立する枠を作れませんでした。"
+)
+FACT_RIVAL_NO_NODES = (
+    "AI が返した枠に、論文を置ける領域・概念のノードが残らなかったため、保存しませんでした。"
+)
+FACT_RIVAL_SOME_NODES_DROPPED = (
+    "AI が返したノードのうち、あなたの枠と同じ名前のもの・重複・語彙外のものは落としました。"
+)
+FACT_RIVAL_READ_ONLY = (
+    "これは AI が作った対立する枠です。ノードや置き方は変えられません（しまうことはできます）。"
+    "取り入れたい切り方は、あなたの枠に自分で書いてください。"
+)
+#: 対立する枠の question に、AI の説明（どこで切り方が違うか）を添えるときの区切り。
+RIVAL_RATIONALE_SEPARATOR = "\n\n（AI による切り方の違いの説明）"

@@ -44,6 +44,8 @@ ENTRY_TYPE_PROCESS = "process"
 ENTRY_TYPE_INSTRUMENT_MODEL = "instrument_model"
 ENTRY_TYPE_NOISE_SOURCE = "noise_source"
 ENTRY_TYPE_SIGNAL_PROCESSING = "signal_processing"
+#: 共通ライブラリの「式」の層（shared_library_vision_design.md §4.3・migration 101）。
+ENTRY_TYPE_EQUATION = "equation"
 
 #: entry_type の語彙。正本は ``core/schema.py::LIBRARY_ENTRY_TYPES``（migration 082 の
 #: 語彙表 ``knowledge_entry_types`` が同じ列挙をシードする）。ここは再エクスポートで、
@@ -217,6 +219,8 @@ JUSTIFICATION_COOCCURRENCE = "corpus_cooccurrence"
 JUSTIFICATION_LLM = "llm_candidate"
 #: 理論モジュールの構造の指紋の完全一致（theory_module_layer_design.md §13.8）。
 JUSTIFICATION_STRUCTURAL = "structural_match"
+#: 式の骨格の一致（記号を読み替えると同じ形。shared_library_vision_design.md §4.3）。
+JUSTIFICATION_SKELETON = "skeleton_match"
 JUSTIFICATIONS = MAPPING_JUSTIFICATIONS
 
 
@@ -370,6 +374,106 @@ def build_structural_candidate_key(structure_fingerprint: str) -> str:
     )
 
 
+#: 式のエントリ（骨格の一致・shared_library_vision_design.md §4.3）の ``candidate_key`` の接頭辞。
+EQUATION_CANDIDATE_KEY_PREFIX = "eq"
+
+
+#: 式の一致の段（shared_library_vision_design.md §4.3・§12.4）。強い順。evidence の ``match_tier``。
+#: ``mapping_justification`` はどの段でも ``skeleton_match``（段は evidence で言い分ける）。
+MATCH_TIER_EXACT_FORM = "exact_form"
+MATCH_TIER_SKELETON = "skeleton"
+MATCH_TIER_SYMBOL_UNIT = "symbol_unit"
+MATCH_TIER_SIGN_INSENSITIVE = "sign_insensitive"
+MATCH_TIER_SUBEXPRESSION = "subexpression"
+EQUATION_MATCH_TIERS: tuple[str, ...] = (
+    MATCH_TIER_EXACT_FORM,
+    MATCH_TIER_SKELETON,
+    MATCH_TIER_SYMBOL_UNIT,
+    MATCH_TIER_SIGN_INSENSITIVE,
+    MATCH_TIER_SUBEXPRESSION,
+)
+#: 段ごとの言葉（``label`` = 段の呼び名 / ``reason`` = 同一性リンクの reason の本体）。数値なし・
+#: 段が弱いほど弱く言う・相手の論文の名前や式を入れない（KR10）。表はこの 1 つが正本で、
+#: 下の 2 つの写像はここから導く（同じキーの表を 2 つ書かない）。
+EQUATION_MATCH_TIER_TEXTS: dict[str, dict[str, str]] = {
+    MATCH_TIER_EXACT_FORM: {
+        "label": "同じ書き方の式",
+        "reason": "別の論文の式と、同じ書き方の式です。",
+    },
+    MATCH_TIER_SKELETON: {
+        "label": "記号を読み替えると同じ形",
+        "reason": "別の論文の式と、記号を読み替えると同じ形になりました（骨格の一致）。",
+    },
+    MATCH_TIER_SYMBOL_UNIT: {
+        "label": "記号と添字をまとめて読み替えると同じ形",
+        "reason": (
+            "別の論文の式と、記号と添字をひとまとまりにして読み替えると同じ形になりました"
+            "（添字の付け方が違います）。"
+        ),
+    },
+    MATCH_TIER_SIGN_INSENSITIVE: {
+        "label": "符号と項の並びを無視すると同じ形",
+        "reason": (
+            "別の論文の式と、符号と項の並びを無視すると同じ形になりました。符号の規約が違うだけの"
+            "同じ式か、別の式かは、この一致だけでは分かりません。"
+        ),
+    },
+    MATCH_TIER_SUBEXPRESSION: {
+        "label": "式の一部が同じ形",
+        "reason": "別の論文の式と、式の一部（部分式）が同じ形でした。式全体が同じとは限りません。",
+    },
+}
+EQUATION_MATCH_TIER_LABELS = {tier: texts["label"] for tier, texts in EQUATION_MATCH_TIER_TEXTS.items()}
+EQUATION_MATCH_TIER_REASONS = {tier: texts["reason"] for tier, texts in EQUATION_MATCH_TIER_TEXTS.items()}
+
+
+def build_equation_candidate_key(skeleton_digest: str, tier: str = MATCH_TIER_SKELETON) -> str:
+    """式のエントリの ``candidate_key`` を導出する。
+
+    段 ``skeleton``（``exact_form`` も同じ）は ``cand|eq|{ハッシュ}``、それより弱い段は
+    ``cand|eq|{段}|{ハッシュ}``（別の段の形を同じ行に畳まない）。``domain_key`` を含めない
+    （分野をまたいだ同じ形を 1 行に畳む — 構造エントリと同じ方針）。骨格の文字列（内部表現）は
+    平文で持たず digest だけを使う。空の digest・語彙外の段からキーを作らない（``ValueError``）。
+    digest の正本は ``core/library/equation_skeleton.py``。
+    """
+    digest = str(skeleton_digest or "").strip()
+    if not digest:
+        raise ValueError("skeleton_digest is required")
+    if tier not in EQUATION_MATCH_TIERS:
+        raise ValueError(f"unknown equation match tier: {tier!r}")
+    if tier in (MATCH_TIER_SKELETON, MATCH_TIER_EXACT_FORM):
+        return KEY_SEPARATOR.join((CANDIDATE_KEY_PREFIX, EQUATION_CANDIDATE_KEY_PREFIX, digest))
+    return KEY_SEPARATOR.join((CANDIDATE_KEY_PREFIX, EQUATION_CANDIDATE_KEY_PREFIX, tier, digest))
+
+
+#: 本文の近さ（chunk-proxy）だけで立った候補（CL4 以前の規則の残り）か。一覧の既定から外す判定。
+def is_proximity_only_candidate(entry: dict, links: Any = None) -> bool:
+    """CL4（近さは根拠にしない）: 本文の近さ**だけ**で立った未確定の候補エントリか（純関数）。
+
+    ``review_status='candidate'`` かつ ``mapping_justification='vector_similarity'`` で、
+    ``links`` が渡されたときはそのどれも別の根拠（表記・構造・骨格の一致）を持たないもの。
+    行は消さない（CL9）— 一覧の既定から外すだけで、明示パラメータで含められる。
+    """
+    if not isinstance(entry, dict):
+        return False
+    if str(entry.get("review_status") or "") != REVIEW_STATUS_CANDIDATE:
+        return False
+    if str(entry.get("mapping_justification") or "") != JUSTIFICATION_VECTOR:
+        return False
+    for link in links or ():
+        justification = str((link or {}).get("mapping_justification") or "")
+        if justification and justification != JUSTIFICATION_VECTOR:
+            return False
+    return True
+
+
+#: 近さだけの候補を一覧から外したときの事実文（件数なし = KR6 / CL6）。
+PROXIMITY_ONLY_HIDDEN_FACT = (
+    "本文の近さだけで立った候補は、共通の形の根拠にならないため一覧から外しています"
+    "（記録は消さずに残しています）。"
+)
+
+
 # ---------------------------------------------------------------------------
 # 日本語ラベル（フロント3表と同じく admin.js のミラー正本）
 #
@@ -396,6 +500,7 @@ ENTRY_TYPE_LABELS = {
     "instrument_model": "装置モデル",
     "noise_source": "ノイズ源",
     "signal_processing": "信号処理の工夫",
+    "equation": "式",
 }
 
 LABEL_KIND_LABELS = {
@@ -419,6 +524,7 @@ JUSTIFICATION_LABELS = {
     "corpus_cooccurrence": "コーパス内の共起",
     "llm_candidate": "AI の候補",
     "structural_match": "構造の一致",
+    "skeleton_match": "記号を読み替えた形の一致",
 }
 
 REVIEW_STATUS_LABELS = {

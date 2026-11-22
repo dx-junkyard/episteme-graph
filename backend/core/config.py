@@ -434,6 +434,13 @@ class Settings(BaseSettings):
         default=10,
         validation_alias=AliasChoices("IDENTITY_MODULE_CANDIDATES_MAX_PER_DOCUMENT"),
     )
+    # 式の骨格の一致の規則（shared_library_vision_design.md §4.3・§12）の上限。規則 ①〜⑤ とは
+    # **別枠**（r10 以降は 1 論文が入る「式の集まり」の数で数える）。0 でこの規則だけを止める。
+    # 超過は coverage_equations。
+    identity_equation_candidates_max_per_document: int = Field(
+        default=10,
+        validation_alias=AliasChoices("IDENTITY_EQUATION_CANDIDATES_MAX_PER_DOCUMENT"),
+    )
 
     # --- 分野マップのベクトル係留層（VA層, migration 074） ---
     # 正本: docs/features/atlas_vector_anchoring_design.md §5
@@ -599,6 +606,33 @@ class Settings(BaseSettings):
     visual_explainer_video_max_calls_per_day: int = Field(
         default=10,
         validation_alias=AliasChoices("VISUAL_EXPLAINER_VIDEO_MAX_CALLS_PER_DAY"),
+    )
+
+    # --- 作業台（docs/features/workbench_design.md） ---
+    # 作業台からの論文の取り込み（全ロール・本人のみ閲覧）の 1 日あたり上限（本人キー）
+    workbench_upload_max_per_day: int = Field(
+        default=3,
+        validation_alias=AliasChoices("WORKBENCH_UPLOAD_MAX_PER_DAY"),
+    )
+    # 当てはまりの計算でノードを埋め込む回数の 1 日あたり上限（本人キー・1 回の計算 = 1 バッチ）
+    workbench_fit_max_calls_per_day: int = Field(
+        default=30,
+        validation_alias=AliasChoices("WORKBENCH_FIT_MAX_CALLS_PER_DAY"),
+    )
+    # 反例役（POST /frames/{id}/challenges）の 1 日あたり上限（本人キー・1 回の操作 = LLM 1 回）
+    workbench_challenge_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("WORKBENCH_CHALLENGE_MAX_CALLS_PER_DAY"),
+    )
+    # 対立する枠（POST /frames/{id}/rival）の 1 日あたり上限（本人キー・1 回の操作 = LLM 1 回 + 当てはまり 1 回）
+    workbench_rival_max_calls_per_day: int = Field(
+        default=10,
+        validation_alias=AliasChoices("WORKBENCH_RIVAL_MAX_CALLS_PER_DAY"),
+    )
+    # 反例役・対立する枠のモデル（空 = fast tier。M層の scene workbench で上書き可）
+    workbench_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("WORKBENCH_LLM_MODEL"),
     )
 
     # --- ISOM ---

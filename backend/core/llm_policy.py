@@ -60,6 +60,8 @@ SCENE_DISCOVERY_COMPARE = "discovery_compare"
 SCENE_SIMULATION = "simulation"
 #: 論文の図解（PV層, docs/features/paper_visual_explainer_design.md §12）。
 SCENE_VISUAL_EXPLAINER = "visual_explainer"
+#: 作業台（docs/features/workbench_design.md §7）。反例役・対立する枠。
+SCENE_WORKBENCH = "workbench"
 
 _SCENE_LABELS: dict[str, str] = {
     SCENE_PIPELINE: "教材の解析",
@@ -77,6 +79,7 @@ _SCENE_LABELS: dict[str, str] = {
     SCENE_DISCOVERY_COMPARE: "類似論文の比較分析",
     SCENE_SIMULATION: "検証シミュレーション",
     SCENE_VISUAL_EXPLAINER: "論文の図解",
+    SCENE_WORKBENCH: "作業台の反例役・対立する枠",
 }
 
 
@@ -190,6 +193,9 @@ def scene_for_feature(feature: str) -> str | None:
         # ``discovery:ranking`` は embedding なので scene を持たない（上の分岐で None）—
         # モデルを選べるのはテキスト生成のこの1本だけ。
         return SCENE_DISCOVERY_COMPARE
+    if feature.startswith("workbench:"):
+        # 作業台（workbench_design.md §7）。反例役と対立する枠は利用者から見て同じ場面。
+        return SCENE_WORKBENCH
     if feature.startswith("simulation:"):
         # 検証シミュレーション層（simulation_bridge_design.md §5.1 / §5.4）。理論プログラムの
         # 生成と配線の改訂提案は教員から見て同じ場面なので 1 つの scene に束ねる（text）。
@@ -294,6 +300,7 @@ _SCENE_REPRESENTATIVE_FEATURE: dict[str, str] = {
     SCENE_DISCOVERY_COMPARE: "discovery:compare",
     SCENE_SIMULATION: "simulation:codegen",
     SCENE_VISUAL_EXPLAINER: "admin:visual_explainer",
+    SCENE_WORKBENCH: "workbench:counterexample",
 }
 
 
@@ -434,6 +441,9 @@ _FEATURE_ENV_SETTINGS: dict[str, tuple[str, str]] = {
     "admin:visual_explainer_verify": ("visual_explainer_llm_model", "analysis"),
     # 動画の演出（§17.3）も同じ設定キーを共有する。
     "admin:visual_explainer_direction": ("visual_explainer_llm_model", "analysis"),
+    # 作業台（workbench_design.md §7）: 反例役と対立する枠で同一の設定キーを共有する（空は fast tier）。
+    "workbench:counterexample": ("workbench_llm_model", "fast"),
+    "workbench:rival_frame": ("workbench_llm_model", "fast"),
 }
 
 # 特例: Settings に専用フィールドが無く、呼び出し元が os.getenv で直接読んでいる feature

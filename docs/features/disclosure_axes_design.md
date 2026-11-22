@@ -55,6 +55,7 @@
 |---|---|---|
 | `learning_chat` | 学習チャット・議論・音声で送った本文 | `routes/learning.py::learning_chat` / `routes/admin.py::list_unanswered_queries` / `core/llm_policy.py` |
 | `learner_traces` | 学習の痕跡（問い・引っかかり・意図・印） | `core/trace_registry.py` / `core/privacy.py::K_ANONYMITY` / `services.py::aggregate_interest_dashboard` / `core/tension/input_builder.py` / `core/account_lifecycle.py::PURGE_TABLES` |
+| `workbench` | 作業台の枠と部品 | `core/workbench/store.py` / `core/workbench/fit.py::FEATURE_WORKBENCH_FIT` / `core/workbench/share.py::share_part` / `core/workbench/material.py::build_material` / `core/workbench/challenger.py::FEATURE_COUNTEREXAMPLE` / `core/workbench/rival.py::FEATURE_RIVAL_FRAME` / `routes/workbench.py`（2026-11-21 追加。外部 AI の通過点は当てはまりの計算の埋め込み・反例役 `workbench:counterexample`・対立する枠 `workbench:rival_frame` の 3 つ。後の 2 つは枠の問いとノード、範囲の論文の題・中心の問い・中心命題を送る） |
 | `check_answers` | 確認問題・再構成の回答 | `routes/learning.py::check_topic_understanding` / `core/reconstruction/diff.py` / `core/reconstruction/health.py` |
 | `course_materials` | 教材・論文と、その解析結果 | `services.py::resolve_document_access` / `core/document_pipeline/orchestrator.py` / `core/llm_policy.py` / `routes/export.py` |
 | `teacher_reviews` | 教員の承認・却下・疑義 | `core/schema.py::AUDIT_ENTITY_TYPES` / `services.py::record_review_event` / `core/account_lifecycle.py::RETAIN_TABLES` / `core/decision_context.py` |

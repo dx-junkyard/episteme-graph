@@ -7,7 +7,8 @@ fake session（SQL 文字列でディスパッチする最小実装）で、``co
 
 - ① 既存 confirmed entry への語彙一致 → 同一性リンク候補 1 本（``lexical_match``）
 - ② 他 document の live 親 component との語彙一致 → candidate entry 1 行 + リンク 2 本
-- ③ chunk-proxy ベクトル近傍 → candidate entry + リンク 2 本（``vector_similarity``）
+- ③ chunk-proxy ベクトル近傍で絞り、根拠の式の骨格が一致したときだけ candidate entry +
+  リンク 2 本（``skeleton_match``）。近さだけでは候補を作らない（CL4・2026-11-21）
 - ④ 接地済み主張（``theory_claims_live.concepts`` に ``entry_id``）→ 主張 → エントリの
   リンク候補（``claim_concept_grounding_design.md`` §7。entry は作らない・上限は合算）
 - 上限（``IDENTITY_CANDIDATES_MAX_PER_DOCUMENT``）と ``coverage`` の正直な報告
@@ -324,7 +325,8 @@ class TestLexicalMatchAcrossDocuments:
 
 
 class TestChunkProxy:
-    def test_near_chunk_creates_a_vector_similarity_candidate(self, env):
+    def test_near_chunk_alone_does_not_create_a_candidate(self, env):
+        # CL4（shared_library_vision_design.md §4.2）: 本文の近さは単独の根拠にしない。
         session = FakeSession(
             parents=[_component("c1", "Slope parameter", DOC, chunk="chunk-a")],
             others=[_component("c2", "Curvature parameter", OTHER_DOC, chunk="chunk-b")],
@@ -332,11 +334,45 @@ class TestChunkProxy:
         )
         env["domain_keys"] = ["flavour"]
         result = ic.run_identity_candidates(document_id=DOC, session=session)
-        assert result["entries_created"] == 1
-        assert result["links_created"] == 2
-        assert env["created_entries"][0]["mapping_justification"] == (
-            library_schema.JUSTIFICATION_VECTOR
+        assert result["entries_created"] == 0
+        assert result["links_created"] == 0
+        assert result["proximity_without_shape"] is True
+        assert env["created_entries"] == []
+
+    def test_near_chunk_with_a_matching_equation_skeleton_is_a_candidate(self, env):
+        # 近傍は探す範囲を絞るだけ。根拠の式が記号を読み替えると同じ形なら候補にする。
+        session = FakeSession(
+            parents=[
+                _rich_component("c1", "Slope parameter", DOC, chunk="chunk-a", equations=["eq_1"])
+            ],
+            others=[
+                _rich_component(
+                    "c2", "Curvature parameter", OTHER_DOC, chunk="chunk-b", equations=["eq_9"]
+                )
+            ],
+            neighbours=[("chunk-b", 0.82)],
+            equations=[
+                (DOC, "eq_1", r"\delta(t,x) = \frac{\rho(t,x)-\bar\rho(t)}{\bar\rho(t)}", "", ""),
+                (OTHER_DOC, "eq_9", r"\delta(\tau,\mathbf{r}) \equiv \frac{n(\tau,\mathbf r)-\bar n(\tau)}{\bar n(\tau)}", "", ""),
+            ],
         )
+        env["domain_keys"] = ["flavour"]
+        result = ic.run_identity_candidates(document_id=DOC, session=session)
+        component_links = [
+            l for l in env["created_links"] if l["ref"].element_type == "theory_component"
+        ]
+        assert {l["ref"].element_id for l in component_links} == {"c1", "c2"}
+        for link in component_links:
+            assert link["mapping_justification"] == library_schema.JUSTIFICATION_SKELETON
+            assert link["confidence"] is None  # 近さの値を根拠として残さない
+            evidence = link["evidence"][0]
+            assert evidence["basis"] == "skeleton"
+            assert evidence["narrowed_by"] == "chunk_proximity"
+        entry = env["created_entries"][0]
+        assert entry["mapping_justification"] == library_schema.JUSTIFICATION_SKELETON
+        assert entry["name"].startswith("仮の名前: ")
+        assert "Slope" not in entry["name"]  # 片方の論文の部品名を写さない（§4.2）
+        assert result["proximity_without_shape"] is False
 
     def test_below_threshold_is_not_a_candidate(self, env):
         session = FakeSession(
@@ -358,7 +394,9 @@ class TestChunkProxy:
         )
         env["domain_keys"] = ["flavour"]
         result = ic.run_identity_candidates(document_id=DOC, session=session)
-        assert result["links_created"] == 2
+        # 出典チャンクからも近傍は引ける（形が合わないので候補にはしない = CL4）。
+        assert result["proximity_without_shape"] is True
+        assert result["links_created"] == 0
 
     def test_component_without_a_primary_chunk_is_skipped(self, env):
         session = FakeSession(
@@ -426,7 +464,8 @@ class TestDomainResolutionAndCoverage:
         assert len(env["audits"]) == 1
         stats = env["audits"][0]["stats"]["identity_candidates"]
         # 規則 ⑤（theory_module_layer_design.md §13.8）の件数は同じ 1 行の modules に入る。
-        assert set(stats) == {"entries", "links", "components", "modules"}
+        # 規則 ⑦（式の骨格の一致）の件数は equations に入る。
+        assert set(stats) == {"entries", "links", "components", "modules", "equations"}
         assert set(stats["modules"]) == {"entries", "links"}
 
 
@@ -717,13 +756,16 @@ class TestSamePaperVersions:
                 _doc(PDF_DOC, TITLE, url="https://arxiv.org/abs/2501.00001"),
             ]
         )
-        result = ic.run_identity_candidates(document_id=DOC, session=session)
-        assert result["links_created"] == 0
+        ic.run_identity_candidates(document_id=DOC, session=session)
+        # 規則 ②b は版の規則なので別の論文の部品は対にしない。同じ式は規則 ⑦（式の骨格）が
+        # 式どうしを結ぶ（部品のリンクではない）。
+        assert not [l for l in env["created_links"] if l["ref"].element_type == "theory_component"]
+        assert {l["ref"].element_type for l in env["created_links"]} <= {"equation"}
 
     def test_unrelated_titles_are_not_paired(self, env):
         session = self._base(docs=[_doc(DOC, TITLE), _doc(PDF_DOC, "A different paper title")])
-        result = ic.run_identity_candidates(document_id=DOC, session=session)
-        assert result["links_created"] == 0
+        ic.run_identity_candidates(document_id=DOC, session=session)
+        assert not [l for l in env["created_links"] if l["ref"].element_type == "theory_component"]
 
     def test_no_shared_material_is_not_paired(self, env):
         session = self._base(
@@ -780,10 +822,9 @@ class TestClaimChunkOrigins:
             neighbours=[("chunk-b", 0.9)],
         )
         result = ic.run_identity_candidates(document_id=DOC, session=session)
-        assert result["links_created"] == 2
-        assert env["created_links"][0]["mapping_justification"] == (
-            library_schema.JUSTIFICATION_VECTOR
-        )
+        # 主張のチャンクから近傍は引ける（形が合わないので候補にはしない = CL4）。
+        assert result["proximity_without_shape"] is True
+        assert result["links_created"] == 0
         neighbour_params = [
             p for sql, p in zip(session.statements, session.params) if "FROM chunks c" in sql
         ]
@@ -855,7 +896,7 @@ class TestWave5SamePaperProxy:
         assert result["links_created"] == 0
         assert env["created_links"] == []
 
-    def test_other_papers_still_use_chunk_proxy(self, env):
+    def test_other_papers_are_narrowed_by_chunk_proxy_but_need_a_shape(self, env):
         session = FakeSession(
             parents=[_rich_component("tex1", "Training loss system", DOC, chunk="chunk-a")],
             others=[_rich_component("pdf1", "TOV network map", PDF_DOC, chunk="chunk-b")],
@@ -863,13 +904,12 @@ class TestWave5SamePaperProxy:
             neighbours=[("chunk-b", 0.99)],
         )
         result = ic.run_identity_candidates(document_id=DOC, session=session)
-        assert result["links_created"] == 2
-        assert {l["mapping_justification"] for l in env["created_links"]} == {
-            library_schema.JUSTIFICATION_VECTOR
-        }
+        # 別の論文なので近傍は引く（範囲を絞る）が、形の一致が無いので候補にしない（CL4）。
+        assert result["proximity_without_shape"] is True
+        assert result["links_created"] == 0
 
     def test_rules_version_was_raised(self):
-        assert ic.IDENTITY_RULES_VERSION == "r7-same-paper-symbols"
+        assert ic.IDENTITY_RULES_VERSION == "r10-equation-groups"
 
 
 class TestWave5RebuildAfterStaleProxy:

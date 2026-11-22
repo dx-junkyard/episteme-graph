@@ -40,6 +40,9 @@
              本人の全痕跡の一覧と持ち出し。パネル本体は my-records.js が遅延生成する。 -->
         <button id="my-records-btn" data-ui-anchor="topbar.my-records" class="topbar-btn" title="わたしの記録を開く">わたしの記録</button>
         <span class="topbar-sep" aria-hidden="true">|</span>
+        <!-- 作業台（docs/features/workbench_design.md §8）: 別ページ workbench.html を開くだけ。 -->
+        <a id="workbench-link" href="/workbench.html" data-ui-anchor="topbar.workbench" class="topbar-btn" style="text-decoration:none" title="作業台を開く（自分の枠と部品を立て、論文にぶつけて確かめる）">作業台</a>
+        <span class="topbar-sep" aria-hidden="true">|</span>
         <!-- 学習UI再編 Phase 1（§4）: composer から画面全体トグルの定位置＝トップバーへ移設。
              ID・typed action 配線（support_action="usage_help"）は不変。
              Phase 2: 押下は「使い方インスペクト・モード」の ON/OFF トグルになった

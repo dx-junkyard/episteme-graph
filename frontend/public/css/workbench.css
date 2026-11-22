@@ -1,0 +1,481 @@
+/* 作業台（docs/features/workbench_design.md §8）。色は styles.css の :root トークンを使う
+   （ダークモードの上書きも styles.css 側に従う）。ページは通常どおりスクロールする。 */
+
+html,
+body.wb-body {
+  height: auto;
+  min-height: 100%;
+  background: var(--color-background-tertiary);
+}
+
+.wb-app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.wb-topbar {
+  height: 48px;
+  flex: 0 0 auto;
+}
+
+.wb-link {
+  color: var(--color-text-info);
+  text-decoration: none;
+}
+
+.wb-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 20px 0;
+  background: var(--color-background-primary);
+  border-bottom: 0.5px solid var(--color-border-tertiary);
+}
+
+.wb-tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-family: inherit;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.wb-tab.on {
+  color: var(--color-text-primary);
+  border-bottom-color: var(--color-border-info);
+  font-weight: 600;
+}
+
+.wb-flash {
+  margin: 12px 20px 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  background: var(--color-background-info);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.wb-flash-error {
+  border: 1px solid var(--color-text-danger);
+}
+
+.wb-main {
+  flex: 1 1 auto;
+  padding: 16px 20px 40px;
+  max-width: 1400px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.wb-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wb-section-head h2 {
+  font-size: 18px;
+  margin: 0;
+}
+
+.wb-lead,
+.wb-hint {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.wb-hint {
+  font-size: 12px;
+  margin: 4px 0;
+}
+
+.wb-empty {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  margin: 6px 0;
+}
+
+.wb-notice {
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--color-background-info);
+  margin: 8px 0;
+}
+
+.wb-card {
+  background: var(--color-background-primary);
+  border: 0.5px solid var(--color-border-tertiary);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 12px 0;
+}
+
+.wb-card h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.wb-form label {
+  display: block;
+  font-size: 13px;
+  margin: 8px 0;
+}
+
+.wb-form input[type="text"],
+.wb-form textarea,
+.wb-form select {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  border: 0.5px solid var(--color-border-primary);
+  border-radius: 6px;
+  background: var(--color-background-primary);
+  color: var(--color-text-primary);
+}
+
+.wb-form textarea {
+  resize: vertical;
+}
+
+.wb-form label.wb-inline,
+.wb-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 14px;
+}
+
+.wb-scope {
+  border: 0.5px solid var(--color-border-tertiary);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.wb-scope-docs {
+  max-height: 220px;
+  overflow-y: auto;
+  margin-top: 6px;
+}
+
+.wb-scope-doc {
+  display: flex;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.wb-btn {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 0.5px solid var(--color-border-primary);
+  background: var(--color-background-secondary);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.wb-btn:hover {
+  border-color: var(--color-border-info);
+}
+
+.wb-btn-primary {
+  background: var(--color-text-info);
+  border-color: var(--color-text-info);
+  color: #fff;
+}
+
+.wb-btn-ghost {
+  background: none;
+}
+
+.wb-btn-small {
+  font-size: 12px;
+  padding: 3px 8px;
+}
+
+body.wb-busy .wb-btn {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.wb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.wb-actions select {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 6px;
+  max-width: 220px;
+}
+
+.wb-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.wb-chip {
+  display: inline-block;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--color-background-secondary);
+  color: var(--color-text-secondary);
+  border: 0.5px solid var(--color-border-tertiary);
+}
+
+.wb-chip-ai {
+  border-style: dashed;
+}
+
+.wb-chip-mine {
+  color: var(--color-text-info);
+  border-color: var(--color-border-info);
+}
+
+.wb-frame-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wb-frame-row-main {
+  min-width: 0;
+}
+
+.wb-frame-title,
+.wb-paper-title,
+.wb-doc-title,
+.wb-node-label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.wb-frame-summary .wb-frame-title {
+  font-size: 18px;
+  margin: 0 0 6px;
+}
+
+.wb-frame-question,
+.wb-node-desc,
+.wb-part-statement,
+.wb-challenge-statement {
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.wb-label {
+  color: var(--color-text-secondary);
+}
+
+.wb-retired {
+  opacity: 0.6;
+}
+
+.wb-frame-head {
+  display: flex;
+  justify-content: space-between;
+}
+
+.wb-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.wb-col {
+  background: var(--color-background-primary);
+  border: 0.5px solid var(--color-border-tertiary);
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.wb-col h3 {
+  font-size: 14px;
+  margin: 10px 0 6px;
+}
+
+.wb-col h3:first-child {
+  margin-top: 0;
+}
+
+.wb-node,
+.wb-node-bucket,
+.wb-placement {
+  border-top: 0.5px solid var(--color-border-tertiary);
+  padding: 8px 0;
+}
+
+.wb-node-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-node-bucket .wb-placement {
+  margin-left: 10px;
+}
+
+.wb-node-create {
+  border-top: 0.5px dashed var(--color-border-primary);
+  margin-top: 10px;
+  padding-top: 6px;
+}
+
+.wb-node-create h4 {
+  margin: 4px 0;
+  font-size: 13px;
+}
+
+.wb-inline-form {
+  border-left: 2px solid var(--color-border-tertiary);
+  padding-left: 10px;
+}
+
+.wb-counts {
+  display: flex;
+  gap: 20px;
+  margin: 6px 0;
+}
+
+.wb-count {
+  font-size: 13px;
+}
+
+.wb-count-num {
+  font-size: 22px;
+  font-weight: 700;
+  margin-right: 2px;
+}
+
+.wb-diff {
+  font-size: 13px;
+  margin: 6px 0;
+}
+
+.wb-diff-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.wb-diff-lists h4 {
+  font-size: 13px;
+  margin: 8px 0 4px;
+}
+
+.wb-doc-list,
+.wb-facts,
+.wb-instances,
+.wb-symbols {
+  margin: 4px 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.wb-doc-list .wb-doc-title {
+  font-weight: normal;
+}
+
+.wb-facts li {
+  color: var(--color-text-secondary);
+  margin: 2px 0;
+}
+
+.wb-quote {
+  margin: 6px 0;
+  padding: 4px 10px;
+  border-left: 3px solid var(--color-border-primary);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wb-compare-table {
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 6px 0;
+}
+
+.wb-compare-table th,
+.wb-compare-table td {
+  border: 0.5px solid var(--color-border-tertiary);
+  padding: 4px 10px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.wb-rival {
+  border-style: dashed;
+}
+
+.wb-rival-nodes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.wb-iface {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  font-size: 13px;
+  margin: 6px 0;
+}
+
+.wb-iface dt {
+  color: var(--color-text-secondary);
+}
+
+.wb-iface dd {
+  margin: 0;
+}
+
+.wb-iface ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.wb-disclosure .disclosure-note {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin: 4px 0;
+}
+
+@media (max-width: 900px) {
+  .wb-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wb-main {
+    padding: 12px 16px 32px;
+  }
+  .wb-topbar .topbar-username {
+    display: none;
+  }
+}

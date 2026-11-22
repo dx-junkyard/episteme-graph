@@ -25,8 +25,17 @@
    ``chunks.embedding`` を代表ベクトルとし、``chunks`` の pgvector 近傍（他 document・
    上位 :data:`core.library.schema.IDENTITY_CHUNK_TOPK`）で
    :data:`core.library.schema.IDENTITY_CHUNK_PROXY_THRESHOLD` 以上のチャンクを
-   同じ 3 経路のどれかに持つ他 document の live 親 component →
-   candidate entry + 同一性リンク候補 2 本（``vector_similarity``）。
+   同じ 3 経路のどれかに持つ他 document の live 親 component を**探す範囲として絞り**、
+   そのうち根拠の式の骨格が一致するもの（``core/library/equation_skeleton.py``）だけを
+   candidate entry + 同一性リンク候補 2 本（``skeleton_match``）にする。**本文の近さだけでは
+   候補を作らない**（CL4・``shared_library_vision_design.md`` §4.2・2026-11-21。それ以前に
+   近さだけで立った ``vector_similarity`` の候補は消さず、一覧の既定から外す）。
+
+規則 ⑦（式の骨格の一致・``shared_library_vision_design.md`` §4.3）: 当該 document の live な式と
+他 document の live な式の骨格が一致したら（自明な骨格と同じ論文の別の版を除く）、式の
+エントリ（``entry_type='equation'``・``candidate_key = cand|eq|{骨格のハッシュ}``・仮の名前）+
+同一性リンク候補（``instance_element_type='equation'``・``skeleton_match``）。上限は
+``IDENTITY_EQUATION_CANDIDATES_MAX_PER_DOCUMENT``（別枠）。
 
 **同じ論文の別の版どうしには規則 ③ を当てない**（IK-0980・オーナー判断・2026-10-27）。2 版の
 本文はほぼ同じなので、文の近さは「同じ文の近くにある別の部品」を指し、同一性の材料にならない。
@@ -96,6 +105,7 @@ from core.deliberation.schema import (
 from core.paper_discovery import corpus as _corpus
 from core.postgres import get_session
 
+from . import equation_groups as _equation_groups
 from . import registry, schema
 from . import store as library_store
 
@@ -440,7 +450,15 @@ SAME_PAPER_VERSIONS_NOTE = (
 #: ``r7-same-paper-symbols``（2026-10-27・第 5 波）= 同じ論文の別の版どうしに規則 ③ を
 #: 当てない（IK-0980）・版の規則の理由に一致した材料を書く（IK-0981）・記号 → 概念の
 #: 規則 ⑥（IK-0983）。誤った旧候補は消さず（KR7）、段の再実行で作り直す。
-IDENTITY_RULES_VERSION = "r7-same-paper-symbols"
+#: ``r8-equation-skeleton``（2026-11-21・shared_library_vision_design.md §4.2・§4.3）= 式の骨格の
+#: 一致の規則 ⑦ を足し、規則 ③ を「近傍で絞り、骨格の一致で決める」に変えた（CL4: 本文の
+#: 近さだけでは候補を作らない）。近さだけで立った旧候補は消さず、一覧の既定から外す。
+#: ``r9-equation-tiers``（2026-11-22・§12.4）= 骨格に別名の統一を入れ（骨格のハッシュが変わる）、
+#: 規則 ⑦ を段つき（骨格 → 記号と添字の塊 → 符号と並びを無視 → 部分式）にした。
+#: ``r10-equation-groups``（2026-11-22・§12.5）= 式の候補を「結ばれる式の集まり」で 1 行にし
+#: （1 論文 1 式・コーパス全体で 1 回導出）、一般形を外し、名前を「何を定める式か」から付け、
+#: いまの導出が出さない誰も判断していない機械由来の式の候補を倒す（行は消さない）。
+IDENTITY_RULES_VERSION = "r10-equation-groups"
 #: いまの規則で探していない教材があるときの事実文（題名の列挙・件数なし）。
 IDENTITY_RULES_UNSCANNED_FACT = (
     "いまの候補づくりの規則で、まだ候補を探していない教材があります: {titles}。"
@@ -1096,6 +1114,21 @@ def run_identity_candidates(
             logger.warning("structural module candidates failed (non-fatal)", exc_info=True)
             module_stats = _empty_module_stats(reasons=["module_rule_failed"])
 
+        # -- 規則 ⑦: 式の骨格の一致（shared_library_vision_design.md §4.3。上限は別枠）----
+        equation_limit = int(
+            getattr(settings, "identity_equation_candidates_max_per_document", 0) or 0
+        )
+        try:
+            equation_stats = run_equation_skeleton_rule(
+                sess,
+                document_id=doc_id,
+                limit=equation_limit,
+                domain_key=base.get("domain_key") or resolve_domain_key(sess, doc_id, run_id),
+            )
+        except Exception:  # noqa: BLE001 — 規則 ⑦ が落ちても ①〜⑤ の候補は残す
+            logger.warning("equation skeleton candidates failed (non-fatal)", exc_info=True)
+            equation_stats = _empty_equation_stats(reasons=["equation_rule_failed"])
+
         # -- 規則 ⑥: 記号 → 概念（IK-0983。確定済みエントリの名前・別名の語境界一致）--
         try:
             from core.library.symbol_concepts import derive_symbol_concept_candidates
@@ -1105,8 +1138,12 @@ def run_identity_candidates(
             logger.warning("symbol concept candidates failed (non-fatal)", exc_info=True)
             symbol_stats = {"symbols_scanned": 0, "links_created": 0, "truncated": False}
 
-        entries_created = base["entries_created"]
-        links_created = base["links_created"] + int(symbol_stats.get("links_created") or 0)
+        entries_created = base["entries_created"] + equation_stats["equation_entries_created"]
+        links_created = (
+            base["links_created"]
+            + int(symbol_stats.get("links_created") or 0)
+            + equation_stats["equation_links_created"]
+        )
         duplicate_by_component = base["duplicate_by_component"]
 
         # -- 4. duplicate_candidates への書き戻し + 監査 ---------------------
@@ -1139,6 +1176,10 @@ def run_identity_candidates(
                                 "entries": module_stats["module_entries_created"],
                                 "links": module_stats["module_links_created"],
                             },
+                            "equations": {
+                                "entries": equation_stats["equation_entries_created"],
+                                "links": equation_stats["equation_links_created"],
+                            },
                         }
                     },
                 )
@@ -1156,6 +1197,8 @@ def run_identity_candidates(
             base["reasons"],
             module_stats=module_stats,
             symbol_stats=symbol_stats,
+            equation_stats=equation_stats,
+            proximity_without_shape=bool(base.get("proximity_without_shape")),
         )
 
 
@@ -1249,6 +1292,8 @@ def _run_component_and_claim_rules(
     duplicate_by_component: dict[str, list[dict]] = {}
     reasons: list[str] = []
     processed = 0
+    skeleton_index: Optional[dict[str, dict[str, dict]]] = None
+    proximity_without_shape = False
 
     for component in parents:
         if entries_created + links_created >= limit:
@@ -1299,6 +1344,8 @@ def _run_component_and_claim_rules(
         similarity: Optional[float] = None
         reason: Optional[str] = None
         link_evidence: Optional[list] = None
+        evidence_by_target: dict[str, list] = {}
+        entry_name = ""
         if twin is None and same_paper_others:
             # -- 2b. 同じ論文の別の版の部品と、式・主張の本文が一致（IK-0919）--
             twin, kinds = same_paper_twin(
@@ -1319,21 +1366,40 @@ def _run_component_and_claim_rules(
         if twin is None and retry_same_paper_only:
             continue
         if twin is None:
-            # -- 3. chunk-proxy ベクトル近傍 ----------------------------
-            twin, similarity = _chunk_proxy_twin(
+            # -- 3. chunk-proxy ベクトル近傍で**探す範囲を絞り**、骨格の一致で決める（CL4）--
+            # 本文の近さは単独の根拠にしない（shared_library_vision_design.md §4.2）。近傍の
+            # 部品のうち、根拠の式が記号を読み替えると同じ形（骨格の一致）になるものだけを
+            # 候補にする。近いが形の合わない組は候補にせず、探した事実だけ残す。
+            if skeleton_index is None:
+                skeleton_index = load_component_equation_skeletons(
+                    sess,
+                    components=[*parents, *others],
+                )
+            twin, shape = _chunk_proxy_shape_twin(
                 sess,
                 component=component,
                 others_by_chunk=others_by_chunk,
                 linked=linked,
                 claim_index=claim_index,
+                skeleton_index=skeleton_index,
             )
-            justification = schema.JUSTIFICATION_VECTOR
+            if twin is None:
+                if shape == "proximity_only":
+                    proximity_without_shape = True
+                continue
+            justification = schema.JUSTIFICATION_SKELETON
+            reason = PROXY_SKELETON_LINK_REASON
+            evidence_by_target = {
+                component["id"]: [shape["a"]],
+                twin["id"]: [shape["b"]],
+            }
+            entry_name = shape.get("provisional_name") or ""
         if twin is None:
             continue
 
         entry = _ensure_candidate_entry(
             domain_key=domain_key,
-            name=component["name"],
+            name=entry_name or component["name"],
             component=component,
             other=twin,
             justification=justification,
@@ -1350,7 +1416,7 @@ def _run_component_and_claim_rules(
                 justification=justification,
                 reason=reason or _twin_reason(justification, component, twin),
                 confidence=target_similarity,
-                evidence=link_evidence,
+                evidence=evidence_by_target.get(target["id"], link_evidence),
             )
             if link is None:
                 continue
@@ -1392,6 +1458,7 @@ def _run_component_and_claim_rules(
         "duplicate_by_component": duplicate_by_component,
         "processed": processed,
         "reasons": reasons,
+        "proximity_without_shape": proximity_without_shape,
     }
 
 
@@ -1413,21 +1480,32 @@ def _first_unlinked(candidates: Any, linked: set[str]) -> Optional[dict]:
     return None
 
 
-def _chunk_proxy_twin(
+#: 規則 ③（近傍 + 骨格の一致）のリンクに添える固定文（相手の名前・式を入れない = KR10）。
+PROXY_SKELETON_LINK_REASON = (
+    "別の論文の部品と、根拠の式が記号を読み替えると同じ形になりました（骨格の一致）。"
+    "本文の近さは探す範囲を絞るためだけに使っています。"
+)
+
+
+def _chunk_proxy_shape_twin(
     session: Any,
     *,
     component: dict,
     others_by_chunk: dict[str, list[dict]],
     linked: set[str],
     claim_index: Optional[dict[tuple[str, str], dict]] = None,
-) -> tuple[Optional[dict], Optional[float]]:
-    """chunk-proxy 近傍から、まだ entry に結ばれていない他 document の component を 1 件。
+    skeleton_index: Optional[dict[str, dict[str, dict]]] = None,
+) -> tuple[Optional[dict], Any]:
+    """chunk-proxy 近傍で絞った相手のうち、根拠の式の骨格が一致する未リンクの部品を 1 件。
 
-    起点は代表チャンクだけでなく、出典チャンク・根拠の主張のチャンクも順に使う
-    （IK-0919: 代表チャンクが空の部品でも規則が走る）。上限は
-    :data:`IDENTITY_CHUNK_PROXY_MAX_ORIGINS`。
+    CL4: 近さだけでは候補にしない。戻り値は ``(相手, 根拠の evidence)``。近傍に相手は
+    居たが形が合わなかったときは ``(None, "proximity_only")``、近傍に相手が居なければ
+    ``(None, None)``。起点のチャンクは代表 → 出典 → 根拠の主張の順で、上限は
+    :data:`IDENTITY_CHUNK_PROXY_MAX_ORIGINS`（IK-0919）。近さの値はどこにも書かない。
     """
+    mine = (skeleton_index or {}).get(component["id"]) or {}
     origins = component_origin_chunk_ids(component, claim_index or {})
+    saw_neighbour = False
     for chunk_id in origins[:IDENTITY_CHUNK_PROXY_MAX_ORIGINS]:
         neighbours = _chunk_neighbors(
             session,
@@ -1438,10 +1516,19 @@ def _chunk_proxy_twin(
         for neighbour_id, similarity in neighbours:
             if similarity < schema.IDENTITY_CHUNK_PROXY_THRESHOLD:
                 continue
-            twin = _first_unlinked(others_by_chunk.get(neighbour_id), linked)
-            if twin is not None:
-                return twin, similarity
-    return None, None
+            for twin in others_by_chunk.get(neighbour_id) or ():
+                if twin["id"] in linked:
+                    continue
+                saw_neighbour = True
+                theirs = (skeleton_index or {}).get(twin["id"]) or {}
+                shared = sorted(set(mine) & set(theirs))
+                if not shared:
+                    continue
+                digest = shared[0]
+                return twin, _skeleton_evidence(
+                    mine[digest], theirs[digest], narrowed_by_proximity=True
+                )
+    return None, ("proximity_only" if saw_neighbour else None)
 
 
 def _twin_reason(justification: str, component: dict, twin: dict) -> str:
@@ -1469,10 +1556,13 @@ def _result(
     *,
     module_stats: dict | None = None,
     symbol_stats: dict | None = None,
+    equation_stats: dict | None = None,
+    proximity_without_shape: bool = False,
 ) -> dict:
     from episteme_graph.agents.coverage_report import build_coverage_report
 
     stats = module_stats or _empty_module_stats()
+    equations = equation_stats or _empty_equation_stats()
     symbols = symbol_stats or {}
     return {
         "document_id": document_id,
@@ -1495,6 +1585,15 @@ def _result(
         # IK-0983: 規則 ⑥（記号 → 概念）の内部報告（画面に数値を出さない）。
         "symbol_links_created": int(symbols.get("links_created") or 0),
         "symbol_candidates_truncated": bool(symbols.get("truncated")),
+        # 規則 ⑦（式の骨格の一致・shared_library_vision_design.md §12）の内部報告。
+        "equation_entries_created": equations["equation_entries_created"],
+        "equation_links_created": equations["equation_links_created"],
+        "coverage_equations": equations["coverage_equations"],
+        # §12.5: 一般形を外したか・旧い機械由来の式の候補を倒したか（真偽のみ・画面に件数を出さない）。
+        "equation_generic_forms_skipped": bool(equations.get("equation_generic_forms_skipped")),
+        "equation_candidates_retired": bool(equations.get("equation_candidates_retired")),
+        # CL4: 近傍に部品は居たが形（骨格）が合わず候補にしなかった事実（真偽のみ）。
+        "proximity_without_shape": bool(proximity_without_shape),
     }
 
 
@@ -1870,4 +1969,598 @@ def run_structural_module_rule(session: Any, *, document_id: str, limit: int) ->
             links_created += 1
             linked.add(target["id"])
 
+    return _stats()
+
+
+# ---------------------------------------------------------------------------
+# 規則 ⑦ — 式の骨格の一致（shared_library_vision_design.md §4.3・§12）
+# ---------------------------------------------------------------------------
+# 規則 ⑥ は記号 → 概念（IK-0983）が既に使っているので、式の骨格の規則は ⑦ と呼ぶ。
+#
+# 当該 document の live な式（``knowledge_equations_live``）と他 document の live な式の
+# 骨格（``core/library/equation_skeleton.py``）を突き合わせ、骨格のハッシュが一致し、
+# 自明でなく（``is_substantial``）、**別の論文**（同じ論文の別の版を除く — CL3）のものを
+# 候補にする: 式のエントリ（``entry_type='equation'``・``candidate_key = cand|eq|{digest}``・
+# 仮の名前）1 行 + 同一性リンク候補（``instance_element_type='equation'``・
+# ``mapping_justification='skeleton_match'``）。
+#
+# 不変条項の写像:
+# - CL2 / KR2: 書くのは candidate のエントリとリンクだけ。
+# - CL5 / KR4: 各リンクの evidence に一致の段（``stage='skeleton'``）・骨格の規則の版・
+#   **その式自身の**記号 → プレースホルダの表を残す（対応表は同じエントリに結ばれた
+#   見える行どうしをプレースホルダで突き合わせて読む。相手の論文の記号を自分の行に
+#   焼き込まない = KR10）。数値が違うことは ``numbers_match`` で黙らずに言う。
+# - CL6: 骨格の文字列・ハッシュ・複雑さの値は DTO・reason に出さない（digest は
+#   candidate_key の中だけ）。
+# - §10 の threshold-reused-across-regimes: 復元由来（PDF から AI が復元した式）は候補に
+#   してよいが、evidence に ``reconstructed: true`` を運び、reason にも事実文を添える。
+# - KR7 / CL9: DELETE なし。見送り済みのエントリ（同じ candidate_key）には再提案しない。
+#   既にリンク（状態を問わず）を持つ式には新しいリンクを作らない。
+
+#: 式のリンクに添える固定文（相手の論文の名前・式を入れない = KR10）。
+EQUATION_SKELETON_LINK_REASON = (
+    "別の論文の式と、記号を読み替えると同じ形になりました（骨格の一致）。"
+)
+#: 復元由来の式に添える一文（一致の根拠としては弱いことを言う）。
+EQUATION_RECONSTRUCTED_NOTE = (
+    "この式は PDF から復元した式なので、一致の根拠としては弱いものです。"
+)
+#: 一致した式どうしで数値（係数・次数の番号など）が違うときの一文。
+EQUATION_NUMBERS_DIFFER_NOTE = "形は同じですが、式の中の数値は一致していません。"
+#: evidence の一致の段（§4.3 の語彙。完全一致 = exact / 骨格の一致 = skeleton）。
+MATCH_STAGE_EXACT = "exact"
+MATCH_STAGE_SKELETON = "skeleton"
+
+_LIVE_EQUATION_SQL = """
+    SELECT document_id::text, agent_equation_id, latex, plain_text, label,
+           defined_symbols, agent_payload
+      FROM knowledge_equations_live
+     WHERE {where}
+       AND agent_equation_id IS NOT NULL
+       AND btrim(agent_equation_id) <> ''
+     ORDER BY document_id, created_at, id
+"""
+
+
+def _equation_is_reconstructed(payload: Any) -> bool:
+    """復元由来の式か（判定の正本は ``learner_context_common.equation_latex_is_reconstructed``）。
+
+    PDF の文字層を信用しない一律の印（``must_not_treat_as_source_extracted``）だけでは
+    立てない（正本と同じ規律 — 印を付け過ぎる）。判定できなければ偽。
+    """
+    data = payload if isinstance(payload, dict) else schema.as_dict(payload)
+    if not data:
+        return False
+    try:
+        from core.learner_context_common import equation_latex_is_reconstructed
+
+        return bool(equation_latex_is_reconstructed(data))
+    except Exception:  # noqa: BLE001 — 判定できない印は付けない（表示は止めない）
+        return False
+
+
+def _equation_row(row: Any) -> dict:
+    from core.library import equation_skeleton as _es
+
+    payload = _row_at(row, 6)
+    if isinstance(payload, str):
+        import json
+
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            payload = {}
+    defined = schema.as_list(_row_at(row, 5))
+    defined_symbol = ""
+    for item in defined:
+        if isinstance(item, str) and item.strip():
+            defined_symbol = item.strip()
+            break
+        if isinstance(item, dict):
+            text = _clean(item.get("symbol") or item.get("canonical_symbol") or item.get("name"))
+            if text:
+                defined_symbol = text
+                break
+    tiers = _es.tiered_skeletons(_row_at(row, 2), _row_at(row, 3))
+    result = tiers["skeleton"]
+    return {
+        "document_id": str(_row_at(row, 0) or ""),
+        "equation_id": str(_row_at(row, 1) or ""),
+        "latex": str(_row_at(row, 2) or ""),
+        "plain_text": str(_row_at(row, 3) or ""),
+        "label": str(_row_at(row, 4) or ""),
+        "defined_symbol": defined_symbol,
+        "payload": payload if isinstance(payload, dict) else {},
+        "skeleton": result,
+        "tiers": tiers,
+        "substantial": _es.is_substantial(result),
+        # §12.5: 右辺が係数つきの和だけの式（``P = P_1 + P_2``）は式全体の段の一致に使わない。
+        "generic_whole": _es.is_generic_equation(_row_at(row, 2), _row_at(row, 3)),
+    }
+
+
+def _equation_subexpressions(eq: dict) -> list:
+    """式の部分式（遅延・記憶。大きい順）。"""
+    if "subs" not in eq:
+        from core.library import equation_skeleton as _es
+
+        eq["subs"] = _es.subexpressions(eq["latex"], eq["plain_text"])
+    return eq["subs"]
+
+
+def load_live_equations(session: Any, *, document_id: str, others: bool) -> list[dict]:
+    """live な式（``others=False`` は当該 document、``True`` は他 document）と骨格。"""
+    where = (
+        "document_id <> CAST(:document_id AS uuid)"
+        if others
+        else "document_id = CAST(:document_id AS uuid)"
+    )
+    rows = session.execute(
+        sa_text(_LIVE_EQUATION_SQL.format(where=where)), {"document_id": document_id}
+    ).fetchall()
+    out: list[dict] = []
+    for row in rows:
+        if len(row) < 4:
+            continue
+        mine = str(row[0] or "") == document_id
+        if mine == others:  # SQL の条件を Python でも確かめる（二重の fail-closed）
+            continue
+        out.append(_equation_row(row))
+    return out
+
+
+def load_all_live_equations(session: Any) -> list[dict]:
+    """コーパスの live な式すべて（規則 ⑦ の全体の導出。並び順は導出側が決める）。"""
+    rows = session.execute(sa_text(_LIVE_EQUATION_SQL.format(where="TRUE"))).fetchall()
+    return [_equation_row(row) for row in rows if len(row) >= 4]
+
+
+def load_component_equation_skeletons(
+    session: Any, *, components: list[dict]
+) -> dict[str, dict[str, dict]]:
+    """``{component_id: {骨格の digest: 式の行}}``（規則 ③ の形の照合。自明な骨格は除く）。"""
+    doc_ids = sorted({c["document_id"] for c in components if c.get("document_id")})
+    refs = sorted({ref for c in components for ref in component_equation_refs(c)})
+    if not doc_ids or not refs:
+        return {}
+    try:
+        rows = session.execute(
+            sa_text(
+                _LIVE_EQUATION_SQL.format(
+                    where="document_id = ANY(CAST(:document_ids AS uuid[])) "
+                    "AND agent_equation_id = ANY(:refs)"
+                )
+            ),
+            {"document_ids": doc_ids, "refs": refs},
+        ).fetchall()
+    except Exception:  # noqa: BLE001 — 形が引けなければ規則 ③ は候補を作らない（CL4）
+        logger.warning("component equation skeleton lookup failed (non-fatal)", exc_info=True)
+        return {}
+    by_key: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        eq = _equation_row(row)
+        if eq["substantial"]:
+            by_key[(eq["document_id"], eq["equation_id"])] = eq
+    out: dict[str, dict[str, dict]] = {}
+    for component in components:
+        table: dict[str, dict] = {}
+        for ref in component_equation_refs(component):
+            eq = by_key.get((component["document_id"], ref))
+            if eq is not None and eq["skeleton"].digest not in table:
+                table[eq["skeleton"].digest] = eq
+        if table:
+            out[component["id"]] = table
+    return out
+
+
+def _side_evidence(
+    eq: dict,
+    result: Any,
+    *,
+    tier: str,
+    numbers_match: bool,
+    subexpression: str = "",
+) -> dict:
+    """1 つの式の側の根拠（**その式自身の**記号表・部分式だけ = KR10）。"""
+    from core.library import equation_skeleton as _es
+
+    evidence = {
+        "basis": "skeleton",
+        "match_tier": tier,
+        "match_tier_label": schema.EQUATION_MATCH_TIER_LABELS.get(tier, ""),
+        # §4.3 の 3 段の語彙（前の版の evidence と読み合わせる）: 完全一致 / 骨格の一致。
+        "stage": MATCH_STAGE_EXACT if tier == schema.MATCH_TIER_EXACT_FORM else MATCH_STAGE_SKELETON,
+        "skeleton_rule_version": _es.SKELETON_RULE_VERSION,
+        "equation_id": eq["equation_id"],
+        "equation_label": _equation_display(
+            (eq["document_id"], eq["equation_id"], eq["latex"], eq["plain_text"], eq["label"])
+        ),
+        "symbols": [{"placeholder": p, "symbol": o} for o, p in result.symbols],
+        "indices": [{"placeholder": p, "symbol": o} for o, p in result.indices],
+        "numbers_match": bool(numbers_match),
+        "reconstructed": _equation_is_reconstructed(eq["payload"]),
+    }
+    if subexpression:
+        evidence["subexpression"] = subexpression[:EQUATION_SUBEXPRESSION_EVIDENCE_MAX_CHARS]
+    return evidence
+
+
+#: evidence に載せる部分式の書き方の長さ（全文は載せない）。
+EQUATION_SUBEXPRESSION_EVIDENCE_MAX_CHARS = 200
+#: 部分式の段の仮の名前に載せる部分式の長さ。
+EQUATION_SUBEXPRESSION_NAME_MAX_CHARS = 60
+
+
+def _match_evidence(
+    a: dict,
+    b: dict,
+    *,
+    tier: str,
+    ra: Any = None,
+    rb: Any = None,
+    sub_a: str = "",
+    sub_b: str = "",
+    narrowed_by_proximity: bool = False,
+) -> dict:
+    """一致した 2 式の根拠（``{"a", "b", "tier", "provisional_name"}``）。
+
+    ``ra`` / ``rb`` はその段の骨格の結果（省略時は段 1 の骨格）。段 1 で記号名・数値まで
+    同じなら段を ``exact_form`` に上げる。
+    """
+    from core.library import equation_skeleton as _es
+
+    ra = ra if ra is not None else a["skeleton"]
+    rb = rb if rb is not None else b["skeleton"]
+    corr = _es.symbol_correspondence(ra, rb)
+    if tier == schema.MATCH_TIER_SKELETON and corr["matched"] and not corr["renamed"]:
+        tier = schema.MATCH_TIER_EXACT_FORM if corr["numbers_match"] else tier
+    ev_a = _side_evidence(a, ra, tier=tier, numbers_match=corr["numbers_match"], subexpression=sub_a)
+    ev_b = _side_evidence(b, rb, tier=tier, numbers_match=corr["numbers_match"], subexpression=sub_b)
+    if narrowed_by_proximity:
+        ev_a["narrowed_by"] = ev_b["narrowed_by"] = "chunk_proximity"
+    if tier == schema.MATCH_TIER_SUBEXPRESSION and sub_a:
+        name = (
+            f"{_es.PROVISIONAL_NAME_PREFIX}部分式 "
+            f"{sub_a[:EQUATION_SUBEXPRESSION_NAME_MAX_CHARS]} の形"
+        )
+    else:
+        name = _es.provisional_entry_name(ra, a["defined_symbol"])
+    return {"a": ev_a, "b": ev_b, "tier": tier, "provisional_name": name}
+
+
+def _skeleton_evidence(a: dict, b: dict, *, narrowed_by_proximity: bool = False) -> dict:
+    """段 1（骨格の一致）の根拠（規則 ③ の近傍 + 骨格の一致で使う）。"""
+    return _match_evidence(
+        a, b, tier=schema.MATCH_TIER_SKELETON, narrowed_by_proximity=narrowed_by_proximity
+    )
+
+
+def _equation_link_reason(evidence: dict) -> str:
+    tier = str(evidence.get("match_tier") or schema.MATCH_TIER_SKELETON)
+    parts = [schema.EQUATION_MATCH_TIER_REASONS.get(tier, EQUATION_SKELETON_LINK_REASON)]
+    if not evidence.get("numbers_match") and tier != schema.MATCH_TIER_EXACT_FORM:
+        parts.append(EQUATION_NUMBERS_DIFFER_NOTE)
+    if evidence.get("reconstructed"):
+        parts.append(EQUATION_RECONSTRUCTED_NOTE)
+    return "".join(parts)
+
+
+def _equation_element_ref(eq: dict) -> ElementRef:
+    """式の ElementRef（element_id は agent の式 ID・document_id 必須 = W層の規約）。"""
+    from core.deliberation.schema import ELEMENT_EQUATION
+
+    ref = ElementRef(
+        scope=SCOPE_DOCUMENT,
+        element_type=ELEMENT_EQUATION,
+        element_id=eq["equation_id"],
+        document_id=eq["document_id"],
+    )
+    ref.validate()
+    return ref
+
+
+def _linked_equation_keys(session: Any, document_ids: list[str]) -> set[tuple[str, str]]:
+    """既に同一性リンク（状態を問わず）を持つ ``(document_id, 式 ID)``（KR7）。"""
+    keys = sorted({d for d in document_ids if d})
+    if not keys:
+        return set()
+    rows = session.execute(
+        sa_text(
+            """
+            SELECT instance_document_id::text, instance_element_id
+              FROM element_identity_links
+             WHERE instance_element_type = 'equation'
+               AND instance_document_id::text = ANY(:document_ids)
+            """
+        ),
+        {"document_ids": keys},
+    ).fetchall()
+    return {(str(row[0] or ""), str(row[1] or "")) for row in rows}
+
+
+def _create_equation_entry(
+    *, domain_key: str, eq: dict, partners: list[dict], candidate_key: str, name: str
+) -> Optional[dict]:
+    document_ids = [eq["document_id"]]
+    for partner in partners:
+        if partner["document_id"] not in document_ids:
+            document_ids.append(partner["document_id"])
+    try:
+        return library_store.create_entry(
+            domain_key=domain_key,
+            entry_type=schema.ENTRY_TYPE_EQUATION,
+            name=name,
+            source_component_ids=[],
+            source_document_ids=document_ids,
+            review_status=schema.REVIEW_STATUS_CANDIDATE,
+            mapping_justification=schema.JUSTIFICATION_SKELETON,
+            candidate_key=candidate_key,
+        )
+    except Exception:  # noqa: BLE001 — 1 件作れなくても他の候補は残す
+        logger.warning("failed to create equation candidate entry (non-fatal)", exc_info=True)
+        return None
+
+
+def _link_equation(eq: dict, entry_id: str, evidence: dict) -> Optional[dict]:
+    try:
+        return _identity_links.create_candidate(
+            _equation_element_ref(eq),
+            entry_id,
+            local_expression={"name": evidence.get("equation_label") or "", "notation": eq["latex"][:200]},
+            evidence=[evidence],
+            reason=_equation_link_reason(evidence),
+            mapping_justification=schema.JUSTIFICATION_SKELETON,
+        )
+    except Exception:  # noqa: BLE001 — 1 本作れなくても他の候補は残す
+        logger.warning("failed to create equation identity link candidate (non-fatal)", exc_info=True)
+        return None
+
+
+def _empty_equation_stats(*, reasons: list[str] | None = None) -> dict:
+    from episteme_graph.agents.coverage_report import build_coverage_report
+
+    return {
+        "equation_entries_created": 0,
+        "equation_links_created": 0,
+        "coverage_equations": build_coverage_report(
+            population=0, processed=0, reasons=list(reasons or []), unit="equations"
+        ),
+    }
+
+
+#: 部分式の一致を候補にするか（§12.4 で採った。§12.5 で一般形を外す下限を足した）。
+EQUATION_SUBEXPRESSION_ENABLED = True
+
+
+def _create_group_entry(*, domain_key: str, group: Any) -> Optional[dict]:
+    """式の集まりのエントリ（仮の名前・``summary`` に一致した形・``body`` に仮の印）。"""
+    try:
+        return library_store.create_entry(
+            domain_key=domain_key,
+            entry_type=schema.ENTRY_TYPE_EQUATION,
+            name=group.name,
+            summary=group.summary,
+            body={
+                "name_provisional": True,
+                "matched_form_latex": group.matched_form_latex,
+                "rule_version": _equation_groups.EQUATION_GROUP_RULE_VERSION,
+            },
+            source_component_ids=[],
+            source_document_ids=sorted({eq["document_id"] for eq, _m, _f in group.members}),
+            review_status=schema.REVIEW_STATUS_CANDIDATE,
+            mapping_justification=schema.JUSTIFICATION_SKELETON,
+            candidate_key=group.key,
+        )
+    except Exception:  # noqa: BLE001 — 1 件作れなくても他の候補は残す
+        logger.warning("failed to create equation candidate entry (non-fatal)", exc_info=True)
+        return None
+
+
+def _group_member_evidence(eq: dict, match: Any, form: int, *, numbers_match: bool) -> dict:
+    """集まりの 1 式の根拠（自分の側の記号表・部分式・形の番号だけ = KR10）。"""
+    evidence = _side_evidence(
+        eq, match.result, tier=match.tier, numbers_match=numbers_match, subexpression=match.text
+    )
+    evidence["form"] = form
+    evidence["rule_version"] = _equation_groups.EQUATION_GROUP_RULE_VERSION
+    evidence["name_provisional"] = True
+    return evidence
+
+
+def _exact_form_upgrade(group: Any) -> dict[str, tuple[str, bool]]:
+    """``{式のキー: (段, 数値が一致)}``（同じ形の番号の式どうしで、記号名と数値まで同じなら
+    ``exact_form`` に上げる）。"""
+    from core.library import equation_skeleton as _es
+
+    out: dict[str, tuple[str, bool]] = {}
+    by_form: dict[int, list] = {}
+    for eq, match, form in group.members:
+        by_form.setdefault(form, []).append((eq, match))
+    for members in by_form.values():
+        first = members[0][1].result
+        for eq, match in members:
+            numbers_match = all(
+                _es.symbol_correspondence(match.result, other.result)["numbers_match"]
+                for _e, other in members
+            )
+            tier = match.tier
+            if (
+                tier == schema.MATCH_TIER_SKELETON
+                and len(members) > 1
+                and all(
+                    not _es.symbol_correspondence(first, other.result)["renamed"]
+                    for _e, other in members
+                )
+                and numbers_match
+            ):
+                tier = schema.MATCH_TIER_EXACT_FORM
+            out[_equation_groups.equation_key(eq)] = (tier, numbers_match)
+    return out
+
+
+def _existing_equation_links(session: Any, document_ids: list[str]) -> dict[tuple[str, str], list[dict]]:
+    """``{(document_id, 式 ID): [{entry_id, status, decided_by}]}``（式の同一性リンク）。"""
+    keys = sorted({d for d in document_ids if d})
+    if not keys:
+        return {}
+    rows = session.execute(
+        sa_text(
+            """
+            SELECT instance_document_id::text, instance_element_id, shared_part_id::text,
+                   status, decided_by::text, id::text, evidence
+              FROM element_identity_links
+             WHERE instance_element_type = 'equation'
+               AND instance_document_id::text = ANY(:document_ids)
+            """
+        ),
+        {"document_ids": keys},
+    ).fetchall()
+    out: dict[tuple[str, str], list[dict]] = {}
+    for row in rows:
+        if len(row) < 5:
+            continue
+        out.setdefault((str(row[0] or ""), str(row[1] or "")), []).append(
+            {
+                "entry_id": str(row[2] or ""),
+                "status": str(row[3] or ""),
+                "decided_by": row[4],
+                "id": str(_row_at(row, 5) or ""),
+                "evidence": schema.as_list(_row_at(row, 6)),
+            }
+        )
+    return out
+
+
+def derive_corpus_equation_groups(session: Any) -> tuple[list, bool]:
+    """コーパス全体の式の集まり（読み出し + 純関数の導出）と「一般形を外したか」。"""
+    from core.library import equation_skeleton as _es
+
+    documents = _equation_groups.load_document_identities(session)
+    paper_of = _equation_groups.paper_keys(documents, same_paper)
+    equations = load_all_live_equations(session)
+    skipped_generic = False
+
+    def subexpressions_of(eq: dict) -> list:
+        nonlocal skipped_generic
+        if not EQUATION_SUBEXPRESSION_ENABLED:
+            return []
+        if "subs" not in eq:
+            subs, skipped = _es.subexpressions_with_report(eq["latex"], eq["plain_text"])
+            eq["subs"] = subs
+            skipped_generic = skipped_generic or skipped
+        return eq["subs"]
+
+    groups = _equation_groups.derive_equation_groups(
+        equations,
+        paper_of=paper_of,
+        subexpressions_of=subexpressions_of,
+        is_substantial=_es.is_substantial,
+        is_reconstructed=lambda eq: _equation_is_reconstructed(eq["payload"]),
+        readable=_es.readable_symbol,
+    )
+    return groups, skipped_generic
+
+
+def run_equation_skeleton_rule(
+    session: Any, *, document_id: str, limit: int, domain_key: str = ""
+) -> dict:
+    """規則 ⑦ を実行する（決定論・非LLM・embedding 0 回・§12.5 の r10）。
+
+    コーパス全体の式の集まりを毎回同じ規則で導出し（:mod:`core.library.equation_groups`）、
+    **当該 document を含む集まり**のエントリと、代表の式（1 論文 1 式）の同一性リンクを確保する。
+    そのあと、いまの導出が出さない誰も判断していない機械由来の式の候補を倒す（行は消さない）。
+    どの教材から流しても、全教材を流し終えた状態は同じになる。
+
+    上限 ``limit`` は**集まりの数**で数える（1 つの集まり = エントリ 1 + リンク数本）。
+
+    Returns:
+        ``{"equation_entries_created", "equation_links_created", "coverage_equations",
+        "equation_generic_forms_skipped", "equation_candidates_retired"}``（真偽と件数は内部報告。
+        画面に数値を出さない）。
+    """
+    from episteme_graph.agents.coverage_report import build_coverage_report
+
+    groups, skipped_generic = derive_corpus_equation_groups(session)
+    mine = [g for g in groups if any(eq["document_id"] == document_id for eq, _m, _f in g.members)]
+    population = len(mine)
+    reasons: list[str] = []
+    entries_created = 0
+    links_created = 0
+    processed = 0
+    retired = {"entries_retired": False, "links_retired": False}
+
+    def _stats() -> dict:
+        return {
+            "equation_entries_created": entries_created,
+            "equation_links_created": links_created,
+            "coverage_equations": build_coverage_report(
+                population=population, processed=processed, reasons=reasons, unit="equation_groups"
+            ),
+            "equation_generic_forms_skipped": bool(skipped_generic),
+            "equation_candidates_retired": bool(
+                retired["entries_retired"] or retired["links_retired"]
+            ),
+        }
+
+    if limit <= 0:
+        if mine:
+            reasons.append("equation_candidate_limit_is_zero")
+        return _stats()
+
+    existing = _existing_equation_links(
+        session, sorted({eq["document_id"] for g in mine for eq, _m, _f in g.members})
+    )
+    resolved_domain = domain_key or schema.DOMAIN_KEY_UNASSIGNED
+    for group in mine:
+        if processed >= limit:
+            reasons.append("equation_candidate_limit")
+            break
+        processed += 1
+        try:
+            entry = library_store.get_entry_by_candidate_key(group.key)
+        except Exception:  # noqa: BLE001 — 引けなければ作らない（fail-closed）
+            logger.warning("equation entry lookup failed (non-fatal)", exc_info=True)
+            continue
+        if entry is not None and entry.get("review_status") == schema.REVIEW_STATUS_DISMISSED:
+            if not _equation_groups.is_machine_retired_entry(entry):
+                continue  # 教員が見送った集まりは再提案しない（KR7）
+            _equation_groups.revive_entry(session, entry["id"])
+        blocked = {
+            _equation_groups.equation_key(eq)
+            for eq, _m, _f in group.members
+            if any(
+                l["status"] == "confirmed" and (entry is None or l["entry_id"] != entry["id"])
+                for l in existing.get((eq["document_id"], eq["equation_id"]), [])
+            )
+        }
+        if entry is None and len(group.members) - len(blocked) < 2:
+            continue  # 結べる式が 1 論文しか残らない集まりは立てない
+        if entry is None:
+            entry = _create_group_entry(domain_key=resolved_domain, group=group)
+            if entry is None:
+                continue
+            if entry.get("review_status") == schema.REVIEW_STATUS_CANDIDATE:
+                entries_created += 1
+        tiers = _exact_form_upgrade(group)
+        for eq, match, form in group.members:
+            key = (eq["document_id"], eq["equation_id"])
+            links = existing.get(key, [])
+            if _equation_groups.equation_key(eq) in blocked:
+                continue  # 人が別の式の部品に確定した式には新しい候補を足さない
+            own = [l for l in links if l["entry_id"] == entry["id"]]
+            tier, numbers_match = tiers.get(_equation_groups.equation_key(eq), (match.tier, True))
+            match_for_link = type(match)(tier=tier, result=match.result, text=match.text)
+            evidence = _group_member_evidence(eq, match_for_link, form, numbers_match=numbers_match)
+            if own:
+                if _equation_groups.is_machine_retired_link(own[0]) and own[0].get("id"):
+                    _equation_groups.revive_link(session, own[0]["id"])
+                continue
+            created = _link_equation(eq, entry["id"], evidence)
+            if created is None:
+                continue
+            if _equation_groups.is_machine_retired_link(created):
+                _equation_groups.revive_link(session, created["id"])
+            elif created.get("status") == "candidate":
+                links_created += 1
+    retired = _equation_groups.retire_unproduced(session, groups)
     return _stats()

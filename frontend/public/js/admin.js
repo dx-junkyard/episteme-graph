@@ -2868,6 +2868,7 @@
     instrument_model: "装置モデル",
     noise_source: "ノイズ源",
     signal_processing: "信号処理の工夫",
+    equation: "式",
   };
   var _libraryLabelKindLabels = {
     preferred: "主ラベル",
@@ -2888,6 +2889,7 @@
     corpus_cooccurrence: "コーパス内の共起",
     llm_candidate: "AI の候補",
     structural_match: "構造の一致",
+    skeleton_match: "記号を読み替えた形の一致",
   };
   var _libraryReviewStatusLabels = {
     candidate: "候補",
@@ -3004,6 +3006,54 @@
       });
   }
 
+  // §12.5: 数式の描画は原稿スタジオと共有の正本（graphView.inlineMathHtml）に委ねる。
+  // 読み込まれていなければ平文で出す（式の記述を落とさない）。
+  function _libraryMathHtml(text) {
+    var gv = window.LectureStudio && window.LectureStudio.graphView;
+    if (gv && typeof gv.inlineMathHtml === "function") return gv.inlineMathHtml(text);
+    return escHtml(text);
+  }
+
+  // 式の候補の 1 行: 一致の段（サーバの訳語を素通し）・一致した部分・この論文での式。
+  function _libraryEquationMatchHtml(match) {
+    if (!match) return "";
+    var html = '<div data-identity-equation-match style="font-size:11px;color:var(--color-text-secondary)">';
+    if (match.tier_label) {
+      html += '<span style="border:1px solid var(--color-border-tertiary);border-radius:8px;padding:0 6px;margin-right:4px">' + escHtml(match.tier_label) + '</span>';
+    }
+    if (match.reconstructed) {
+      html += '<span style="color:var(--color-text-tertiary)">（PDF から復元した式）</span>';
+    }
+    html += '</div>';
+    if (match.subexpression) {
+      html += '<div data-identity-equation-part style="font-size:11.5px">一致した部分: ' + _libraryMathHtml("$" + match.subexpression + "$") + '</div>';
+    }
+    if (match.notation) {
+      html += '<div data-identity-equation-notation style="font-size:11.5px">この論文での式: ' + _libraryMathHtml("$" + match.notation + "$") + '</div>';
+    }
+    return html;
+  }
+
+  // 記号の対応: 同じ形に結ばれた見える行どうしを、置き換えた位置で並べた表（サーバが組む）。
+  function _libraryEquationSymbolTablesHtml(tables) {
+    if (!tables || !tables.length) return "";
+    var html = '<div data-identity-equation-symbols style="font-size:11px;margin-top:4px">' +
+      '<div style="color:var(--color-text-secondary)">記号の対応（同じ位置にある記号を横に並べています）</div>';
+    tables.forEach(function (table) {
+      html += '<table style="border-collapse:collapse;margin:2px 0"><tr>' +
+        (table.columns || []).map(function (title) {
+          return '<th style="font-weight:normal;color:var(--color-text-tertiary);padding:1px 6px;text-align:left">' + escHtml(title) + '</th>';
+        }).join("") + '</tr>' +
+        (table.rows || []).map(function (row) {
+          return '<tr>' + row.map(function (sym) {
+            return '<td style="padding:1px 6px">' + (sym ? _libraryMathHtml("$" + sym + "$") : "") + '</td>';
+          }).join("") + '</tr>';
+        }).join("") +
+        '</table>';
+    });
+    return html + '</div>';
+  }
+
   function renderLibraryIdentityCandidates(data) {
     var el = document.getElementById("library-identity-candidates");
     if (!el) return;
@@ -3033,6 +3083,14 @@
       if (titles.length) {
         html += '<div style="font-size:11.5px;color:var(--color-text-secondary);margin-bottom:4px">この候補を支持する論文: ' +
           titles.map(escHtml).join(" / ") + '</div>';
+      }
+      // §12.5: 式の候補は一致した形（数式）と、名前が仮であることの一文（サーバの文を素通し）。
+      if (entry.matched_form_latex) {
+        html += '<div data-identity-equation-form style="font-size:12px;color:var(--color-text-primary);margin-bottom:4px">一致した形: ' +
+          _libraryMathHtml("$" + entry.matched_form_latex + "$") + '</div>';
+      }
+      if (entry.name_provisional_note) {
+        html += '<div data-identity-name-provisional style="font-size:11px;color:var(--color-text-tertiary);margin-bottom:4px">' + escHtml(entry.name_provisional_note) + '</div>';
       }
       // 第 5 波: サーバの事実文（確定済みで結び付きだけ残る / 旧規則の候補）を素通し。
       if (entry.links_pending_note) {
@@ -3075,6 +3133,7 @@
           '</div>' +
           (link.undecidable_note ? '<div data-identity-undecidable style="font-size:11px;color:var(--color-text-secondary)">' + escHtml(link.undecidable_note) + '</div>' : '') +
           (link.instance_summary ? '<div data-identity-summary style="font-size:11px;color:var(--color-text-tertiary)">要約: ' + escHtml(link.instance_summary) + '</div>' : '') +
+          _libraryEquationMatchHtml(link.equation_match) +
           (link.reason ? '<div data-identity-reason style="font-size:11px;color:var(--color-text-tertiary)">' + escHtml(link.reason) + '</div>' : '') +
           // IK-0953: 判断した行の印・判断した人・日付（〔確定〕 確定: 名前・日付）。
           (link.decision_line ? '<div data-identity-decision style="font-size:11px;color:var(--color-text-secondary)">' + escHtml(link.decision_line) + '</div>' : '') +
@@ -3084,6 +3143,7 @@
           _libraryIdentityRestoreHtml(link, link.link_id) +
         '</div>';
       });
+      html += _libraryEquationSymbolTablesHtml(entry.equation_symbol_tables);
       if (c.hidden_count) {
         html += '<div style="font-size:11px;color:var(--color-text-tertiary)">閲覧できない論文由来の候補が別にあります。</div>';
       }

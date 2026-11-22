@@ -383,6 +383,42 @@ intention / 軽量アンカーは行削除せず状態遷移のみで保持す�
 
 > `{user_id}` パスパラメータは作らない。ログイン ID・パスワード・トークン世代には触れない。
 
+### 作業台（`routes/workbench.py`、全ロール・本人のみ・migration 102）
+
+利用者が自分の枠（問い・軸・領域・概念）と部品を立て、読める論文に当てはめる層。正本は
+`docs/features/workbench_design.md`（WB1〜WB8）。実体は `backend/core/workbench/`（store / fit / compare / share。
+FastAPI 非 import）。依存は `_get_current_user`（**全ロール**）で、枠・部品・置き方・記録・指摘は持ち主を SQL の中で
+絞り、他人の行は存在を明かさず 404。論文は `services.list_visible_document_ids` の内側だけ（WB3）。
+**数（置けた・はみ出した・増減）を本人に見せるため `LearnerDisplayRoute` を付けない**（WB6 / WB-O4。
+`test_display_projection_guardrails.py::EXCLUDED_ROUTE_MODULES` に理由つきで載る）。論文は題、ノードは本人が付けた
+名前で返し、id は操作の宛先としてだけ返す。DELETE メソッドは無い（WB7）。
+
+| メソッド | パス | 説明 |
+|---|---|---|
+| GET | `/api/me/workbench/frames` | `{frames: [frame]}`（frame = `id, title, question, scope_mode, scope_document_ids, status, revision, origin, rival_of_frame_id, created_at, updated_at`） |
+| POST | `/api/me/workbench/frames` | body `{title, question, scope_mode: all_visible\|selected, scope_document_ids}`（読めない論文は落とす）→ 201 + 枠の詳細（下） |
+| GET | `/api/me/workbench/frames/{id}` | 枠の詳細 `{frame, scope_documents[{document_id,title}], nodes[], placements[], fits[直近2], fit_is_stale, stale_fact, challenges[未対応]}` |
+| PATCH | `/api/me/workbench/frames/{id}` | `{title?, question?, scope_mode?, scope_document_ids?, status?: active\|archived}`（範囲を変えると revision +1） |
+| POST | `/api/me/workbench/frames/{id}/nodes` | `{kind: axis\|region\|concept, label, description?, parent_id?, order_index?}` → 201 `{node, frame_revision}`（revision +1） |
+| PATCH | `/api/me/workbench/frames/{id}/nodes/{nid}` | `{kind?, label?, description?, parent_id?, clear_parent?, order_index?, status?: active\|retired}` → `{node, frame_revision}` |
+| POST | `/api/me/workbench/frames/{id}/fit` | 当てはまりの計算（§6・LLM なし・埋め込みは `embedding:workbench_fit` 1 バッチ・`WORKBENCH_FIT_MAX_CALLS_PER_DAY`）→ `{available, facts, frame_revision, fit, previous_fit, diff{has_previous, placed_change, overflow_change, newly_placed, newly_overflow}}`。上限・障害は 200 + `available:false` + 事実文で、本人が置いた分だけを数える |
+| PUT | `/api/me/workbench/frames/{id}/placements/{document_id}` | `{action: place\|confirm\|overflow\|reject\|release, node_id?, note?}` → `{placement}`（本人の行は自動の再計算で動かない） |
+| GET | `/api/me/workbench/frames/{id}/compare?other={id}` | 両者の範囲の積で並べる `{common_documents, a, b, only_a_placed, only_b_placed, both_overflow, undetermined}` |
+| PATCH | `/api/me/workbench/challenges/{id}` | `{status: addressed\|dismissed, response_note（必須）}` → `{challenge}` |
+| GET | `/api/me/workbench/parts` | `{parts: [part（instances 込み）]}` |
+| POST | `/api/me/workbench/parts` | `{layer, name, statement?, interface{inputs,assumptions,outputs,not_applicable}?, status?: draft\|active}` → 201 `{part}` |
+| PATCH | `/api/me/workbench/parts/{id}` | 同じ欄 + `status: retired` → `{part}` |
+| POST | `/api/me/workbench/parts/{id}/instances` | `{document_id, element_type, element_id?, symbol_map?, quote?, note?}` → 201 `{part, instance_id}`（読めない論文は 404） |
+| POST | `/api/me/workbench/parts/{id}/share` | 共通ライブラリの candidate エントリを作る（`manual_curation`・`created_by` = 本人・`cand\|wb\|{part_id}`）→ `{part, created, fact}`。見送られた候補・退いた部品は 409。監査 `AUDIT_ENTITY_WORKBENCH` |
+| GET | `/api/me/workbench/papers` | 本人が読める論文 `{papers: [{document_id, title, status, is_mine, created_at}]}` |
+| POST | `/api/me/workbench/papers/upload` | multipart `file`（PDF / TeX .tar.gz）→ 202（既存 `_accept_material_source` と同じ応答）。全ロール・本人のみ閲覧（visibility 既定 private）・`analyze_images` は false・`WORKBENCH_UPLOAD_MAX_PER_DAY`（既定 3）超過は 429 |
+
+| POST | `/api/me/workbench/frames/{id}/challenges` | 反例役（§7・`workbench:counterexample`・LLM 1 回・body なし）→ `{available, facts[], challenges: [{id, kind:"counterexample", detail_kind, detail_kind_label, statement, statement_body, evidence_quote, document_id, document_title, title, status, status_label, response_note, frame_revision, created_at, updated_at}], dropped: bool}`。`detail_kind` = `does_not_fit\|straddles\|axis_cannot_distinguish\|missing_region`（DB の kind は `counterexample` のまま・`statement` の頭に `〔ラベル〕`）。`evidence_quote` は渡した資料の逐語の部分文字列だけ（違えばその項目を落とし `dropped:true`）。生きたノードなし・範囲に読める論文なしは 422、`WORKBENCH_CHALLENGE_MAX_CALLS_PER_DAY`（既定 20）超過は 429（422 の検査の後・LLM の前で消費）。LLM の失敗は 200 + `available:false` + 事実文（指摘ゼロの成功とは事実文で区別） |
+| POST | `/api/me/workbench/frames/{id}/rival` | 対立する枠（§7・`workbench:rival_frame`・LLM 1 回・body なし）→ `{available, facts[], rival: <GET /frames/{id} と同じ形> \| null, compare: <GET compare と同じ形（a = 元の枠・b = 対立する枠）> \| null}`。`origin='ai_rival'`・`rival_of_frame_id` = 元の枠・範囲は元の枠と同じで保存し、続けて当てはまりを計算する（`WORKBENCH_FIT_MAX_CALLS_PER_DAY` を消費）。AI の説明（どこで切り方が違うか）は `question` の後ろに「（AI による切り方の違いの説明）」で添える。範囲に読める論文なしは 422、`WORKBENCH_RIVAL_MAX_CALLS_PER_DAY`（既定 10）超過は 429。LLM の失敗・置けるノードが残らない場合は 200 + `available:false`（枠は作らない） |
+
+対立する枠（`origin='ai_rival'`）は**読み取りとしまう操作だけ**（WB4）: ノードの追加・変更、置き方の `PUT`、`PATCH` の題・問い・範囲は
+409（事実文）。`PATCH {status}` と `POST /fit`・`POST /challenges` は受け付ける。本人の枠へ写す・ノードを複製する API は無い。
+
 ### 構造の降下路（`routes/descent.py`、読み取り専用）
 
 足場ダイヤル・楽屋の降下エンジン（`docs/features/structure_descent_design.md`。実体は

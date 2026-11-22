@@ -225,6 +225,8 @@ PDF アップロード（ファイル / URL 指定 / arXiv ディスカバリー
   ／[知識オブジェクト層（構造化成果を stable_key 付きの一級の行にし、再解析を supersede 遷移にする層。知識構造の見直し Phase 1）](features/knowledge_objects_design.md)
   ／[学ぶ単位の一級化（論文の「教える単位」を `learning_units` の行にし、コース topic をその並びにする層。知識構造の見直し Phase 2）](features/learning_units_design.md)
   ／[概念レジストリ（`library_entries` を軸に、概念を SKOS 語彙でリンクする層。同一性候補・別名・関係・地図との対応。知識構造の見直し Phase 3）](features/concept_registry_design.md)
+  ／[共通ライブラリの全体構想（論文をまたいで「同じ形」を同じものとして扱う場所。語・式・手続き・前提・確かめ方の 5 層、育ち方、論文との接続。**設計中**・オーナー判断待ち）](features/shared_library_vision_design.md)
+  ／[作業台（利用者が自分の部品と枠を立て、コーパスと AI にぶつけて鍛える場。当てはまりの計算・反例役・対立する枠。**設計中**）](features/workbench_design.md)
   ／[主張の概念接地（主張の `concepts` 欄に分野の言葉を供給する。Phase 3 の追補 K-2。記号は概念マップに出さない）](features/claim_concept_grounding_design.md)
   ／[知識の転用層（束の往復 export JSON-LD + import・RAG への構造 1 hop・参照の健全性・版の語彙・D/C層の表現語彙。知識構造の見直し Phase 4）](features/knowledge_transfer_design.md)
   ／[画面文脈アダプター（AI 対話に「いま見ている画面」を渡す層）](features/assistant_screen_adapter_design.md)

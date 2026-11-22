@@ -7,6 +7,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 大学院生の学習プロセスを支援する知識グラフ管理システム。
 文献から抽出した知識をグラフ構造で管理し、RAGベースの対話型学習を実現する。
 
+**2026-11-21 置き直し（オーナー判断・`docs/vision.md` §1.3）**: 育てる能力は「部品化された知識を使いこなして
+分野の理解を深める / 新しい概念を立てる / 部品の外側の枠組みを組む」。AI を土台にした研究競争が前提。
+共有の構造（部品・地図）それぞれに**本人が書ける対**を持たせる — 正本は
+`docs/features/shared_library_vision_design.md`（共通ライブラリ）と `docs/features/workbench_design.md`（作業台）。
+
 横断設計原則の正本は `docs/vision.md` §6（2026-09-04 改訂版・14原則）。新しい層・機能を
 設計するときは §6 の表に照らし、原則の例外は設計書に明記する。特に**原則1 の改訂**
 （確定は再構成可能な手続にのみ — 一括確定は `decision_context` を記帳）と**原則4 の改訂**
@@ -3733,6 +3738,59 @@ D層の台帳へ**候補**として戻る。
   教材への埋め込み・学習チャットの文脈への供給 / 図の仕様の対話編集 / 視聴の計測。**オーナー判断 PV-O1**
   （承認前の図を出所ラベル付きで学習者に見せるか）は 2026-11-18 に「見せる」で裁定済み（設計書 §15・§16.7。
   音声は承認済みの図だけのまま）。
+
+### 共通ライブラリの構想と式の層（migration 101, 2026-11-21）
+
+共通ライブラリは「論文をまたいで同じ形を同じものとして扱う場所」。正本は `docs/features/shared_library_vision_design.md`
+（語・式・手続き・前提・確かめ方の 5 層・CL1〜CL10・§12 実装記録と実測）。段 0〜1 を実装済み。
+
+- **CL3 / CL4**: 候補は別の論文 2 本以上に現れる形だけ。**本文の近さ（chunk-proxy）は探す範囲を絞るだけで、単独では候補を作らない**。
+  規則 ③ は「近傍で絞り、骨格の一致で決める」。旧来の `vector_similarity` 単独の候補行は消さず、ナレッジライブラリの一覧の既定から外す
+  （`include_proximity_only=true` で含める・`proximity_only_hidden` と事実文を返す）。
+- **規則 ⑦ = 式の骨格の一致・段つき・集まり単位**（`identity_candidates.run_equation_skeleton_rule`・規則の版 `r10-equation-groups`）:
+  骨格の正本は `core/library/equation_skeleton.py`（純関数・骨格の版 `s2`。表示だけの命令を落とし、命令の別名を揃え、記号を初出順のプレースホルダに
+  置き換える。数値は N。自明な式は `is_substantial`、**一般形（係数つきの和・1 変数の多項式・関数 2 つ以下の積の期待値・右辺が和だけの分解）は
+  `is_generic_form` / `is_generic_equation` で候補にしない**）。段は強い順に 骨格 → 記号と添字を塊にした骨格 → 符号と並びを無視した骨格 → 部分式
+  （`EQUATION_SUBEXPRESSION_ENABLED` で切れる）。段の語彙と事実文の正本は `core/library/schema.py::EQUATION_MATCH_TIER_TEXTS`（段が弱いほど弱く言う）。
+- **候補は「結ばれる式の集まり」で 1 行**（`core/library/equation_groups.py`）: 毎回コーパス全体を同じ規則で導出し（流す順に依存しない）、式ごとの最も強い
+  一致を辺にして連結成分にまとめる。部分式の辺は、相手が別の部分式を最も強い一致にしているときは張らない（別の形が 1 つに連なるのを防ぐ）。
+  1 つの集まりにつき同じ論文（別の版を含む）からは代表の 1 式だけを結ぶ。エントリは `entry_type='equation'`・`candidate_key = cand|eq|g|…`・
+  `mapping_justification='skeleton_match'`。名前は「何を定める式か」から付け、仮であることは `body.name_provisional` で示す（字句を区切った LaTeX・
+  内部 ID を名前に入れない。数式は `summary` / `body.matched_form_latex` に `$…$` で持つ）。evidence には**自分の側の記号表・部分式だけ**を書く。
+  上限 env `IDENTITY_EQUATION_CANDIDATES_MAX_PER_DOCUMENT` は集まりの数で数える。
+- **機械による整理**: 段の実行のたびに、いまの導出が出さない「誰も判断していない機械由来の式の候補」を倒す（`retire_unproduced`。行は消さず、
+  エントリ `dismissed`・リンク `rejected`・`decided_by` は NULL・evidence に `basis: rule_retired`）。印つきの行は導出がもう一度出せば候補に戻る。
+  **人が判断した行には触らず、人の見送りは従来どおり再提案しない。**
+- **実測（29 論文）**: 式全体の骨格だけでは別の論文どうしの一致は 2 組。段つき + 部分式 + 集まりで 13 件（2 点関数の定義は 5 論文で 1 件）。
+  **有効場理論の 5 本の中ではどの段でも一致 0** — この群は式の形ではなく、人の記帳か理論モジュールの構造で見る（設計書 §12.3〜12.5）。
+  **式の同一性を言うときは骨格を通し、文字列の正規化の一致に頼らない。機械が拾える同一性には限りがあるので、人が結ぶ経路（作業台の部品の現れ方）を併せて使う。**
+- ガードレール: `test_equation_skeleton_{core,rule,guardrails}.py` / `test_equation_groups.py` / `test_equation_candidates_ui_static.py`。
+
+### 作業台（Workbench — 自分の部品と枠を立て、コーパスと AI にぶつける, migration 102, 2026-11-21）
+
+利用者（全ロール）が**自分の枠**（問い・軸・領域・概念で論文を並べ直したもの）と**自分の部品**を作り、当てはまりを数で見て、AI の反例と
+対立する枠を受けて直す場。正本は `docs/features/workbench_design.md`（WB1〜WB8・オーナー判断 WB-O1〜O4・§11 実装記録）。
+ミッションの置き直し（`docs/vision.md` §1.3）の実装。
+
+- **不変条項の要点**: WB1 持ち主は本人（他人の行は 404）/ WB2 作業台の中に承認は無い（共有は本人の明示操作 → 既存の弁）/ WB3 読める論文の中だけ /
+  **WB4 AI は本人の枠を書かない**（対立する枠 `origin='ai_rival'` は読み取りと退きだけ = 409・本人の枠へ写す API を作らない）/ WB5 出所を行ごとに持つ・
+  AI の文は逐語の根拠が無ければ項目を落とす / **WB6 数は本人に見せる**（教員向け集約・順位は作らない）/ WB7 消さない / WB8 既存の層は変えない。
+- **作業台の中に限り、既存の原則の一部を外している**（WB-O4: 全体の一望・本人への数・AI の丸ごとの対立案・本人の確定）。ほかの層へ持ち出さない。
+  ルーターは `LearnerDisplayRoute` を付けず、`test_display_projection_guardrails.py` の対象外リストに理由つきで載せてある。
+- **DB（102）**: `workbench_frames` / `_frame_nodes` / `_frame_placements` / `_frame_fits`（追記のみ）/ `workbench_parts` / `_part_instances` / `workbench_challenges`。
+  `owner_id TEXT`（users FK なし — **アカウント削除で作業台の行は消えない。扱いは未決**）。`workbench_` の表を読んでよいのは作業台のモジュールだけ。
+- **core（`backend/core/workbench/`、FastAPI 非 import）**: `store.py`（全関数が `owner_id` 必須・論文に触れる関数は `allowed_document_ids` 必須・`DELETE FROM` なし・
+  本人が置いた行は自動の再計算で上書きしない・ノードか範囲を変えると `revision` +1）/ `fit.py`（当てはまり = ノードの埋め込み 1 バッチ
+  `embedding:workbench_fit` × `ranking.document_centroid` の cosine・閾値は `label_vocab.ANCHOR_LANDING_THRESHOLD_*`・失敗は `available:false` で本人が置いた分だけ）/
+  `compare.py` / `share.py`（部品を `library_entries` の candidate に出す・`manual_curation`・`cand|wb|{part_id}`）/ `material.py`・`prompt.py`・
+  `challenger.py`（`workbench:counterexample`）・`rival.py`（`workbench:rival_frame`）— 各 1 コール・生成関数はルートが注入・上限の消費は 422 の検査の後。
+- **API**: `/api/me/workbench/...`（`routes/workbench.py`・`_get_current_user`・DELETE なし）。全ロールの論文取り込み `POST /papers/upload`（本人のみ閲覧・
+  `WORKBENCH_UPLOAD_MAX_PER_DAY`）。env `WORKBENCH_{FIT,CHALLENGE,RIVAL}_MAX_CALLS_PER_DAY` / `WORKBENCH_LLM_MODEL`（scene `workbench`）。
+  可視性 6 軸の data_kind `workbench`。監査 `AUDIT_ENTITY_WORKBENCH`（共有の操作）。
+- **画面**: `workbench.html` / `js/workbench.js` / `css/workbench.css`（独立ページ・`eg_token`・文字は textContent・サーバのラベルは素通し・ポーリングなし・
+  ページ内に `data-ui-anchor` なし）。入口は学習画面 `topbar.workbench` と管理画面 `header.workbench`。
+- ガードレール: `test_workbench_{store,fit,compare,api,guardrails,migration,challenger,rival,ai_api,ai_guardrails,ui_static}.py`。
+- **非スコープ**: 枠・部品のグループ共有 / 利用者が前提を仮に倒す操作 / 自分の切り方（モジュールの境目）/ 管理画面のタブの組み直し / 別分野での転用の確認。
 
 ### 論文の再現性レビューと是正（migration なし, 2026-09-19）
 

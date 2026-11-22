@@ -806,3 +806,21 @@ Phase 3 の敵対的レビューで挙がった P3-R1〜R14 のうち、本層�
 
 原理 `sync-by-stable-key-and-protect-human-decisions` を読んだ（consulted — 「参照を結び直す」部品を書き込みの無い読み時の
 導出へ広げた。非適用: 読み時に `element_id_remap` へ記帳する派生形 — 読み手が書くと閲覧が記録を変える）。
+
+**追補（2026-11-21・共通ライブラリの「式」の層・正本は `docs/features/shared_library_vision_design.md` §12）**: §6.2 の
+規則 ③（chunk-proxy）を「近傍で探す範囲を絞り、根拠の式の骨格が一致したときだけ候補にする」に変えた（CL4 — 本文の近さを
+単独の根拠にしない。`mapping_justification='skeleton_match'`）。近さだけで立った既存の `vector_similarity` 候補は消さず、
+エントリ一覧（`include_candidates=true`）と同一性候補のキューの既定から外して `proximity_only_hidden` で知らせる
+（`include_proximity_only=true` で含める）。式の骨格の一致を規則 ⑦ として足し、`library_entries.entry_type` に `equation`、
+`MAPPING_JUSTIFICATIONS` に `skeleton_match` を足した（migration 101）。規則の版は `r8-equation-skeleton`。
+
+**追補（2026-11-22・式の一致の段・正本は `docs/features/shared_library_vision_design.md` §12.4）**: 規則 ⑦ を段つきにした。式ごとに、
+骨格 → 記号と添字の塊 → 符号と並びを無視 → 部分式 の順で別の論文の式との一致を探し、最も強い段を 1 つ使う。段は同一性リンクの
+evidence の `match_tier`（語彙の正本は `core/library/schema.py::EQUATION_MATCH_TIER_TEXTS`）と reason の事実文で言い分け、
+`mapping_justification` は `skeleton_match` のまま（migration なし）。骨格に別名の統一を入れたので規則の版は `r9-equation-tiers`。
+
+**追補（2026-11-22・式の候補の r10・正本は `docs/features/shared_library_vision_design.md` §12.5）**: 規則 ⑦ の候補を「結ばれる式の
+集まり」で 1 行にした（コーパス全体で 1 回導出・1 論文 1 式・`candidate_key = cand|eq|g|…`）。一般形（係数つきの和・多項式・
+関数 2 つの積の期待値）は候補にしない。段の実行のたびに、いまの導出が出さない誰も判断していない機械由来の式の候補を、行を
+消さずに倒す（エントリ `dismissed` / リンク `rejected`・`decided_by` は NULL・機械の印つき）。印つきで倒した行は導出がもう一度
+出せば候補に戻る。規則の版は `r10-equation-groups`。

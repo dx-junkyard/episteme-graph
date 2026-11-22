@@ -22,6 +22,9 @@
       <div class="topbar-r">
         <a href="/" style="color:var(--color-text-info);text-decoration:none;font-size:12px">学習画面へ</a>
         <span style="opacity:.3">|</span>
+        <!-- 作業台（docs/features/workbench_design.md §8）: 別ページ workbench.html を開くだけ。 -->
+        <a id="admin-workbench-link" href="/workbench.html" data-ui-anchor="header.workbench" style="color:var(--color-text-info);text-decoration:none;font-size:12px" title="作業台を開く（自分の枠と部品を立て、論文にぶつけて確かめる）">作業台</a>
+        <span style="opacity:.3">|</span>
         <span id="admin-username"></span>
         <button id="admin-profile-name-btn" data-profile-name-btn data-ui-anchor="header.profile-name" style="background:none;border:none;color:var(--color-text-secondary);cursor:pointer;font-size:12px" title="ほかの教員・学生に見せる名前を登録します">👤 名前</button>
         <button id="admin-next-steps-toggle" data-ui-anchor="header.next-steps" style="background:none;border:none;color:var(--color-text-secondary);cursor:pointer;font-size:12px" title="状態から導出した次のタスク">📋 次にやること</button>
@@ -1080,7 +1083,7 @@
   <!-- 束の取り込み（knowledge_transfer_design.md §4.3）— 教材行の「⋯」から開く
        dry-run → 確定の 2 段モーダル。admin.js から DI 注入するため admin.js より前。 -->
   <script src="/js/admin-knowledge-import.js?v=knowledge-transfer-20260913-1"></script>
-  <script src="/js/admin.js?v=round25-share-r3-20261023-2-db3-atlas3-studio3-atlas4-doubt4-share4-atlas5-share5-name5-atlas6-share6-atlas7-share7-atlas8-share8-share9-atlas10-share10-share11-atlas11-pv2"></script>
+  <script src="/js/admin.js?v=round25-share-r3-20261023-2-db3-atlas3-studio3-atlas4-doubt4-share4-atlas5-share5-name5-atlas6-share6-atlas7-share7-atlas8-share8-share9-atlas10-share10-share11-atlas11-pv2-eqgroups1"></script>
   <script src="/js/profile-name.js?v=round25-name5"></script>
 </body>
 </html>

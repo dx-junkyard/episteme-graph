@@ -613,7 +613,10 @@ INSTANCE_TYPE_DISPLAY: dict[str, str] = {
 #: AI・決定論の照合が作った行（確信度の段階に意味がある行）。手で作った行・人が判断した
 #: 行には確信度の段階を付けない（IK-0916: 「暫定」と「確定」が並んで矛盾して読める）。
 MACHINE_JUSTIFICATIONS = frozenset(
-    {"llm_candidate", "vector_similarity", "lexical_match", "structural_match", "corpus_cooccurrence"}
+    {
+        "llm_candidate", "vector_similarity", "lexical_match", "structural_match",
+        "skeleton_match", "corpus_cooccurrence",
+    }
 )
 
 #: 行の出所（人の判断の状態）の事実語。確信度の段階とは別の位置に描く。

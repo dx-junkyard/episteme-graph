@@ -603,6 +603,84 @@ _SPECS: tuple[DisclosureSpec, ...] = (
         ),
     ),
     DisclosureSpec(
+        data_kind="workbench",
+        label="作業台の枠と部品",
+        what=(
+            "作業台で立てた枠（問い・軸・領域・概念）、論文の置き方と当てはまりの記録、"
+            "自分の部品とその現れ方です。"
+        ),
+        note=(
+            "当てはまりを計算するとき、枠のノードの名前と説明が外部の AI プロバイダ（{provider}）に"
+            "送られ、論文と比べるための数値の列に変えられます。AI に反例を探させるときと"
+            "対立する枠を作らせるときは、枠の問いとノード、範囲の論文の題と中心命題も送られます。"
+        ),
+        audience=(
+            "あなただけが読めます。担当教員にも、ほかの利用者にも表示されません。"
+            "部品を「共通ライブラリの候補に出す」を押したときだけ、その部品の名前・説明・"
+            "入出力の欄が、あなたが出したことと一緒に教員の確認待ちの候補になります。"
+        ),
+        name_disclosure=(
+            "作業台の中のものに名前は出ません。共通ライブラリの候補に出した部品には、"
+            "出したのがあなたであることが記録されます。"
+        ),
+        reuse="候補に出した部品だけが、教員が確かめたあと共通ライブラリとして他の人に使われます。",
+        evaluation_use=(
+            "成績評価・順位付け・自動的な判定には使いません。置けた数・はみ出した数は"
+            "あなたの画面にだけ出ます。"
+        ),
+        external_transfer=(
+            "送られます。当てはまりの計算のために、枠のノードの名前と説明が外部の AI "
+            "プロバイダに送られ、数値の列に変えられます。論文の本文はこのとき送りません"
+            "（論文の側は取り込んだときに作られた数値の列を使います）。"
+            "AI に反例を探させるとき・対立する枠を作らせるときは、枠の問いとノードの名前と説明、"
+            "範囲の論文の題・中心の問い・中心命題、論文のいまの置き方が送られます"
+            "（論文の本文の全体は送りません）。"
+        ),
+        withdrawal=(
+            "枠は「しまう」、ノードと部品は「退かせる」で外せます。どれも記録を消すのではなく"
+            "状態を変える扱いです。候補に出した部品を取り下げる操作はまだありません。"
+        ),
+        retention=(
+            "行を削除せず、状態を変えて残します。当てはまりの記録は計算のたびに追記します。"
+            "取り込んだ論文を削除すると、その論文の置き方と現れ方は一緒に消えます。"
+        ),
+        aggregation="担当教員に届く集計には入りません。",
+        portability="持ち出しの操作はまだありません。",
+        source="workbench_frames / workbench_parts ほか作業台の表（backend/db/102_workbench.sql）",
+        basis=(
+            "backend/core/workbench/store.py",
+            "backend/core/workbench/fit.py::FEATURE_WORKBENCH_FIT",
+            "backend/core/workbench/share.py::share_part",
+            "backend/core/workbench/material.py::build_material",
+            "backend/core/workbench/challenger.py::FEATURE_COUNTEREXAMPLE",
+            "backend/core/workbench/rival.py::FEATURE_RIVAL_FRAME",
+            "backend/api/routes/workbench.py",
+        ),
+        design_doc="docs/features/workbench_design.md",
+        ai_touchpoints=(
+            AiTouchpoint(
+                operation="作業台の当てはまりの計算",
+                sends="枠のノード（領域・概念）の名前と説明",
+                feature="embedding:workbench_fit",
+            ),
+            AiTouchpoint(
+                operation="作業台で AI に反例を探させる",
+                sends="枠の問いとノードの名前・説明、範囲の論文の題・中心の問い・中心命題・いまの置き方",
+                feature="workbench:counterexample",
+            ),
+            AiTouchpoint(
+                operation="作業台で AI に対立する枠を作らせる",
+                sends="枠の問いとノードの名前・説明、範囲の論文の題・中心の問い・中心命題",
+                feature="workbench:rival_frame",
+            ),
+        ),
+        without_ai=(
+            "枠とノードを作る・直す、論文を自分で置く・外す、部品を作る・現れ方を結ぶ操作は、"
+            "外部の AI を通りません。",
+            "2 つの枠の比べ合わせと、前回の当てはまりとの差の計算も外部の AI を通りません。",
+        ),
+    ),
+    DisclosureSpec(
         data_kind="check_answers",
         label="確認問題・再構成の回答",
         what=(

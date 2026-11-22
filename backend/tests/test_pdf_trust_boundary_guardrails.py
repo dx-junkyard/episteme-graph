@@ -51,6 +51,8 @@ NOTICE_APPLIED_PATHS: list[tuple[Path, str]] = [
     (CORE_DIR / "deliberation" / "standardization" / "prompt.py", "build_content"),
     # 検証シミュレーション層（SB層）の理論プログラム生成（式・記号の本文 = 論文由来）。
     (CORE_DIR / "simulation_bridge" / "codegen.py", "build_codegen_prompt"),
+    # 作業台の反例役・対立する枠（論文の題・中心の問い・中心命題 = 論文由来）。
+    (CORE_DIR / "workbench" / "prompt.py", "COUNTEREXAMPLE_INSTRUCTIONS"),
 ]
 
 #: 資料本文（PDF 由来）を運ぶ変数・属性の名前。SQL の f-string に載っていたら違反。

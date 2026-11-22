@@ -92,6 +92,8 @@ class TestSceneForFeature:
             # VA層のアンカー埋め込み（atlas_vector_anchoring_design.md VA5）。
             # embedding: プレフィックスで scene なし（M5）。
             "embedding:atlas_anchors",
+            # 作業台の当てはまりの計算（workbench_design.md §6）。embedding なので scene 対象外（M5）。
+            "embedding:workbench_fit",
         }
         assert unmapped == allowed_none
 

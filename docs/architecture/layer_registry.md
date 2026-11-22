@@ -106,6 +106,7 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | 制度指標カタログ | Indicator Governance（集約計器の定義・用途・非利用を全当事者へ公開） | `docs/features/indicator_governance_design.md`（IG1〜IG5・§9 実装記録） | `backend/core/indicator_catalog.py` + `routes/indicators.py` + `admin-indicators.js` | 不要（カタログはコードが正本・値を持たない） | 実装済み（v1。vision §6 改訂原則4 の実装） |
 | 可視性6軸の宣言 | Disclosure Axes（データ種別ごとの6軸宣言。とくに**外部 AI に渡るか**を全当事者へ公開 + 各対話 UI の常設事実文） | `docs/features/disclosure_axes_design.md`（DA1〜DA6・§7 実装記録） | `backend/core/disclosure_axes.py` + `routes/disclosure.py` + `disclosure-note.js` | 不要（カタログはコードが正本・値を持たない） | 実装済み（v1。vision §5.4 の実装。初回告知カードは D4 未決で非スコープ） |
 | 確定文脈の記帳 | `decision_context`（一括確定を再構成・異議申立できる手続にする監査ブロック） | `docs/features/decision_context_design.md`（DC1〜DC4・§8 実装記録） | `backend/core/decision_context.py` + `routes/landscape.py`（リリース前の確認）/ `routes/element_explanations.py`（説明の一括レビュー） | 不要（既存 `theory_review_events.metadata` に1ブロック） | 実装済み（一括確定2経路。単発承認・凍結・公開は段階適用中） |
+| 作業台 | Workbench（利用者が自分の枠（問い・軸・領域・概念）と部品を立て、読める論文に当てはめて置けた・はみ出したを本人に見せる。AI の反例役・対立する枠は後続） | `docs/features/workbench_design.md`（WB1〜WB8・§11 実装記録） | `backend/core/workbench/` + `backend/api/routes/workbench.py`（`/api/me/workbench/...`・全ロール・本人のみ） | 102 | バックエンド実装済み（2026-11-21。LLM を呼ばない部分のみ — 反例役・対立する枠・画面は未実装） |
 | 横断基盤（共有ユーティリティ） | 同型実装のコピペ増殖を止める正本モジュール群 | `docs/features/assistant_common_infra_design.md` + `docs/features/candidate_flow_design.md` + `docs/features/label_vocab_design.md` + `consolidation_survey_2026-07.md` | `backend/core/llm_worker/` / `privacy.py`（k=3 正本）/ `course_data.py` / `revision_store.py` / `candidate_flow.py`（候補→確定の共通制御フロー）/ `label_vocab.py`（段階ラベル・共有語彙表の正本）/ `trace_registry.py`（`interest_traces` kind 登録簿と消費者許可リストの正本）/ `learner_context_common.py`（学習者向け要素文脈の共通正本）/ `notification_recipients.py` / `schema.py` の `AUDIT_ENTITY_*` / `backend/tests/guardrail_helpers.py` | — | 実装済み（**新機能はコピペせずこれらに接続するのが規約**） |
 
 ## 2. 補足
@@ -211,8 +212,10 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | 098 | `098_chunk_summary_ja` | RAG / 取り込み — `chunks.summary_ja` と `chunks.embedding_ja`（HNSW・halfvec）を足す（段 `source_summary_ja` が埋める検索の鍵。IK-1191・sim-sandbox 第 9 周。正本は `docs/backend/rag-chat.md` §②） |
 | 099 | `099_paper_visual_explainer` | **論文の図解（PV層）** — `element_explanations.role` の CHECK に `visual_plate`（図 1 枚 = 1 行・中身は evidence。列は足さない）、新表 `document_plate_audio_cache`（図ごとの読み上げ音声のキャッシュ・`UNIQUE(explanation_id, voice)`・explanation への FK なし・documents への FK は CASCADE・users 参照なし）。正本は `docs/features/paper_visual_explainer_design.md` §8・§9.2 |
 | 100 | `100_paper_visual_explainer_video` | **論文の図解（PV層）の拡張** — 新表 `document_plate_videos`（音声解説つきの動画の派生キャッシュ・1 論文 1 本 `UNIQUE(document_id)`・`status` rendering / ready / failed・`content_hash` を配信のたびにいまの承認済みの図と突き合わせる・`created_by` は TEXT で users への FK なし・documents への FK は CASCADE）。正本は `docs/features/paper_visual_explainer_design.md` §17.4 |
+| 101 | `101_library_equation_skeleton` | **共通ライブラリの「式」の層** — 語彙表 `knowledge_entry_types` に `equation`、`knowledge_mapping_justifications` に `skeleton_match` をシード（表・列は足さない・DELETE なし）。骨格の一致（記号を役割のプレースホルダに置き換えた形）による同一性候補の受け皿。正本は `docs/features/shared_library_vision_design.md` §4.3・§12 |
+| 102 | `102_workbench` | **作業台** — 新表 7 つ（`workbench_frames` / `workbench_frame_nodes`（`embedding vector(3072)` + `embedding_source_hash`）/ `workbench_frame_placements`（`UNIQUE(frame_id, document_id)`・source self/vector）/ `workbench_frame_fits`（追記のみ）/ `workbench_parts` / `workbench_part_instances` / `workbench_challenges`）。所有者は `owner_id TEXT`（users への FK なし）・論文は documents への FK（CASCADE。指摘は SET NULL）・シードなし・DELETE なし。正本は `docs/features/workbench_design.md` §4 |
 
-次の空き番号は **101**（E層など新規レイヤーはここから採番する）。
+次の空き番号は **103**（E層など新規レイヤーはここから採番する）。
 番号の手書き案内は陳腐化しやすいため、採番前に必ず `ls backend/db/` で確認すること
 （機械固定の提案は [機能整備提案](feature_consolidation_proposals_2026-08-13.md) §3）。
 
@@ -243,6 +246,8 @@ PROV-O の 2 語で宣言する。**コード変更はゼロ**（宣言だけ）
 | `library_entry_relations`（`exact_match` / `close_match`） | **alternate** | 2 つのレジストリ行を並存させたまま「同じ / 近いが別」を記録する SKOS の関係語彙（`broader` / `related` は版でも同一性でもない構造語） | `concept_registry_design.md`（KR3） |
 | `library_atlas_node_links` | **alternate** | レジストリ行と骨格 node の同一概念関係。版非依存キー（`skeleton_version` を持たない） | `concept_registry_design.md`（KR9） |
 | `atlas_anchor_aliases` | **alternate** | 骨格 node の教員確定別名（版非依存） | `atlas_vector_anchoring_design.md`（VA6） |
+| `workbench_frames.revision`（+ `workbench_frame_placements.frame_revision` / `workbench_frame_fits.frame_revision`） | revision | 作業台の枠の改訂（ノード・範囲を変えるたびに +1）。置き方と当てはまりの記録はどの版で計算したかを刻み、古い版の記録は「いまの枠より前」と示す。記録は追記のみ | `workbench_design.md` §4・§9 |
+| `workbench_parts.shared_entry_id`（→ `library_entries` の candidate） | **alternate** | 本人の部品と、共通ライブラリに出した候補エントリ。部品は作業台に残り、エントリは教員の弁に従う（統合・書き換えなし） | `workbench_design.md`（WB2） |
 | `help_kb` の draft / freeze（`manual_sections` の凍結版） | revision | マニュアル KB の配信版 | `manual_help_kb_design.md` |
 
 注記: `revision` の構造は「旧版を残す」ことが規約（行削除なし）。`alternate` の構造は「どちらも正」であることが規約

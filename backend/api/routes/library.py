@@ -430,9 +430,14 @@ def list_entries(
     q: str | None = None,
     include_retired: bool = False,
     include_candidates: bool = False,
+    include_proximity_only: bool = False,
     current_user: dict = Depends(_require_teacher),
 ):
     """エントリ一覧。
+
+    CL4（``shared_library_vision_design.md`` §4.2・2026-11-21）: 本文の近さだけで立った
+    未確定の候補（``vector_similarity``）は既定で外し、外した事実を ``proximity_only_hidden``
+    （真偽値）と事実文で返す。``include_proximity_only=true`` で含める（行は消さない = CL9）。
 
     既定は確定済み（``review_status='confirmed'``）のみで後方互換。
     ``include_candidates=true`` で AI が立てた候補・見送り済みも返す（§4.2）。
@@ -452,11 +457,22 @@ def list_entries(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     entries, hidden_count = _apply_candidate_visibility(entries, str(_uid(current_user) or ""))
+    proximity_only_hidden = False
+    if include_candidates and not include_proximity_only:
+        kept = [e for e in entries if not library_schema.is_proximity_only_candidate(e)]
+        proximity_only_hidden = len(kept) != len(entries)
+        entries = kept
     result: dict[str, Any] = {"entries": _display_entries(entries), "hidden_count": hidden_count}
+    if include_candidates:
+        result["proximity_only_hidden"] = proximity_only_hidden
+        if proximity_only_hidden:
+            result["facts"] = [library_schema.PROXIMITY_ONLY_HIDDEN_FACT]
     query = (q or "").strip()
     if query and not entries:
         # IK-0868: 関係の相手を名前で探して見つからないときの事実文（正本はサーバ）。
-        result["facts"] = [LIBRARY_SEARCH_NOT_FOUND.format(query=query)]
+        result["facts"] = [
+            *result.get("facts", []), LIBRARY_SEARCH_NOT_FOUND.format(query=query)
+        ]
     return result
 
 
@@ -1775,6 +1791,69 @@ def _link_basis(link: dict) -> str:
     return ""
 
 
+def _equation_match_view(link: dict) -> dict | None:
+    """式の同一性リンクの evidence から、一覧に出す材料を取り出す（内部の骨格・ハッシュは出さない）。"""
+    if str(link.get("instance_element_type") or "") != "equation":
+        return None
+    first = next(
+        (item for item in link.get("evidence") or () if isinstance(item, dict) and item.get("match_tier")),
+        None,
+    )
+    if first is None:
+        return None
+    local = link.get("local_expression") or {}
+    notation = str(local.get("notation") or "") if isinstance(local, dict) else ""
+    view: dict[str, Any] = {
+        "tier_label": str(first.get("match_tier_label") or ""),
+        "notation": notation,
+        "form": first.get("form"),
+        "symbols": [
+            {"placeholder": str(row.get("placeholder") or ""), "symbol": str(row.get("symbol") or "")}
+            for row in first.get("symbols") or ()
+            if isinstance(row, dict)
+        ],
+    }
+    if first.get("subexpression"):
+        view["subexpression"] = str(first.get("subexpression"))
+    if first.get("reconstructed"):
+        view["reconstructed"] = True
+    return view
+
+
+def equation_symbol_table(items: list[dict]) -> list[dict]:
+    """同じエントリに結ばれた**見える**式の行を、形の番号ごとにプレースホルダで突き合わせた表。
+
+    ``[{"columns": [論文の題名…], "rows": [[記号…], …]}]``。行の並びはプレースホルダの番号順。
+    見えない論文の記号は入らない（入力が可視性を通した行だけ = KR10）。
+    """
+    by_form: dict[Any, list[dict]] = {}
+    for item in items:
+        view = item.get("equation_match")
+        if view and view.get("symbols"):
+            by_form.setdefault(view.get("form"), []).append(item)
+    tables: list[dict] = []
+    for form in sorted(by_form, key=lambda f: (f is None, f)):
+        members = by_form[form]
+        if len(members) < 2:
+            continue
+        placeholders: list[str] = []
+        for item in members:
+            for row in item["equation_match"]["symbols"]:
+                if row["placeholder"] not in placeholders:
+                    placeholders.append(row["placeholder"])
+        rows = []
+        for placeholder in placeholders:
+            rows.append([
+                next(
+                    (r["symbol"] for r in item["equation_match"]["symbols"] if r["placeholder"] == placeholder),
+                    "",
+                )
+                for item in members
+            ])
+        tables.append({"columns": [str(item.get("document_title") or "") for item in members], "rows": rows})
+    return tables
+
+
 def _identity_candidate_item(
     link: dict, *, entry: dict, document_id: str, display: dict, component: dict | None
 ) -> dict:
@@ -1827,6 +1906,10 @@ def _identity_candidate_item(
     if display.get("version_label"):
         # IK-0956（一覧側）: 同じ題名の論文が並ぶときだけ版の手がかり。
         item["document_version_label"] = display["version_label"]
+    equation_match = _equation_match_view(link)
+    if equation_match:
+        # §12.5: 式の候補の段・一致した部分式・この論文での式・記号の表（自分の側だけ = KR10）。
+        item["equation_match"] = equation_match
     if component and component.get("summary"):
         # IK-0980 ③: 候補カードに部品の要約（教員の判断材料）。
         item["instance_summary"] = component["summary"]
@@ -1959,6 +2042,17 @@ ENTRY_DISMISSED_RESTORE_NOTE = (
 )
 
 
+def _mark_machine_retired_links(items: list[dict], links: list[dict]) -> None:
+    """機械が規則の改訂で倒したリンクの行に、人の判断と区別した事実文を置く（§12.5）。"""
+    from core.library.equation_groups import MACHINE_RETIRED_NOTE, is_machine_retired_link
+
+    retired = {str(link.get("id") or "") for link in links if is_machine_retired_link(link)}
+    for item in items:
+        if str(item.get("link_id") or "") in retired:
+            item["decision_line"] = MACHINE_RETIRED_NOTE
+            item.pop("decision_reason_line", None)
+
+
 def _dismissed_entry_decision(entry: dict, actor_labels: dict[str, str]) -> dict:
     """見送った概念の判断の記録（理由・誰・いつ）。内部 ID は出さない。"""
     actor = _library_actor_label(entry.get("decided_by"), actor_labels) or "記録なし"
@@ -1999,9 +2093,14 @@ def _is_stale_same_paper_proxy(entry: dict, links: list[dict], doc_display: dict
 def list_identity_candidates(
     domain_key: str | None = None,
     include_dismissed: bool = False,
+    include_proximity_only: bool = False,
     current_user: dict = Depends(_require_teacher),
 ):
     """同一性候補のレビューキュー（§6.2 / §9.1）。
+
+    CL4（``shared_library_vision_design.md`` §4.2・2026-11-21）: 本文の近さだけで立った候補
+    （エントリもリンクもすべて ``vector_similarity`` の未確定候補）は既定で外し、外した事実を
+    ``proximity_only_hidden``（真偽値）と事実文で返す。``include_proximity_only=true`` で含める。
 
     candidate なエントリ（``include_dismissed=true`` で見送り済みも）ごとに、そこへ
     張られた同一性リンクを集める。**閲覧不可 document 由来のリンクは除外**し、隠した
@@ -2037,6 +2136,17 @@ def list_identity_candidates(
             for link in candidate_links_by_entry.get(entry["id"], [])
         )
     ])
+    proximity_only_hidden = False
+    if not include_proximity_only:
+        kept_entries = [
+            entry
+            for entry in entries
+            if not library_schema.is_proximity_only_candidate(
+                entry, candidate_links_by_entry.get(entry["id"], [])
+            )
+        ]
+        proximity_only_hidden = len(kept_entries) != len(entries)
+        entries = kept_entries
 
     _can_view = _document_access_checker(uid)
 
@@ -2119,6 +2229,11 @@ def list_identity_candidates(
         if entry_confirmed and not items:
             # 確定済みエントリの未決リンクが全部見えない（閲覧不可・解決不能）なら出さない。
             continue
+        if not items and hidden > 0 and not hidden_unresolved:
+            # 見える行が 1 本も無く、残りがすべて閲覧できない論文の行である候補は出さない。
+            # 候補の名前と一致した形（式の候補では数式そのもの）は論文の中身から出来ているので、
+            # どの論文も読めない人に見せると、読めない論文の中身が漏れる（fail-closed）。
+            continue
         entry_out = {
             "id": entry["id"],
             "name": entry["name"],
@@ -2128,6 +2243,15 @@ def list_identity_candidates(
             "domain_label": entry.get("domain_label") or "",
             "mapping_justification": entry.get("mapping_justification"),
         }
+        body = entry.get("body") if isinstance(entry.get("body"), dict) else {}
+        if entry.get("entry_type") == library_schema.ENTRY_TYPE_EQUATION and body.get("matched_form_latex"):
+            # §12.5: 一致した形（$…$ で包んで画面が数式として描く）と、仮の名前であることの印。
+            entry_out["matched_form_latex"] = str(body.get("matched_form_latex") or "")
+            entry_out["name_provisional"] = bool(body.get("name_provisional"))
+            if entry_out["name_provisional"]:
+                from core.library.equation_groups import PROVISIONAL_SUMMARY
+
+                entry_out["name_provisional_note"] = PROVISIONAL_SUMMARY
         if entry_confirmed:
             entry_out["links_pending_note"] = ENTRY_LINKS_PENDING_NOTE
             # IK-1050 の残り: 確定済みの概念にも、確定した人・日付（記録があるときだけ）。
@@ -2146,6 +2270,12 @@ def list_identity_candidates(
             entry_out["confirm_question"] = ENTRY_CONFIRM_QUESTION.format(name=entry["name"])
         elif entry.get("review_status") == library_schema.REVIEW_STATUS_DISMISSED:
             entry_out.update(_dismissed_entry_decision(entry, dismissed_actor_labels))
+            from core.library.equation_groups import MACHINE_RETIRED_NOTE, is_machine_retired_entry
+
+            if is_machine_retired_entry(entry):
+                # §12.5: 機械が規則の改訂で倒した行は、人の判断の書式（誰・いつ）で言わない。
+                entry_out["decision_line"] = MACHINE_RETIRED_NOTE
+                entry_out.pop("decision_reason_line", None)
         # IK-1076: 判断の対象にできるか（詳細と同じ述語 — 見送った概念の行は判断しない。
         # 置き換わった部品の行は上で落としてある）。
         for it in items:
@@ -2166,6 +2296,10 @@ def list_identity_candidates(
                     it["reason"] = reworded
         # IK-1026 / IK-1020 / IK-0953: 対の相手を名指しした問い・片側が置き換わった事実・判断の印。
         _attach_identity_pair_facts(items, entry=entry, unresolved=bool(unresolved))
+        _mark_machine_retired_links(items, visible)
+        symbol_tables = equation_symbol_table(items)
+        if symbol_tables:
+            entry_out["equation_symbol_tables"] = symbol_tables
         if unresolved and items:
             entry_out["partner_replaced_note"] = _identity_links.PARTNER_REPLACED_NOTE
         candidates.append(
@@ -2179,6 +2313,8 @@ def list_identity_candidates(
         )
 
     facts: list[str] = []
+    if proximity_only_hidden:
+        facts.append(library_schema.PROXIMITY_ONLY_HIDDEN_FACT)
     if not candidates:
         # IK-0864: 見送り済みを含めたかどうかで文を分け、候補の出所と作り直す道を添える
         # （文言の正本はこの facts 1 つ — 画面は自前の固定文を並べない）。
@@ -2200,4 +2336,4 @@ def list_identity_candidates(
         facts.append(
             "解析がやり直されたなどの理由で、いま参照できない要素への候補は表示していません。"
         )
-    return {"candidates": candidates, "facts": facts}
+    return {"candidates": candidates, "facts": facts, "proximity_only_hidden": proximity_only_hidden}

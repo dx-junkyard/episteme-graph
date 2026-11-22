@@ -560,6 +560,8 @@ AUDIT_ENTITY_IMPORT = "import"
 # target_id。action は core/simulation_bridge/schema.py::AUDIT_ACTIONS。生成コード本文・
 # 数値は監査に載せない。
 AUDIT_ENTITY_SIMULATION = "simulation"
+#: 作業台（workbench_design.md）。本人の枠・部品を共通ライブラリの候補に出した操作の記帳。
+AUDIT_ENTITY_WORKBENCH = "workbench"
 
 # カタログ本体（新規 entity_type はここへの追記が必須。ガードレールテスト対象）。
 AUDIT_ENTITY_TYPES = (
@@ -611,6 +613,7 @@ AUDIT_ENTITY_TYPES = (
     AUDIT_ENTITY_KNOWLEDGE_OBJECT,
     AUDIT_ENTITY_IMPORT,
     AUDIT_ENTITY_SIMULATION,
+    AUDIT_ENTITY_WORKBENCH,
 )
 
 
@@ -740,6 +743,8 @@ LIBRARY_ENTRY_TYPES: tuple[str, ...] = (
     "observable", "assumption", "quantity", "process",
     # 検証シミュレーション層の実験機部品（simulation_bridge_design.md §4.1・migration 088）。
     "instrument_model", "noise_source", "signal_processing",
+    # 共通ライブラリの「式」の層（shared_library_vision_design.md §4.3・migration 101）。
+    "equation",
 )
 
 #: library_entry_labels.kind（SKOS の prefLabel / altLabel / hiddenLabel）。
@@ -761,6 +766,8 @@ MAPPING_JUSTIFICATIONS: tuple[str, ...] = (
     "cartridge_declared", "corpus_cooccurrence", "llm_candidate",
     # 理論モジュールの構造の指紋の完全一致（theory_module_layer_design.md §13.8・migration 086）。
     "structural_match",
+    # 式の骨格（記号をプレースホルダに置き換えた形）の一致（shared_library_vision_design.md §4.3・migration 101）。
+    "skeleton_match",
 )
 
 
