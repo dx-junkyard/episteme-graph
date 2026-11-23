@@ -3549,6 +3549,49 @@ Phase 1（保存・同一性候補）は同日に実装済み。目的は**理�
 - **非スコープ**: 学習者向け表示 / SA層解決器（`view.layer = "module"`）/ 辺の承認 / LLM による命名・境目提案 /
   全論文横断の一枚図（原則 6）/ 直線チェーン（分岐も循環も無い長い連なり）の内側分割。
 
+### 理論の構成図（Theory Architecture Diagram — 理論モジュールをアイコンと構成図の文法で見せる, migration なし, 2026-11-23）
+
+グラフレビューの「理論モジュール」層を、文字だけの箱の図から**工程の型のアイコン・段階の区画・共通に使う式の母線・
+結果の吸い込み口**で描く構成図にし、部品を押すと**詳細と「論文での該当箇所」へのリンク**が出るようにした層。正本は
+`docs/features/theory_architecture_diagram_design.md`（AD1〜AD9・§8 pre-mortem・§10 実装記録）。理論モジュール層の
+導出規則・保存行・stable_key・構造の指紋は変えない（DTO への追加だけ）。新 API・保存・LLM なし。
+
+- **不変条項の要点**: AD1 アイコンは閉じた語彙の写像（AI は選ばない・分野の絵柄を作らない）/ AD2 **借りるのは構成図の文法で、
+  IT 機器の絵ではない**（サーバ・ルータ・DB の絵柄を使わない）/ AD3 数を出さない（アイコンの省略は「…」）/ AD4 裏付けの枠
+  （通常・細線・点線）を消さない / AD5 該当箇所は論文層の実所在だけ（推定しない）/ AD6 読み取り専用（承認経路を足さない）/
+  AD7 **正本を分けて 1 つずつ** — 工程の型の語彙とラベルはサーバ、絵柄は JS の 1 表 / AD8 fail-soft（独自描画が使えなければ
+  従来の箱の図）/ AD9 内部 ID を表示しない。
+- **語彙の正本**: `core/theory_modules/schema.py` の `ICON_FAMILIES`（A層 `classify_operation` の edge_type をそのまま族の
+  キーにした 12 族 + `other`）/ `icon_family_for_edge_type` / `icon_family_label`（族 → 代表の動詞キー →
+  `element_vocab.OPERATION_LABELS`。**新しい訳語表を作らない**）。A層に族が増えたら `test_theory_architecture_core.py` が赤になる。
+- **DTO への追加**（`GET .../theory-modules`・additive）: トップ `icon_families` / module の `process_icons`・
+  `visual_theory_object`・`members[].family` / sinks の `family`・`output_equations` / foundations の `visual_label`・
+  `latex_snippet`・`defined_symbols` / edges の `visual_equation_labels`。キャンバスに出す文字は `plain_math` を通したもの。
+- **構成図の正本は `frontend/public/js/theory-architecture.js`**（ES5・`window.TheoryArchitecture`: `GLYPHS` / `iconSvg` /
+  `legendHtml` / `busFoundations` / `buildModel` / `mount`）。`admin-graph-review.js` の `renderModuleNetwork` はここへ委譲し、
+  `mount` が `null` なら従来の箱の図（`renderModuleNetworkBoxes`）に落ちる。色（段階）と枠（裏付け）は graphView から受け取る。
+  **絵柄の表を画面ごとに持たない・JS に族の日本語名を書かない**（凡例の文言は DTO の `icon_families`）。
+  札は描画ライブラリ標準の箱（`shape: "box"`）で、中身（絵柄・文字）は `afterDrawing` で重ねて描く。**独自形状
+  （`shape: "custom"`）に戻さない** — 当たり判定が札の実寸にならず、端や絵柄を押しても選べなかった。箱の取得は
+  `visibleBox` の 1 箇所（描画・絵柄の当たり判定・区画の枠が同じ箱を通る）。
+- **結線**: 常時描くのはモジュール間の受け渡しだけ（線にラベルは付けずツールチップ）。**母線・吸い込み口との結線は選んだ部品の
+  分だけ描く**（実物の論文で全部を線にすると 243 本になり受け渡しが読めなかった — 電子回路図が電源レールを線で引かないのと同じ）。
+  母線にするのは外枠モジュール 2 つ以上に関わる共通の式だけ。
+- **論文での該当箇所**: 論文層 DTO との突き合わせだけで組む（章の解決を再実装しない）。モジュール = 成員のノード +
+  **成員の式**（`member_equations[].equation_id` → `paper.sections[].equations`。式の詳細層を持たない教材では成員の
+  ノード対応が空になるため）、母線・吸い込み口 = 式。「論文の順で開く」は左ペインを論文の順へ切り替え、章と式のチップを
+  強調する（アウトライン容器の `scrollTop` だけを動かす）。**原本 PDF の頁へのリンクは作らない**（構成図が出るのは TeX 経路の教材）。
+- **入口**: 式の詳細層を持たない単層グラフの教材でも、モジュールが導出できれば層トグルに「主グラフ」「理論モジュール」を出す
+  （従来は入口が無く、導出できている図に届かなかった）。
+- **画面の確認**: 組み込みブラウザは開発スタックに届かない。描画用コンテナのイメージ（Chromium + Playwright）を開発用
+  ネットワークにつないで歩く（`docker run --rm --network episteme-graph_episteme -v <作業用フォルダ>:/work --entrypoint python
+  episteme-graph-video-renderer:dev /work/<スクリプト>.py`。ページは `http://frontend:3000`）。**クリックの確認は中央だけでなく
+  四隅でも行う**（設計書 §10.2 の 5）。
+- アンカーは `graph-review.module-paper-location`（件数の正本は `test_admin_help_ui_anchors.py`）+
+  `docs/manual/teacher/26-admin-graph-review.md`。ガードレールは `test_theory_architecture_{core,ui_static}.py`。
+- **非スコープ（v1）**: 部品の呼び名を AI が付ける / 内側のまとまりのキャンバス上での入れ子展開 / 学習者向け表示・作業台や
+  図解への組み込み / 原本 PDF の頁へのリンク / 辺・部品の承認。
+
 ### 検証シミュレーション層（Simulation Bridge, SB層 — 理論⇔シミュレーション⇔実験の翻訳層, migration 088, 2026-10-02）
 
 理論モジュール（式の部分系）を**数値で走らせ、実験機のモデルを通し、論文が言う観測量が見えるか**を

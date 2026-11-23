@@ -66,7 +66,8 @@ class TestGraphViewDelegation:
     """GR8: モジュール図は graphView の既存関数へ合成ノードを渡して描く。"""
 
     def test_module_map_uses_existing_graph_view_functions(self):
-        block = _function_block("renderModuleNetwork")
+        # 構成図の独自描画が使えないときの縮退先（従来の箱の図）。
+        block = _function_block("renderModuleNetworkBoxes")
         for api in ("g.layoutPositions(", "g.visNodeSpec(", "g.visEdgeSpec(", "g.networkOptions("):
             assert api in block, api
         assert "withSavedPositions(" in block
@@ -86,14 +87,14 @@ class TestGraphViewDelegation:
     def test_foundation_hand_offs_drawn_as_dashed_edges(self):
         # 外枠どうしの edges は 0 本になり得る（2 つの TeX fixture とも）。共通に使う式の
         # producer → consumer を点線の受け渡しとして描く。導くモジュールの無い式は辺にしない。
-        block = _function_block("renderModuleNetwork")
+        block = _function_block("renderModuleNetworkBoxes")
         assert "data.foundations" in block
         assert "producer_module_keys" in block
         assert "consumer_module_keys" in block
         assert "if (edge.via_foundation) spec.dashes = true" in block
 
     def test_sink_drawn_with_distinct_shape(self):
-        block = _function_block("renderModuleNetwork")
+        block = _function_block("renderModuleNetworkBoxes")
         assert 'spec.shape = "database"' in block
 
     def test_color_and_border_from_dto(self):
@@ -106,7 +107,7 @@ class TestNoInternalIdsDrawn:
     """TM10: module_key / eq_op_ / theory_op_ / eq_tex_ を描画文字列に使わない。"""
 
     def test_labels_come_from_dto_label_fields(self):
-        block = _function_block("renderModuleNetwork")
+        block = _function_block("renderModuleNetworkBoxes")
         assert "spec.label = labels[id]" in block
         assert "moduleCanvasLabel(node.display_label)" in block
         assert "moduleDisplayLabel(module)" in _function_block("moduleSyntheticNode")

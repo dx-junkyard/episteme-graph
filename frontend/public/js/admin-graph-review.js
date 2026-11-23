@@ -49,7 +49,11 @@
     // 理論モジュール層（theory_module_layer_design.md §8.1）。層トグルの1つだが
     // state.layer には入れない（getScreenContext の layer 語彙と画面の層フィルタを変えない）。
     moduleView: false,        // true = キャンバスにモジュール図を描く
-    selectedModuleKey: "",    // モジュール図で選択中のモジュール（または sink）の読み時キー
+    selectedModuleKey: "",    // モジュール図で選択中のモジュール（または sink・母線）の読み時キー
+    selectedModuleFamily: "", // 構成図で押した絵柄の族（詳細の手順の行を強調する。空 = なし）
+    paperHighlight: null,     // 「論文で開く」で強調する {sectionId, equationIds}（表示のみ・保存しない）
+    archView: null,           // 構成図の mount 結果（setSelected を持つ。箱の図・他の層では null）
+    paperLocations: [],       // 詳細ペインの「論文での該当箇所」の行（ボタンは添字だけを持つ）
     theoryModules: null,      // theory-modules DTO（読み時導出。取得前は null）
     theoryModulesError: null, // 取得失敗の事実文（グラフ・レビュー操作は止めない）
     layerChosenByUser: false, // 教員が層を選んだら、初期表示の自動切替をしない
@@ -268,6 +272,21 @@
   var MODULE_RELATED_INELIGIBLE_TEXT = "このモジュールは工程が少ないか単一の工程の型だけでできているため、構造の照合の対象にしていません。";
   var MODULE_RELATED_UNMATCHED_TEXT = "このモジュールは保存済みのモジュールと対応が取れないため、同じ構造の論文を示していません。";
   var MODULE_SINK_PREFIX = "sink:"; // 合成ノードの vis id（表示しない）
+  // 区画を左から並べる段階の順（A層 component_graph.schema.THEORY_STAGES の順。語彙の鍵だけで、
+  // 日本語の表示名は element-vocab.js が正本）。
+  var MODULE_STAGE_ORDER = [
+    "theory_basis", "observation_model", "observable_construction", "equation_system",
+    "elimination", "consistency_relation", "diagnostic_application"
+  ];
+  var MODULE_BUS_PREFIX = "bus:";   // 共通に使う式の母線の vis id（表示しない）
+  // 論文での該当箇所（theory_architecture_diagram_design.md §6.2）。論文層 DTO との突き合わせだけで組み、
+  // 章の解決はここでやり直さない。所在が無いときは推定せず事実文にする（AD5）。
+  var MODULE_LOCATION_HEADING = "論文での該当箇所";
+  var MODULE_LOCATION_NONE_TEXT = "この部品の式は、論文の章との対応が取れていません。";
+  var MODULE_LOCATION_LOADING_TEXT = "論文層を読み込んでいます。読み込み後に該当箇所を表示します。";
+  var MODULE_LOCATION_OPEN_LABEL = "論文の順で開く";
+  var MODULE_LOCATION_QUOTE_MAX = 2;
+  var MODULE_BUS_HEADING_PREFIX = "共通に使う式";
   var MODULE_CANVAS_LABEL_MAX_CHARS = 48;
   var MODULE_CANVAS_LABEL_LINE_CHARS = 16;
 
@@ -418,6 +437,7 @@
             '<div id="graph-review-network-wrap" class="graph-review-network-wrap">' +
               '<div id="graph-review-network" class="graph-review-network" tabindex="0"></div>' +
             "</div>" +
+            '<div id="graph-review-arch-legend" class="graph-review-arch-legend" hidden></div>' +
             '<div id="graph-review-paper" class="graph-review-paper" hidden></div>' +
             '<div id="graph-review-graph-status" class="graph-review-status"></div>' +
           '</div>' +
@@ -529,6 +549,9 @@
     state.paperLayerError = null;
     state.moduleView = false;
     state.selectedModuleKey = "";
+    state.selectedModuleFamily = "";
+    state.paperHighlight = null;
+    state.paperLocations = [];
     state.theoryModules = null;
     state.theoryModulesError = null;
     state.layerChosenByUser = false;
@@ -681,7 +704,9 @@
     state.moduleAutoDecided = true;
     if (state.selectedNodeId) return false; // 教員がもうノードを見ている — 画面を奪わない
     if (!moduleMapAvailable()) return false;
-    if (!gv().layerOptions(graphNodes()).length) return false; // 層トグルが無い単層グラフ
+    // 単層グラフ（主グラフだけ）でも、renderLayerToolbar が戻り先の「主グラフ」ボタンを出すので
+    // モジュール図から始めてよい（theory_architecture_diagram_design.md §10: 式の詳細層を持たない
+    // 教材では入口が無く、導出できているモジュール図に届かなかった）。
     state.moduleView = true;
     state.selectedNodeId = "";
     state.selectedModuleKey = "";
@@ -713,6 +738,8 @@
     state.view = next;
     renderViewToggle();
     renderPaperOutline();
+    // 構成図の凡例は図を見ているときだけ（「論文の順」の上に残さない）。
+    if (next !== "graph") renderArchLegend(false);
     if (next === "graph") {
       // vis は非表示コンテナでの初期化・描画を苦手とするため、戻した時点で描き直す。
       renderNetwork();
@@ -764,16 +791,25 @@
     el.hidden = false;
   }
 
+  // 単層グラフ（式の詳細層が無い教材）でモジュール図から戻るためのボタンの表示名。
+  var SINGLE_LAYER_MAIN_LABEL = "主グラフ";
+
   function renderLayerToolbar() {
     var container = document.getElementById("graph-review-layer-toolbar");
     if (!container || !state.graph) return;
     // layerOptions は単層グラフ（main のみ）では空配列を返す = トグル不要。
     var options = gv().layerOptions(graphNodes());
+    // 単層グラフでもモジュール図が描けるなら、戻り先の「主グラフ」と並べてトグルを出す
+    // （件数は付けない。層が 1 つしか無いので数える意味が無い）。
+    if (!options.length && moduleMapAvailable()) {
+      options = [{ value: "main", label: SINGLE_LAYER_MAIN_LABEL, count: null }];
+    }
     container.innerHTML = options.map(function (opt) {
       var active = !state.moduleView && opt.value === state.layer ? " is-active" : "";
       return '<button type="button" class="graph-review-layer-btn' + active + '" data-graph-review-layer="' +
         esc(opt.value) + '">' + esc(opt.label) +
-        ' <span class="graph-review-layer-count">' + esc(String(opt.count)) + "</span></button>";
+        (opt.count == null ? "" : ' <span class="graph-review-layer-count">' + esc(String(opt.count)) + "</span>") +
+        "</button>";
     }).join("") + moduleLayerButtonHtml(options);
     var moduleBtn = container.querySelector("[data-graph-review-module-view]");
     if (moduleBtn) moduleBtn.addEventListener("click", enterModuleView);
@@ -822,6 +858,7 @@
   function renderNetwork() {
     var container = document.getElementById("graph-review-network");
     if (!container || !state.graph) return;
+    renderArchLegend(false); // 構成図を描けたときだけ renderModuleArchitecture が出す
     // 論文の順で見ている間は vis を組まない（非表示コンテナでのレイアウトを避ける）。
     // 戻したときに setView が描き直す。
     if (state.view === "paper") return;
@@ -836,6 +873,7 @@
       try { state.network.destroy(); } catch (e) { /* noop */ }
       state.network = null;
     }
+    state.archView = null;
     if (!graphNodes().length) {
       // ノード0件の事実文は loadGraph が出しているので、ここではステータスを触らない。
       container.innerHTML = "";
@@ -1113,7 +1151,9 @@
     });
     if (!list.length) return "";
     return '<div class="graph-review-paper-chips">' + list.map(function (item) {
-      return '<span class="graph-review-paper-chip is-static">' + richText(String(item.display_label)) + "</span>";
+      var located = item.equation_id && state.paperHighlight && state.paperHighlight.equationIds &&
+        state.paperHighlight.equationIds[String(item.equation_id)] ? " is-located" : "";
+      return '<span class="graph-review-paper-chip is-static' + located + '">' + richText(String(item.display_label)) + "</span>";
     }).join("") + "</div>";
   }
 
@@ -1142,7 +1182,11 @@
           return "<li>" + richText(claim.text) + "</li>";
         }).join("") + "</ul></details>";
     }
-    return '<div class="graph-review-paper-section is-level-' + level + '" data-level="' + level + '">' +
+    var sectionKey = String(section.section_id || "");
+    var sectionLocated = state.paperHighlight && sectionKey && state.paperHighlight.sectionId === sectionKey
+      ? " is-located" : "";
+    return '<div class="graph-review-paper-section is-level-' + level + sectionLocated + '" data-level="' + level +
+      '" data-graph-review-section-id="' + esc(sectionKey) + '">' +
       '<div class="graph-review-paper-section-head">' + esc(title) +
       (pageLabel ? '<span class="graph-review-paper-page">' + esc(pageLabel) + "</span>" : "") +
       "</div>" + body + "</div>";
@@ -1712,6 +1756,107 @@
     };
   }
 
+  // 構成図（theory_architecture_diagram_design.md §5）の入力。母線の対象は
+  // TheoryArchitecture.busFoundations が決める（二重に判定しない）。
+  function busFoundationList() {
+    var arch = window.TheoryArchitecture;
+    var data = theoryModulesData();
+    if (!arch || !arch.busFoundations || !data) return [];
+    return arch.busFoundations(data);
+  }
+
+  // 札の色（段階）と枠（裏付け）は graphView の既存規則から受け取る（二重に持たない）。
+  function moduleNodeStyle(module, index) {
+    var g = gv();
+    var spec = g.visNodeSpec(moduleSyntheticNode(module, index), index, {}, {});
+    var arch = window.TheoryArchitecture;
+    // graphView の仕様（段階の色・裏付けの枠）→ 構成図の札の見た目への読み替えは構成図側の 1 関数に置く
+    // （GR8: この画面は vis のスタイルの語彙を自前で持たない）。
+    if (arch && arch.styleFromVisSpec) return arch.styleFromVisSpec(spec, g.networkOptions().groups);
+    return { borderWidth: spec.borderWidth || 2, dashes: false, opacity: spec.opacity };
+  }
+
+  function renderArchLegend(show) {
+    var el = document.getElementById("graph-review-arch-legend");
+    if (!el) return;
+    var arch = window.TheoryArchitecture;
+    if (!show || !arch || !arch.legendHtml) { el.innerHTML = ""; el.hidden = true; return; }
+    var hasThin = false;
+    var hasDashed = false;
+    outerModules().forEach(function (module, index) {
+      var style = moduleNodeStyle(module, index);
+      if (style.borderWidth < 2) hasThin = true;
+      if (style.dashes) hasDashed = true;
+    });
+    el.innerHTML = arch.legendHtml(theoryModulesData(), { hasThin: hasThin, hasDashed: hasDashed });
+    el.hidden = false;
+  }
+
+  // 構成図で描く。独自描画が使えなければ false を返し、呼び出し側が従来の箱の図へ落とす（AD8）。
+  function renderModuleArchitecture(container, savedPosition, savedScale) {
+    var arch = window.TheoryArchitecture;
+    if (!arch || !arch.mount) return false;
+    var g = gv();
+    var styleByKey = {};
+    outerModules().forEach(function (module, index) {
+      styleByKey[String(module.module_key)] = moduleNodeStyle(module, index);
+    });
+    var result = null;
+    try {
+      result = arch.mount(container, theoryModulesData(), {
+        sinkPrefix: MODULE_SINK_PREFIX,
+        busPrefix: MODULE_BUS_PREFIX,
+        stageOrder: MODULE_STAGE_ORDER,
+        stageLabel: stageLabelJa,
+        positions: state.nodePositions,
+        selectedId: state.selectedModuleKey,
+        baseOptions: g.networkOptions(),
+        nodeStyle: function (module) { return styleByKey[String(module.module_key)] || null; },
+        nodeTitle: function (module) {
+          var backingLabel = g.sourceBackingLabel(module.source_backing_status);
+          return [MODULE_LAYER_LABEL, stageLabelJa(module.dominant_stage), backingLabel,
+            String(module.visual_subtitle || module.subtitle || "").trim()].filter(Boolean).join("\n");
+        }
+      });
+    } catch (e) {
+      result = null;
+    }
+    if (!result) {
+      container.innerHTML = "";
+      return false;
+    }
+    var network = result.network;
+    state.network = network;
+    state.archView = result; // setSelected を呼ぶため（従来の箱の図では持たない）
+    var keepView = !!(state.preserveViewOnce && savedPosition && typeof savedScale === "number");
+    state.preserveViewOnce = false; // フラグは一度きり
+    state.focusNodeOnce = "";       // モジュール図には詳細ノードが無い
+    network.once("afterDrawing", function () {
+      if (keepView) {
+        try {
+          network.moveTo({ position: savedPosition, scale: savedScale, animation: false });
+          return;
+        } catch (e) { /* 失敗時は fit へ落とす */ }
+      }
+      network.fit({ animation: false });
+    });
+    network.on("dragEnd", function (params) {
+      rememberDraggedNodes(network, (params && params.nodes) || []);
+    });
+    network.on("click", function (params) {
+      var id = params.nodes && params.nodes.length ? String(params.nodes[0]) : "";
+      if (id && result.model.nodeById[id]) {
+        var family = "";
+        if (params.pointer && params.pointer.canvas) family = result.iconAt(id, params.pointer.canvas) || "";
+        selectModule(id, family);
+        return;
+      }
+      selectModule("");
+    });
+    renderArchLegend(true);
+    return true;
+  }
+
   function renderModuleNetwork(container, savedPosition, savedScale) {
     var data = theoryModulesData();
     if (state.theoryModulesError) {
@@ -1727,6 +1872,12 @@
       return;
     }
     container.innerHTML = "";
+    if (renderModuleArchitecture(container, savedPosition, savedScale)) return;
+    renderModuleNetworkBoxes(container, savedPosition, savedScale);
+  }
+
+  // 従来の箱の図（構成図の独自描画が使えないときの縮退先）。
+  function renderModuleNetworkBoxes(container, savedPosition, savedScale) {
     var g = gv();
     var outer = outerModules();
     var sinks = moduleSinks();
@@ -1896,8 +2047,11 @@
     switchChatMode("graph");
   }
 
-  function selectModule(key) {
+  function selectModule(key, family) {
+    var changed = String(key || "") !== state.selectedModuleKey;
     state.selectedModuleKey = String(key || "");
+    state.selectedModuleFamily = String(family || "");
+    if (changed) state.paperHighlight = null; // 強調は開いた部品の間だけ
     // 外枠モジュールを初めて選んだときだけ「同じ構造の論文」を取りに行く（§13.9）。
     var selected = state.selectedModuleKey ? moduleByKey(state.selectedModuleKey) : null;
     if (selected && String(selected.level || "outer") !== "inner") loadRelatedModules();
@@ -1907,6 +2061,10 @@
         if (state.selectedModuleKey) state.network.selectNodes([state.selectedModuleKey]);
         else state.network.unselectAll();
       } catch (e) { /* noop */ }
+    }
+    // 構成図の結線は選んだ部品の分だけ出す（空 = 全部の母線・吸い込み口の線を隠す）。
+    if (state.archView && state.archView.setSelected) {
+      try { state.archView.setSelected(state.selectedModuleKey); } catch (e) { /* noop */ }
     }
   }
 
@@ -1945,6 +2103,158 @@
     return from + " → " + to;
   }
 
+  // 手順の族の絵柄（構成図と同じ表）。表が無い・族が無いときは空（絵柄なしで続ける）。
+  function stepIconHtml(family, sizePx) {
+    var arch = window.TheoryArchitecture;
+    if (!arch || !arch.iconSvg || !String(family || "")) return "";
+    return arch.iconSvg(String(family), sizePx);
+  }
+
+  // 工程: 絵柄 + ラベル（ラベルはサーバの process_icons。無ければ従来の動詞の列）。
+  function processStepsHtml(icons, verbs) {
+    var list = (icons || []).filter(function (item) {
+      return item && String(item.family || "") && String(item.label || "").trim();
+    });
+    if (list.length && window.TheoryArchitecture) {
+      return '<div class="graph-review-arch-steps">' + list.map(function (item) {
+        var hit = state.selectedModuleFamily && String(item.family) === state.selectedModuleFamily ? " is-family-hit" : "";
+        return '<span class="graph-review-arch-step' + hit + '">' + stepIconHtml(item.family, 18) +
+          "<span>" + esc(String(item.label)) + "</span></span>";
+      }).join('<span class="graph-review-arch-step-sep">→</span>') + "</div>";
+    }
+    var plainVerbs = (verbs || []).filter(function (verb) { return String(verb || "").trim(); });
+    return plainVerbs.length ? '<div class="graph-review-paper-flow">' + esc(plainVerbs.join(" → ")) + "</div>" : "";
+  }
+
+  // --- 論文での該当箇所（§6.2）。論文層 DTO の突き合わせだけで組む -----------------------
+
+  function paperSectionIndex() {
+    var data = paperData();
+    var sections = (data && data.paper && data.paper.sections) || [];
+    var index = { rank: {}, folded: {}, titles: {}, pages: {}, sections: sections };
+    sections.forEach(function (section, position) {
+      var sid = String((section && section.section_id) || "");
+      if (!sid) return;
+      index.rank[sid] = position;
+      index.titles[sid] = String(section.title || "").trim();
+      index.pages[sid] = paperPageLabel(section.page_start, section.page_end);
+      (section.folded_section_ids || []).forEach(function (foldedId) {
+        index.folded[String(foldedId)] = sid;
+      });
+    });
+    return index;
+  }
+
+  // spec = {nodeIds: [論文層のノード ID], equations: [{equation_id, display_label}]}
+  function moduleLocationRows(spec) {
+    var index = paperSectionIndex();
+    var rows = {};
+    var order = [];
+    function rowFor(sectionId) {
+      var host = index.folded[sectionId] || sectionId;
+      if (!host || index.rank[host] === undefined) return null; // 論文層が解決した章だけ（AD5）
+      if (!rows[host]) {
+        rows[host] = { sectionId: host, labels: [], seenLabel: {}, eqIds: {}, quotes: [], seenQuote: {} };
+        order.push(host);
+      }
+      return rows[host];
+    }
+    function addEquation(sectionId, equationId, label) {
+      var row = rowFor(sectionId);
+      if (!row) return;
+      if (equationId) row.eqIds[equationId] = true;
+      if (label && !row.seenLabel[label]) {
+        row.seenLabel[label] = true;
+        row.labels.push({ display_label: label });
+      }
+    }
+    ((spec && spec.nodeIds) || []).forEach(function (nodeId) {
+      var entry = paperNodeEntry(nodeId);
+      if (!entry) return;
+      (entry.sections || []).forEach(function (section) { rowFor(String((section && section.section_id) || "")); });
+      (entry.equations || []).forEach(function (item) {
+        addEquation(String(item.section_id || ""), String(item.equation_id || ""), String(item.display_label || ""));
+      });
+      (entry.evidence || []).forEach(function (item) {
+        var row = rowFor(String((item && item.section_id) || ""));
+        var text = String((item && item.text) || "").trim();
+        if (!row || !text || row.seenQuote[text]) return;
+        row.seenQuote[text] = true;
+        row.quotes.push(text);
+      });
+    });
+    ((spec && spec.equations) || []).forEach(function (ref) {
+      var equationId = String((ref && ref.equation_id) || "");
+      if (!equationId) return;
+      index.sections.forEach(function (section) {
+        (section.equations || []).forEach(function (item) {
+          if (String(item.equation_id || "") !== equationId) return;
+          addEquation(String(section.section_id || ""), equationId,
+            String(item.display_label || (ref && ref.display_label) || ""));
+        });
+      });
+    });
+    order.sort(function (a, b) { return index.rank[a] - index.rank[b]; });
+    return order.map(function (sid) {
+      var row = rows[sid];
+      row.title = index.titles[sid] || "（無題の章）";
+      row.page = index.pages[sid] || "";
+      return row;
+    });
+  }
+
+  function moduleLocationBlock(spec) {
+    if (state.paperLayerError) {
+      return moduleBlock(MODULE_LOCATION_HEADING, paperFactLine(state.paperLayerError));
+    }
+    var data = paperData();
+    if (!data) return moduleBlock(MODULE_LOCATION_HEADING, paperFactLine(MODULE_LOCATION_LOADING_TEXT));
+    if (data.available === false) {
+      return moduleBlock(MODULE_LOCATION_HEADING, paperFactLines(data.facts, PAPER_UNAVAILABLE_TEXT));
+    }
+    var rows = moduleLocationRows(spec);
+    state.paperLocations = rows;
+    if (!rows.length) return moduleBlock(MODULE_LOCATION_HEADING, paperFactLine(MODULE_LOCATION_NONE_TEXT));
+    var quotesLeft = MODULE_LOCATION_QUOTE_MAX;
+    var html = rows.map(function (row, position) {
+      var quotes = "";
+      row.quotes.forEach(function (text) {
+        if (quotesLeft <= 0) return;
+        quotesLeft -= 1;
+        quotes += '<blockquote class="graph-review-paper-quote">' + richText(text) + "</blockquote>";
+      });
+      return '<div class="graph-review-paper-loc-row">' +
+        '<div class="graph-review-paper-loc-head"><span class="graph-review-paper-strong">' + esc(row.title) + "</span>" +
+          (row.page ? '<span class="graph-review-paper-page">' + esc(row.page) + "</span>" : "") + "</div>" +
+        paperStaticChips(row.labels) + quotes +
+        '<button type="button" class="admin-action-btn graph-review-paper-loc-open" ' +
+          'data-graph-review-paper-loc="' + position + '" data-ui-anchor="graph-review.module-paper-location">' +
+          esc(MODULE_LOCATION_OPEN_LABEL) + "</button></div>";
+    }).join("");
+    return moduleBlock(MODULE_LOCATION_HEADING, html);
+  }
+
+  // 左ペインを「論文の順」へ切り替え、その章まで送って強調する。選択中の部品と右ペインは残す。
+  // ページ全体を動かさないよう、アウトラインの容器の scrollTop だけを動かす。
+  function openPaperLocation(position) {
+    var row = state.paperLocations[position];
+    if (!row) return;
+    var equationIds = {};
+    Object.keys(row.eqIds).forEach(function (id) { equationIds[id] = true; });
+    state.paperHighlight = { sectionId: row.sectionId, equationIds: equationIds };
+    setView("paper");
+    renderPaperOutline(); // すでに論文の順だったときも強調を反映する
+    var container = document.getElementById("graph-review-paper");
+    if (!container) return;
+    var targets = container.querySelectorAll("[data-graph-review-section-id]");
+    for (var i = 0; i < targets.length; i++) {
+      if (targets[i].getAttribute("data-graph-review-section-id") !== row.sectionId) continue;
+      var delta = targets[i].getBoundingClientRect().top - container.getBoundingClientRect().top;
+      container.scrollTop = container.scrollTop + delta - 8;
+      return;
+    }
+  }
+
   function moduleMembersHtml(members) {
     var rows = (members || []).map(function (member) {
       if (!member) return "";
@@ -1952,12 +2262,15 @@
       var flow = moduleFlowText(member.input_labels, member.output_labels);
       var text = flow ? op + "： " + flow : op;
       var nodeIds = (member.node_ids || []).filter(function (id) { return String(id || "").trim(); });
+      var familyHit = state.selectedModuleFamily && String(member.family || "") === state.selectedModuleFamily
+        ? " is-family-hit" : "";
+      var icon = stepIconHtml(member.family, 16);
       if (!nodeIds.length) {
-        return '<li><span class="graph-review-paper-chip is-static">' + richText(text) + "</span></li>";
+        return '<li><span class="graph-review-paper-chip is-static' + familyHit + '">' + icon + richText(text) + "</span></li>";
       }
-      return '<li><button type="button" class="graph-review-paper-chip graph-review-module-member" ' +
+      return '<li><button type="button" class="graph-review-paper-chip graph-review-module-member' + familyHit + '" ' +
         'data-graph-review-module-member="' + esc(String(nodeIds[0])) + '" ' +
-        'data-ui-anchor="graph-review.module-member">' + richText(text) + "</button></li>";
+        'data-ui-anchor="graph-review.module-member">' + icon + richText(text) + "</button></li>";
     }).join("");
     return rows ? '<ul class="graph-review-module-members">' + rows + "</ul>" : "";
   }
@@ -2103,8 +2416,7 @@
       "</div></div>";
     var isolated = MODULE_ISOLATED_TEXTS[String(module.isolated_reason || "")];
     if (isolated) html += paperFactLine(isolated);
-    var verbs = (module.process_verbs || []).filter(function (verb) { return String(verb || "").trim(); });
-    html += moduleBlock("工程", verbs.length ? '<div class="graph-review-paper-flow">' + esc(verbs.join(" → ")) + "</div>" : "");
+    html += moduleBlock("工程", processStepsHtml(module.process_icons, module.process_verbs));
     var theoryObject = String(module.theory_object || "").trim();
     html += moduleBlock("理論対象", theoryObject ? '<div class="graph-review-paper-item-body">' + richText(theoryObject) + "</div>" : "");
     html += moduleBlock("含まれる段階", stageLabels.length
@@ -2148,6 +2460,15 @@
       : "");
     html += moduleBlock("内側のまとまり", moduleInnerHtml(module.module_key));
     html += moduleBlock("中の手順（押すと式の詳細でそのノードへ移ります）", moduleMembersHtml(module.members));
+    var memberNodeIds = [];
+    (module.members || []).forEach(function (member) {
+      ((member && member.node_ids) || []).forEach(function (id) {
+        if (String(id || "").trim() && memberNodeIds.indexOf(id) < 0) memberNodeIds.push(id);
+      });
+    });
+    // 成員の手順がグラフのノードと対応づかない教材でも所在を出せるよう、成員の式からも章を引く
+    // （式の所在は論文層 paper.sections[].equations が解決した値だけ = AD5）。
+    html += moduleLocationBlock({ nodeIds: memberNodeIds, equations: module.member_equations || [] });
     return html;
   }
 
@@ -2157,12 +2478,47 @@
       '<div class="graph-review-detail-chips"><span class="graph-review-chip">結果の吸い込み口</span></div>' +
       "</div>";
     html += paperFactLine("論文全体の結果をまとめる手順です。まとまりの境目を広げないよう、モジュールの中には入れていません。");
+    if (sink && sink.family) {
+      html += moduleBlock("工程", processStepsHtml([{ family: sink.family, label: sink.operation_label }], []));
+    }
     html += moduleBlock("受け取る式", paperStaticChips(((sink && sink.input_labels) || []).map(function (label) {
       return { display_label: label };
     })));
     html += moduleBlock("結果の式", paperStaticChips(((sink && sink.output_labels) || []).map(function (label) {
       return { display_label: label };
     })));
+    html += moduleLocationBlock({ equations: (sink && sink.output_equations) || [] });
+    return html;
+  }
+
+  // 母線（共通に使う式）の詳細（§6.1）。式の表示ラベル・本文の断片・定義する記号・
+  // 使う / 導くモジュールの表示名・論文での該当箇所。内部 ID は描かない。
+  function busDetailHtml(foundation) {
+    function symbolChip(symbol) {
+      var value = String(symbol || "").replace(/\$/g, "").trim();
+      return value ? { display_label: "$" + value + "$" } : null;
+    }
+    function moduleChips(keys) {
+      var items = [];
+      (keys || []).forEach(function (moduleKey) {
+        var module = moduleByKey(moduleKey);
+        if (module) items.push({ display_label: moduleDisplayLabel(module) });
+      });
+      return paperStaticChips(items);
+    }
+    var label = String((foundation && foundation.display_label) || "").trim();
+    var html = '<div class="graph-review-detail-head">' +
+      '<div class="graph-review-detail-title">' + MODULE_BUS_HEADING_PREFIX + ": " + richText(label) + "</div>" +
+      '<div class="graph-review-detail-chips"><span class="graph-review-chip">共通に使う式</span></div></div>';
+    var latex = String((foundation && foundation.latex_snippet) || "").replace(/\$/g, "").trim();
+    html += moduleBlock("式", latex ? '<div class="graph-review-paper-item-body">' + richText("$" + latex + "$") + "</div>" : "");
+    html += moduleBlock("定義する記号", paperStaticChips(
+      ((foundation && foundation.defined_symbols) || []).map(symbolChip).filter(Boolean)));
+    html += moduleBlock("導くモジュール", moduleChips(foundation && foundation.producer_module_keys));
+    html += moduleBlock("使うモジュール", moduleChips(foundation && foundation.consumer_module_keys));
+    html += moduleLocationBlock({
+      equations: [{ equation_id: foundation && foundation.equation_id, display_label: label }]
+    });
     return html;
   }
 
@@ -2183,9 +2539,13 @@
     var factsHtml = paperFactLines(facts, "");
     var key = String(state.selectedModuleKey || "");
     var body = "";
+    state.paperLocations = [];
     if (key.indexOf(MODULE_SINK_PREFIX) === 0) {
       var sink = moduleSinks()[parseInt(key.slice(MODULE_SINK_PREFIX.length), 10)];
       if (sink) body = sinkDetailHtml(sink);
+    } else if (key.indexOf(MODULE_BUS_PREFIX) === 0) {
+      var bus = busFoundationList()[parseInt(key.slice(MODULE_BUS_PREFIX.length), 10)];
+      if (bus) body = busDetailHtml(bus);
     } else if (key) {
       var module = moduleByKey(key);
       if (module) body = moduleDetailHtml(module) + relatedModulesHtml(module);
@@ -2198,6 +2558,11 @@
     container.querySelectorAll("[data-graph-review-module-member]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         focusModuleMemberStep(this.getAttribute("data-graph-review-module-member"));
+      });
+    });
+    container.querySelectorAll("[data-graph-review-paper-loc]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        openPaperLocation(parseInt(this.getAttribute("data-graph-review-paper-loc"), 10));
       });
     });
   }

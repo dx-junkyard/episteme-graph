@@ -740,7 +740,7 @@ class TestPurityAndDisplay:
         result = _build(tex_2407)
         assert set(result) == {
             "document_id", "available", "facts", "rule_version", "modules", "edges",
-            "sinks", "foundations", "claim_sequence_node_ids",
+            "sinks", "foundations", "claim_sequence_node_ids", "icon_families",
         }
         assert result["rule_version"] == RULE_VERSION
         module_keys = {
@@ -748,6 +748,7 @@ class TestPurityAndDisplay:
             "stage_keys", "dominant_stage", "source_backing_status", "inputs", "outputs", "foundation",
             "required_claims", "assumption_ids", "assumptions", "subtitle", "visual_subtitle", "members", "components_for_comparison", "isolated_reason",
             "member_equations", "to_sink", "input_symbols", "output_symbols",
+            "process_icons", "visual_theory_object",
         }
         for module in result["modules"]:
             assert set(module) == module_keys

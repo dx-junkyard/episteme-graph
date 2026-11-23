@@ -31,6 +31,9 @@ from core.element_vocab import operation_label as _vocab_operation_label
 
 from core.theory_modules.schema import (
     plain_math,
+    icon_family_catalog,
+    icon_family_for_edge_type,
+    icon_family_label,
     BACKING_INFERRED,
     BACKING_ORDER,
     CLAIM_CHAIN_TYPES,
@@ -145,6 +148,11 @@ def _classify_operation(operation: str) -> tuple[str, bool]:
         return str(edge_type or ""), bool(generic)
     except Exception:  # noqa: BLE001
         return "", False
+
+
+def _step_family(step) -> str:
+    """手順の族（構成図のアイコン）。A層が読めない環境は ``other``。"""
+    return icon_family_for_edge_type(getattr(step, "edge_type", "") or "")
 
 
 def _stage_order() -> list[str]:
@@ -931,6 +939,7 @@ def _module_dto(
             "step_refs": [_step_ref(did, sid) for did, sid in step.occurrences],
             "node_ids": list(step.node_ids),
             "operation_label": _operation_label(step.operation),
+            "family": _step_family(step),
             "stage_key": step.stage,
             "input_labels": [labels.equation_label(eq) for eq in step.inputs],
             "output_labels": [labels.equation_label(eq) for eq in step.outputs],
@@ -944,7 +953,12 @@ def _module_dto(
         "label": label,
         "visual_label": visual_label,
         "process_verbs": verbs,
+        "process_icons": [
+            {"family": fam, "label": icon_family_label(fam)}
+            for fam in _dedup(_step_family(step) for step in ordered)
+        ],
         "theory_object": theory_object,
+        "visual_theory_object": plain_math(theory_object),
         "stage_keys": stage_keys,
         "dominant_stage": dominant,
         "source_backing_status": backing,
@@ -1200,6 +1214,7 @@ def _unavailable(document_id: str, facts: list[str], claim_sequence: list[str]) 
         "edges": [],
         "sinks": [],
         "foundations": [],
+        "icon_families": icon_family_catalog(),
         "claim_sequence_node_ids": claim_sequence,
     }
 
@@ -1470,6 +1485,8 @@ def _build(
                         "target": target_key,
                         "level": level,
                         "equation_labels": [labels.equation_label(eq) for eq in passed],
+                        # 構成図の線のツールチップ（プレーンテキスト）用。$…$ を札と同じ規則で落とす。
+                        "visual_equation_labels": [plain_math(labels.equation_label(eq)) for eq in passed],
                     })
 
     _edges_for(outer_keys, LEVEL_OUTER, {})
@@ -1486,6 +1503,8 @@ def _build(
         operation_label = _operation_label(sink.operation)
         sink_rows.append({
             "operation_label": operation_label,
+            "family": icon_family_for_edge_type(_classify_operation(sink.operation)[0]),
+            "output_equations": [labels.equation_item(eq) for eq in sink.outputs],
             "input_labels": [labels.equation_label(eq) for eq in sink.inputs],
             "output_labels": output_labels,
             # ノード（プレーンテキスト）用。$…$ をモジュールの visual_label と同じ規則で落とす。
@@ -1500,9 +1519,14 @@ def _build(
 
     foundation_rows: list[dict] = []
     for eq in sorted(flow.foundation, key=lambda e: (min(flow.consumers.get(e, [0])), e)):
+        detail = labels.equation_detail(eq)
         foundation_rows.append({
             "equation_id": eq,
             "display_label": labels.equation_label(eq),
+            # 構成図の母線（キャンバスはプレーンテキスト）用。$…$ を札と同じ規則で落とす。
+            "visual_label": plain_math(labels.equation_label(eq)),
+            "latex_snippet": detail["latex_snippet"],
+            "defined_symbols": detail["defined_symbols"],
             "producer_module_keys": _dedup(
                 key for members, key in outer_keys if eq in set(flow.produced(members))
             ),
@@ -1523,6 +1547,7 @@ def _build(
         "edges": edges,
         "sinks": sink_rows,
         "foundations": foundation_rows,
+        "icon_families": icon_family_catalog(),
         "claim_sequence_node_ids": claim_sequence,
     }
     return dto, _records_payload(

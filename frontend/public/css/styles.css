@@ -12072,6 +12072,37 @@ button.element-card-item:focus-visible .element-card-item-label {
 .graph-review-module-members { list-style: none; padding-left: 0; margin: 4px 0; }
 .graph-review-module-members li { margin: 3px 0; }
 .graph-review-module-member { text-align: left; cursor: pointer; }
+/* 理論の構成図（theory_architecture_diagram_design.md §5 / §6）。凡例・工程の絵柄・該当箇所。
+   警告色は使わない（事実の表示）。強調は class を足すだけで、DOM に内部 ID を持たない。 */
+.graph-review-arch-legend { flex: 0 0 auto; padding: 6px 10px; border-top: 1px solid var(--color-border, #e2e8f0); }
+.graph-review-arch-legend[hidden] { display: none !important; }
+.theory-arch-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 11.5px; color: var(--color-text-secondary, #475569); }
+.theory-arch-legend-group { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+.theory-arch-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.theory-arch-icon { flex: 0 0 auto; vertical-align: middle; }
+.graph-review-arch-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
+.graph-review-arch-step { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 6px; border: 1px solid transparent; }
+.graph-review-arch-step.is-family-hit,
+.graph-review-paper-chip.is-family-hit {
+  background: var(--color-background-info, #eef2ff);
+  border-color: var(--color-border-info, #6366f1);
+  color: var(--color-text-info, #3730a3);
+}
+.graph-review-arch-step-sep { color: var(--color-text-tertiary, #6b7280); }
+.graph-review-module-member .theory-arch-icon { margin-right: 4px; }
+.graph-review-paper-loc-row { margin: 6px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border, #e2e8f0); }
+.graph-review-paper-loc-head { display: flex; align-items: baseline; flex-wrap: wrap; }
+.graph-review-paper-loc-open { margin-top: 4px; }
+.graph-review-paper-section.is-located {
+  background: var(--color-background-info, #eef2ff);
+  border-radius: 6px;
+  box-shadow: -3px 0 0 var(--color-border-info, #6366f1);
+}
+.graph-review-paper-chip.is-located {
+  background: var(--color-background-info, #eef2ff);
+  border-color: var(--color-border-info, #6366f1);
+  color: var(--color-text-info, #3730a3);
+}
 .graph-review-filter { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .graph-review-count { color: var(--color-text-secondary, #475569); }
 /* ノードをドラッグで動かせること・位置がこの端末に残ることの事実文（操作要素ではない） */

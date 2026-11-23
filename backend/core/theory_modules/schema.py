@@ -68,9 +68,72 @@ _PLAIN_GREEK = {
     "langle": "⟨", "rangle": "⟩", "cdots": "⋯", "ldots": "…", "dots": "…", "parallel": "∥",
     "perp": "⊥", "prime": "′", "to": "→", "leq": "≤", "geq": "≥", "le": "≤", "ge": "≥",
     "sim": "∼", "approx": "≈", "propto": "∝", "neq": "≠",
+    # 矢印・関係（``\\rightarrow`` は下の ``\\right`` の除去に先に食われて「arrow」になっていた）。
+    "rightarrow": "→", "leftarrow": "←", "longrightarrow": "→", "Rightarrow": "⇒", "mapsto": "↦",
+    "leftrightarrow": "↔", "equiv": "≡", "simeq": "≃", "ll": "≪", "gg": "≫",
+    "int": "∫", "sum": "Σ", "prod": "Π", "sqrt": "√",
+    # 関数名は前後を空ける（``p\\sin\\theta`` が「psinθ」と 1 語に読めていた）。
+    "sin": " sin ", "cos": " cos ", "tan": " tan ", "ln": " ln ", "log": " log ", "exp": " exp ",
     # 添字の印（``\\mathcal{L}_\\star`` → 「L_⋆」 — 印は落とさず字にする。IK-0835）。
     "star": "⋆", "ast": "∗",
 }
+
+
+_PLAIN_FRAC_HEAD_RE = re.compile(r"\\[dt]?frac(?![A-Za-z])\s*")
+_PLAIN_FRAC_COMPOUND_RE = re.compile(r"[\s+\-=/]")
+
+
+def _balanced_group(text: str, start: int) -> tuple[str, int] | None:
+    """``text[start]`` が ``{`` のとき、対応する ``}`` までの中身と次の位置を返す。"""
+    if start >= len(text) or text[start] != "{":
+        return None
+    depth = 0
+    for index in range(start, len(text)):
+        char = text[index]
+        if char == "{" and (index == 0 or text[index - 1] != "\\"):
+            depth += 1
+        elif char == "}" and text[index - 1] != "\\":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1:index], index + 1
+    return None
+
+
+def _expand_fractions(text: str, depth: int = 0) -> str:
+    """``\\frac{分子}{分母}`` を「分子/分母」に開く（波括弧の入れ子を数える）。
+
+    分子・分母が 1 項でなければ括弧で囲む。対応する波括弧が取れない分数はそのまま残す
+    （後段の命令名の除去に任せる — 例外を出さない）。
+    """
+    if depth > 4:
+        return text
+    out: list[str] = []
+    position = 0
+    while True:
+        match = _PLAIN_FRAC_HEAD_RE.search(text, position)
+        if match is None:
+            out.append(text[position:])
+            break
+        numerator = _balanced_group(text, match.end())
+        denominator = None
+        if numerator is not None:
+            gap = numerator[1]
+            while gap < len(text) and text[gap].isspace():
+                gap += 1
+            denominator = _balanced_group(text, gap)
+        if numerator is None or denominator is None:
+            out.append(text[position:match.end()])
+            position = match.end()
+            continue
+
+        def _term(value: str) -> str:
+            value = _expand_fractions(value, depth + 1).strip()
+            return f"({value})" if _PLAIN_FRAC_COMPOUND_RE.search(value) else value
+
+        out.append(text[position:match.start()])
+        out.append(f"{_term(numerator[0])}/{_term(denominator[0])}")
+        position = denominator[1]
+    return "".join(out)
 
 
 def plain_math(text: str) -> str:
@@ -89,6 +152,8 @@ def plain_math(text: str) -> str:
     # （第 17 周: 波括弧だけ消えて「\Θ^2_GW\」が残った）。
     out = re.sub(r"\\[{}]", "", out)
     out = re.sub(r"\\([_%&#])", r"\1", out)
+    # 分数は中身を「分子/分母」に開く（``\\frac{Z_2}{2!b_1}`` が「fracZ_22!b_1」になっていた）。
+    out = _expand_fractions(out)
     # 記号名の置換は装飾コマンドを剥がす前に行う（剥がした後だと ``\\cdot\\vec{k}`` が
     # ``\\cdotk`` になって名前の境界が消える）。
     out = re.sub(r"\\([A-Za-z]+)", lambda m: _PLAIN_GREEK.get(m.group(1), m.group(0)), out)
@@ -96,7 +161,7 @@ def plain_math(text: str) -> str:
         out = _PLAIN_WRAPPERS_RE.sub(r"\1", out)
         out = _PLAIN_WRAPPERS_BARE_RE.sub(lambda m: m.group(1) or m.group(2) or "", out)
     out = FONT_SWITCH_RE.sub("", out)
-    out = re.sub(r"\\(?:left|right|,|;|!|quad|qquad)", "", out)
+    out = re.sub(r"\\(?:left|right|quad|qquad)(?![A-Za-z])|\\[,;!]", "", out)
     out = re.sub(r"\\([A-Za-z]+)", r"\1", out)
     out = out.replace("{", "").replace("}", "")
     # 名前の付かない残りのバックスラッシュ（``\ `` 等）は表示に出さない。
@@ -485,3 +550,56 @@ def cap_symbol_list(names: list[str], limit: int) -> list[str]:
     if len(names) <= limit:
         return list(names)
     return list(names[:limit]) + [SYMBOL_LIST_TRUNCATED_MARK]
+
+
+# ---------------------------------------------------------------------------
+# 構成図のアイコンの族（AD1 / AD7）
+#
+# 族のキーは A層 ``component_graph.schema.classify_operation`` の edge_type をそのまま使い、
+# ラベルは ``core.element_vocab.OPERATION_LABELS`` から代表の動詞キーで引く（新しい訳語表を
+# 作らない）。設計: ``docs/features/theory_architecture_diagram_design.md`` §3。
+# ---------------------------------------------------------------------------
+
+#: 順序つきの ``(family, 代表の動詞キー)``。凡例と絵柄表の並びの正本。
+ICON_FAMILIES: tuple[tuple[str, str], ...] = (
+    ("defines", "define"),
+    ("constructs", "construct"),
+    ("normalizes", "normalize"),
+    ("linearizes", "linearize"),
+    ("approximates", "approximate"),
+    ("substitutes", "substitute"),
+    ("solves", "solve"),
+    ("eliminates", "eliminate"),
+    ("derives", "derive"),
+    ("constrains", "constrain"),
+    ("diagnoses", "diagnose"),
+    ("compares", "compare"),
+)
+ICON_FAMILY_OTHER = "other"
+ICON_FAMILY_OTHER_LABEL = "その他の操作"
+
+_ICON_FAMILY_KEYS = {family for family, _verb in ICON_FAMILIES}
+
+
+def icon_family_for_edge_type(edge_type: Any) -> str:
+    """edge_type → 族。表に無いもの（``requires_review`` / ``transforms`` / 空 / 未知）は ``other``。"""
+    key = str(edge_type or "").strip()
+    return key if key in _ICON_FAMILY_KEYS else ICON_FAMILY_OTHER
+
+
+def icon_family_label(family: Any) -> str:
+    """族の日本語ラベル（``element_vocab.operation_label`` から。``other`` だけ定数）。"""
+    from core.element_vocab import operation_label
+
+    key = str(family or "").strip()
+    for fam, verb in ICON_FAMILIES:
+        if fam == key:
+            return operation_label(verb)
+    return ICON_FAMILY_OTHER_LABEL
+
+
+def icon_family_catalog() -> list[dict]:
+    """``[{family, label}]``（表の順 + 末尾に other）。件数は載せない。"""
+    rows = [{"family": fam, "label": icon_family_label(fam)} for fam, _verb in ICON_FAMILIES]
+    rows.append({"family": ICON_FAMILY_OTHER, "label": ICON_FAMILY_OTHER_LABEL})
+    return rows
