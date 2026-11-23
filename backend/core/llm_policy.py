@@ -60,6 +60,8 @@ SCENE_DISCOVERY_COMPARE = "discovery_compare"
 SCENE_SIMULATION = "simulation"
 #: 論文の図解（PV層, docs/features/paper_visual_explainer_design.md §12）。
 SCENE_VISUAL_EXPLAINER = "visual_explainer"
+#: 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）。
+SCENE_THEORY_PART_NAMES = "theory_part_names"
 #: 作業台（docs/features/workbench_design.md §7）。反例役・対立する枠。
 SCENE_WORKBENCH = "workbench"
 
@@ -79,6 +81,7 @@ _SCENE_LABELS: dict[str, str] = {
     SCENE_DISCOVERY_COMPARE: "類似論文の比較分析",
     SCENE_SIMULATION: "検証シミュレーション",
     SCENE_VISUAL_EXPLAINER: "論文の図解",
+    SCENE_THEORY_PART_NAMES: "理論モジュールの部品の名前",
     SCENE_WORKBENCH: "作業台の反例役・対立する枠",
 }
 
@@ -193,6 +196,9 @@ def scene_for_feature(feature: str) -> str | None:
         # ``discovery:ranking`` は embedding なので scene を持たない（上の分岐で None）—
         # モデルを選べるのはテキスト生成のこの1本だけ。
         return SCENE_DISCOVERY_COMPARE
+    if feature == "admin:theory_part_names":
+        # 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）。text・vision 不要。
+        return SCENE_THEORY_PART_NAMES
     if feature.startswith("workbench:"):
         # 作業台（workbench_design.md §7）。反例役と対立する枠は利用者から見て同じ場面。
         return SCENE_WORKBENCH
@@ -300,6 +306,7 @@ _SCENE_REPRESENTATIVE_FEATURE: dict[str, str] = {
     SCENE_DISCOVERY_COMPARE: "discovery:compare",
     SCENE_SIMULATION: "simulation:codegen",
     SCENE_VISUAL_EXPLAINER: "admin:visual_explainer",
+    SCENE_THEORY_PART_NAMES: "admin:theory_part_names",
     SCENE_WORKBENCH: "workbench:counterexample",
 }
 
@@ -441,6 +448,8 @@ _FEATURE_ENV_SETTINGS: dict[str, tuple[str, str]] = {
     "admin:visual_explainer_verify": ("visual_explainer_llm_model", "analysis"),
     # 動画の演出（§17.3）も同じ設定キーを共有する。
     "admin:visual_explainer_direction": ("visual_explainer_llm_model", "analysis"),
+    # 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）（空は fast tier）。
+    "admin:theory_part_names": ("theory_part_names_llm_model", "fast"),
     # 作業台（workbench_design.md §7）: 反例役と対立する枠で同一の設定キーを共有する（空は fast tier）。
     "workbench:counterexample": ("workbench_llm_model", "fast"),
     "workbench:rival_frame": ("workbench_llm_model", "fast"),

@@ -608,6 +608,18 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("VISUAL_EXPLAINER_VIDEO_MAX_CALLS_PER_DAY"),
     )
 
+    # --- 理論モジュールの部品の短い名前（docs/features/theory_architecture_diagram_design.md §12） ---
+    # 名前の候補を作るモデル（空 = fast tier。M層の scene theory_part_names で上書き可）
+    theory_part_names_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("THEORY_PART_NAMES_LLM_MODEL"),
+    )
+    # 1 日あたりの「名前の候補を作る」操作の上限（1 回の操作 = LLM 1 回、検査で全滅したときだけ最大 2 回）
+    theory_part_names_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("THEORY_PART_NAMES_MAX_CALLS_PER_DAY"),
+    )
+
     # --- 作業台（docs/features/workbench_design.md） ---
     # 作業台からの論文の取り込み（全ロール・本人のみ閲覧）の 1 日あたり上限（本人キー）
     workbench_upload_max_per_day: int = Field(

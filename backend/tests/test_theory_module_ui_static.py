@@ -59,6 +59,8 @@ class TestFetch:
     def test_no_polling(self):
         section = _module_section()
         assert "setInterval" not in section
+        # 一度きりの再フィット（要点の帯の高さが変わった後）だけ setTimeout を使う。繰り返さない。
+        section = section.replace(_function_block("refitAfterSummaryChange"), "")
         assert "setTimeout" not in section
 
 
@@ -347,7 +349,7 @@ class TestRelatedModules:
             in JS_SRC
         )
         # 表示は外枠モジュールの詳細にだけ足す。
-        assert "moduleDetailHtml(module) + relatedModulesHtml(module)" in _function_block("renderModuleDetail")
+        assert "moduleDetailHtml(module) + relatedModulesHtml(module, notes)" in _function_block("renderModuleDetail")
 
     def test_related_draws_no_counts_keys_or_status(self):
         for name in ("relatedModulesHtml", "relatedEntryFor", "loadRelatedModules"):

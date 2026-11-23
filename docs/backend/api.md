@@ -73,7 +73,7 @@ purge も同スイーパに相乗り、migration 068/069）→ ⑧論文ディ�
   （/cartridges 配下）/ `atlas_vectors`（/cartridges 配下）/ `atlas_edges`（/cartridges 配下）/
   `doubt.admin_router`（/doubt）/ `admin_assistant.admin_router`（/assistant）/
   `reconstruction.admin_router` / `seminar_brief.admin_router`（/documents 配下）/
-  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
+  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `theory_part_names.router`（自前の `/api/admin` プレフィックス）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
   `cartridge_shape`（/cartridges/{id}/fit。cartridge の形の宣言に対する適合事実の読み取り専用1本）/ `reference_health`（/documents/{id}/reference-health。DB live 行の参照整合の読み取り専用1本）/ `versioning` / `status`
   （/status）/ `notifications`（/notifications）/ `deliberation`（/deliberation）/ `teaching_figures` /
   `landscape.router`（/landscape）/ `admin_assistant.help_kb_router`（/help-kb）
@@ -708,6 +708,9 @@ TEACHER で、**書き込み系はコース所有者 / SYSTEM_ADMIN のみ**（`
 | GET | `/api/admin/documents/{id}/paper-layer` | TEACHER + document 閲覧権 | 理論操作グラフの論文層（フレーム→論文 / 論文→フレーム / 被覆）の読み時射影。LLM 0回・保存なし |
 | GET | `/api/admin/documents/{id}/theory-modules` | TEACHER + document 閲覧権 | 理論モジュール（式の操作に「接点の狭さ」で境目を入れた外枠・内側のモジュール・共有の基礎・結果の吸い込み口・主張の並びの目印）の読み時導出。LLM 0回・保存なし。導出できない教材は `available:false` + 事実文で 200。正本は [理論モジュール層](../features/theory_module_layer_design.md) |
 | GET | `/api/admin/documents/{id}/theory-modules/related` | TEACHER + document 閲覧権 | 保存済みの外枠モジュールごとに、構造の指紋（工程の型と受け渡す式の形）が完全一致するモジュールを持つ**閲覧できる**論文のタイトルを列挙。閲覧できない論文にもある事実は `hidden`（真偽値）と事実文だけ・件数と指紋は返さない・教員が見送った組は出さない。LLM 0回・書き込みなし。保存行が無い / 規則の版が違うときは `available:false` + 事実文。正本は [理論モジュール層](../features/theory_module_layer_design.md) §13.7 |
+| POST | `/api/admin/documents/{id}/theory-modules/names/propose` | TEACHER + document 編集権 | 部品（外枠・内側のまとまり・母線・結果の吸い込み口）の短い名前の候補を作る（`routes/theory_part_names.py`・body `{model?, language?}`・日次上限 `THEORY_PART_NAMES_MAX_CALLS_PER_DAY`・素材が無ければ AI を呼ばず 200 + 事実文・LLM 失敗も 200 + 事実文）。応答 `{status, created[{id,part_key,part_kind,name,status,origin}], skipped_facts, facts, dropped}`。倒すのは候補だけ（確定・見送り済みは保持）。正本は [理論の構成図](../features/theory_architecture_diagram_design.md) §12 |
+| POST | `/api/admin/documents/{id}/theory-modules/names` | TEACHER + document 編集権 | 教員が白紙から名前を付ける（body `{part_key, name}` → 201・origin=teacher・approved） |
+| PATCH | `/api/admin/theory-part-names/{name_id}` | TEACHER + 行の document の編集権（不在・権限なしは 404） | body `{action: approve\|dismiss\|rename, name?}`。rename は新しい行（teacher・approved）を作り旧行を superseded に。DELETE は無い |
 | PATCH | `/api/admin/claims/{claim_id}` | TEACHER + document 編集権 | claim の全項目更新（review_status 遷移は監査、rejected は伝播、承認時は R層 item オーサリングを非同期起動） |
 | POST | `/api/admin/claims/{claim_id}/review` | TEACHER + document 編集権 | **遷移専用**（本文フィールドを一切変更しない）。グラフ対話レビュー画面の claim 承認の実体で、フル upsert の PATCH を画面から使うと同時編集を巻き戻すため分離した。`review_status` は許可4語彙のみ（語彙外 422）、非 UUID の claim_id は 404。副作用（監査 / 却下伝播 / 承認時の R層オーサリング起動）は PATCH と共通 |
 

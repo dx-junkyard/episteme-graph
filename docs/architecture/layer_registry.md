@@ -215,8 +215,9 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | 100 | `100_paper_visual_explainer_video` | **論文の図解（PV層）の拡張** — 新表 `document_plate_videos`（音声解説つきの動画の派生キャッシュ・1 論文 1 本 `UNIQUE(document_id)`・`status` rendering / ready / failed・`content_hash` を配信のたびにいまの承認済みの図と突き合わせる・`created_by` は TEXT で users への FK なし・documents への FK は CASCADE）。正本は `docs/features/paper_visual_explainer_design.md` §17.4 |
 | 101 | `101_library_equation_skeleton` | **共通ライブラリの「式」の層** — 語彙表 `knowledge_entry_types` に `equation`、`knowledge_mapping_justifications` に `skeleton_match` をシード（表・列は足さない・DELETE なし）。骨格の一致（記号を役割のプレースホルダに置き換えた形）による同一性候補の受け皿。正本は `docs/features/shared_library_vision_design.md` §4.3・§12 |
 | 102 | `102_workbench` | **作業台** — 新表 7 つ（`workbench_frames` / `workbench_frame_nodes`（`embedding vector(3072)` + `embedding_source_hash`）/ `workbench_frame_placements`（`UNIQUE(frame_id, document_id)`・source self/vector）/ `workbench_frame_fits`（追記のみ）/ `workbench_parts` / `workbench_part_instances` / `workbench_challenges`）。所有者は `owner_id TEXT`（users への FK なし）・論文は documents への FK（CASCADE。指摘は SET NULL）・シードなし・DELETE なし。正本は `docs/features/workbench_design.md` §4 |
+| 103 | `103_theory_part_names` | **理論モジュールの部品の短い名前** — 新表 `theory_part_names`（候補 → 教員の確定。`part_key` は式由来で再解析後は古い名前が付かなくなる・`created_by` / `decided_by` は TEXT で users への FK なし・live は (document_id, part_key) で 1 つ・シードなし・DELETE なし）。正本は `docs/features/theory_architecture_diagram_design.md` §12 |
 
-次の空き番号は **103**（E層など新規レイヤーはここから採番する）。
+次の空き番号は **104**（E層など新規レイヤーはここから採番する）。
 番号の手書き案内は陳腐化しやすいため、採番前に必ず `ls backend/db/` で確認すること
 （機械固定の提案は [機能整備提案](feature_consolidation_proposals_2026-08-13.md) §3）。
 

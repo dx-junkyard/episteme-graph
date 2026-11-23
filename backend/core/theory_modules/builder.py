@@ -29,9 +29,15 @@ from typing import Any, Iterable, Mapping
 from core.element_vocab import THEORY_STAGE_LABELS as _ELEMENT_STAGE_LABELS
 from core.element_vocab import operation_label as _vocab_operation_label
 
+from core.text_hygiene import strip_control_sequences
 from core.theory_modules.schema import (
+    canvas_math,
+    SINK_HEADING,
+    STAGE_HINTS,
     plain_math,
     icon_family_catalog,
+    icon_group_catalog,
+    primary_family_of,
     icon_family_for_edge_type,
     icon_family_label,
     BACKING_INFERRED,
@@ -712,10 +718,50 @@ def _symbol_of_synthesized(text: str) -> str:
 # （事実文・保存行・グラフレビューの DTO が同じ関数を通る — TM10）。
 
 
+SUMMARY_SOURCE_EXPLANATION = "explanation"
+SUMMARY_SOURCE_SUMMARY = "summary"
+
+#: 説明文の文頭の定型（札の見出しでは落とす）。
+_EXPLANATION_LEAD_RE = re.compile(r"^(?:この(?:短い|長い|一連の)?式(?:群)?(?:は|では)、|ここでは、)")
+
+#: 説明の本文に文字として残った Unicode エスケープ（``\\u03b4``）。そのまま ``plain_math`` に通すと
+#: バックスラッシュだけ落ちて「u03b4」が見出しに出た（改善ループ第 2 周の実機確認）。
+_LITERAL_UNICODE_ESCAPE_RE = re.compile(r"\\u([0-9a-fA-F]{4})")
+
+
+def _first_sentence(body: str) -> str:
+    """説明の最初の 1 文（「。」まで）から、文頭の定型を落としたもの。"""
+    text = _LITERAL_UNICODE_ESCAPE_RE.sub(lambda m: chr(int(m.group(1), 16)), str(body or ""))
+    text = " ".join(text.split())
+    end = text.find("。")
+    sentence = text[: end + 1] if end >= 0 else text
+    return _EXPLANATION_LEAD_RE.sub("", sentence).strip()
+
+
+_UNNUMBERED_PREFIX = "番号なし: "
+
+
+def _strip_unnumbered_prefix(label: str) -> str:
+    """「番号なし: 本文」は接頭辞を外して中身だけにする（中身が無い「番号なし」単独はそのまま）。
+    理論モジュール DTO の中だけの規則で、論文層の ``equation_display_label`` は変えない。"""
+    if label.startswith(_UNNUMBERED_PREFIX) and label[len(_UNNUMBERED_PREFIX):].strip():
+        return label[len(_UNNUMBERED_PREFIX):].strip()
+    return label
+
+
 class _Labels:
     """式の表示ラベル・主張本文・部品名の索引（読むだけ）。"""
 
-    def __init__(self, artifacts: dict):
+    def __init__(self, artifacts: dict, equation_explanations: Mapping[str, Mapping] | None = None):
+        # 式ごとの日本語の説明（二層説明 contextual。{equation_id: {"body", "status"}}）。
+        # 札の見出し・式の要約の最優先の材料。無ければ従来どおり英語要約に縮退する。
+        self.equation_explanations: dict[str, dict] = {}
+        for eq_key, entry in (equation_explanations or {}).items():
+            body = str(_mapping(entry).get("body") or "").strip()
+            if str(eq_key or "").strip() and body:
+                self.equation_explanations[str(eq_key).strip()] = {
+                    "body": body, "status": str(_mapping(entry).get("status") or ""),
+                }
         equation_payload = _mapping(artifacts.get("equation_semantics"))
         records = _dicts(equation_payload.get("records")) or _dicts(equation_payload.get("equations"))
         self.equation_records: dict[str, dict] = {}
@@ -741,8 +787,44 @@ class _Labels:
             return equation_display_label(record)
         label = _paper_equation_display_label(record)
         if label == "番号なし" or contains_internal_id(label):
-            return equation_display_label(record)
-        return label
+            return _strip_unnumbered_prefix(equation_display_label(record))
+        return _strip_unnumbered_prefix(label)
+
+    @staticmethod
+    def _clean_summary(raw: Any) -> str:
+        text = plain_math(strip_control_sequences(str(raw or ""))).strip()
+        if not text or contains_internal_id(text):
+            return ""
+        return text
+
+    def equation_summary_info(self, eq_id: str) -> tuple[str, str]:
+        """(要約, 出所)。出所は ``explanation``（日本語の説明の最初の 1 文）/ ``summary``（英語要約）/ ``""``。
+        内部 ID を含むものは空にする（TM10）。長さは切らない（描画側が幅に合わせる）。"""
+        entry = self.equation_explanations.get(eq_id)
+        if entry:
+            text = self._clean_summary(_first_sentence(entry["body"]))
+            if text:
+                return text, SUMMARY_SOURCE_EXPLANATION
+        record = self.equation_records.get(eq_id)
+        text = self._clean_summary(_mapping(_mapping(record).get("semantics")).get("summary"))
+        if text:
+            return text, SUMMARY_SOURCE_SUMMARY
+        return "", ""
+
+    def equation_headline(self, eq_ids: Iterable[str]) -> tuple[str, str]:
+        """帯・水色の札の見出し。日本語の説明の最初の 1 文だけ（英語要約へは落とさない）。
+        複数の式を渡したときは最初に説明が取れたもの。無ければ ("", "")。"""
+        for eq_id in eq_ids:
+            entry = self.equation_explanations.get(eq_id)
+            if not entry:
+                continue
+            text = self._clean_summary(_first_sentence(entry["body"]))
+            if text:
+                return text, SUMMARY_SOURCE_EXPLANATION
+        return "", ""
+
+    def equation_summary(self, eq_id: str) -> str:
+        return self.equation_summary_info(eq_id)[0]
 
     def equation_item(self, eq_id: str) -> dict:
         return {"equation_id": eq_id, "display_label": self.equation_label(eq_id)}
@@ -760,6 +842,7 @@ class _Labels:
         item = self.equation_item(eq_id)
         item["latex_snippet"] = snippet
         item["defined_symbols"] = symbols
+        item["summary"], item["summary_source"] = self.equation_summary_info(eq_id)
         return item
 
     def mask_equation_ids(self, text: str, *, printed_only: bool) -> str:
@@ -946,6 +1029,11 @@ def _module_dto(
         })
 
     subtitle = _module_subtitle(labels, outputs or representative)
+    headline, headline_source = "", ""
+    for eq in _dedup(list(outputs) + list(to_sink) + list(flow.produced(members))):
+        headline, headline_source = labels.equation_summary_info(eq)
+        if headline:
+            break
     return {
         "module_key": key,
         "level": level,
@@ -957,8 +1045,13 @@ def _module_dto(
             {"family": fam, "label": icon_family_label(fam)}
             for fam in _dedup(_step_family(step) for step in ordered)
         ],
+        # 構成図の主役のバッジ（設計書 §13 IC1）: 成員の手順で最も多い族（同数は成員の順で早い方）。
+        "primary_family": primary_family_of([_step_family(step) for step in ordered]),
         "theory_object": theory_object,
-        "visual_theory_object": plain_math(theory_object),
+        "visual_theory_object": canvas_math(theory_object),
+        # 札の 3 行目（代表の式の解析による要約。無ければ空。切り詰めは描画側）。
+        "headline": headline,
+        "headline_source": headline_source,
         "stage_keys": stage_keys,
         "dominant_stage": dominant,
         "source_backing_status": backing,
@@ -1215,6 +1308,8 @@ def _unavailable(document_id: str, facts: list[str], claim_sequence: list[str]) 
         "sinks": [],
         "foundations": [],
         "icon_families": icon_family_catalog(),
+        "icon_groups": icon_group_catalog(),
+        "stage_hints": dict(STAGE_HINTS),
         "claim_sequence_node_ids": claim_sequence,
     }
 
@@ -1273,6 +1368,7 @@ def build_theory_modules(
     artifacts: dict,
     graph_json: dict,
     equation_stable_keys: Mapping[str, str] | None = None,
+    equation_explanations: Mapping[str, Mapping] | None = None,
 ) -> dict:
     """理論モジュール DTO（設計書 §8.1）を組み立てる。入力は一切 mutate しない。
 
@@ -1283,7 +1379,10 @@ def build_theory_modules(
     """
     doc_id = str(document_id or "")
     try:
-        dto, _records = _build(doc_id, _mapping(artifacts), _mapping(graph_json), _key_map(equation_stable_keys))
+        dto, _records = _build(
+            doc_id, _mapping(artifacts), _mapping(graph_json), _key_map(equation_stable_keys),
+            equation_explanations,
+        )
         return dto
     except Exception:  # noqa: BLE001 — 読み時射影の失敗で画面を壊さない
         return _unavailable(doc_id, [FACT_BUILD_FAILED], [])
@@ -1332,6 +1431,7 @@ def _build(
     artifacts: dict,
     graph_json: dict,
     equation_stable_keys: Mapping[str, str],
+    equation_explanations: Mapping[str, Mapping] | None = None,
 ) -> tuple[dict, dict]:
     """(DTO, 保存用出力) を組み立てる。両者は同じ内部結果から作り、``module_key`` が一致する。"""
     facts: list[str] = []
@@ -1361,7 +1461,7 @@ def _build(
         # 式の手順が 0 = 今回の解析の結果。保存側は旧行を superseded にする（TM14 の後半）。
         return _unavailable(document_id, facts, claim_sequence), _records_payload(persistable=True)
 
-    labels = _Labels(artifacts)
+    labels = _Labels(artifacts, equation_explanations)
     if not labels.equation_records:
         _add_fact(FACT_NO_EQUATIONS)
     if not labels.claims:
@@ -1486,7 +1586,7 @@ def _build(
                         "level": level,
                         "equation_labels": [labels.equation_label(eq) for eq in passed],
                         # 構成図の線のツールチップ（プレーンテキスト）用。$…$ を札と同じ規則で落とす。
-                        "visual_equation_labels": [plain_math(labels.equation_label(eq)) for eq in passed],
+                        "visual_equation_labels": [canvas_math(labels.equation_label(eq)) for eq in passed],
                     })
 
     _edges_for(outer_keys, LEVEL_OUTER, {})
@@ -1501,17 +1601,24 @@ def _build(
         )
         output_labels = [labels.equation_label(eq) for eq in sink.outputs]
         operation_label = _operation_label(sink.operation)
+        sink_headline, sink_headline_source = labels.equation_headline(sink.outputs)
         sink_rows.append({
             "operation_label": operation_label,
+            "headline": sink_headline,
+            "headline_source": sink_headline_source,
             "family": icon_family_for_edge_type(_classify_operation(sink.operation)[0]),
+            "primary_family": icon_family_for_edge_type(_classify_operation(sink.operation)[0]),
+            "heading": SINK_HEADING,
             "output_equations": [labels.equation_item(eq) for eq in sink.outputs],
             "input_labels": [labels.equation_label(eq) for eq in sink.inputs],
             "output_labels": output_labels,
             # ノード（プレーンテキスト）用。$…$ をモジュールの visual_label と同じ規則で落とす。
-            "visual_label": plain_math(
+            "visual_label": canvas_math(
                 f"{operation_label} → {', '.join(output_labels)}" if operation_label and output_labels
                 else operation_label or ", ".join(output_labels)
             ),
+            # 水色の札の 2 行目「結果の式: …」用（操作名を含めない）。
+            "visual_outputs": canvas_math(", ".join(output_labels)),
             "source_module_keys": from_keys,
         })
     if sink_rows:
@@ -1520,11 +1627,14 @@ def _build(
     foundation_rows: list[dict] = []
     for eq in sorted(flow.foundation, key=lambda e: (min(flow.consumers.get(e, [0])), e)):
         detail = labels.equation_detail(eq)
+        bus_headline, bus_headline_source = labels.equation_headline([eq])
         foundation_rows.append({
             "equation_id": eq,
+            "headline": bus_headline,
+            "headline_source": bus_headline_source,
             "display_label": labels.equation_label(eq),
             # 構成図の母線（キャンバスはプレーンテキスト）用。$…$ を札と同じ規則で落とす。
-            "visual_label": plain_math(labels.equation_label(eq)),
+            "visual_label": canvas_math(labels.equation_label(eq)),
             "latex_snippet": detail["latex_snippet"],
             "defined_symbols": detail["defined_symbols"],
             "producer_module_keys": _dedup(
@@ -1548,6 +1658,8 @@ def _build(
         "sinks": sink_rows,
         "foundations": foundation_rows,
         "icon_families": icon_family_catalog(),
+        "icon_groups": icon_group_catalog(),
+        "stage_hints": dict(STAGE_HINTS),
         "claim_sequence_node_ids": claim_sequence,
     }
     return dto, _records_payload(

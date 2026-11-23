@@ -923,7 +923,7 @@ class TestPaperLayer:
         # PL3: 位置を推定せず、特定できない事実をそのまま出す。
         assert "論文上の位置を特定できませんでした（式・根拠・claim へのリンクがありません）" in JS_SRC
         # PL8: 掛かっていない章・取得失敗の事実文。
-        assert "このフレームには掛かっていません" in JS_SRC
+        assert "この章は、図の部品と対応づけられていません。" in JS_SRC
         assert "論文層を取得できませんでした。" in JS_SRC
 
     def test_coverage_block_has_no_counts_or_warning(self):

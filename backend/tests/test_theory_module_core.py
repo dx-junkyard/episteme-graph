@@ -740,7 +740,7 @@ class TestPurityAndDisplay:
         result = _build(tex_2407)
         assert set(result) == {
             "document_id", "available", "facts", "rule_version", "modules", "edges",
-            "sinks", "foundations", "claim_sequence_node_ids", "icon_families",
+            "sinks", "foundations", "claim_sequence_node_ids", "icon_families", "icon_groups", "stage_hints",
         }
         assert result["rule_version"] == RULE_VERSION
         module_keys = {
@@ -748,7 +748,7 @@ class TestPurityAndDisplay:
             "stage_keys", "dominant_stage", "source_backing_status", "inputs", "outputs", "foundation",
             "required_claims", "assumption_ids", "assumptions", "subtitle", "visual_subtitle", "members", "components_for_comparison", "isolated_reason",
             "member_equations", "to_sink", "input_symbols", "output_symbols",
-            "process_icons", "visual_theory_object",
+            "process_icons", "primary_family", "visual_theory_object", "headline", "headline_source",
         }
         for module in result["modules"]:
             assert set(module) == module_keys
@@ -1072,7 +1072,7 @@ class TestMemberEquationsAndSink:
             ids = [item["equation_id"] for item in items]
             assert len(ids) == len(set(ids))
             for item in items:
-                assert set(item) == {"equation_id", "display_label", "latex_snippet", "defined_symbols"}
+                assert set(item) == {"equation_id", "display_label", "latex_snippet", "defined_symbols", "summary", "summary_source"}
                 assert isinstance(item["defined_symbols"], list)
                 assert not INTERNAL_ID_RE.search(item["display_label"])
             for item in module["to_sink"]:
@@ -1115,17 +1115,19 @@ class TestMemberEquationsAndSink:
             for key in ("inputs", "outputs", "foundation", "member_equations", "to_sink")
             for item in module[key]
         ]
-        unnumbered = [label for label in labels if label.startswith("番号なし")]
+        # 接頭辞「番号なし: 」は付けず中身だけを返す（理論モジュール DTO の中だけの規則）。
+        unnumbered = [label for label in labels if label.startswith("$X_{")]
         assert unnumbered
+        assert not [label for label in labels if label.startswith("番号なし: ")]
         for label in unnumbered:
             assert "Defines" not in label
-            assert label.startswith("番号なし: $X_{")
 
     def test_unnumbered_label_falls_back_to_summary_without_latex_or_symbols(self, tex_2407):
         # 本文も記号も無い式だけ、従来の要約に縮退する（fixture = 間引いた実物）。
         result = _build(tex_2407)
         labels = [item["display_label"] for module in result["modules"] for item in module["member_equations"]]
-        assert any(label.startswith("番号なし: ") for label in labels)
+        assert labels and not any(label.startswith("番号なし: ") for label in labels)
+        assert any(label and label != "番号なし" for label in labels)
 
     def test_identity_material_is_unchanged_by_display_fields(self, tex_2407):
         # TM12: 指紋・stable_key・identity_eligible は表示の追加で変わらない。

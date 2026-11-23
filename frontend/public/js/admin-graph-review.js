@@ -52,6 +52,7 @@
     selectedModuleKey: "",    // モジュール図で選択中のモジュール（または sink・母線）の読み時キー
     selectedModuleFamily: "", // 構成図で押した絵柄の族（詳細の手順の行を強調する。空 = なし）
     paperHighlight: null,     // 「論文で開く」で強調する {sectionId, equationIds}（表示のみ・保存しない）
+    namesBusy: false,         // 名前の生成・確定の操作中（二重送信しない）
     archView: null,           // 構成図の mount 結果（setSelected を持つ。箱の図・他の層では null）
     paperLocations: [],       // 詳細ペインの「論文での該当箇所」の行（ボタンは添字だけを持つ）
     theoryModules: null,      // theory-modules DTO（読み時導出。取得前は null）
@@ -209,7 +210,7 @@
   var PAPER_LOADING_TEXT = "論文層を読み込んでいます…";
   var PAPER_ERROR_TEXT = "論文層を取得できませんでした。";
   var PAPER_UNAVAILABLE_TEXT = "この教材では、論文の順で表示できる解析結果がありません。";
-  var PAPER_SECTION_EMPTY_TEXT = "このフレームには掛かっていません";
+  var PAPER_SECTION_EMPTY_TEXT = "この章は、図の部品と対応づけられていません。";
   var PAPER_UNLOCATED_TEXT = "論文上の位置を特定できませんでした（式・根拠・claim へのリンクがありません）";
   var PAPER_NODE_MISSING_TEXT = "このノードに対応する論文側の情報はありません。";
 
@@ -257,6 +258,50 @@
   var MODULE_UNAVAILABLE_TEXT = "この教材では式の導出が再現されていないため、理論モジュールを組めません。";
   var MODULE_CLAIM_SEQUENCE_EMPTY_TEXT = "この教材では式の導出を再現できていません。主張の並びは『論文の順』で見られます。";
   var MODULE_EMPTY_DETAIL_TEXT = "モジュールを選ぶと、何を受けて何を返すか（外から受ける式・外へ出す式）と、中の手順が表示されます。";
+  // 何も選んでいないときの右ペインの先頭（図の読み方）。解析の事実文は畳みの中へ。
+  var MODULE_GUIDE_HEADING = "図の読み方";
+  var MODULE_GUIDE_LINES = [
+    "札の読み方: 左の色つきの印が工程の系統（置く・変える・絞る・確かめる）、太い字が部品の名前（AI によるもので、教員の確認前のものを含みます）、その下が記号です。",
+    "区画の番号（①②…）は読む順です。理論の出発点から結果へ向かいます。",
+    "札や帯を押すと、中身・つながり（線）・論文での場所が出ます。"
+  ];
+  // 理論モジュールの詳細でだけ、枠の裏付け状態を「原文との対応」の言い方にする（graphView の語彙は変えない）。
+  var MODULE_BACKING_LABELS = {
+    source_backed: "確認済み",
+    partially_source_backed: "一部のみ確認",
+    review_required: "未確認",
+    inferred: "推定"
+  };
+  var MODULE_BACKING_CHIP_PREFIX = "原文との対応: ";
+  // 見出し・式の要約の出所（札の上には書かず、詳細ペインの見出し横に出す）。
+  var MODULE_SUMMARY_SOURCE_LABELS = {
+    explanation: "AI による説明の候補（未確認）",
+    summary: "解析による要約（未確認）"
+  };
+  // 部品の短い名前（AI の候補 → 教員の確定。theory_architecture_diagram_design.md §12）。
+  var PART_NAME_MAX_CHARS = 14;
+  var PART_NAME_STATUS_LABELS = {
+    candidate: "AI の候補（未確認）",
+    approved: "確認済み",
+    teacher: "教員が付けた名前"
+  };
+  var PART_NAME_TOO_LONG_TEXT = "名前は 14 字までです。";
+  var PART_NAME_EMPTY_TEXT = "名前を入力してください。";
+  var PART_NAME_FORBIDDEN_TEXT = "この教材を編集できる教員だけが実行できます。";
+  var PART_NAMES_PROPOSE_CONFIRM = "この論文の部品の説明・工程・記号を外部の AI に送り、短い名前の候補を作ります。確定済みの名前は変わりません。";
+  var PART_NAMES_PROPOSING_TEXT = "名前の候補を作っています…";
+  var PART_NAMES_DONE_TEXT = "名前の候補を作りました。";
+  var MODULE_SINK_THESIS_HEADING = "導いたこと";
+  var MODULE_SINK_INPUTS_SUMMARY = "受け取る式";
+  var MODULE_NOTES_SUMMARY = "解析上の注記";
+  // 図の上の要点の帯（論文層 DTO の再構成文。教員の確定ではない）。
+  var MODULE_SUMMARY_ROWS = [
+    { key: "central_question", heading: "問い" },
+    { key: "central_thesis", heading: "導いたこと" },
+    { key: "goal", heading: "ねらい" }
+  ];
+  var MODULE_SUMMARY_SOURCE_LABEL = "AI による読み取り（未確認）";
+  var MODULE_SUMMARY_FOLD_AFTER = 3;
   var MODULE_COMPARISON_HEADING = "照合用（AI の原案）";
   var MODULE_ISOLATED_TEXTS = {
     cycle: "導出のつながりに循環があるため単独にしています",
@@ -423,6 +468,7 @@
             '</label>' +
             '<span id="graph-review-unreviewed-count" class="graph-review-count"></span>' +
             '<button type="button" id="graph-review-next-unreviewed" class="admin-action-btn" data-ui-anchor="graph-review.next-unreviewed">次の未レビューへ</button>' +
+            '<button type="button" id="graph-review-module-names-propose" class="admin-action-btn" hidden data-ui-anchor="graph-review.module-names-propose">名前の候補を作る</button>' +
             '<button type="button" id="graph-review-reset-layout" class="admin-action-btn" data-ui-anchor="graph-review.reset-layout">配置を元に戻す</button>' +
             '<span class="graph-review-layout-hint">ノードはドラッグで動かせます（位置はこの端末に保存されます）</span>' +
             '<button type="button" id="graph-review-close" class="admin-action-btn">閉じる</button>' +
@@ -434,6 +480,8 @@
           'border-bottom:1px solid var(--color-border-tertiary)"></div>' +
         '<div class="graph-review-body">' +
           '<div class="graph-review-graph-pane">' +
+            '<div id="graph-review-paper-summary" class="graph-review-paper-summary" hidden></div>' +
+            '<div id="graph-review-arch-samples" class="graph-review-arch-samples" hidden></div>' +
             '<div id="graph-review-network-wrap" class="graph-review-network-wrap">' +
               '<div id="graph-review-network" class="graph-review-network" tabindex="0"></div>' +
             "</div>" +
@@ -483,6 +531,7 @@
       if (e.target === modal) close();
     });
     modal.querySelector("#graph-review-reset-layout").addEventListener("click", resetNodePositions);
+    modal.querySelector("#graph-review-module-names-propose").addEventListener("click", proposePartNames);
     modal.querySelector("#graph-review-unreviewed-toggle").addEventListener("change", function () {
       state.unreviewedOnly = !!this.checked;
       // 強調の切替は見ている範囲を変えない（ズーム・パンを保つ）。
@@ -739,7 +788,8 @@
     renderViewToggle();
     renderPaperOutline();
     // 構成図の凡例は図を見ているときだけ（「論文の順」の上に残さない）。
-    if (next !== "graph") renderArchLegend(false);
+    if (next !== "graph") { renderArchLegend(false); renderPaperSummary(false); }
+    renderNamesButton();
     if (next === "graph") {
       // vis は非表示コンテナでの初期化・描画を苦手とするため、戻した時点で描き直す。
       renderNetwork();
@@ -859,6 +909,8 @@
     var container = document.getElementById("graph-review-network");
     if (!container || !state.graph) return;
     renderArchLegend(false); // 構成図を描けたときだけ renderModuleArchitecture が出す
+    renderNamesButton();
+    renderPaperSummary(false);
     // 論文の順で見ている間は vis を組まない（非表示コンテナでのレイアウトを避ける）。
     // 戻したときに setView が描き直す。
     if (state.view === "paper") return;
@@ -1145,6 +1197,13 @@
     }).join("") + "</div>";
   }
 
+  // 表示時だけ「番号なし: 」を落とす（中身が続くときだけ。論文層の DTO は変えない）。
+  function withoutUnnumberedPrefix(label) {
+    var prefix = "番号なし: ";
+    if (label.indexOf(prefix) === 0 && label.slice(prefix.length).trim()) return label.slice(prefix.length).trim();
+    return label;
+  }
+
   function paperStaticChips(items) {
     var list = (items || []).filter(function (item) {
       return item && String(item.display_label || "").trim();
@@ -1153,7 +1212,8 @@
     return '<div class="graph-review-paper-chips">' + list.map(function (item) {
       var located = item.equation_id && state.paperHighlight && state.paperHighlight.equationIds &&
         state.paperHighlight.equationIds[String(item.equation_id)] ? " is-located" : "";
-      return '<span class="graph-review-paper-chip is-static' + located + '">' + richText(String(item.display_label)) + "</span>";
+      return '<span class="graph-review-paper-chip is-static' + located + '">' +
+        richText(withoutUnnumberedPrefix(String(item.display_label))) + "</span>";
     }).join("") + "</div>";
   }
 
@@ -1168,11 +1228,7 @@
       return claim && String(claim.text || "").trim();
     });
     var body = "";
-    if (nodeIds.length) {
-      body += paperNodeChips(nodeIds);
-    } else {
-      body += paperFactLine(PAPER_SECTION_EMPTY_TEXT);
-    }
+    if (nodeIds.length) body += paperNodeChips(nodeIds);
     body += paperStaticChips(section.equations);
     body += paperStaticChips(section.figures);
     body += paperStaticChips(section.tables);
@@ -1185,10 +1241,18 @@
     var sectionKey = String(section.section_id || "");
     var sectionLocated = state.paperHighlight && sectionKey && state.paperHighlight.sectionId === sectionKey
       ? " is-located" : "";
+    var headHtml = esc(title) + (pageLabel ? '<span class="graph-review-paper-page">' + esc(pageLabel) + "</span>" : "");
+    if (!nodeIds.length) {
+      // 図の部品と対応づけられていない章は、閉じた 1 行に畳む（開くと従来の中身）。
+      return '<details class="graph-review-paper-section is-empty-section is-level-' + level + sectionLocated +
+        '" data-level="' + level + '" data-graph-review-section-id="' + esc(sectionKey) + '">' +
+        '<summary class="graph-review-paper-section-head">' + headHtml +
+        ' <span class="graph-review-paper-note">' + esc(PAPER_SECTION_EMPTY_TEXT) + "</span></summary>" +
+        body + "</details>";
+    }
     return '<div class="graph-review-paper-section is-level-' + level + sectionLocated + '" data-level="' + level +
       '" data-graph-review-section-id="' + esc(sectionKey) + '">' +
-      '<div class="graph-review-paper-section-head">' + esc(title) +
-      (pageLabel ? '<span class="graph-review-paper-page">' + esc(pageLabel) + "</span>" : "") +
+      '<div class="graph-review-paper-section-head">' + headHtml +
       "</div>" + body + "</div>";
   }
 
@@ -1776,20 +1840,72 @@
     return { borderWidth: spec.borderWidth || 2, dashes: false, opacity: spec.opacity };
   }
 
+  // 図の上の要点の帯。材料は取得済みの論文層 DTO（問い・ねらい・導いたこと）だけ。
+  // 解析が再構成した文なので出所ラベルを添える。無ければ帯ごと出さない。
+  function renderPaperSummary(show) {
+    var el = document.getElementById("graph-review-paper-summary");
+    if (!el) return;
+    var data = paperData();
+    var paper = (data && data.available !== false && data.paper) || null;
+    var rows = [];
+    if (show && paper) {
+      MODULE_SUMMARY_ROWS.forEach(function (row) {
+        var raw = paper[row.key];
+        var text = String((row.key === "central_thesis" ? (raw && raw.text) : raw) || "").trim();
+        if (text) rows.push({ heading: row.heading, text: text });
+      });
+    }
+    var wasHidden = el.hidden;
+    if (!rows.length) {
+      el.innerHTML = ""; el.hidden = true;
+      if (!wasHidden) refitAfterSummaryChange();
+      return;
+    }
+    function rowHtml(row) {
+      return '<div class="graph-review-paper-summary-row"><span class="graph-review-paper-summary-head">' +
+        esc(row.heading) + "</span>" + richText(row.text) + "</div>";
+    }
+    var shown = rows.slice(0, MODULE_SUMMARY_FOLD_AFTER);
+    var html = shown.map(rowHtml).join("");
+    var arch = window.TheoryArchitecture;
+    var order = arch && arch.readingOrderText && state.archView
+      ? arch.readingOrderText(state.archView.model, stageLabelJa) : "";
+    if (order) html += '<div class="graph-review-paper-summary-order">' + esc(order) + "</div>";
+    html += '<div class="graph-review-paper-summary-source">' + esc(MODULE_SUMMARY_SOURCE_LABEL) + "</div>";
+    el.innerHTML = html;
+    el.hidden = false;
+    if (wasHidden) refitAfterSummaryChange();
+  }
+
+  // 帯の出し入れでキャンバスの高さが変わる。描画ライブラリは大きさを追うが視点は合わせ直さないので、
+  // 図の上端が帯の下に隠れた（改善ループ第 1 周の実機確認）。高さが落ち着いてから全体を収め直す。
+  function refitAfterSummaryChange() {
+    setTimeout(function () {
+      if (!state.network || !state.moduleView) return;
+      try { state.network.redraw(); state.network.fit({ animation: false }); } catch (e) { /* noop */ }
+    }, 60);
+  }
+
   function renderArchLegend(show) {
     var el = document.getElementById("graph-review-arch-legend");
     if (!el) return;
     var arch = window.TheoryArchitecture;
-    if (!show || !arch || !arch.legendHtml) { el.innerHTML = ""; el.hidden = true; return; }
-    var hasThin = false;
-    var hasDashed = false;
-    outerModules().forEach(function (module, index) {
-      var style = moduleNodeStyle(module, index);
-      if (style.borderWidth < 2) hasThin = true;
-      if (style.dashes) hasDashed = true;
-    });
-    el.innerHTML = arch.legendHtml(theoryModulesData(), { hasThin: hasThin, hasDashed: hasDashed });
+    if (!show || !arch || !arch.legendHtml) { el.innerHTML = ""; el.hidden = true; renderArchSamples(false); return; }
+    // 各札の確認状況（図の mount と同じ stateSummary で判定する。全部同じなら 1 文、混在のときだけ角の印）。
+    var marks = outerModules().map(function (module, index) { return moduleNodeStyle(module, index).mark || ""; });
+    el.innerHTML = arch.legendHtml(theoryModulesData(), { marks: marks });
     el.hidden = false;
+    renderArchSamples(true);
+  }
+
+  // 要点の帯とキャンバスの間の 1 行の見本の帯（系統の色と外形・帯・水色の札）。
+  function renderArchSamples(show) {
+    var el = document.getElementById("graph-review-arch-samples");
+    if (!el) return;
+    var arch = window.TheoryArchitecture;
+    var html = show && arch && arch.samplesHtml ? arch.samplesHtml(theoryModulesData()) : "";
+    el.innerHTML = html;
+    el.hidden = !html;
   }
 
   // 構成図で描く。独自描画が使えなければ false を返し、呼び出し側が従来の箱の図へ落とす（AD8）。
@@ -1811,12 +1927,7 @@
         positions: state.nodePositions,
         selectedId: state.selectedModuleKey,
         baseOptions: g.networkOptions(),
-        nodeStyle: function (module) { return styleByKey[String(module.module_key)] || null; },
-        nodeTitle: function (module) {
-          var backingLabel = g.sourceBackingLabel(module.source_backing_status);
-          return [MODULE_LAYER_LABEL, stageLabelJa(module.dominant_stage), backingLabel,
-            String(module.visual_subtitle || module.subtitle || "").trim()].filter(Boolean).join("\n");
-        }
+        nodeStyle: function (module) { return styleByKey[String(module.module_key)] || null; }
       });
     } catch (e) {
       result = null;
@@ -1854,6 +1965,7 @@
       selectModule("");
     });
     renderArchLegend(true);
+    renderPaperSummary(true);
     return true;
   }
 
@@ -2096,6 +2208,28 @@
     return paperStaticChips(items);
   }
 
+  // 手順が扱う式のうち、解析による要約があるものだけ（要約は英語のことがあるがそのまま出す）。
+  // 出所の注意は見出しの横に 1 回だけ。
+  function memberEquationsHtml(items) {
+    var rows = (items || []).filter(function (item) {
+      return item && String(item.summary || "").trim();
+    });
+    if (!rows.length) return "";
+    var seen = {};
+    var chips = "";
+    rows.forEach(function (item) {
+      var label = MODULE_SUMMARY_SOURCE_LABELS[String(item.summary_source || "")] || "";
+      if (!label || seen[label]) return;
+      seen[label] = true;
+      chips += ' <span class="graph-review-chip">' + esc(label) + "</span>";
+    });
+    return '<div class="graph-review-paper-block"><div class="graph-review-paper-subtitle">手順が扱う式' + chips +
+      "</div><ul>" +
+      rows.map(function (item) {
+        return "<li>" + richText(String(item.display_label || "")) + ": " + esc(String(item.summary)) + "</li>";
+      }).join("") + "</ul></div>";
+  }
+
   function moduleFlowText(inputs, outputs) {
     var from = (inputs || []).filter(function (label) { return String(label || "").trim(); }).join(" , ");
     var to = (outputs || []).filter(function (label) { return String(label || "").trim(); }).join(" , ");
@@ -2249,6 +2383,7 @@
     var targets = container.querySelectorAll("[data-graph-review-section-id]");
     for (var i = 0; i < targets.length; i++) {
       if (targets[i].getAttribute("data-graph-review-section-id") !== row.sectionId) continue;
+      if (targets[i].tagName === "DETAILS") targets[i].open = true; // 畳まれた章に飛んだら開く
       var delta = targets[i].getBoundingClientRect().top - container.getBoundingClientRect().top;
       container.scrollTop = container.scrollTop + delta - 8;
       return;
@@ -2356,13 +2491,17 @@
   // タイトルの列挙とサーバの事実文だけを描く（数・指紋・status・module_key は描かない）。
   // 取得前・失敗時・内側のまとまりでは何も描かない。列挙も事実文も無ければ区画を出さない
   // （閉世界の言明を足さない）。
-  function relatedModulesHtml(module) {
+  function relatedModulesHtml(module, notes) {
     if (!module || String(module.level || "outer") === "inner") return "";
     if (state.relatedModulesFailed) return "";
     var data = state.relatedModules;
     if (!data) return "";
     var facts = (data.facts || []).filter(function (fact) { return String(fact || "").trim(); });
-    if (data.available === false) return moduleBlock(MODULE_RELATED_HEADING, paperFactLines(facts, ""));
+    if (data.available === false) {
+      var unavailableBlock = moduleBlock(MODULE_RELATED_HEADING, paperFactLines(facts, ""));
+      if (notes) { notes.push(unavailableBlock); return ""; }
+      return unavailableBlock;
+    }
     var entry = relatedEntryFor(module);
     var body = "";
     if (!entry) {
@@ -2393,8 +2532,21 @@
       }
     }
     body += paperFactLines(facts, "");
-    body += nearStructureHtml(module, data);
-    return moduleBlock(MODULE_RELATED_HEADING, body);
+    var nearHtml = nearStructureHtml(module, data);
+    body += nearHtml;
+    var relatedBlock = moduleBlock(MODULE_RELATED_HEADING, body);
+    // 論文のタイトルが 1 つも無く事実文だけのときは、解析上の注記の畳みへ。
+    if (notes && !nearHtml && !(entry && (entry.documents || []).length)) { notes.push(relatedBlock); return ""; }
+    return relatedBlock;
+  }
+
+  // 札の見出しにした文と、その出所（AI による説明の候補 / 解析による要約。どちらも未確認）。
+  function moduleHeadlineHtml(module) {
+    var text = String((module && module.headline) || "").trim();
+    if (!text) return "";
+    var source = MODULE_SUMMARY_SOURCE_LABELS[String((module && module.headline_source) || "")] || "";
+    return '<div class="graph-review-paper-note">' + esc(text) +
+      (source ? ' <span class="graph-review-chip">' + esc(source) + "</span>" : "") + "</div>";
   }
 
   function moduleDetailHtml(module) {
@@ -2410,9 +2562,11 @@
       '<div class="graph-review-detail-title">' + richText(moduleDisplayLabel(module)) + "</div>" +
       (String(module.subtitle || "").trim()
         ? '<div class="graph-review-paper-note">' + richText(String(module.subtitle)) + "</div>" : "") +
+      moduleHeadlineHtml(module) +
       '<div class="graph-review-detail-chips">' +
         '<span class="graph-review-chip">' + esc(level) + "</span>" +
-        (backing ? '<span class="graph-review-chip">裏付け: ' + esc(g.sourceBackingLabel(backing)) + "</span>" : "") +
+        (backing ? '<span class="graph-review-chip">' + MODULE_BACKING_CHIP_PREFIX +
+          esc(MODULE_BACKING_LABELS[backing] || g.sourceBackingLabel(backing)) + "</span>" : "") +
       "</div></div>";
     var isolated = MODULE_ISOLATED_TEXTS[String(module.isolated_reason || "")];
     if (isolated) html += paperFactLine(isolated);
@@ -2425,6 +2579,7 @@
     html += moduleBlock("外から受ける式", moduleEquationChips(module.inputs));
     html += moduleBlock("外へ出す式", moduleEquationChips(module.outputs));
     html += moduleBlock("共通に使う式", moduleEquationChips(module.foundation));
+    html += memberEquationsHtml(module.member_equations);
     var claims = (module.required_claims || []).filter(function (claim) {
       return claim && String(claim.text || "").trim();
     });
@@ -2472,18 +2627,34 @@
     return html;
   }
 
+  // 水色の札は論文の結論として読まれるので、論文層の「導いたこと」を先頭に置く（再構成した文なので出所を添える）。
+  function sinkThesisHtml() {
+    var data = paperData();
+    var paper = (data && data.available !== false && data.paper) || null;
+    var text = String((paper && paper.central_thesis && paper.central_thesis.text) || "").trim();
+    if (!text) return "";
+    return '<div class="graph-review-paper-block"><div class="graph-review-paper-subtitle">' + esc(MODULE_SINK_THESIS_HEADING) +
+      ' <span class="graph-review-chip">' + esc(MODULE_SUMMARY_SOURCE_LABEL) + "</span></div>" +
+      '<div class="graph-review-paper-item-body">' + richText(text) + "</div></div>";
+  }
+
   function sinkDetailHtml(sink) {
     var html = '<div class="graph-review-detail-head">' +
       '<div class="graph-review-detail-title">' + richText(sinkDisplayLabel(sink)) + "</div>" +
       '<div class="graph-review-detail-chips"><span class="graph-review-chip">結果の吸い込み口</span></div>' +
       "</div>";
     html += paperFactLine("論文全体の結果をまとめる手順です。まとまりの境目を広げないよう、モジュールの中には入れていません。");
+    html += sinkThesisHtml();
     if (sink && sink.family) {
       html += moduleBlock("工程", processStepsHtml([{ family: sink.family, label: sink.operation_label }], []));
     }
-    html += moduleBlock("受け取る式", paperStaticChips(((sink && sink.input_labels) || []).map(function (label) {
+    var inputChips = paperStaticChips(((sink && sink.input_labels) || []).map(function (label) {
       return { display_label: label };
-    })));
+    }));
+    if (inputChips) {
+      html += '<details class="graph-review-notes graph-review-sink-inputs"><summary>' + esc(MODULE_SINK_INPUTS_SUMMARY) +
+        "</summary>" + inputChips + "</details>";
+    }
     html += moduleBlock("結果の式", paperStaticChips(((sink && sink.output_labels) || []).map(function (label) {
       return { display_label: label };
     })));
@@ -2522,6 +2693,211 @@
     return html;
   }
 
+  // --- 部品の短い名前（候補 → 確定）---------------------------------------------------
+
+  // 選択中の部品に付いている live な名前（無ければ null）と、サーバが使う part_key。
+  function selectedPartInfo(selected) {
+    var picked = String(selected || "");
+    if (picked.indexOf(MODULE_SINK_PREFIX) === 0) {
+      var sink = moduleSinks()[parseInt(picked.slice(MODULE_SINK_PREFIX.length), 10)];
+      if (!sink) return null;
+      var ids = ((sink.output_equations) || []).map(function (item) { return String((item && item.equation_id) || ""); })
+        .filter(Boolean).sort();
+      return { name: sink.name || null, partKey: "sink:" + ids.join(",") };
+    }
+    if (picked.indexOf(MODULE_BUS_PREFIX) === 0) {
+      var bus = busFoundationList()[parseInt(picked.slice(MODULE_BUS_PREFIX.length), 10)];
+      if (!bus) return null;
+      return { name: bus.name || null, partKey: "eq:" + String(bus.equation_id || "") };
+    }
+    var module = moduleByKey(picked);
+    if (!module) return null;
+    return { name: module.name || null, partKey: String(module.module_key || "") };
+  }
+
+  function partNameStatusLabel(name) {
+    if (String(name.origin || "") === "teacher") return PART_NAME_STATUS_LABELS.teacher;
+    return PART_NAME_STATUS_LABELS[String(name.status || "")] || "";
+  }
+
+  // 詳細ペインの見出しの上の名前の区画。名前が無い部品には [名前を付ける]。
+  function moduleNameHtml(selected) {
+    var info = selectedPartInfo(selected);
+    if (!info) return "";
+    var name = info.name;
+    var head = "";
+    var buttons = "";
+    if (name && String(name.text || "").trim()) {
+      head = '<span class="graph-review-name-text">' + esc(String(name.text)) + "</span>" +
+        ' <span class="graph-review-chip">' + esc(partNameStatusLabel(name)) + "</span>";
+      if (String(name.status || "") === "candidate") {
+        buttons += '<button type="button" class="admin-action-btn" data-graph-review-name-action="approve">この名前で確定</button>';
+      }
+      buttons += '<button type="button" class="admin-action-btn" data-graph-review-name-action="rename">直す</button>';
+      buttons += '<button type="button" class="admin-action-btn" data-graph-review-name-action="dismiss">見送る</button>';
+    } else {
+      buttons += '<button type="button" class="admin-action-btn" data-graph-review-name-action="create">名前を付ける</button>';
+    }
+    return '<div class="graph-review-name-block" data-ui-anchor="graph-review.module-name-edit">' +
+      (head ? '<div class="graph-review-name-head">' + head + "</div>" : "") +
+      '<div class="graph-review-name-actions">' + buttons + "</div>" +
+      '<div class="graph-review-name-form" hidden>' +
+        '<input type="text" class="graph-review-name-input" maxlength="40" aria-label="部品の名前">' +
+        '<button type="button" class="admin-action-btn" data-graph-review-name-action="save">保存</button>' +
+        '<button type="button" class="admin-action-btn" data-graph-review-name-action="cancel">やめる</button>' +
+      "</div>" +
+      '<div class="graph-review-name-status" role="status"></div></div>';
+  }
+
+  function nameBlockStatus(block, message, kind) {
+    var el = block && block.querySelector(".graph-review-name-status");
+    if (!el) return;
+    el.textContent = message || "";
+    el.className = "graph-review-name-status" + (kind ? " is-" + kind : "");
+  }
+
+  function errorDetailText(res, fallback) {
+    return res.json().then(function (body) {
+      var detail = body && body.detail;
+      return typeof detail === "string" && detail ? detail : fallback;
+    }, function () { return fallback; });
+  }
+
+  // 名前の操作の後は理論モジュール DTO を取り直し、選択中の部品と視点を保ったまま描き直す。
+  function reloadTheoryModulesKeepingView() {
+    var documentId = state.documentId;
+    return deps.apiFetch("/admin/documents/" + encodeURIComponent(documentId) + "/theory-modules")
+      .then(function (res) {
+        if (!res.ok) throw new Error(MODULE_ERROR_TEXT);
+        return res.json();
+      })
+      .then(function (data) {
+        if (state.documentId !== documentId) return;
+        state.theoryModules = data || {};
+        state.theoryModulesError = null;
+        state.preserveViewOnce = true;
+        renderNetwork();
+        renderDetail();
+      });
+  }
+
+  function submitPartName(block, mode, value) {
+    var info = selectedPartInfo(state.selectedModuleKey);
+    if (!info || state.namesBusy) return;
+    var request;
+    if (mode === "create") {
+      request = deps.apiFetch("/admin/documents/" + encodeURIComponent(state.documentId) + "/theory-modules/names", {
+        method: "POST", body: JSON.stringify({ part_key: info.partKey, name: value })
+      });
+    } else {
+      if (!info.name || !info.name.id) return;
+      var payload = { action: mode };
+      if (mode === "rename") payload.name = value;
+      request = deps.apiFetch("/admin/theory-part-names/" + encodeURIComponent(info.name.id), {
+        method: "PATCH", body: JSON.stringify(payload)
+      });
+    }
+    state.namesBusy = true;
+    nameBlockStatus(block, "送信中…", "info");
+    request.then(function (res) {
+      if (res.ok) return reloadTheoryModulesKeepingView();
+      if (res.status === 403 || res.status === 404) throw new Error(PART_NAME_FORBIDDEN_TEXT);
+      return errorDetailText(res, "操作できませんでした。").then(function (message) { throw new Error(message); });
+    }).then(function () {
+      state.namesBusy = false;
+    }).catch(function (err) {
+      state.namesBusy = false;
+      nameBlockStatus(block, (err && err.message) || "操作できませんでした。", "error");
+    });
+  }
+
+  function wireNameControls(container) {
+    var block = container.querySelector(".graph-review-name-block");
+    if (!block) return;
+    var form = block.querySelector(".graph-review-name-form");
+    var input = block.querySelector(".graph-review-name-input");
+    var pending = "";
+    function openForm(mode) {
+      pending = mode;
+      form.hidden = false;
+      var info = selectedPartInfo(state.selectedModuleKey);
+      input.value = mode === "rename" && info && info.name ? String(info.name.text || "") : "";
+      nameBlockStatus(block, "", "");
+      try { input.focus(); } catch (e) { /* noop */ }
+    }
+    block.querySelectorAll("[data-graph-review-name-action]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var action = this.getAttribute("data-graph-review-name-action");
+        if (action === "create" || action === "rename") { openForm(action); return; }
+        if (action === "cancel") { form.hidden = true; nameBlockStatus(block, "", ""); return; }
+        if (action === "save") {
+          var text = String(input.value || "").trim();
+          if (!text) { nameBlockStatus(block, PART_NAME_EMPTY_TEXT, "error"); return; }
+          if (text.length > PART_NAME_MAX_CHARS) { nameBlockStatus(block, PART_NAME_TOO_LONG_TEXT, "error"); return; }
+          submitPartName(block, pending, text);
+          return;
+        }
+        submitPartName(block, action, "");
+      });
+    });
+    input.addEventListener("input", function () {
+      nameBlockStatus(block, String(input.value || "").trim().length > PART_NAME_MAX_CHARS ? PART_NAME_TOO_LONG_TEXT : "",
+        "error");
+    });
+  }
+
+  // ツールバーの「名前の候補を作る」は理論モジュール図を見ているときだけ出す。
+  function renderNamesButton() {
+    var btn = document.getElementById("graph-review-module-names-propose");
+    if (!btn) return;
+    btn.hidden = !(state.moduleView && state.view === "graph" && moduleMapAvailable());
+    btn.disabled = !!state.namesBusy;
+  }
+
+  function proposePartNames() {
+    if (state.namesBusy || !state.documentId) return;
+    if (!window.confirm(PART_NAMES_PROPOSE_CONFIRM)) return;
+    var documentId = state.documentId;
+    state.namesBusy = true;
+    renderNamesButton();
+    setStatus("graph-review-graph-status", PART_NAMES_PROPOSING_TEXT, "info");
+    deps.apiFetch("/admin/documents/" + encodeURIComponent(documentId) + "/theory-modules/names/propose", {
+      method: "POST", body: "{}"
+    }).then(function (res) {
+      if (res.ok) {
+        return res.json().then(function (body) {
+          var facts = ((body && body.facts) || []).filter(function (fact) { return String(fact || "").trim(); });
+          return reloadTheoryModulesKeepingView().then(function () {
+            setStatus("graph-review-graph-status", facts.length ? facts.join(" ") : PART_NAMES_DONE_TEXT, "success");
+          });
+        });
+      }
+      if (res.status === 403 || res.status === 404) throw new Error(PART_NAME_FORBIDDEN_TEXT);
+      return errorDetailText(res, "名前の候補を作れませんでした。").then(function (message) { throw new Error(message); });
+    }).then(function () {
+      state.namesBusy = false;
+      renderNamesButton();
+    }).catch(function (err) {
+      state.namesBusy = false;
+      renderNamesButton();
+      setStatus("graph-review-graph-status", (err && err.message) || "名前の候補を作れませんでした。", "error");
+    });
+  }
+
+  // 何も選んでいないときの「図の読み方」。
+  function moduleGuideHtml() {
+    return '<div class="graph-review-guide"><div class="graph-review-paper-block-title">' + esc(MODULE_GUIDE_HEADING) +
+      "</div><ul>" + MODULE_GUIDE_LINES.map(function (line) { return "<li>" + esc(line) + "</li>"; }).join("") +
+      "</ul></div>";
+  }
+
+  // 解析上の事実文（件数なし）は畳みの中へ。中身が無ければ何も出さない。
+  function moduleNotesHtml(parts) {
+    var inner = (parts || []).join("");
+    if (!inner) return "";
+    return '<details class="graph-review-notes"><summary>' + esc(MODULE_NOTES_SUMMARY) + "</summary>" + inner + "</details>";
+  }
+
   function renderModuleDetail(container) {
     if (state.theoryModulesError) {
       container.innerHTML = paperFactLine(state.theoryModulesError);
@@ -2536,7 +2912,7 @@
       container.innerHTML = paperFactLines([MODULE_UNAVAILABLE_TEXT].concat(facts), "");
       return;
     }
-    var factsHtml = paperFactLines(facts, "");
+    var notes = [paperFactLines(facts, "")];
     var key = String(state.selectedModuleKey || "");
     var body = "";
     state.paperLocations = [];
@@ -2548,13 +2924,16 @@
       if (bus) body = busDetailHtml(bus);
     } else if (key) {
       var module = moduleByKey(key);
-      if (module) body = moduleDetailHtml(module) + relatedModulesHtml(module);
+      if (module) body = moduleDetailHtml(module) + relatedModulesHtml(module, notes);
     }
+    var notesHtml = moduleNotesHtml(notes);
+    if (body) body = moduleNameHtml(key) + body;
     if (!body) {
-      container.innerHTML = '<div class="graph-review-empty">' + esc(MODULE_EMPTY_DETAIL_TEXT) + "</div>" + factsHtml;
+      container.innerHTML = moduleGuideHtml() + notesHtml;
       return;
     }
-    container.innerHTML = body + factsHtml;
+    container.innerHTML = body + notesHtml;
+    wireNameControls(container);
     container.querySelectorAll("[data-graph-review-module-member]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         focusModuleMemberStep(this.getAttribute("data-graph-review-module-member"));

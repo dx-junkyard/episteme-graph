@@ -562,6 +562,8 @@ AUDIT_ENTITY_IMPORT = "import"
 AUDIT_ENTITY_SIMULATION = "simulation"
 #: 作業台（workbench_design.md）。本人の枠・部品を共通ライブラリの候補に出した操作の記帳。
 AUDIT_ENTITY_WORKBENCH = "workbench"
+#: 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）。生成・確定・見送り・直し・手で付けた操作の記帳。
+AUDIT_ENTITY_THEORY_PART_NAME = "theory_part_name"
 
 # カタログ本体（新規 entity_type はここへの追記が必須。ガードレールテスト対象）。
 AUDIT_ENTITY_TYPES = (
@@ -614,6 +616,7 @@ AUDIT_ENTITY_TYPES = (
     AUDIT_ENTITY_IMPORT,
     AUDIT_ENTITY_SIMULATION,
     AUDIT_ENTITY_WORKBENCH,
+    AUDIT_ENTITY_THEORY_PART_NAME,
 )
 
 

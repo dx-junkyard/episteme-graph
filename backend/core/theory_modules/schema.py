@@ -171,6 +171,45 @@ def plain_math(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# キャンバス用の記号の整形（構成図）。plain_math は変えない（保存行・事実文が通るため）。
+# ---------------------------------------------------------------------------
+
+_SUBSCRIPTS = dict(zip("0123456789+-=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ"))
+_SUPERSCRIPTS = dict(zip(
+    "0123456789+-=()abcdefghijklmnoprstuvwxyz",
+    "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ",
+))
+_SCRIPT_TOKEN_RE = re.compile(r"([_^])(?:\(([0-9A-Za-z])\)|([0-9A-Za-z]))(?![0-9A-Za-z])")
+_PLACEMENT_RESIDUE_RE = re.compile(r"^\s*\[[A-Za-z]\]\s*")
+
+
+def canvas_math(text: Any) -> str:
+    """キャンバスの札・帯用の記号の整形。``plain_math`` の結果に対し、``_`` / ``^`` の直後が
+    英数字 1 文字（または括弧つきの 1 文字）で、対応する Unicode の下付き・上付きがあるものだけ置き換える。
+    置き換え不能な添字が 1 つでもあれば全体を元のまま返す（半端に崩さない）。先頭の ``[b]`` のような
+    配置指定の残骸は落とす。"""
+    out = _PLACEMENT_RESIDUE_RE.sub("", plain_math(text))
+    ok = True
+
+    def _replace(match: "re.Match[str]") -> str:
+        nonlocal ok
+        table = _SUBSCRIPTS if match.group(1) == "_" else _SUPERSCRIPTS
+        char = match.group(2) or match.group(3)
+        mapped = table.get(char)
+        if mapped is None:
+            ok = False
+            return match.group(0)
+        if match.group(2):  # 括弧つき
+            return table["("] + mapped + table[")"]
+        return mapped
+
+    replaced = _SCRIPT_TOKEN_RE.sub(_replace, out)
+    if not ok or re.search(r"[_^]", replaced):
+        return out
+    return replaced
+
+
+# ---------------------------------------------------------------------------
 # 規則の版と閾値（env から読まない）
 # ---------------------------------------------------------------------------
 
@@ -596,6 +635,70 @@ def icon_family_label(family: Any) -> str:
         if fam == key:
             return operation_label(verb)
     return ICON_FAMILY_OTHER_LABEL
+
+
+#: 工程の系統（設計書 §13 IC3）。``(group, 系統名, 属する族)`` の順序つき表。系統は族を 4 つにまとめた
+#: 色・外形の区別で、``other`` はどの系統にも入れない。系統名の正本はここ（JS に書かない）。
+ICON_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("place", "置く", ("defines", "constructs")),
+    ("transform", "変える", ("normalizes", "linearizes", "approximates", "substitutes")),
+    ("reduce", "絞る", ("solves", "eliminates", "derives")),
+    ("check", "確かめる", ("constrains", "diagnoses", "compares")),
+)
+
+
+def icon_group_for_family(family: Any) -> str | None:
+    """族 → 系統のキー。``other`` と表に無い族は ``None``（どの系統にも入れない）。"""
+    key = str(family or "").strip()
+    for group, _label, families in ICON_GROUPS:
+        if key in families:
+            return group
+    return None
+
+
+def icon_group_catalog() -> list[dict]:
+    """``[{group, label, families}]``（表の順）。件数は載せない。"""
+    return [
+        {"group": group, "label": label, "families": list(families)}
+        for group, label, families in ICON_GROUPS
+    ]
+
+
+def primary_family_of(families: Any) -> str:
+    """成員の手順の族の列から、最も多い族（同数は列の中で早く現れた方）。空なら ``other``。"""
+    counts: dict[str, int] = {}
+    order: list[str] = []
+    for fam in families or []:
+        key = str(fam or "").strip() or ICON_FAMILY_OTHER
+        if key not in counts:
+            counts[key] = 0
+            order.append(key)
+        counts[key] += 1
+    named = [key for key in order if key != ICON_FAMILY_OTHER]
+    if not named:
+        return ICON_FAMILY_OTHER
+    order = named  # other は数えない（other しか無いときだけ other）
+    best = order[0]
+    for key in order[1:]:
+        if counts[key] > counts[best]:
+            best = key
+    return best
+
+
+#: 区画（段階）の名前の下に出す 1 文（構成図）。分野の語は入れない。キー集合は A層
+#: ``THEORY_STAGES`` と一致させる（テストで固定）。日本語の段階名は ``element_vocab`` が正本。
+STAGE_HINTS: tuple[tuple[str, str], ...] = (
+    ("theory_basis", "出発点になる定義と仮定"),
+    ("observation_model", "観測をどう式にするか"),
+    ("observable_construction", "観測できる量を組み立てる"),
+    ("equation_system", "式どうしを組み合わせる"),
+    ("elimination", "不要な量を消す"),
+    ("consistency_relation", "満たすべき関係を導く"),
+    ("diagnostic_application", "関係を使って確かめる・比べる"),
+)
+
+#: 結果の吸い込み口の札の見出し（構成図）。
+SINK_HEADING = "論文全体の結果をまとめる"
 
 
 def icon_family_catalog() -> list[dict]:

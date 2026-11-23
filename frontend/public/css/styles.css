@@ -12076,7 +12076,7 @@ button.element-card-item:focus-visible .element-card-item-label {
    警告色は使わない（事実の表示）。強調は class を足すだけで、DOM に内部 ID を持たない。 */
 .graph-review-arch-legend { flex: 0 0 auto; padding: 6px 10px; border-top: 1px solid var(--color-border, #e2e8f0); }
 .graph-review-arch-legend[hidden] { display: none !important; }
-.theory-arch-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 11.5px; color: var(--color-text-secondary, #475569); }
+.theory-arch-legend { display: flex; flex-direction: column; align-items: flex-start; gap: 4px 16px; font-size: 13.5px; color: var(--color-text-secondary, #475569); }
 .theory-arch-legend-group { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
 .theory-arch-legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .theory-arch-icon { flex: 0 0 auto; vertical-align: middle; }
@@ -13025,3 +13025,49 @@ details.ve-section > summary.ve-section-title, details.ve-dismissed > summary.ve
 @media (max-width: 640px) {
   .pg-facts { grid-template-columns: 1fr; }
 }
+
+/* 構成図: 論文の要点の帯・図の読み方・解析上の注記（改善ループ 第 1 周）。警告色にしない。 */
+.graph-review-paper-summary {
+  flex: 0 0 auto;
+  max-height: 17em;
+  overflow-y: auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-border, #e2e8f0);
+  background: var(--color-background-secondary, #f8fafc);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.graph-review-paper-summary[hidden] { display: none !important; }
+.graph-review-paper-summary-head { font-weight: 700; margin-right: 8px; color: var(--color-text-secondary, #475569); }
+.graph-review-paper-summary-source { font-size: 11.5px; color: var(--color-text-tertiary, #6b7280); text-align: right; }
+.graph-review-guide ul { margin: 4px 0 0 1.1em; padding: 0; font-size: 12.5px; line-height: 1.7; }
+.graph-review-notes { margin-top: 12px; font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.graph-review-notes summary { cursor: pointer; }
+.theory-arch-legend-mark { font-size: 13px; color: var(--color-text-secondary, #475569); }
+.graph-review-sink-inputs { margin: 6px 0; }
+.graph-review-paper-summary-order { margin-top: 4px; font-size: 12.5px; color: var(--color-text-secondary, #475569); }
+.theory-arch-legend-row { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; }
+.theory-arch-legend-mark { display: inline-flex; align-items: center; gap: 6px; }
+.theory-arch-sample { display: inline-block; width: 24px; height: 14px; border-radius: 4px; border: 1.5px solid #64748b; background: var(--color-background-secondary, #f8fafc); box-sizing: border-box; }
+.theory-arch-sample.is-dashed { border: 1.5px dashed #7c3aed; background: var(--arch-sample-module-bg, #faf5ff); }
+.theory-arch-sample.is-sink { border-color: var(--arch-sample-sink-border, #0891b2); background: var(--arch-sample-sink-bg, #ecfeff); }
+.theory-arch-sample.is-bus { width: 34px; height: 10px; border-radius: 6px; border-color: var(--color-border-secondary, #94a3b8); background: var(--arch-sample-bus-bg, #f1f5f9); }
+.theory-arch-sample.is-inner { background: transparent; border-width: 1.2px; }
+/* 構成図: 角の印の見本・部品の短い名前（改善ループ 第 5 周）。色は var(--名前, #hex) で書く。 */
+.theory-arch-corner { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; font-size: 12px; font-weight: 700; line-height: 1; box-sizing: border-box; }
+.theory-arch-corner.is-unconfirmed { border-radius: 50%; color: var(--arch-mark-fg, #ffffff); background: var(--arch-mark-neutral, #64748b); }
+.theory-arch-corner.is-partial { color: var(--arch-mark-neutral, #64748b); border: 1.5px solid var(--arch-mark-neutral, #64748b); background: var(--arch-mark-neutral-bg, #f8fafc); border-radius: 3px; }
+.graph-review-name-block { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--color-border, #e2e8f0); border-radius: 8px; background: var(--color-background-secondary, #f8fafc); }
+.graph-review-name-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 15px; }
+.graph-review-name-text { font-weight: 700; }
+.graph-review-name-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.graph-review-name-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.graph-review-name-form[hidden] { display: none !important; }
+.graph-review-name-input { flex: 1 1 12em; min-width: 8em; padding: 3px 6px; border: 1px solid var(--color-border, #cbd5e1); border-radius: 6px; }
+.graph-review-name-status { margin-top: 4px; font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.graph-review-name-status.is-error { color: var(--color-text-danger, #b91c1c); }
+/* 図の上の見本の帯と、畳んだ「論文の順」の章（改善ループ 第 6 周）。 */
+.graph-review-arch-samples { flex: 0 0 auto; padding: 4px 12px; border-bottom: 1px solid var(--color-border, #e2e8f0); font-size: 13px; color: var(--color-text-secondary, #475569); }
+.graph-review-arch-samples[hidden] { display: none !important; }
+.graph-review-paper-section.is-empty-section > summary { cursor: pointer; font-weight: 400; color: var(--color-text-secondary, #64748b); }
+.graph-review-paper-section.is-empty-section[open] > summary { margin-bottom: 4px; }

@@ -117,6 +117,9 @@ KNOWN_FEATURES = (
     "admin:visual_explainer_tts",
     # 動画の演出（読み上げの文ごとに図のどこを強調するかを閉じた候補から選ぶ 1 コール・§17.3）。
     "admin:visual_explainer_direction",
+    # --- 理論モジュールの部品の短い名前（docs/features/theory_architecture_diagram_design.md §12）。
+    # 教員の明示操作 1 回 = 生成 1 コール（+ 検査で全滅したときの作り直し 1 コール）。---
+    "admin:theory_part_names",
     # --- D層（Doubt Layer） ---
     "doubt:scope_candidates",
     "doubt:assumption_normalize",

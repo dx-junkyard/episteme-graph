@@ -3803,11 +3803,37 @@ def build_paper_layer_for_document(document_id: str, *, artifacts_sink: dict | N
 # ---------------------------------------------------------------------------
 
 
+def _equation_explanations_for_modules(document_id: str) -> dict:
+    """{agent 側の式 ID: {"body", "status"}}。論文層と同じ読み出し（``_paper_layer_explanation_rows``）の
+    式の行だけを、論文層と同じ優先（approved → candidate）で束ねる。superseded / dismissed は読み出しの
+    時点で除かれている。失敗しても理論モジュールは従来どおり（空）。"""
+    try:
+        rows = _paper_layer_explanation_rows(document_id)
+    except Exception:
+        logger.debug("theory_modules: equation explanations unavailable for %s", document_id, exc_info=True)
+        return {}
+    rank = {"approved": 0, "candidate": 1}
+    out: dict[str, dict] = {}
+    for row in rows:
+        if str(row.get("element_type") or "") != "equation":
+            continue
+        element_id = str(row.get("element_id") or "").strip()
+        body = str(row.get("body") or "")
+        status = str(row.get("status") or "")
+        if not element_id or not body:
+            continue
+        current = out.get(element_id)
+        if current is None or rank.get(status, 9) < rank.get(current["status"], 9):
+            out[element_id] = {"body": body, "status": status}
+    return out
+
+
 def _build_theory_modules_payload(
     document_id: str,
     artifacts: dict,
     graph_json: dict,
     equation_stable_keys: dict | None = None,
+    equation_explanations: dict | None = None,
 ) -> dict:
     """core の純関数 ``build_theory_modules`` への薄い間接層（論文層と同じ作法）。
 
@@ -3822,6 +3848,7 @@ def _build_theory_modules_payload(
         artifacts=artifacts,
         graph_json=graph_json,
         equation_stable_keys=equation_stable_keys,
+        equation_explanations=equation_explanations,
     )
 
 
@@ -3858,7 +3885,53 @@ def get_document_theory_modules(
     _ensure_document_viewable(document_id, current_user)  # TM9
     sink: dict = {}
     dto = build_theory_modules_for_document(document_id, artifacts_sink=sink)
+    dto = _merge_part_names(document_id, dto)
     return project_teacher_dto(document_id, dto, artifacts=sink.get("artifacts") or {})
+
+
+def _merge_part_names(document_id: str, dto: dict) -> dict:
+    """部品の短い名前（migration 103・設計書 §12.6）を DTO に合流させる。
+
+    builder・境目・指紋・保存行は変えない（PN6）。live な行を**いまの部品のキー**と突き合わせ、付いた
+    部品にだけ ``name = {id, text, status, origin}`` を足す（再解析で式が変わった古い名前はどの部品にも
+    付かない）。無ければキーを付けない。トップに ``names_available``。読み出しの失敗は名前なしで続行する。
+    """
+    try:
+        from core.postgres import get_session
+        from core.theory_part_names import schema as pn_schema
+        from core.theory_part_names import store as pn_store
+
+        session = get_session()
+        try:
+            rows = pn_store.list_live(session, document_id)
+        finally:
+            session.close()
+        by_key = {row["part_key"]: row for row in rows}
+
+        def _name(row: dict) -> dict:
+            return {"id": row["id"], "text": row["name"], "status": row["status"], "origin": row["origin"]}
+
+        attached = 0
+        for module in dto.get("modules") or []:
+            row = by_key.get(pn_schema.part_key_for_module(module.get("module_key")))
+            if row:
+                module["name"] = _name(row)
+                attached += 1
+        for bus in dto.get("foundations") or []:
+            row = by_key.get(pn_schema.part_key_for_bus(bus.get("equation_id")))
+            if row:
+                bus["name"] = _name(row)
+                attached += 1
+        for sink in dto.get("sinks") or []:
+            ids = [str((o or {}).get("equation_id") or "") for o in sink.get("output_equations") or []]
+            row = by_key.get(pn_schema.part_key_for_sink(ids))
+            if row:
+                sink["name"] = _name(row)
+                attached += 1
+        dto["names_available"] = attached > 0
+    except Exception:  # noqa: BLE001 — 名前が引けなくても構成図は止めない
+        logger.debug("theory_modules: part names unavailable for %s", document_id, exc_info=True)
+    return dto
 
 
 def build_theory_modules_for_document(document_id: str, *, artifacts_sink: dict | None = None) -> dict:
@@ -3904,7 +3977,9 @@ def build_theory_modules_for_document(document_id: str, *, artifacts_sink: dict 
         logger.debug("theory_modules: equation stable keys unavailable for document %s", document_id, exc_info=True)
         equation_keys = {}
     try:
-        return _build_theory_modules_payload(document_id, artifacts or {}, graph, equation_keys)
+        return _build_theory_modules_payload(
+            document_id, artifacts or {}, graph, equation_keys, _equation_explanations_for_modules(document_id)
+        )
     except Exception:
         logger.debug("theory_modules: build failed for document %s", document_id, exc_info=True)
         return _theory_modules_unavailable(document_id)

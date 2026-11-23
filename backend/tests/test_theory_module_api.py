@@ -58,13 +58,14 @@ def _install(monkeypatch, *, artifacts=None, stored=None, normalized=None, build
             return {"derivation_chain": {"chains": []}} if artifacts is None else artifacts
     monkeypatch.setattr(tc, "document_run_artifacts", _artifacts)
 
-    def _default_builder(document_id, artifacts_arg, graph_arg, equation_stable_keys=None):
+    def _default_builder(document_id, artifacts_arg, graph_arg, equation_stable_keys=None, equation_explanations=None):
         captured["document_id"] = document_id
         captured["artifacts"] = artifacts_arg
         captured["graph"] = graph_arg
         captured["equation_stable_keys"] = equation_stable_keys
         return {"document_id": document_id, "available": True, "facts": [], "modules": []}
 
+    monkeypatch.setattr(tc, "_equation_explanations_for_modules", lambda _doc: {})
     monkeypatch.setattr(tc, "_build_theory_modules_payload", builder or _default_builder)
     return captured
 
