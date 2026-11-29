@@ -1,0 +1,904 @@
+[
+ {
+  "key": "named:canonical-normalization",
+  "level": "named",
+  "family": "substitutes",
+  "parent": "kind:substitutes.change_variables",
+  "name": "正準規格化",
+  "aliases": [
+   "canonical normalization"
+  ],
+  "card": {
+   "one_line": "運動項の係数がちょうど 1/2 になるように、場を別の場に取り替える（物理は変わらない）。",
+   "contrast_line": "取り替えるのは場そのもので、計量は触らずに運動項の係数を標準の形にそろえる。",
+   "keeps": "作用が表す物理の中身。ただし新しい場で見たポテンシャルの形は伸び縮みする。",
+   "loses": "係数が正の単一の場なら何も失われない（等価な書き換え）。",
+   "use_when": "運動項に場の関数が掛かっていて、標準の形を前提にした公式をそのまま使いたいとき。",
+   "breaks_when": "運動項の係数が 0 や負になる点。場が複数で係数が場どうしで絡むと、全体を一度にそろえられないことがある。",
+   "general_form": {
+    "before": "-\\tfrac12 K(\\phi)(\\partial\\phi)^2 - V(\\phi)",
+    "after": "-\\tfrac12 (\\partial\\chi)^2 - U(\\chi)",
+    "step_label": "$\\phi(\\chi)$ は $d\\chi=\\sqrt{K}d\\phi$ を積分し逆に解く。$U(\\chi)=V(\\phi(\\chi))$"
+   }
+  },
+  "requires": [
+   "作用と運動項",
+   "変数の取り替え"
+  ],
+  "examples": [
+   {
+    "item_id": "P20-024",
+    "what": "この論文では、運動項に関数が掛かった場を取り替え、標準の形を前提にした公式を使えるようにしている。",
+    "show_input": true
+   }
+  ],
+  "intent": {
+   "must": [
+    "運動項の係数を 1/2 にそろえる場の取り替え",
+    "物理は変わらず書き方だけが変わる"
+   ],
+   "not": [
+    "近似であり、何かを落としている"
+   ]
+  },
+  "compare_with": [
+   "named:conformal-transformation"
+  ],
+  "glossary": [
+   {
+    "term": "運動項",
+    "gloss": "場の時間・空間の微分の 2 乗を含む項"
+   },
+   {
+    "term": "$K(\\phi)$",
+    "gloss": "運動項に掛かる、場の値で変わる係数"
+   }
+  ]
+ },
+ {
+  "key": "named:einstein-de-sitter-approximation",
+  "level": "named",
+  "family": "approximates",
+  "parent": "kind:approximates.replace_simpler",
+  "name": "アインシュタイン・ド・ジッター近似",
+  "aliases": [
+   "Einstein-de Sitter approximation",
+   "EdS approximation"
+  ],
+  "card": {
+   "one_line": "線形の成長因子 $D(a)$ は実際の宇宙のまま、高次の核の時間依存だけを物質だけの平坦な宇宙の形にする。",
+   "contrast_line": "時間に関わる係数だけを、成長率の簡単な宇宙の値で置き換える。",
+   "keeps": "線形の成長因子 $D(a)$（実際の宇宙の値）と、核の波数についての形。",
+   "loses": "暗黒エネルギーなどで核の時間依存がずれる分（小さな補正）。",
+   "use_when": "大規模構造の摂動論で、ループ補正を簡単な核で計算したいとき。",
+   "breaks_when": "暗黒エネルギーや修正重力で成長の仕方が大きく変わる場合や、高い精度が要る場合。",
+   "general_form": {
+    "before": "\\delta^{(n)}(\\mathbf k,a)=D^n(a)\\,F_n(\\mathbf k;a)",
+    "after": "\\delta^{(n)}(\\mathbf k,a)\\simeq D^n(a)\\,F_n^{\\rm EdS}(\\mathbf k)",
+    "step_label": "核 $F_n$ の時間依存を EdS のものにする（$D$ は実際の値）"
+   },
+   "sketch": {
+    "type": "combine_blocks",
+    "labels": {
+     "parts": [
+      "$D^n(a)$：実際の宇宙",
+      "$F_n$：EdS の形"
+     ],
+     "ops": [
+      "×"
+     ],
+     "result": "$\\delta^{(n)}$ の近似"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "線形成長因子 D(a)",
+   "摂動論の核 F_n（波数どうしの結びつきの重み）"
+  ],
+  "examples": [
+   {
+    "item_id": "P21-043",
+    "what": "この論文では、1 ループの補正 P_13・P_22 を、この近似の時間に依らない核 F_2・F_3 と線形のパワースペクトルの積分で書いている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "高次の時間依存を物質だけの宇宙のものにする",
+    "線形の成長因子は実際の宇宙のものを使う"
+   ],
+   "not": [
+    "宇宙全体が物質だけだと仮定して全部を計算する"
+   ]
+  }
+ },
+ {
+  "key": "named:flat-sky-approximation",
+  "level": "named",
+  "family": "approximates",
+  "parent": "kind:approximates.replace_simpler",
+  "name": "平坦天空近似",
+  "aliases": [
+   "flat-sky approximation"
+  ],
+  "card": {
+   "one_line": "天球の狭い範囲を平面とみなし、球面調和関数をフーリエ変換で置き換える。",
+   "contrast_line": "近似するのは天球の曲がりで、2 次元の角度の量だけを平面に移す（視線の奥行きは触らない）。",
+   "keeps": "小さな角度の振る舞い。多重極 $\\ell$ が平面の波数の大きさ $|\\boldsymbol\\ell|$ に対応する。",
+   "loses": "天球の曲がりによる補正。広い角度ほど誤差が大きい。",
+   "use_when": "小さな角度（高い多重極＝細かい角度の模様）を扱い、計算を簡単にしたいとき。",
+   "breaks_when": "広い角度・低い多重極を扱うとき。",
+   "general_form": {
+    "before": "\\sum_{\\ell m} a_{\\ell m} Y_{\\ell m}(\\hat n)",
+    "after": "\\int \\frac{d^2\\ell}{(2\\pi)^2} a(\\boldsymbol\\ell)\\, e^{i\\boldsymbol\\ell\\cdot\\boldsymbol x}",
+    "step_label": "球面の展開を平面のフーリエ変換に（$\\ell \\leftrightarrow |\\boldsymbol\\ell|$）"
+   },
+   "sketch": {
+    "type": "approx_window",
+    "labels": {
+     "exact": "天球",
+     "approx": "平面",
+     "window": "狭い範囲",
+     "outside": "曲がりの補正が効く",
+     "x": "角度"
+    },
+    "options": {
+     "shape": "line"
+    }
+   }
+  },
+  "requires": [
+   "球面調和関数",
+   "フーリエ変換",
+   "多重極（角度の細かさの番号）"
+  ],
+  "examples": [
+   {
+    "item_id": "P17-011",
+    "what": "この論文では、重力レンズによる温度ゆらぎの角度ごとの強さ（角度パワースペクトル）の補正を、平面上の畳み込みとして書いている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "狭い範囲の天球を平面とみなす",
+    "広い角度では使えない"
+   ],
+   "not": [
+    "天球全体が平面だと仮定している"
+   ]
+  },
+  "compare_with": [
+   "named:limber-approximation",
+   "named:plane-parallel-approximation"
+  ]
+ },
+ {
+  "key": "named:gaussian-process",
+  "level": "named",
+  "family": "derives",
+  "parent": "kind:derives.by_fitting",
+  "name": "ガウス過程",
+  "aliases": [
+   "Gaussian process",
+   "Gaussian process regression",
+   "kriging"
+  ],
+  "card": {
+   "one_line": "核を置き、学習点の値から新しい点の値と誤差の幅を同時に予測する。",
+   "contrast_line": "決まった関数形も 2 点を結ぶ直線も使わず、点どうしの相関から値と誤差の幅を同時に出す。",
+   "keeps": "学習点での値（雑音が無ければ予測は学習点を通り、雑音があれば点の近くを通る）。",
+   "loses": "核の仮定に合わない振る舞い（急な変化など）。学習点から遠いほど不確かになる。",
+   "use_when": "計算の重いシミュレーションの結果を、少ない点から補間する代わりの式を作るとき。平均ゼロの正規分布を仮定する。",
+   "breaks_when": "核の形や相関の長さが合わないとき。学習点が多すぎて行列の逆を取る計算が重くなるとき。範囲の外へ広く外挿するとき。",
+   "general_form": {
+    "before": "\\begin{pmatrix} w \\\\ w_* \\end{pmatrix} \\sim \\mathcal N\\!\\left(0, \\begin{pmatrix} K & K_*^T \\\\ K_* & K_{**} \\end{pmatrix}\\right)",
+    "after": "\\mu_* = K_* K^{-1} w,\\ \\sigma_*^2 = K_{**} - K_* K^{-1} K_*^T",
+    "step_label": "$K$:相関 $\\mu_*$:予測 $\\sigma_*$:幅。雑音ありは $K\\to K+\\sigma_n^2I$"
+   }
+  },
+  "requires": [
+   "多変量の正規分布",
+   "共分散行列"
+  ],
+  "examples": [
+   {
+    "item_id": "P29-007",
+    "what": "この論文では、シミュレーション結果を少数の成分で表したときの重みを、宇宙論パラメータの新しい点で予測するために使っている。",
+    "quote": "the joint distribution of the training weights and the weight $w_*$ at a new parameter point $\\mathbf{p}_*$ is taken to be Gaussian,",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "相関の核から値と分散を同時に予測する",
+    "学習点の範囲の外では不確かになる"
+   ],
+   "not": [
+    "決まった関数形の係数を当てはめる方法である"
+   ]
+  },
+  "compare_with": [
+   {
+    "key": "named:least-squares",
+    "line": "決まった関数形を仮定し、その係数を二乗和の最小で決める。"
+   },
+   {
+    "key": "named:linear-interpolation",
+    "line": "点の間を 2 点だけで決まる直線で埋め、誤差の幅は出さない。"
+   }
+  ],
+  "glossary": [
+   {
+    "term": "核",
+    "gloss": "2 点の値がどれだけ似るかを、入力の近さで決める関数"
+   },
+   {
+    "term": "$w$, $w_*$",
+    "gloss": "学習点での値と、新しい点で予測したい値"
+   }
+  ]
+ },
+ {
+  "key": "named:hartlap-correction",
+  "level": "named",
+  "family": "constructs",
+  "parent": "family:constructs",
+  "name": "ハートラップ補正",
+  "aliases": [
+   "Hartlap correction",
+   "Hartlap factor"
+  ],
+  "card": {
+   "one_line": "有限個の模擬カタログ（1 つ 1 つを実現という）から推定した共分散の逆行列は大きめに偏るので、因子を掛けて直す。",
+   "contrast_line": "逆共分散そのものの偏りを直す。パラメータの予想誤差を出す手続きではない。",
+   "keeps": "共分散の逆行列の形（各成分の比）。",
+   "loses": "逆行列の偏りだけを直す。推定の雑音がパラメータ誤差を広げる効果は、別の補正が要る。",
+   "use_when": "模擬カタログなど有限個の実現から共分散を推定し、カイ二乗や尤度に使うとき。",
+   "breaks_when": "実現が独立でない・ガウス分布から外れるとき（因子はこの前提で導く）。$N>p+2$ でないと因子が正にならない。",
+   "general_form": {
+    "before": "\\hat C^{-1}",
+    "after": "\\frac{N-p-2}{N-1}\\,\\hat C^{-1}",
+    "step_label": "標本数 $N$ と次元 $p$ で決まる因子を掛ける"
+   },
+   "sketch": {
+    "type": "combine_blocks",
+    "labels": {
+     "parts": [
+      "推定した逆共分散（大きめ）",
+      "補正の因子（1 より小）"
+     ],
+     "ops": [
+      "×"
+     ],
+     "result": "偏りのない逆共分散"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "共分散行列と逆行列",
+   "カイ二乗"
+  ],
+  "examples": [
+   {
+    "item_id": "P07-024",
+    "what": "この論文では、600 個の実現から推定した逆共分散の偏りを、バイアスの当てはめの前に補正している（$N_{\\rm d}$ はデータの次元）。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "推定した逆共分散は大きめに偏る",
+    "標本数と次元で決まる因子を掛ける"
+   ],
+   "not": [
+    "推定の雑音そのものを減らす補正である"
+   ]
+  },
+  "compare_with": [
+   "named:fisher-matrix"
+  ]
+ },
+ {
+  "key": "named:integrating-out",
+  "level": "named",
+  "family": "eliminates",
+  "parent": "kind:eliminates.integrate_out",
+  "name": "積分して消す（インテグレート・アウト）",
+  "aliases": [
+   "integrating out"
+  ],
+  "card": {
+   "one_line": "一部の場（自由度）について積分し、残りの場だけで書いた有効作用を得る。消した場の効果は、残りの場の新しい項として残る。",
+   "contrast_line": "消す場の 2 次で、係数が残す場によらなければ古典解の代入と一致。それ以外は量子補正が加わる。",
+   "keeps": "残した場で見える低エネルギーの物理。消した場の効果は有効作用の新しい項として残る。",
+   "loses": "消した場そのものの動き。重い場はエネルギー比で展開して近似し、高いエネルギーで誤差が出る。",
+   "use_when": "重い場や、微分を含まず代数的にしか現れない場を消し、軽い場だけの理論にしたいとき。",
+   "breaks_when": "重い場を消す場合に、消す自由度と残す自由度のエネルギーが離れていないとき。消す場の係数行列が逆にできない点。",
+   "general_form": {
+    "before": "\\int \\mathcal D\\psi\\, e^{iS[\\phi,\\psi]}",
+    "after": "e^{iS_{\\rm eff}[\\phi]}",
+    "step_label": "$\\psi$ について積分する"
+   }
+  },
+  "requires": [
+   "作用と経路積分",
+   "運動方程式"
+  ],
+  "examples": [
+   {
+    "item_id": "P20-007",
+    "what": "この論文では、微分を含まない場を消している。その場について 2 次なので、解いて代入するのと同じ結果になる場合。",
+    "show_input": false,
+    "show_formula": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "消した自由度の効果は残りの項に現れる",
+    "2 次の場なら古典解の代入と一致する"
+   ],
+   "not": [
+    "消した自由度の影響は完全に無くなる"
+   ]
+  },
+  "compare_with": [
+   {
+    "key": "kind:eliminates.solve_and_substitute",
+    "line": "古典の運動方程式で解いて代入するだけで、量子補正は入らない。"
+   }
+  ],
+  "glossary": [
+   {
+    "term": "有効作用",
+    "gloss": "消した場の効果を含めた、残りの場だけの作用"
+   },
+   {
+    "term": "量子補正",
+    "gloss": "古典的な代入に加わる、場の揺らぎからの寄与"
+   }
+  ]
+ },
+ {
+  "key": "named:laplace-approximation",
+  "level": "named",
+  "family": "approximates",
+  "parent": "kind:approximates.truncate_order",
+  "name": "ラプラス近似",
+  "aliases": [
+   "Laplace approximation"
+  ],
+  "card": {
+   "one_line": "被積分関数 $e^{f}$ の指数 $f$ を最大点のまわりで二次まで展開し、積分をガウス積分で計算する。",
+   "contrast_line": "打ち切るのは被積分関数の指数部分の 2 次まで（極値のまわり）で、積分の値まで出す。",
+   "keeps": "山の頂点の位置と高さ、頂点での曲がり（幅）。",
+   "loses": "山の非対称や裾の重さ。三次以上の項が誤差になる。",
+   "use_when": "見ない変数を周辺化するときや、エビデンスを近似するとき。",
+   "breaks_when": "山が複数・大きく非対称・境界の近くにあるとき。山が鋭い（データが多い）ほど良く、広い山では悪い。",
+   "general_form": {
+    "before": "\\int d^dx\\, e^{f(x)}",
+    "after": "e^{f(x_0)}\\frac{(2\\pi)^{d/2}}{\\sqrt{\\det(-\\partial\\partial f(x_0))}}",
+    "step_label": "$f$ を最大点 $x_0$ で二次まで展開。$d$: 変数の数、$\\partial\\partial f$: 2 階微分の行列"
+   }
+  },
+  "requires": [
+   "テイラー展開",
+   "ガウス積分"
+  ],
+  "examples": [
+   {
+    "item_id": "P02-011",
+    "what": "この論文では、尤度を見ない変数について二次まで近似し、その変数を積分して消している。",
+    "show_input": false,
+    "show_formula": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "最大点のまわりで対数を二次まで展開する",
+    "山の非対称や裾は失われる"
+   ],
+   "not": [
+    "どんな分布にも厳密に成り立つ"
+   ]
+  },
+  "compare_with": [
+   "named:fisher-matrix",
+   "named:taylor-expansion"
+  ],
+  "glossary": [
+   {
+    "term": "周辺化",
+    "gloss": "見ない変数について積分して消すこと"
+   },
+   {
+    "term": "エビデンス",
+    "gloss": "模型がデータをどれだけ説明するかの総量（全体の積分）"
+   }
+  ]
+ },
+ {
+  "key": "named:legendre-projection",
+  "level": "named",
+  "family": "defines",
+  "parent": "kind:defines.by_decomposition",
+  "name": "ルジャンドル射影",
+  "aliases": [
+   "Legendre projection",
+   "Legendre decomposition",
+   "multipole expansion"
+  ],
+  "card": {
+   "one_line": "角度の余弦に依存する量を、ルジャンドル多項式の成分（多重極）に分ける。",
+   "contrast_line": "すでに与えられた角度の関数を、多項式の直交性で多重極の成分に分ける。",
+   "keeps": "すべての多重極を残せば、元の角度依存を完全に戻せる。",
+   "loses": "何も失われない。ただし高い多重極を捨てると角度の細部が失われる。",
+   "use_when": "視線との角度の依存を少ない数にまとめたいとき。平面平行近似で $\\mu\\to-\\mu$ に対称なら偶数の $\\ell$ だけが残る。",
+   "breaks_when": "軸のまわりの向き（方位角）にも依存するとき。視線を共通の向きとみなせない広い角度や、観測の窓関数で多重極が混ざるとき。",
+   "general_form": {
+    "before": "P(k,\\mu)",
+    "after": "P_\\ell(k)=\\frac{2\\ell+1}{2}\\int_{-1}^{1}d\\mu\\,P(k,\\mu)\\,\\mathcal L_\\ell(\\mu)",
+    "step_label": "ルジャンドル多項式に射影する"
+   },
+   "sketch": {
+    "type": "split_parts",
+    "labels": {
+     "whole": "角度に依存する量",
+     "parts": [
+      "$\\ell=0$（等方）",
+      "$\\ell=2$（四重極）",
+      "$\\ell\\ge4$（高い成分）"
+     ],
+     "rule": "ルジャンドル多項式で射影"
+    }
+   }
+  },
+  "requires": [
+   "ルジャンドル多項式",
+   "直交関数での展開"
+  ],
+  "examples": [
+   {
+    "item_id": "P16-023",
+    "what": "この論文では、赤方偏移空間のパワースペクトルを多重極に分け、多重極の共分散を求めるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "角度依存を多重極の成分に分ける",
+    "全部の多重極を残せば元に戻せる"
+   ],
+   "not": [
+    "近似の一種で必ず情報が失われる"
+   ]
+  },
+  "compare_with": [
+   "named:yamamoto-estimator"
+  ]
+ },
+ {
+  "key": "named:mean-field-ansatz",
+  "level": "named",
+  "family": "approximates",
+  "parent": "kind:approximates.replace_simpler",
+  "name": "平均場の仮定",
+  "aliases": [
+   "mean-field ansatz",
+   "mean-field approximation"
+  ],
+  "card": {
+   "one_line": "場所ごとに違う量を、その平均の値で置き換える。",
+   "contrast_line": "ゆらぐ量を、まわりの平均という 1 つの値で代表させる。",
+   "keeps": "その量の平均の効果。",
+   "loses": "その量のゆらぎと、ほかの量との相関。",
+   "use_when": "環境ごとに変わる量の効果を、扱える形にまとめたいとき。",
+   "breaks_when": "その量のゆらぎが大きいときや、ほかの量と強く相関しているとき。",
+   "general_form": {
+    "before": "\\langle W(x)\\,A(x)\\rangle",
+    "after": "\\bar W\\,\\langle A(x)\\rangle",
+    "step_label": "$W$ を平均 $\\bar W$ で置き換える"
+   },
+   "sketch": {
+    "type": "points_mean",
+    "labels": {
+     "samples": "場所ごとの値",
+     "mean": "平均の値",
+     "x": "場所"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "期待値と相関"
+  ],
+  "examples": [
+   {
+    "item_id": "P23-024",
+    "what": "この論文では、環境に依存する特性関数を平均で置き換え、指の効果による減衰を外の足ごとの因子にしている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "ゆらぐ量を平均で置き換える",
+    "ゆらぎと相関は失われる"
+   ],
+   "not": [
+    "量のゆらぎも正しく取り込める"
+   ]
+  }
+ },
+ {
+  "key": "named:nelder-mead",
+  "level": "named",
+  "family": "solves",
+  "parent": "kind:solves.numerical",
+  "name": "ネルダー・ミード法",
+  "aliases": [
+   "Nelder-Mead",
+   "Nelder-Mead simplex method",
+   "downhill simplex method"
+  ],
+  "card": {
+   "one_line": "導関数を使わず、変数の数 +1 個の点の組（単体）を裏返し・伸び縮みさせて、関数の最小を探す。",
+   "contrast_line": "関数の値の大小だけを比べて最小の 1 点を探す。導関数も分布の標本も使わない。",
+   "keeps": "関数そのもの（評価するだけで書き換えない）。",
+   "loses": "大域的な最小である保証。得られるのは近くの極小で、収束の保証も一般にない。",
+   "use_when": "導関数が得られない・滑らかでない関数を、変数の少ない範囲で最小化するとき。",
+   "breaks_when": "変数の数が多いとき。極小が複数あり初期点が悪いとき。低い次元でも極小でない点で止まることがある。",
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "単体（変数+1 個の点）",
+      "最悪の点を裏返す",
+      "伸ばす・縮める",
+      "極小の近くで縮む"
+     ],
+     "moves": [
+      "値を比べる",
+      "結果で選ぶ",
+      "くり返す"
+     ]
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "関数の最小化"
+  ],
+  "examples": [
+   {
+    "item_id": "P11-023",
+    "what": "この論文では、候補の関数ごとにカイ二乗を最小にするパラメータと係数を求めるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "導関数を使わず値の比較で探す",
+    "見つかるのは近くの極小"
+   ],
+   "not": [
+    "必ず大域的な最小値が見つかる"
+   ]
+  },
+  "compare_with": [
+   "named:least-squares",
+   "named:mcmc"
+  ]
+ },
+ {
+  "key": "named:plane-parallel-approximation",
+  "level": "named",
+  "family": "approximates",
+  "parent": "kind:approximates.take_limit",
+  "name": "平行平面近似（遠方観測者近似）",
+  "aliases": [
+   "plane-parallel approximation",
+   "distant-observer approximation"
+  ],
+  "card": {
+   "one_line": "観測者が十分遠いとみなし、天体ごとに違う視線の向きを全体で 1 つの向き $\\hat z$ にそろえる。",
+   "contrast_line": "視線を全体で 1 つの固定した向きにする。天体ごとの視線を使う局所的なやり方とは別。",
+   "keeps": "視線との角度による赤方偏移空間の歪み（視線方向の速度で位置がずれる効果）。",
+   "loses": "視線の向きの違いによる広い角度の効果。",
+   "use_when": "狭い範囲の天体の組を扱い、赤方偏移空間の歪みを多重極で表したいとき。",
+   "breaks_when": "天体の組の開き角（観測者から見た 2 天体の間の角）が大きいときや、全天に近い広い範囲を扱うとき。",
+   "general_form": {
+    "before": "\\mu=\\hat k\\cdot\\hat x(\\boldsymbol x)",
+    "after": "\\mu=\\hat k\\cdot\\hat z",
+    "step_label": "視線を固定した向き $\\hat z$ にする"
+   }
+  },
+  "requires": [
+   "赤方偏移空間の歪み",
+   "多重極（角度依存の成分）"
+  ],
+  "examples": [
+   {
+    "item_id": "P07-028",
+    "what": "この論文では、視線を全体で 1 つの向き ẑ に固定し、実空間の変位に視線方向の速度を足して赤方偏移空間の変位にしている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "視線の向きを 1 つにそろえる",
+    "広い角度の効果は失われる"
+   ],
+   "not": [
+    "観測者の位置が結果に影響しなくなるので常に正確"
+   ]
+  },
+  "compare_with": [
+   "named:yamamoto-estimator",
+   "named:flat-sky-approximation"
+  ]
+ },
+ {
+  "key": "named:regularised-perturbation-theory",
+  "level": "named",
+  "family": "constructs",
+  "parent": "family:constructs",
+  "name": "正則化摂動論（RegPT）",
+  "aliases": [
+   "regularised perturbation theory",
+   "RegPT"
+  ],
+  "card": {
+   "one_line": "低い波数では通常の摂動の結果に一致し、高い波数では減衰するように、両者をつないで伝播関数を組む。",
+   "contrast_line": "振動の部分だけでなく伝播関数全体を減衰させ、展開と重なる分は補正項で引いて二重に数えない。",
+   "keeps": "低波数での通常の摂動論の結果（残したループの次数まで一致）。",
+   "loses": "高波数では伝播関数は実際に減衰する（初期の揺らぎとの相関が薄れる）。その減衰を入れるが、形は近似。",
+   "use_when": "実空間の物質のパワースペクトルを、1・2 ループまで安定に計算したいとき。銀河や赤方偏移空間には別の扱いが要る。",
+   "breaks_when": "非線形の強い小さなスケールでは、つなぎ方の仮定が成り立たない。",
+   "general_form": {
+    "before": "\\Gamma^{(n)}=\\Gamma^{(n)}_{\\rm tree}+\\Gamma^{(n)}_{\\rm 1loop}+\\cdots",
+    "after": "e^{-x}\\left[\\Gamma^{(n)}_{\\rm tree}(1+x)+\\Gamma^{(n)}_{\\rm 1loop}\\right],\\ x=\\tfrac12k^2\\sigma_v^2",
+    "step_label": "減衰 $e^{-x}$ を掛け重なる分を $(1+x)$ で戻す（1 ループまでの形。2 ループでは項が増える）"
+   }
+  },
+  "requires": [
+   "多点の伝播関数",
+   "摂動展開"
+  ],
+  "examples": [
+   {
+    "item_id": "P26-020",
+    "what": "この論文では、2 ループの物質パワースペクトルのために、正則化した 4 点の伝播関数を与えている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "低波数の摂動と高波数の減衰をつなぐ",
+    "減衰因子を掛け、重なる分を補正して二重に数えない"
+   ],
+   "not": [
+    "摂動の級数を全次数まで正確に足し上げる"
+   ]
+  },
+  "compare_with": [
+   "named:infrared-resummation"
+  ],
+  "glossary": [
+   {
+    "term": "伝播関数",
+    "gloss": "初期の揺らぎに対する、後の密度の揺らぎの応答"
+   },
+   {
+    "term": "tree・1loop・ループ",
+    "gloss": "摂動の次数。tree が最低次、1loop がその一つ上"
+   },
+   {
+    "term": "速度の分散 σ_v",
+    "gloss": "線形パワースペクトルの積分で決まる量（自由に選ぶパラメータではない）"
+   }
+  ]
+ },
+ {
+  "key": "named:separation-of-variables",
+  "level": "named",
+  "family": "defines",
+  "parent": "kind:defines.assume_form",
+  "name": "変数分離",
+  "aliases": [
+   "separation of variables"
+  ],
+  "card": {
+   "one_line": "解を各変数だけの関数の積と仮定し、偏微分方程式を常微分方程式に分ける。",
+   "contrast_line": "解の形を変数ごとの関数の積と仮定し、各変数の方程式を別々に解く。",
+   "keeps": "方程式そのもの。方程式が線形なら、積の形の解を重ね合わせて一般の解を作れる。",
+   "loses": "積の形に分かれない解は、そのままでは表せない（非線形なら重ね合わせもできない）。",
+   "use_when": "方程式と境界が座標の対称性を持つとき（球対称・時間に依存しない係数など）。",
+   "breaks_when": "係数や境界の形が座標ごとに分かれないとき。",
+   "general_form": {
+    "before": "\\Phi(t,r,\\Omega)",
+    "after": "e^{-i\\omega t}\\,R(r)\\,Y_{\\ell m}(\\Omega)",
+    "step_label": "積と仮定すると分離定数（$\\omega,\\ell$）が現れ、境界条件で許される値が決まる"
+   },
+   "sketch": {
+    "type": "split_parts",
+    "labels": {
+     "whole": "解",
+     "parts": [
+      "時間の関数",
+      "動径（距離）の関数",
+      "角度 $Y_{\\ell m}$（球面調和関数）"
+     ],
+     "rule": "積の形と仮定する"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "偏微分方程式",
+   "球面調和関数"
+  ],
+  "examples": [
+   {
+    "item_id": "P22-010",
+    "what": "この論文では、D 次元の波動方程式から時間と角度（高次元版の球面調和関数）を分け、距離 r だけの常微分方程式にしている。",
+    "show_input": false,
+    "show_formula": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "解を変数ごとの関数の積にする",
+    "偏微分方程式が常微分方程式に分かれる"
+   ],
+   "not": [
+    "どんな方程式にも使える"
+   ]
+  },
+  "compare_with": [
+   "named:fourier-transform"
+  ],
+  "glossary": [
+   {
+    "term": "分離定数",
+    "gloss": "分けた方程式どうしに共通に現れる定数（ここでは $\\omega,\\ell$）"
+   },
+   {
+    "term": "$Y_{\\ell m}$",
+    "gloss": "球面上の角度の関数の基本の形（3 次元の場合）"
+   },
+   {
+    "term": "動径",
+    "gloss": "中心からの距離 $r$"
+   }
+  ]
+ },
+ {
+  "key": "named:taylor-expansion",
+  "level": "named",
+  "family": "approximates",
+  "parent": "kind:approximates.truncate_order",
+  "name": "テイラー展開",
+  "aliases": [
+   "Taylor expansion",
+   "Taylor series"
+  ],
+  "card": {
+   "one_line": "関数を、ある点での微分の値を係数とするべき級数で表す。",
+   "contrast_line": "展開の基準は 1 つの点で、その点からのずれのべきで並べる。",
+   "keeps": "展開した点での関数の値と、残した次数までの微分。",
+   "loses": "関数が解析的なら、収束半径の内側で全項を残すと元の関数に一致する。打ち切ると高次の項が誤差になる。",
+   "use_when": "小さなずれのまわりで関数を近似したいときや、式を次数ごとに整理したいとき。",
+   "breaks_when": "ずれが小さくないとき。展開点の近くに特異点（関数が無限大や滑らかでなくなる点）があるとき。",
+   "general_form": {
+    "before": "f(x+\\epsilon)",
+    "after": "f(x)+\\epsilon f'(x)+\\tfrac12\\epsilon^2 f''(x)+\\cdots",
+    "step_label": "$\\epsilon$ のべきで展開する"
+   },
+   "sketch": {
+    "type": "terms_drop",
+    "labels": {
+     "terms": [
+      "$f(x)$",
+      "$\\epsilon f'(x)$",
+      "$\\epsilon^2 f''/2$",
+      "$\\cdots$"
+     ],
+     "drop_from": 3,
+     "keep": "残す低次の項",
+     "drop": "誤差になる高次"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "微分",
+   "べき級数"
+  ],
+  "examples": [
+   {
+    "item_id": "P25-053",
+    "what": "この論文では、ラグランジュ位置での変位をオイラー位置のまわりで展開し、次数ごとの式を作っている。",
+    "show_input": true
+   }
+  ],
+  "intent": {
+   "must": [
+    "1 点での微分を係数にした級数",
+    "打ち切ると高次の項が誤差になる"
+   ],
+   "not": [
+    "どんなずれの大きさでも打ち切ってよい"
+   ]
+  },
+  "compare_with": [
+   "named:post-newtonian-expansion",
+   "named:laplace-approximation"
+  ]
+ },
+ {
+  "key": "named:zeldovich-approximation",
+  "level": "named",
+  "family": "approximates",
+  "parent": "kind:approximates.truncate_order",
+  "name": "ゼルドビッチ近似",
+  "aliases": [
+   "Zel'dovich approximation",
+   "Zeldovich approximation",
+   "first-order Lagrangian perturbation theory"
+  ],
+  "card": {
+   "one_line": "粒子の初期位置からの変位を、ラグランジュ摂動論の一次で近似する。",
+   "contrast_line": "打ち切るのは密度ではなく変位で、一次の変位に沿って粒子をまっすぐ動かす。",
+   "keeps": "線形の成長と、一次の変位が作る大きな構造の形。",
+   "loses": "変位の二次以上の補正。軌道が交差した後の動き。",
+   "use_when": "シミュレーションの初期条件を作るときや、構造の成長を簡単に見積もるとき。",
+   "breaks_when": "粒子の軌道が交差する（殻交差の）後や、非線形の強い小さなスケール。",
+   "general_form": {
+    "before": "\\boldsymbol x=\\boldsymbol q+\\boldsymbol\\Psi(\\boldsymbol q,t)",
+    "after": "\\boldsymbol x\\simeq\\boldsymbol q+D(t)\\,\\boldsymbol\\Psi^{(1)}(\\boldsymbol q)",
+    "step_label": "変位を一次で打ち切る"
+   },
+   "sketch": {
+    "type": "terms_drop",
+    "labels": {
+     "terms": [
+      "$q$",
+      "$D\\Psi^{(1)}$",
+      "$D^2\\Psi^{(2)}$",
+      "$\\cdots$"
+     ],
+     "drop_from": 3,
+     "keep": "一次まで残す",
+     "drop": "二次以上を落とす"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "ラグランジュ座標",
+   "線形成長因子"
+  ],
+  "examples": [
+   {
+    "item_id": "P28-007",
+    "what": "この論文では、球対称の落下の速度の式が、ある極限でこの近似の固有速度に戻ることを示している。",
+    "quote": "is equivalent to the peculiar velocity implied by the Zeldovich approximation",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "変位を一次で近似する",
+    "軌道の交差の後は使えない"
+   ],
+   "not": [
+    "密度を一次で打ち切った線形理論と同じものだ"
+   ]
+  },
+  "compare_with": [
+   "named:lagrangian-perturbation-theory"
+  ]
+ }
+]

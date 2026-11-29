@@ -1,0 +1,586 @@
+[
+ {
+  "key": "family:defines",
+  "level": "family",
+  "family": "defines",
+  "name": "定義",
+  "card": {
+   "one_line": "新しい記号を置き、それが何を指すかを決める。",
+   "contrast_line": "記号に名前を付けるだけで、中身の計算は進めない。",
+   "keeps": "元の式の中身と値はそのまま変わらない。",
+   "loses": "何も失われない（等価な書き換え）。ただし定義の選び方で後の式の見通しが変わる。",
+   "use_when": "長い式や繰り返し出る組み合わせを、1 つの記号で扱いたいとき。後の計算の出発点を決めるとき。",
+   "breaks_when": "同じ記号を別の意味で使ったり、定義どうしが食い違ったりすると、後の式が成り立たない。",
+   "general_form": {
+    "before": "a,\\; b",
+    "after": "q \\equiv f(a, b)",
+    "step_label": "新しい記号 $q$ を置く"
+   },
+   "sketch": {
+    "type": "two_forms",
+    "labels": {
+     "form_a": "$q$",
+     "form_b": "$f(a,\\,b)$",
+     "same": "新しい記号を置く"
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P08-022",
+    "what": "この論文では、膨張の速さを表す記号を、ある量の時間微分をその量で割ったものとして置くために使っている。",
+    "quote": "background expansion rate $H=\\dot a/a$",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "新しい記号に意味を与える操作",
+    "定義だけでは何も計算は進まない"
+   ],
+   "not": [
+    "定義すれば新しい結果が出たことになる"
+   ]
+  }
+ },
+ {
+  "key": "family:constructs",
+  "level": "family",
+  "family": "constructs",
+  "name": "構成",
+  "card": {
+   "one_line": "手元の値や部品を組み上げて、使える 1 つの量を作る。",
+   "contrast_line": "すでにある部品を組み合わせ、新しく計算できる量を作り出す。",
+   "keeps": "使った部品それぞれの値は変わらない。",
+   "loses": "まとめ方によっては、部品ごとの細かい違いが見えなくなる。",
+   "use_when": "データや複数の項から、比べたり当てはめたりできる量を用意するとき。",
+   "breaks_when": "まとめた量が、比べたい違いを残していないと、比較や当てはめに使えない。",
+   "general_form": {
+    "before": "x_1, \\dots, x_n",
+    "after": "S = F(x_1, \\dots, x_n)",
+    "step_label": "部品を組み合わせて 1 つの量 $S$ を作る（平均・和・比など）"
+   },
+   "sketch": {
+    "type": "combine_blocks",
+    "labels": {
+     "parts": [
+      "部品 1",
+      "部品 2",
+      "部品 3"
+     ],
+     "ops": [
+      "+",
+      "÷"
+     ],
+     "result": "1 つの量"
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P04-016",
+    "what": "この論文では、データとのずれを測る量と、理論から来る条件の量を足し合わせ、当てはめで小さくする 1 つの量を作るために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "部品から新しい量を組み上げる操作",
+    "まとめると細部が見えなくなることがある"
+   ],
+   "not": [
+    "構成した量は部品より多くの情報を持つ"
+   ]
+  }
+ },
+ {
+  "key": "family:normalizes",
+  "level": "family",
+  "family": "normalizes",
+  "name": "正規化",
+  "card": {
+   "one_line": "基準の量で割るなど、量の目盛りや係数の約束をそろえる（規格化ともいう）。",
+   "contrast_line": "式の中身は変えず、測る目盛りや係数の約束だけを変える。",
+   "keeps": "量どうしの比や関係は変わらない。",
+   "loses": "基準で割るだけなら何も失われない。他の係数とまとめると元の値を別々に見られない。",
+   "use_when": "単位や大きさの違う量を比べやすくしたいとき。係数の決め方を他の文献とそろえるとき。",
+   "breaks_when": "基準に選んだ量がゼロ近くになると割り算が意味を持たない。",
+   "general_form": {
+    "before": "f(x)",
+    "after": "\\hat f(x) = \\frac{f(x)}{f(x_0)}",
+    "step_label": "基準の値 $f(x_0)$ で割る"
+   },
+   "sketch": {
+    "type": "ruler_rescale",
+    "labels": {
+     "top": "元の目盛り",
+     "bottom": "基準を 1 とした目盛り",
+     "span": "同じ量",
+     "unit": "基準の量 = 1"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "比と割り算"
+  ],
+  "examples": [
+   {
+    "item_id": "P23-050",
+    "what": "この論文では、確率の合計が 1 であることを、関数の原点での値が 1 という形で表す（規格化する）ために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "目盛りや係数の約束をそろえる操作",
+    "量どうしの比は変わらない"
+   ],
+   "not": [
+    "正規化すると式の物理的な中身が変わる"
+   ]
+  }
+ },
+ {
+  "key": "family:linearizes",
+  "level": "family",
+  "family": "linearizes",
+  "name": "線形化",
+  "card": {
+   "one_line": "基準点のまわりで、ずれの一次の部分だけを残して式を直線の形にする。",
+   "contrast_line": "基準点のまわりで一次の部分だけを残し、式を直線の形に直す。",
+   "keeps": "基準点での値と、その近くでの傾き。",
+   "loses": "ずれの二次以上の項が誤差になる。",
+   "use_when": "基準点からのずれが小さく、扱いやすい直線の式がほしいとき。重ね合わせや行列で解きたいとき。",
+   "breaks_when": "ずれが大きくなると、捨てた二次以上の項が効いてくる。",
+   "general_form": {
+    "before": "f(x_0 + \\epsilon)",
+    "after": "f(x_0) + f'(x_0)\\,\\epsilon",
+    "step_label": "$\\epsilon$ の一次まで残す"
+   },
+   "sketch": {
+    "type": "approx_window",
+    "labels": {
+     "exact": "元の式",
+     "approx": "一次の直線",
+     "window": "ずれが小さい所",
+     "outside": "二次以上が効く",
+     "x": "ずれ"
+    },
+    "options": {
+     "shape": "line"
+    }
+   }
+  },
+  "requires": [
+   "テイラー展開",
+   "微分"
+  ],
+  "examples": [
+   {
+    "item_id": "P17-003",
+    "what": "この論文では、モデルを基準の値のまわりで一次にして、推定値のずれを行列の式で書くために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "基準点のまわりで一次だけを残す",
+    "ずれが大きいと成り立たない"
+   ],
+   "not": [
+    "線形化しても誤差は生じない"
+   ]
+  }
+ },
+ {
+  "key": "family:approximates",
+  "level": "family",
+  "family": "approximates",
+  "name": "近似",
+  "card": {
+   "one_line": "小さい項を落としたり簡単な形に替えたりして、式を扱いやすくする。",
+   "contrast_line": "誤差と引きかえに、小さい部分を捨てたり簡単な形に替えたりする。",
+   "keeps": "大きい項が決める主な振る舞い。",
+   "loses": "捨てた項や、置き換えた形とのずれが誤差になる。",
+   "use_when": "厳密な式が解けない・重すぎるとき。主な振る舞いだけを見たいとき。",
+   "breaks_when": "捨てた項が小さいという前提が崩れると、結果が大きくずれる。",
+   "general_form": {
+    "before": "a + b\\,\\epsilon + c\\,\\epsilon^2",
+    "after": "a + b\\,\\epsilon",
+    "step_label": "小さい $\\epsilon^2$ の項を落とす"
+   },
+   "sketch": {
+    "type": "terms_drop",
+    "labels": {
+     "terms": [
+      "$a$",
+      "$b\\,\\epsilon$",
+      "$c\\,\\epsilon^2$"
+     ],
+     "drop_from": 3,
+     "keep": "残す",
+     "drop": "小さい項（誤差）"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "べき級数に展開する"
+  ],
+  "examples": [
+   {
+    "item_id": "P28-028",
+    "what": "この論文では、構造の成長の速さを物質の割合のべき乗で表す当てはめの式に置き換えている（一般相対論で標準的な宇宙モデルに近いときに成り立つ）。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "誤差と引きかえに式を簡単にする",
+    "捨てたものが小さいという前提に頼る"
+   ],
+   "not": [
+    "近似した式は元の式と等しい"
+   ]
+  }
+ },
+ {
+  "key": "family:substitutes",
+  "level": "family",
+  "family": "substitutes",
+  "name": "代入",
+  "card": {
+   "one_line": "式の中の記号に、別の式や変数を入れて書き換える。",
+   "contrast_line": "入れ替えるだけで捨てるものは無い。入れた関係を手元に持っていれば元に戻せる。",
+   "keeps": "式の意味と値は変わらない。",
+   "loses": "入れた関係が常に成り立つなら何も失われない。仮定付きの関係を入れると、その仮定の範囲に限られる。",
+   "use_when": "別に分かっている関係を式に持ち込みたいとき。扱いやすい変数で書き直したいとき。",
+   "breaks_when": "運動方程式や拘束の条件を作用に代入すると、元と等価にならないことがある。",
+   "general_form": {
+    "before": "f(x, y),\\quad y = g(x)",
+    "after": "f\\bigl(x, g(x)\\bigr)",
+    "step_label": "$y$ に $g(x)$ を入れる"
+   },
+   "sketch": {
+    "type": "slot_insert",
+    "labels": {
+     "host": "$f(x,\\,y)$",
+     "piece": "$y = g(x)$",
+     "result": "$f(x,\\,g(x))$",
+     "note": "記号に式を入れる"
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P32-041",
+    "what": "この論文では、膨張の式に各成分の密度の形を入れ、空間は平ら（曲率 $K=0$）と仮定して、膨張の速さを 1 つの変数の関数で書いている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "別の式や変数を入れて書き換える",
+    "入れた関係を持っていれば元に戻せる"
+   ],
+   "not": [
+    "代入すると何かが近似される"
+   ]
+  }
+ },
+ {
+  "key": "family:solves",
+  "level": "family",
+  "family": "solves",
+  "name": "求解",
+  "card": {
+   "one_line": "与えられた式から、未知の量を値や式として取り出す。",
+   "contrast_line": "未知の量そのものを、他の量で表した形で取り出す。",
+   "keeps": "元の式が表す関係。",
+   "loses": "場合分けを保てば何も失われない。割る・平方根を取ると場合が落ちうる。数値で解くと計算の誤差が入る。",
+   "use_when": "知りたい量を他の量で直接表したいとき。具体的な値が必要なとき。",
+   "breaks_when": "解が無いときは取り出せない。解が複数あるときは、どれを選ぶか条件が要る。閉じた形に書けないときは数値で解く。",
+   "general_form": {
+    "before": "a\\,x + b = 0",
+    "after": "x = -\\frac{b}{a}",
+    "step_label": "$a \\neq 0$ として $x$ について解く"
+   },
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "$a\\,x + b = 0$",
+      "$a\\,x = -b$",
+      "$x = -b/a$"
+     ],
+     "moves": [
+      "移す",
+      "$a\\neq0$ で割る"
+     ]
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P28-004",
+    "what": "この論文では、球の形の密度の高い領域が縮む動きの運動方程式の解を、1 つの媒介変数（途中で使う補助の変数）で表している。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "未知の量を式から取り出す",
+    "数値で解くと計算の誤差が入る"
+   ],
+   "not": [
+    "解けば新しい仮定なしに何でも分かる"
+   ]
+  }
+ },
+ {
+  "key": "family:eliminates",
+  "level": "family",
+  "family": "eliminates",
+  "name": "消去",
+  "card": {
+   "one_line": "知りたくない量を式から消し、残った量どうしの関係にする。",
+   "contrast_line": "不要な量を消して、残した量どうしの関係だけを手元に残す。",
+   "keeps": "残した量どうしの関係。",
+   "loses": "消した量の値そのものは、この式からは分からなくなる。",
+   "use_when": "分からない量や扱いたくない量があり、それに頼らない関係がほしいとき。",
+   "breaks_when": "消したい量が式どうしで同じ形に現れないと消せない。消すたびに使える式が 1 つ減る。",
+   "general_form": {
+    "before": "y = a\\,x + c,\\quad z = b\\,x + c",
+    "after": "y - z = (a - b)\\,x",
+    "step_label": "引き算で $c$ を打ち消す"
+   },
+   "picture": {
+    "plate_type": "elimination",
+    "spec": {
+     "tokens": [
+      {
+       "label": "知りたい量",
+       "role": "target",
+       "fate": "kept"
+      },
+      {
+       "label": "分からない量",
+       "role": "nuisance",
+       "fate": "eliminated"
+      },
+      {
+       "label": "測れる量",
+       "role": "observable",
+       "fate": "kept"
+      }
+     ],
+     "steps": [
+      "2 つの式を組み合わせる",
+      "分からない量を消す"
+     ],
+     "result_label": "知りたい量と測れる量だけの関係"
+    }
+   }
+  },
+  "requires": [
+   "連立方程式"
+  ],
+  "examples": [
+   {
+    "item_id": "P07-004",
+    "what": "この論文では、銀河の密度のゆらぎを係数で割り、値の分からない係数（線形バイアス）を打ち消すために使っている。",
+    "show_input": false,
+    "quote": "That is, the linear bias cancels"
+   }
+  ],
+  "intent": {
+   "must": [
+    "不要な量を消し関係だけ残す",
+    "消した量の値は分からなくなる"
+   ],
+   "not": [
+    "消去した量はゼロだとみなしたことになる"
+   ]
+  }
+ },
+ {
+  "key": "family:derives",
+  "level": "family",
+  "family": "derives",
+  "name": "導出",
+  "card": {
+   "one_line": "式を組み合わせて計算を進め、新しい関係や結果を引き出す。",
+   "contrast_line": "決まった目当ての量に限らず、計算を進めて新しい関係を引き出す。",
+   "keeps": "出発した式と、置いた仮定。",
+   "loses": "計算が正しければ何も失われない。途中で足した仮定の外では成り立たない。",
+   "use_when": "既にある式や原理から、まだ書かれていない関係や値を得たいとき。",
+   "breaks_when": "途中で置いた仮定が成り立たない所では、引き出した結果も成り立たない。",
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "出発の式",
+      "途中の式",
+      "新しい関係"
+     ],
+     "moves": [
+      "組み合わせる",
+      "計算を進める"
+     ]
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P12-015",
+    "what": "この論文では、連続な空間で回転しても変わらない性質から角運動量の保存を引き出し、周期的な箱ではこれが破れることと対比している。",
+    "quote": "and one finds $\\mathrm{d}\\vec{L}/\\mathrm{d}t=\\vec{0}$ based on Noether's theorem [ref].",
+    "show_input": true
+   }
+  ],
+  "intent": {
+   "must": [
+    "計算を進めて新しい関係を引き出す",
+    "結果は出発点と仮定の範囲でだけ成り立つ"
+   ],
+   "not": [
+    "導出した結果は仮定なしにいつも成り立つ"
+   ]
+  }
+ },
+ {
+  "key": "family:constrains",
+  "level": "family",
+  "family": "constrains",
+  "name": "制約",
+  "card": {
+   "one_line": "変数や係数に条件を課し、許される値や範囲を絞る。",
+   "contrast_line": "自分で課す条件（固定・仮定）で値を絞る。データから範囲が絞られる場合とは別。",
+   "keeps": "条件を満たす範囲での式の形。",
+   "loses": "条件から外れる値や解の可能性が外れる。",
+   "use_when": "理論の要請や扱う場面に合わせて、自由すぎる値を絞りたいとき。",
+   "breaks_when": "課した条件や固定した値が実際と違うと、結果が偏る。",
+   "general_form": {
+    "before": "f(x;\\, a, b)",
+    "after": "a = a_0,\\quad a = g(b),\\quad a \\ge 0",
+    "step_label": "値の固定・関係式・不等式で $a$ の範囲を絞る（固定はその特別な場合）"
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P02-004",
+    "what": "この論文では、模擬データを作るときに、見かけのゆがみを表す 2 つの係数（縦と横の伸び縮み）を 1 に固定している。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "条件を課して許される範囲を絞る",
+    "課した条件の外の可能性は外れる"
+   ],
+   "not": [
+    "制約は式から自然に出てくる結果である"
+   ]
+  },
+  "glossary": [
+   {
+    "term": "制約",
+    "gloss": "論文ではデータから絞った範囲も指す。ここは自分で課す条件"
+   }
+  ]
+ },
+ {
+  "key": "family:diagnoses",
+  "level": "family",
+  "family": "diagnoses",
+  "name": "診断",
+  "card": {
+   "one_line": "式や結果の振る舞いを調べ、どの状態か・問題がないかを見分ける。",
+   "contrast_line": "式も結果も変えず、その振る舞いから状態や問題の有無を見分ける。",
+   "keeps": "式も結果もそのまま変わらない。",
+   "loses": "何も失われない（式も結果も変えない）。",
+   "use_when": "結果を使う前に、成り立つ範囲や不具合の有無を確かめたいとき。",
+   "breaks_when": "比べる目安が正しくない・その範囲で使えないと見分けも誤る。見分けても結果の正しさは保証されない。",
+   "sketch": {
+    "type": "compare_bars",
+    "labels": {
+     "a": "調べた振る舞い",
+     "b": "目安",
+     "gap": "ずれ",
+     "verdict": "状態を見分ける"
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P20-056",
+    "what": "この論文では、2 つの根が近づく極限で係数がどう振る舞うかを調べ、より高い次の係数とつながることを確かめている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "結果を変えずに振る舞いを調べる",
+    "状態や問題の有無を見分ける"
+   ],
+   "not": [
+    "診断すると結果が直される"
+   ]
+  }
+ },
+ {
+  "key": "family:compares",
+  "level": "family",
+  "family": "compares",
+  "name": "比較・検証",
+  "card": {
+   "one_line": "2 つ以上の結果や式を並べ、合うか・どうずれるかを確かめる。",
+   "contrast_line": "複数の結果を並べ、互いに一致するかずれるかを確かめる。",
+   "keeps": "並べたそれぞれの結果は変わらない。",
+   "loses": "何も失われない（式も結果も変えない）。",
+   "use_when": "理論と測定、または別の方法どうしの結果が合うかを確かめたいとき。",
+   "breaks_when": "定義や約束をそろえずに比べると意味が無い。ずれは誤差と比べて判断し、一致しても両方が正しいとは限らない。",
+   "sketch": {
+    "type": "compare_bars",
+    "labels": {
+     "a": "結果 1",
+     "b": "結果 2",
+     "gap": "ずれ",
+     "verdict": "合うかを確かめる"
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P21-036",
+    "what": "この論文では、2 通りの計算で得た係数が、変数がゼロの端で一致することを確かめるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "複数の結果を並べて一致を確かめる",
+    "一致しても正しさが保証されるわけではない"
+   ],
+   "not": [
+    "一致すればどちらも正しいと決まる"
+   ]
+  }
+ }
+]

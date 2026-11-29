@@ -1,0 +1,883 @@
+[
+ {
+  "key": "named:alcock-paczynski",
+  "level": "named",
+  "family": "substitutes",
+  "parent": "kind:substitutes.change_variables",
+  "name": "アルコック・パチンスキー変換",
+  "aliases": [
+   "Alcock-Paczynski transformation",
+   "Alcock-Paczynski",
+   "Alcock-Paczynski mapping"
+  ],
+  "card": {
+   "one_line": "仮定した宇宙で測った波数と視線方向との余弦 $\\mu$ を、伸縮比で真の宇宙の値に写す。",
+   "contrast_line": "向きによって違う伸縮比を掛ける。視線方向と横方向で物差しの狂い方が違う。",
+   "keeps": "同じ天体の配置そのもの。測る座標の目盛りだけが方向ごとに変わる。",
+   "loses": "伸縮比が分かれば何も失われない。ただし体積が変わるので、統計量に体積の比の因子が付く。",
+   "use_when": "仮定した宇宙で赤方偏移と角度を距離に直すときに使う。主に視線方向と横方向の比が分かり、膨張の手がかりになる。",
+   "breaks_when": "伸縮比は赤方偏移で変わる。赤方偏移の幅が広い標本では、1 組の伸縮比では表しきれない。",
+   "general_form": {
+    "before": "k_\\parallel,\\ k_\\perp,\\ \\mu,\\ P(k)",
+    "after": "q_\\parallel = \\frac{k_\\parallel}{\\alpha_\\parallel},\\ q_\\perp = \\frac{k_\\perp}{\\alpha_\\perp},\\ \\nu=\\frac{q_\\parallel}{q},\\ P \\to \\frac{P(q)}{\\alpha_\\parallel\\alpha_\\perp^{2}}",
+    "step_label": "$k,\\mu$:仮定の宇宙、$q,\\nu$:真の宇宙。方向ごとの比で割り、体積の比で割る"
+   }
+  },
+  "requires": [
+   "赤方偏移と距離の関係",
+   "フーリエ空間の波数",
+   "視線方向との余弦"
+  ],
+  "examples": [
+   {
+    "item_id": "P19-019",
+    "what": "この論文では、仮定した宇宙での波数 $k$ と視線方向との余弦 $\\mu$ を、伸縮比 $\\alpha_\\parallel,\\alpha_\\perp$ を使って真の宇宙の値 $q,\\nu$ に写すために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "仮定した宇宙と真の宇宙の差を伸縮比で表す",
+    "視線方向と横方向で比が違う"
+   ],
+   "not": [
+    "観測データそのものを補正して真の距離を確定する手続きである"
+   ]
+  },
+  "glossary": [
+   {
+    "term": "伸縮比 $\\alpha$",
+    "gloss": "真の距離÷仮定の宇宙での距離。視線方向 α∥ と横方向 α⊥ で別。データから推定"
+   },
+   {
+    "term": "視線方向との余弦",
+    "gloss": "波数の向きと視線の向きがなす角の cos"
+   }
+  ]
+ },
+ {
+  "key": "named:cholesky-factorization",
+  "level": "named",
+  "family": "defines",
+  "parent": "kind:defines.by_decomposition",
+  "name": "コレスキー分解",
+  "aliases": [
+   "Cholesky factorization"
+  ],
+  "card": {
+   "one_line": "対称で正定値の行列を、下三角行列とその転置の積 $LL^T$ に分ける。",
+   "contrast_line": "グラム行列をこの分解にかけると、ベクトルを 1 本ずつ直交させる手順の係数がまとめて得られる。",
+   "keeps": "元の行列そのもの。掛け戻せばぴったり同じになる。",
+   "loses": "行列が正定値なら何も失われない（等価な書き換え）。対角が正の $L$ は一通りに決まる。",
+   "use_when": "共分散行列の量を順に相関のない組に直したいとき、連立方程式を速く解きたいときに使う。",
+   "breaks_when": "正定値でない行列は分解できない。ほぼ退化（固有値がゼロに近い）だと値が不安定になる。",
+   "general_form": {
+    "before": "M",
+    "after": "M = L\\,L^{T} = \\tilde L\\,D\\,\\tilde L^{T}",
+    "step_label": "$D$ の平方根を $L$ に含めるかの違い（$\\tilde L$ は対角が 1）"
+   }
+  },
+  "requires": [
+   "行列の転置と三角行列",
+   "共分散行列"
+  ],
+  "examples": [
+   {
+    "item_id": "P27-027",
+    "what": "この論文では、演算子どうしの相関行列を $L_t D L_t^T$ に分け、$L_t$ の逆で変換して共分散を対角にし、相関のない組に直している。",
+    "show_input": true,
+    "input_checked": true
+   }
+  ],
+  "intent": {
+   "must": [
+    "正定値の行列を三角行列の積に分ける",
+    "分解は一通りで元に戻せる"
+   ],
+   "not": [
+    "近似で行列を小さくする手続きである"
+   ]
+  },
+  "compare_with": [
+   "named:gram-schmidt"
+  ],
+  "glossary": [
+   {
+    "term": "正定値",
+    "gloss": "固有値がすべて正の行列"
+   },
+   {
+    "term": "グラム行列",
+    "gloss": "ベクトルどうしの内積を並べた行列"
+   }
+  ]
+ },
+ {
+  "key": "named:euler-lagrange-equation",
+  "level": "named",
+  "family": "derives",
+  "parent": "kind:derives.from_principle",
+  "name": "オイラー・ラグランジュ方程式",
+  "aliases": [
+   "Euler-Lagrange equation"
+  ],
+  "card": {
+   "one_line": "作用の変分がゼロになる条件から運動方程式を導く。ラグランジアンを決めれば方程式はそれだけで決まる。",
+   "contrast_line": "経路を少し変えても作用の一次の変化がゼロ、という条件から運動方程式そのものを出す。",
+   "keeps": "ラグランジアンに入っている情報。方程式はそこから一意に出る。",
+   "loses": "端で経路を固定すれば、一次の変化がゼロという条件を書き下すだけで何も近似しない。",
+   "use_when": "ラグランジアンが与えられた理論から、場や粒子の運動方程式を得るときに使う。",
+   "breaks_when": "高階の微分を含むと一般の形に高階の項が加わり、余分な自由度が出得る。方程式が二階に収まるよう組んだ理論では出ない。",
+   "general_form": {
+    "before": "S = \\int L(q,\\dot q)\\,dt",
+    "after": "\\frac{\\partial L}{\\partial q} - \\frac{d}{dt}\\frac{\\partial L}{\\partial \\dot q} = 0",
+    "step_label": "作用の変分をゼロにする。$L$ が高階の微分を含むと、符号が交互の高階の項が加わる"
+   },
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "$S=\\int L\\,dt$",
+      "$\\delta S=0$",
+      "運動方程式"
+     ],
+     "moves": [
+      "経路を少し変える",
+      "一次の変化をゼロに"
+     ]
+    }
+   }
+  },
+  "requires": [
+   "作用とラグランジアン",
+   "変分"
+  ],
+  "examples": [
+   {
+    "item_id": "P32-060",
+    "what": "この論文では、スカラー場のラグランジアンを場で変分して、二階微分の項まで含む場の方程式を導くために使っている。",
+    "show_input": false,
+    "show_formula": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "作用の停留条件から運動方程式が出る",
+    "ラグランジアンだけで方程式が決まる"
+   ],
+   "not": [
+    "観測から運動方程式を当てはめて決める方法である"
+   ]
+  },
+  "compare_with": [
+   "named:noether-theorem"
+  ],
+  "glossary": [
+   {
+    "term": "変分",
+    "gloss": "経路を少しだけずらしたときの、作用の一次の変化"
+   },
+   {
+    "term": "余分な自由度",
+    "gloss": "初期条件を余計に要する解。多くは不安定になる"
+   }
+  ]
+ },
+ {
+  "key": "named:fourier-transform",
+  "level": "named",
+  "family": "defines",
+  "parent": "kind:defines.by_integral_transform",
+  "name": "フーリエ変換",
+  "aliases": [
+   "Fourier transform",
+   "discrete Fourier transform",
+   "FFT"
+  ],
+  "card": {
+   "one_line": "関数を、波数ごとの波の重ね合わせの係数で表し直す。",
+   "contrast_line": "指数関数の波を基底にする。空間の微分が波数の掛け算に変わる。",
+   "keeps": "関数の情報のすべて。逆変換で元の関数に戻せる。",
+   "loses": "何も失われない（等価な書き換え）。離散版では格子より細かい波は表せない。",
+   "use_when": "微分方程式を波数ごとに分けて解くとき、相関やパワースペクトルを扱うときに使う。",
+   "breaks_when": "離散版で周期的でない範囲を切り出すと、端からの漏れが出る。標本の間隔が粗すぎると、折り返しの誤差が出る。",
+   "general_form": {
+    "before": "f(x)",
+    "after": "\\tilde f(k) = \\int dx\\, e^{-ikx} f(x),\\quad f(x)=\\int \\frac{dk}{2\\pi}\\, e^{ikx}\\tilde f(k)",
+    "step_label": "波 $e^{-ikx}$ との重なりを取る（右は逆変換）。$2\\pi$ と符号の置き場は論文ごとの約束"
+   },
+   "sketch": {
+    "type": "transform_pair",
+    "labels": {
+     "left": "関数 $f(x)$",
+     "right": "波数ごとの成分",
+     "rule": "逆変換で戻せる"
+    }
+   }
+  },
+  "requires": [
+   "複素数の指数関数",
+   "積分"
+  ],
+  "examples": [
+   {
+    "item_id": "P24-010",
+    "what": "この論文では、実空間の密度ゆらぎを波数空間に移して、以後の摂動計算の約束を決めるために使っている。",
+    "show_input": true
+   }
+  ],
+  "intent": {
+   "must": [
+    "関数を波数ごとの成分に分ける",
+    "逆変換で戻せ、情報は減らない"
+   ],
+   "not": [
+    "フーリエ変換をすると細かい構造が消えてしまう"
+   ]
+  },
+  "compare_with": [
+   "named:laplace-transform",
+   "named:fftlog"
+  ],
+  "glossary": [
+   {
+    "term": "折り返しの誤差",
+    "gloss": "標本の間隔より細かい波が、粗い波に化けて混ざる誤差"
+   },
+   {
+    "term": "端からの漏れ",
+    "gloss": "範囲の端で途切れた分が、ほかの波数へにじむ誤差"
+   }
+  ]
+ },
+ {
+  "key": "named:gaussian-smoothing",
+  "level": "named",
+  "family": "defines",
+  "parent": "kind:defines.as_average",
+  "name": "ガウス平滑化",
+  "aliases": [
+   "Gaussian smoothing",
+   "Top Hat filter"
+  ],
+  "card": {
+   "one_line": "窓関数（近いほど大きい重み）で近傍を平均し、決めた幅 $R$ より細かい変動をならす。",
+   "contrast_line": "重みの窓の形と幅を選ぶ。ガウス型はなめらかに、トップハット型は球の中で均等に平均する。",
+   "keeps": "幅より十分大きなスケール（$kR \\ll 1$）の変動は、ほぼそのまま残る。",
+   "loses": "平滑化の幅より小さなスケールの変動が弱まる、または消える。",
+   "use_when": "場の長波長の部分だけを取り出したいとき、小スケールの非線形な部分を抑えたいときに使う。",
+   "breaks_when": "知りたい構造が平滑化の幅と同じくらいか小さいと、その構造自体がならされてしまう。",
+   "general_form": {
+    "before": "f(x)",
+    "after": "f_R(x) = \\int dy\\, W_R(x-y)\\, f(y),\\quad \\tilde f_R(k) = W(kR)\\,\\tilde f(k)",
+    "step_label": "幅 $R$ の窓で畳み込む（波数では $W(kR)$ を掛ける）"
+   },
+   "picture": {
+    "plate_type": "mix_separate",
+    "spec": {
+     "sources": [
+      {
+       "label": "大きなスケールの変動",
+       "role": "target"
+      },
+      {
+       "label": "小さなスケールの変動",
+       "role": "nuisance"
+      }
+     ],
+     "mixed_label": "もとの場",
+     "separator_label": "幅 R の窓で平均する",
+     "outputs": [
+      {
+       "label": "ならされた場",
+       "role": "target",
+       "kind": "separated"
+      },
+      {
+       "label": "差し引いた細かい部分",
+       "role": "neutral",
+       "kind": "remainder"
+      }
+     ]
+    }
+   }
+  },
+  "requires": [
+   "畳み込み",
+   "フーリエ変換"
+  ],
+  "examples": [
+   {
+    "item_id": "P24-006",
+    "what": "この論文では、密度場を幅 $R$ のガウス窓（波数では $W(kR)=e^{-k^2R^2/2}$）でならし、ゆらぎのモーメントを計算するために使っている。",
+    "show_input": false,
+    "quote": "In the case of the Gaussian smoothing given in Eq. , we have W(kR)=e^-k^2R^2/2"
+   }
+  ],
+  "intent": {
+   "must": [
+    "窓の幅より細かい変動をならす",
+    "大きなスケールの変動は残る"
+   ],
+   "not": [
+    "平滑化しても元の場の情報はすべて残る"
+   ]
+  }
+ },
+ {
+  "key": "named:helmholtz-decomposition",
+  "level": "named",
+  "family": "defines",
+  "parent": "kind:defines.by_decomposition",
+  "name": "ヘルムホルツ分解",
+  "aliases": [
+   "Helmholtz decomposition"
+  ],
+  "card": {
+   "one_line": "ベクトルを、勾配で書ける部分と発散がゼロの部分の和に分ける。",
+   "contrast_line": "1 本のベクトルを回転なしと発散なしの 2 つに分ける。テンソルまで分ける方法のベクトルの段に当たる。",
+   "keeps": "元のベクトルそのもの。2 つの部分を足せば戻る。",
+   "loses": "境界の条件で分け方が決まれば、何も失われない（等価な書き換え）。",
+   "use_when": "ベクトルを、スカラー 1 つで決まる部分と発散ゼロの部分に分けて、別々に扱いたいときに使う。",
+   "breaks_when": "無限遠で十分速く減らず境界の条件も無いと、分け方が一通りに決まらない（一様な定ベクトルはどちらにも入れられる）。",
+   "general_form": {
+    "before": "\\mathbf v",
+    "after": "\\mathbf v = \\nabla \\phi + \\mathbf w,\\quad \\nabla\\times\\nabla\\phi = 0,\\quad \\nabla\\cdot\\mathbf w = 0",
+    "step_label": "回転ゼロの勾配の部分と、発散ゼロの部分に分ける"
+   },
+   "sketch": {
+    "type": "split_parts",
+    "labels": {
+     "whole": "元のベクトル $\\mathbf v$",
+     "parts": [
+      "勾配の部分 $\\nabla\\phi$",
+      "発散ゼロの部分 $\\mathbf w$"
+     ],
+     "rule": "回転なし・発散なしで分ける"
+    }
+   }
+  },
+  "requires": [
+   "勾配・発散・回転"
+  ],
+  "examples": [
+   {
+    "item_id": "P32-044",
+    "what": "この論文では、計量（時空の距離の決め方）のベクトル部分 $B_i$ を、スカラーの勾配と発散ゼロの部分に分け、独立な成分を数えるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "勾配の部分と発散ゼロの部分に分ける",
+    "足せば元に戻る等価な書き換え"
+   ],
+   "not": [
+    "分けると片方の部分が近似で捨てられる"
+   ]
+  },
+  "compare_with": [
+   "named:svt-decomposition"
+  ]
+ },
+ {
+  "key": "named:integration-by-parts",
+  "level": "named",
+  "family": "substitutes",
+  "parent": "kind:substitutes.rewrite_by_identity",
+  "name": "部分積分",
+  "aliases": [
+   "integration by parts"
+  ],
+  "card": {
+   "one_line": "積の微分の公式を使い、積分の中の微分を相手の因子へ移す。",
+   "contrast_line": "微分が掛かる因子を取り替える。代わりに境界の項が出る。",
+   "keeps": "積分の値。境界の項まで含めれば等式のまま。",
+   "loses": "境界の項まで残せば何も失われない。落とすには、境界でその項がゼロになる条件が要る。",
+   "use_when": "微分を外して式を整理したいとき、作用や積分を扱いやすい形に直したいときに使う。",
+   "breaks_when": "境界の項がゼロにならないのに落とすと誤りになる。",
+   "general_form": {
+    "before": "\\int_a^b f\\, g'\\, dx",
+    "after": "\\big[f g\\big]_a^b - \\int_a^b f'\\, g\\, dx",
+    "step_label": "微分を $g$ から $f$ へ移す"
+   },
+   "sketch": {
+    "type": "two_forms",
+    "labels": {
+     "form_a": "$\\int_a^b f g'dx$",
+     "form_b": "$[fg]_a^b-\\int_a^b f'g\\,dx$",
+     "same": "等しい（右に境界の項 $[fg]_a^b$）"
+    }
+   }
+  },
+  "requires": [
+   "積の微分の公式"
+  ],
+  "examples": [],
+  "intent": {
+   "must": [
+    "微分を別の因子へ移せる",
+    "境界の項が出る"
+   ],
+   "not": [
+    "境界の項はいつでも無視してよい"
+   ]
+  }
+ },
+ {
+  "key": "named:laplace-transform",
+  "level": "named",
+  "family": "defines",
+  "parent": "kind:defines.by_integral_transform",
+  "name": "ラプラス変換",
+  "aliases": [
+   "Laplace transform"
+  ],
+  "card": {
+   "one_line": "関数に指数関数 $e^{-\\lambda s}$ を掛けて積分し、変数 $\\lambda$ の関数にする。",
+   "contrast_line": "減衰する指数 $e^{-\\lambda s}$ を重みにして積分する。振動する波には分けない。",
+   "keeps": "元の関数の情報。逆変換で戻せる。",
+   "loses": "何も失われない（等価な書き換え）。",
+   "use_when": "分布の平均 $\\langle e^{-\\lambda s}\\rangle$ を求めるとき、微分方程式を代数の式に直したいときに使う。",
+   "breaks_when": "関数が大きな $s$ で速く増えすぎると、積分が収束しない。",
+   "general_form": {
+    "before": "p(s)",
+    "after": "\\tilde p(\\lambda) = \\int_0^\\infty ds\\, e^{-\\lambda s}\\, p(s)",
+    "step_label": "$e^{-\\lambda s}$ を掛けて積分する"
+   },
+   "sketch": {
+    "type": "area_integral",
+    "labels": {
+     "integrand": "$e^{-\\lambda s}p(s)$",
+     "area": "積分",
+     "result": "$\\tilde p(\\lambda)$",
+     "x": "$s$"
+    }
+   }
+  },
+  "requires": [
+   "積分",
+   "確率分布と平均"
+  ],
+  "examples": [
+   {
+    "item_id": "P23-029",
+    "what": "この論文では、$\\lambda^2/2$ を変換の変数とみたラプラス変換で速度分散の分布をまとめ、指の効果による減衰の関数を求めている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "指数関数を重みにした積分変換",
+    "分布の平均を一度に表せる"
+   ],
+   "not": [
+    "フーリエ変換と同じく振動する波で分解する"
+   ]
+  },
+  "compare_with": [
+   "named:fourier-transform",
+   "named:laplace-approximation"
+  ]
+ },
+ {
+  "key": "named:limber-approximation",
+  "level": "named",
+  "family": "approximates",
+  "parent": "kind:approximates.replace_simpler",
+  "name": "リンバー近似",
+  "aliases": [
+   "Limber approximation"
+  ],
+  "card": {
+   "one_line": "視線方向に足し合わせた量で、各距離 $\\chi$ の波数を $k=(\\ell+1/2)/\\chi$ の 1 つに決め、積分を一重にする。",
+   "contrast_line": "球ベッセル関数の積の波数積分をデルタ関数に潰す。距離ごとに 1 つの波数だけを拾う。",
+   "keeps": "角度の大きな次数での角度パワースペクトルの主な値。",
+   "loses": "小さな次数 $\\ell$ での補正と、視線方向に沿った波の寄与。",
+   "use_when": "3 次元のパワースペクトルから角度パワースペクトルを速く計算したいときに使う。",
+   "breaks_when": "次数 $\\ell$ が小さいとき、窓関数が狭いとき、窓関数が重ならない相互相関、視線方向に依る効果（赤方偏移空間のゆがみ）では誤る。",
+   "general_form": {
+    "before": "\\int dk\\, k^2 P(k)\\, j_\\ell(k\\chi)\\, j_\\ell(k\\chi')",
+    "after": "\\frac{\\pi}{2\\chi^2}\\, P\\!\\left(\\frac{\\ell+1/2}{\\chi}\\right) \\delta(\\chi-\\chi')",
+    "step_label": "$P$ がゆっくり変わるとして波数を 1 つに決める"
+   }
+  },
+  "requires": [
+   "角度パワースペクトル",
+   "球ベッセル関数",
+   "視線方向の窓関数（距離ごとの重み）"
+  ],
+  "examples": [
+   {
+    "item_id": "P31-040",
+    "what": "この論文では、2 つの観測量の角度相互パワースペクトルを、各距離で $k=(\\ell+1/2)/\\chi$ とおいた距離の 1 重積分で計算するために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "波数を角度の次数と距離で置き換える",
+    "小さな次数では精度が落ちる"
+   ],
+   "not": [
+    "どんな角度の次数でも厳密に成り立つ"
+   ]
+  },
+  "compare_with": [
+   "named:flat-sky-approximation"
+  ]
+ },
+ {
+  "key": "named:mellin-barnes-representation",
+  "level": "named",
+  "family": "substitutes",
+  "parent": "kind:substitutes.rewrite_by_identity",
+  "name": "メリン・バーンズ表示",
+  "aliases": [
+   "Mellin-Barnes representation",
+   "Mellin moments"
+  ],
+  "card": {
+   "one_line": "和のべき $(A+B)^{-\\lambda}$ を、ガンマ関数を含む複素積分で $A$ と $B$ のべきの積に分けて表す。",
+   "contrast_line": "和のべきを各項のべきの積分に分ける。べき乗の形の積分が解析的に扱える。",
+   "keeps": "式の値。成り立つ条件の下で等式のまま。",
+   "loses": "条件を満たす積分路が取れれば、何も失われない（等価な書き換え）。",
+   "use_when": "ループ積分を解析的に、または数値で計算しやすい形に直すときに使う。",
+   "breaks_when": "$|\\arg(B/A)|<\\pi$ でないとき、ガンマ関数の極を左右に分ける直線の路が取れないときは、そのまま使えず解析接続が要る。",
+   "general_form": {
+    "before": "\\frac{1}{(A+B)^{\\lambda}}",
+    "after": "\\frac{1}{\\Gamma(\\lambda)}\\int_{c-i\\infty}^{c+i\\infty} \\frac{dz}{2\\pi i}\\, \\Gamma(-z)\\,\\Gamma(\\lambda+z)\\, \\frac{B^{z}}{A^{\\lambda+z}}",
+    "step_label": "虚軸に平行な直線に沿う複素積分で表す"
+   },
+   "sketch": {
+    "type": "two_forms",
+    "labels": {
+     "form_a": "$(A+B)^{-\\lambda}$",
+     "form_b": "$\\int\\Gamma\\Gamma B^zA^{-\\lambda-z}dz$",
+     "same": "和が A と B のべきの積に"
+    }
+   }
+  },
+  "requires": [
+   "ガンマ関数",
+   "複素積分と留数",
+   "解析接続"
+  ],
+  "examples": [
+   {
+    "item_id": "P21-048",
+    "what": "この論文では、2 ループの積分（カイト積分）を二重のメリン・バーンズ積分で表し、数値で計算できる形にするために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "和のべきを周回積分に書き換える",
+    "積分路の取り方に条件がある"
+   ],
+   "not": [
+    "近似で積分を簡単にしている"
+   ]
+  },
+  "compare_with": [
+   "named:fftlog"
+  ]
+ },
+ {
+  "key": "named:noether-theorem",
+  "level": "named",
+  "family": "derives",
+  "parent": "kind:derives.from_principle",
+  "name": "ネーターの定理",
+  "aliases": [
+   "Noether's theorem"
+  ],
+  "card": {
+   "one_line": "作用が連続な対称性を持つとき、それに対応する保存量があることを導く。",
+   "contrast_line": "対称性から保存量を出す。運動方程式を解かなくても、解の上で保存する量が分かる。",
+   "keeps": "対称性に対応する量の値。運動方程式に従う解の上で、時間がたっても変わらない。",
+   "loses": "原理から結論を導くだけで、近似はしない。",
+   "use_when": "回転や並進などの不変性から、角運動量や運動量の保存を示したいときに使う。",
+   "breaks_when": "離散的な対称性だけでは保存量は出ない。局所的な（ゲージ）対称性そのものは恒等式を与え、電荷のような保存量はその大域的な部分から出る。",
+   "general_form": {
+    "before": "q \\to q+\\epsilon\\,\\delta q:\\ \\ \\delta L = \\epsilon\\,\\frac{dK}{dt}",
+    "after": "\\frac{d}{dt}\\left(\\frac{\\partial L}{\\partial \\dot q}\\,\\delta q - K\\right) = 0",
+    "step_label": "運動方程式を使うと、括弧の量が保存する"
+   },
+   "sketch": {
+    "type": "principle_branch",
+    "labels": {
+     "principle": "連続な対称性",
+     "results": [
+      "保存量"
+     ],
+     "note": "解の上で保存"
+    }
+   }
+  },
+  "requires": [
+   "ラグランジアン",
+   "連続な対称性"
+  ],
+  "examples": [
+   {
+    "item_id": "P12-015",
+    "what": "この論文では、回転に対する不変性から全角運動量の保存を示し、周期境界では成り立たないことと比べるために使っている。",
+    "show_input": false,
+    "quote": "and one finds $\\mathrm{d}\\vec{L}/\\mathrm{d}t=\\vec{0}$ based on Noether's theorem [ref]."
+   }
+  ],
+  "intent": {
+   "must": [
+    "連続な対称性ごとに保存量がある",
+    "離散的な対称性では保存は出ない"
+   ],
+   "not": [
+    "どんな対称性からも保存量が出る"
+   ]
+  },
+  "compare_with": [
+   "named:euler-lagrange-equation"
+  ]
+ },
+ {
+  "key": "named:post-newtonian-expansion",
+  "level": "named",
+  "family": "approximates",
+  "parent": "kind:approximates.truncate_order",
+  "name": "ポスト・ニュートン展開",
+  "aliases": [
+   "post-Newtonian expansion"
+  ],
+  "card": {
+   "one_line": "速さの比 $v^2/c^2$ と重力の強さ $GM/(rc^2)$ を同じ小ささ $\\epsilon$ とみて、そのべきで展開する。",
+   "contrast_line": "2 つの小さな比を同じ次数として数え、ニュートン重力からの補正を次数ごとに出す。",
+   "keeps": "ニュートン重力と、取った次数までの相対論の補正。",
+   "loses": "打ち切った次数より高い相対論の補正。",
+   "use_when": "重力が弱く、運動が光速よりずっと遅い束縛系で使う。束縛系では 2 つの比が同じ大きさになる。",
+   "breaks_when": "速さが光速に近いとき、重力が強い（物体どうしが近い）ときは級数が使えない。",
+   "general_form": {
+    "before": "\\epsilon \\sim \\frac{v^2}{c^2} \\sim \\frac{GM}{rc^2} \\ll 1",
+    "after": "A = A_{\\rm N}\\,\\left(1 + a_1\\epsilon + a_2\\epsilon^2 + \\cdots\\right)",
+    "step_label": "$\\epsilon$ のべきで展開する（$\\epsilon^n$ の補正を $n$PN と呼ぶ）"
+   },
+   "sketch": {
+    "type": "terms_drop",
+    "labels": {
+     "terms": [
+      "$1$",
+      "$\\epsilon$",
+      "$\\epsilon^2$",
+      "$\\cdots$"
+     ],
+     "drop_from": 3,
+     "keep": "ニュートン＋1 次の補正",
+     "drop": "高い次数の補正"
+    }
+   }
+  },
+  "requires": [
+   "べき級数に展開する",
+   "ニュートン重力",
+   "ビリアル定理"
+  ],
+  "examples": [
+   {
+    "item_id": "P22-017",
+    "what": "この論文では、粒子の世界線の因子（固有時間の進み方）を $v^2/c^2$ と背景の曲がりに由来する比のべきで展開し、相互作用の作用を任意の次数で計算するために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "小さな比 v²/c² のべきで展開する",
+    "速さと重力が小さいときだけ使える"
+   ],
+   "not": [
+    "ニュートン重力を厳密に置き換える理論である"
+   ]
+  },
+  "compare_with": [
+   "named:taylor-expansion"
+  ]
+ },
+ {
+  "key": "named:renormalization",
+  "level": "named",
+  "family": "normalizes",
+  "parent": "kind:normalizes.absorb_into_coefficient",
+  "name": "くりこみ",
+  "aliases": [
+   "renormalization"
+  ],
+  "card": {
+   "one_line": "切断（扱う最短の距離）に敏感な寄与を差し引き、その分を係数に吸収して量を作り直す。",
+   "contrast_line": "切断に依る部分を自由な係数が引き受ける。係数がスケールでどう変わるかまでは追わない。",
+   "keeps": "観測できる量の予言。切断のスケールに依らなくなる。",
+   "loses": "裸の係数（差し引く前の係数）の値。係数は観測から決める量になる。",
+   "use_when": "ループの計算や非線形の項が、切断を大きくすると大きくなる寄与（発散）を含むときに使う。",
+   "breaks_when": "差し引く寄与を吸収できる係数が理論に用意されていないと、くりこめない。",
+   "general_form": {
+    "before": "O",
+    "after": "[O]_R = O - c(\\Lambda)\\, X",
+    "step_label": "切断 $\\Lambda$ に依る部分 $c(\\Lambda)X$ を差し引く"
+   },
+   "sketch": {
+    "type": "absorb_coeff",
+    "labels": {
+     "coeff": "自由な係数",
+     "extra": "切断に敏感な寄与",
+     "new_coeff": "くりこんだ係数",
+     "note": "差し引いて吸収する"
+    }
+   }
+  },
+  "requires": [
+   "ループの計算",
+   "切断のスケール"
+  ],
+  "examples": [
+   {
+    "item_id": "P27-066",
+    "what": "この論文では、演算子から線形の密度場との切断に敏感な相関を差し引き、くりこんだ演算子 $[O]_R$ を定めるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "発散する寄与を係数に吸収する",
+    "予言は切断のスケールに依らない"
+   ],
+   "not": [
+    "発散を無視して捨てるだけの近似である"
+   ]
+  },
+  "compare_with": [
+   "named:renormalization-group"
+  ]
+ },
+ {
+  "key": "named:shooting-method",
+  "level": "named",
+  "family": "solves",
+  "parent": "kind:solves.numerical",
+  "name": "シューティング法",
+  "aliases": [
+   "shooting method"
+  ],
+  "card": {
+   "one_line": "端の条件を満たすまで、初期値を変えながら微分方程式を数値で解き直す。",
+   "contrast_line": "境界値の問題を、初期値の問題の繰り返しに直して解く。",
+   "keeps": "微分方程式そのもの。解は両端の条件を満たす。",
+   "loses": "数値の誤差。解は指定した許容の範囲で条件を満たす。",
+   "use_when": "片方の端の値が未知で、もう一方の端に条件が課された微分方程式を解くときに使う。",
+   "breaks_when": "解が初期値にとても敏感な場合や、条件を満たす初期値が無い場合は収束しない。",
+   "picture": {
+    "plate_type": "scene",
+    "spec": {
+     "items": [
+      {
+       "icon": "question",
+       "label": "初期値を仮に置く",
+       "line": "未知の端の値を仮に決める"
+      },
+      {
+       "icon": "simulation",
+       "label": "方程式を解き進める",
+       "line": "反対の端まで数値で積分する"
+      },
+      {
+       "icon": "balance",
+       "label": "端の条件と比べる",
+       "line": "ずれの大きさを見る"
+      },
+      {
+       "icon": "number",
+       "label": "初期値を直す",
+       "line": "ずれが消えるまで繰り返す"
+      }
+     ]
+    }
+   }
+  },
+  "requires": [
+   "常微分方程式の初期値問題",
+   "境界条件"
+  ],
+  "examples": [
+   {
+    "item_id": "P11-022",
+    "what": "この論文では、ポテンシャルの定数を調整して、現在のハッブル定数の値に一致させるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "境界値の問題を初期値の問題の反復で解く",
+    "初期値を調整して端の条件に合わせる"
+   ],
+   "not": [
+    "一度の積分で境界の条件が自動的に満たされる"
+   ]
+  }
+ },
+ {
+  "key": "named:truncated-svd",
+  "level": "named",
+  "family": "approximates",
+  "parent": "kind:approximates.neglect_term",
+  "name": "打ち切り特異値分解",
+  "aliases": [
+   "truncated SVD"
+  ],
+  "card": {
+   "one_line": "平均を引いたデータの集まりを特異値分解し、特異値（基底の重要さ）の大きい少数の基底だけで表す。",
+   "contrast_line": "落とす基準は次数ではなく特異値の小ささ。基底はデータの集まりから決まる。",
+   "keeps": "データの主な変動。平均と上位の基底の重み付き和で表せる部分。",
+   "loses": "特異値の小さい基底が担っていた細かい変動。これが近似の誤差になる。",
+   "use_when": "多くの計算結果を少数の基底と重みに縮め、重みを補間して計算の代わりをする模型を作るときに使う。残す数は残差の許容で選ぶ。",
+   "breaks_when": "特異値がなだらかに減って大きな差が無いと、少数の基底では表しきれない。",
+   "general_form": {
+    "before": "f(x,p) = \\bar f(x) + \\sum_{m=1}^{N} \\phi_m(x)\\, w_m(p)",
+    "after": "f(x,p) \\simeq \\bar f(x) + \\sum_{m=1}^{n} \\phi_m(x)\\, w_m(p),\\quad n \\ll N",
+    "step_label": "上位 $n$ 個の基底だけ残す"
+   },
+   "sketch": {
+    "type": "terms_drop",
+    "labels": {
+     "terms": [
+      "平均 $\\bar f$",
+      "特異値の大きい基底",
+      "特異値の小さい基底"
+     ],
+     "drop_from": 3,
+     "keep": "残す（主な変動）",
+     "drop": "落とす（誤差になる）"
+    }
+   }
+  },
+  "requires": [
+   "特異値分解",
+   "行列の基底"
+  ],
+  "examples": [
+   {
+    "item_id": "P29-006",
+    "what": "この論文では、シミュレーションの比を平均と少数の基底の重み付き和で表し、その重みをパラメータで補間するために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "特異値の大きい基底だけを残す",
+    "細かい変動は失われる"
+   ],
+   "not": [
+    "打ち切っても元のデータは完全に再現できる"
+   ]
+  },
+  "compare_with": [
+   "kind:approximates.truncate_order"
+  ]
+ }
+]
