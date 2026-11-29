@@ -3549,6 +3549,18 @@ Phase 1（保存・同一性候補）は同日に実装済み。目的は**理�
 - **非スコープ**: 学習者向け表示 / SA層解決器（`view.layer = "module"`）/ 辺の承認 / LLM による命名・境目提案 /
   全論文横断の一枚図（原則 6）/ 直線チェーン（分岐も循環も無い長い連なり）の内側分割。
 
+### 2 本の論文の部品を並べて比べる（Paper Pair Compare, migration なし, 2026-11-27）
+
+2 本の論文の式の形・記号・手続き（外枠の理論モジュール）を「両方にある / A だけ / B だけ」に分ける読み時導出。正本は
+`docs/features/paper_pair_compare_design.md`（PC1〜PC8）。core は `backend/core/paper_compare/`（FastAPI / LLM 非 import・
+SELECT のみ・保存なし・LLM と埋め込み 0 回）、API は `GET /api/admin/documents/{a}/compare/{b}`（`routes/paper_compare.py`・
+TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在は同じ 404）。式は `equation_skeleton` の段つき一致
+（段の言葉は `EQUATION_MATCH_TIER_TEXTS`）、記号は `symbol_match_key` + 大文字小文字の署名（`case_signature`）、手続きは
+式の一致か「具体的な記号」（裸のギリシャ文字 1 字を除く）の共有だけを数え、工程の型だけの一致は数えない。**大きい論文でも
+`component_graph` の artifact と `graph_json` を読まない**（artifact は 5 stage だけ）。数値は出さない。UI は
+`admin-paper-compare.js`（ES5・`window.PaperCompare.open(a, b)`・数式は `window.EGMath`）で、教材行「⋯」から開く。
+共通ライブラリへの候補化は既存 API（library entries + identity-links）を呼ぶだけで、確定はライブラリ。
+
 ### 理論の構成図（Theory Architecture Diagram — 理論モジュールをアイコンと構成図の文法で見せる, migration なし, 2026-11-23）
 
 グラフレビューの「理論モジュール」層を、文字だけの箱の図から**工程の型のアイコン・段階の区画・共通に使う式の母線・
@@ -3844,7 +3856,9 @@ D層の台帳へ**候補**として戻る。
   AI の文は逐語の根拠が無ければ項目を落とす / **WB6 数は本人に見せる**（教員向け集約・順位は作らない）/ WB7 消さない / WB8 既存の層は変えない。
 - **作業台の中に限り、既存の原則の一部を外している**（WB-O4: 全体の一望・本人への数・AI の丸ごとの対立案・本人の確定）。ほかの層へ持ち出さない。
   ルーターは `LearnerDisplayRoute` を付けず、`test_display_projection_guardrails.py` の対象外リストに理由つきで載せてある。
-- **DB（102）**: `workbench_frames` / `_frame_nodes` / `_frame_placements` / `_frame_fits`（追記のみ）/ `workbench_parts` / `_part_instances` / `workbench_challenges`。
+- **DB（102 / 104）**: `workbench_frames` / `_frame_nodes` / `_frame_placements` / `_frame_fits`（追記のみ）/ `workbench_parts` / `_part_instances` / `workbench_challenges`。
+  置き方は**論文 × 軸で 1 行**（104 の `axis_key`・軸の決め方の正本は `fit.node_axis_keys`・読み手は `fit.effective_placements`）。
+  当てはまりは範囲の論文が 6 本以上ならノードごとの標準化で判定する（絶対の閾値だけだと同じ分野のコーパスで全部置けた — 設計書 §11.10）。
   `owner_id TEXT`（users FK なし — **アカウント削除で作業台の行は消えない。扱いは未決**）。`workbench_` の表を読んでよいのは作業台のモジュールだけ。
 - **core（`backend/core/workbench/`、FastAPI 非 import）**: `store.py`（全関数が `owner_id` 必須・論文に触れる関数は `allowed_document_ids` 必須・`DELETE FROM` なし・
   本人が置いた行は自動の再計算で上書きしない・ノードか範囲を変えると `revision` +1）/ `fit.py`（当てはまり = ノードの埋め込み 1 バッチ

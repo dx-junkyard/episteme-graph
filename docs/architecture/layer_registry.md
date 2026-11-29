@@ -107,7 +107,7 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | 制度指標カタログ | Indicator Governance（集約計器の定義・用途・非利用を全当事者へ公開） | `docs/features/indicator_governance_design.md`（IG1〜IG5・§9 実装記録） | `backend/core/indicator_catalog.py` + `routes/indicators.py` + `admin-indicators.js` | 不要（カタログはコードが正本・値を持たない） | 実装済み（v1。vision §6 改訂原則4 の実装） |
 | 可視性6軸の宣言 | Disclosure Axes（データ種別ごとの6軸宣言。とくに**外部 AI に渡るか**を全当事者へ公開 + 各対話 UI の常設事実文） | `docs/features/disclosure_axes_design.md`（DA1〜DA6・§7 実装記録） | `backend/core/disclosure_axes.py` + `routes/disclosure.py` + `disclosure-note.js` | 不要（カタログはコードが正本・値を持たない） | 実装済み（v1。vision §5.4 の実装。初回告知カードは D4 未決で非スコープ） |
 | 確定文脈の記帳 | `decision_context`（一括確定を再構成・異議申立できる手続にする監査ブロック） | `docs/features/decision_context_design.md`（DC1〜DC4・§8 実装記録） | `backend/core/decision_context.py` + `routes/landscape.py`（リリース前の確認）/ `routes/element_explanations.py`（説明の一括レビュー） | 不要（既存 `theory_review_events.metadata` に1ブロック） | 実装済み（一括確定2経路。単発承認・凍結・公開は段階適用中） |
-| 作業台 | Workbench（利用者が自分の枠（問い・軸・領域・概念）と部品を立て、読める論文に当てはめて置けた・はみ出したを本人に見せる。AI の反例役・対立する枠は後続） | `docs/features/workbench_design.md`（WB1〜WB8・§11 実装記録） | `backend/core/workbench/` + `backend/api/routes/workbench.py`（`/api/me/workbench/...`・全ロール・本人のみ） | 102 | バックエンド実装済み（2026-11-21。LLM を呼ばない部分のみ — 反例役・対立する枠・画面は未実装） |
+| 作業台 | Workbench（利用者が自分の枠（問い・軸・領域・概念）と部品を立て、読める論文に当てはめて置けた・はみ出したを本人に見せる。AI の反例役・対立する枠は後続） | `docs/features/workbench_design.md`（WB1〜WB8・§11 実装記録） | `backend/core/workbench/` + `backend/api/routes/workbench.py`（`/api/me/workbench/...`・全ロール・本人のみ） | 102, 104 | バックエンド実装済み（2026-11-21。LLM を呼ばない部分のみ — 反例役・対立する枠・画面は未実装） |
 | 横断基盤（共有ユーティリティ） | 同型実装のコピペ増殖を止める正本モジュール群 | `docs/features/assistant_common_infra_design.md` + `docs/features/candidate_flow_design.md` + `docs/features/label_vocab_design.md` + `consolidation_survey_2026-07.md` | `backend/core/llm_worker/` / `privacy.py`（k=3 正本）/ `course_data.py` / `revision_store.py` / `candidate_flow.py`（候補→確定の共通制御フロー）/ `label_vocab.py`（段階ラベル・共有語彙表の正本）/ `trace_registry.py`（`interest_traces` kind 登録簿と消費者許可リストの正本）/ `learner_context_common.py`（学習者向け要素文脈の共通正本）/ `notification_recipients.py` / `schema.py` の `AUDIT_ENTITY_*` / `backend/tests/guardrail_helpers.py` | — | 実装済み（**新機能はコピペせずこれらに接続するのが規約**） |
 
 ## 2. 補足
@@ -216,8 +216,9 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | 101 | `101_library_equation_skeleton` | **共通ライブラリの「式」の層** — 語彙表 `knowledge_entry_types` に `equation`、`knowledge_mapping_justifications` に `skeleton_match` をシード（表・列は足さない・DELETE なし）。骨格の一致（記号を役割のプレースホルダに置き換えた形）による同一性候補の受け皿。正本は `docs/features/shared_library_vision_design.md` §4.3・§12 |
 | 102 | `102_workbench` | **作業台** — 新表 7 つ（`workbench_frames` / `workbench_frame_nodes`（`embedding vector(3072)` + `embedding_source_hash`）/ `workbench_frame_placements`（`UNIQUE(frame_id, document_id)`・source self/vector）/ `workbench_frame_fits`（追記のみ）/ `workbench_parts` / `workbench_part_instances` / `workbench_challenges`）。所有者は `owner_id TEXT`（users への FK なし）・論文は documents への FK（CASCADE。指摘は SET NULL）・シードなし・DELETE なし。正本は `docs/features/workbench_design.md` §4 |
 | 103 | `103_theory_part_names` | **理論モジュールの部品の短い名前** — 新表 `theory_part_names`（候補 → 教員の確定。`part_key` は式由来で再解析後は古い名前が付かなくなる・`created_by` / `decided_by` は TEXT で users への FK なし・live は (document_id, part_key) で 1 つ・シードなし・DELETE なし）。正本は `docs/features/theory_architecture_diagram_design.md` §12 |
+| 104 | `104_workbench_placement_axis` | **作業台の置き方を論文 × 軸で 1 行に** — `workbench_frame_placements.axis_key`（軸ノードの id・軸の外は既定値の全 0 UUID・FK なし）と一意制約 `(frame_id, document_id, axis_key)` への張り替え。行は消さない。正本は `docs/features/workbench_design.md` §11.10 |
 
-次の空き番号は **104**（E層など新規レイヤーはここから採番する）。
+次の空き番号は **105**（E層など新規レイヤーはここから採番する）。
 番号の手書き案内は陳腐化しやすいため、採番前に必ず `ls backend/db/` で確認すること
 （機械固定の提案は [機能整備提案](feature_consolidation_proposals_2026-08-13.md) §3）。
 

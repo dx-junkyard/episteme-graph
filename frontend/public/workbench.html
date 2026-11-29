@@ -9,7 +9,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Episteme Graph — 作業台</title>
   <link rel="stylesheet" href="/css/styles.css?v=pv8-library-20261123">
-  <link rel="stylesheet" href="/css/workbench.css?v=workbench-20261121-1">
+  <link rel="stylesheet" href="/css/workbench.css?v=workbench-20261127-2">
+  <!-- 式（部品の内容・論文の式）を描く。呼び出しは共有の口 math-macros.js（EGMath）を通す。
+       読み込めなければ文字のまま出す（workbench.js の mathNode）。 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 </head>
 <body class="wb-body">
   <div class="wb-app">
@@ -90,7 +94,11 @@
           <label>何が成り立つ必要があるか<textarea name="assumptions" rows="2"></textarea></label>
           <label>何が得られるか<textarea name="outputs" rows="2"></textarea></label>
           <label>どこで使えなくなるか<textarea name="not_applicable" rows="2"></textarea></label>
-          <button type="submit" class="wb-btn wb-btn-primary">部品を作る</button>
+          <div class="wb-actions">
+            <button type="button" class="wb-btn wb-btn-ghost" id="wb-part-lookup">共通ライブラリで似た項目を探す</button>
+            <button type="submit" class="wb-btn wb-btn-primary">部品を作る</button>
+          </div>
+          <div class="wb-library-box" id="wb-part-library"></div>
         </form>
         <div id="wb-part-list" class="wb-list"></div>
       </section>
@@ -113,7 +121,8 @@
     </main>
   </div>
 
+  <script src="/js/math-macros.js?v=math1-20261126"></script>
   <script src="/js/disclosure-note.js?v=disclosure-20260910-1"></script>
-  <script src="/js/workbench.js?v=workbench-20261121-1"></script>
+  <script src="/js/workbench.js?v=workbench-20261127-2"></script>
 </body>
 </html>

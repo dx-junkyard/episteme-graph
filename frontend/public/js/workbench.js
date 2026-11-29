@@ -35,6 +35,10 @@
     compare: null,        // {frameId, data}
     papers: null,
     parts: [],
+    framesFailed: false,  // 一覧の取得に失敗した（空と区別する — S1 所見 9）
+    partsFailed: false,
+    hints: null,          // 枠を作る場面の手がかり（名前の列挙）
+    summaries: {},        // {document_id: 論文の要約}（AI の指摘の根拠を確かめる入口）
     busy: false,
   };
 
@@ -88,6 +92,41 @@
 
   function emptyLine(text) {
     return el("p", { className: "wb-empty", text: text });
+  }
+
+  /**
+   * LaTeX を描く。KaTeX の呼び出しは共有の口 EGMath.renderToString（math-macros.js）だけを通す
+   * （マクロ表・描けない式の代替を画面ごとに持たない）。口が無いときは文字のまま（textContent）。
+   * 口が返す HTML は DOMParser で組み立てて差し込む（innerHTML を使わない）。
+   */
+  function mathNode(latex, display) {
+    const node = el("span", { className: display ? "wb-math wb-math-display" : "wb-math" });
+    const text = String(latex || "");
+    if (window.EGMath && text) {
+      try {
+        const html = window.EGMath.renderToString(text, { displayMode: Boolean(display), throwOnError: false });
+        const parsed = new DOMParser().parseFromString(String(html || ""), "text/html");
+        node.replaceChildren.apply(node, Array.prototype.slice.call(parsed.body.childNodes));
+        if (node.childNodes.length) return node;
+      } catch (_) { /* 下の文字の描画へ */ }
+    }
+    node.textContent = text;
+    return node;
+  }
+
+  /** 「$…$」を含む文を、数式は KaTeX・それ以外は文字で描く。 */
+  function richText(text, className) {
+    const box = el("span", { className: className || "" });
+    const parts = String(text || "").split(/(\$[^$]+\$)/);
+    parts.forEach(function (part) {
+      if (!part) return;
+      if (part.length > 2 && part.charAt(0) === "$" && part.charAt(part.length - 1) === "$") {
+        box.appendChild(mathNode(part.slice(1, -1), false));
+      } else {
+        box.appendChild(document.createTextNode(part));
+      }
+    });
+    return box;
   }
 
   function flash(text, kind) {
@@ -189,6 +228,16 @@
     }
     return false;
   }
+
+  /**
+   * 応答を待ちきれなかった（ゲートウェイの待ち時間切れ 504）。AI の処理は裏で続き、結果は
+   * 記帳されることがあるので「失敗」と断定しない（N8）。更新で拾える。
+   */
+  function isGatewayTimeout(result) {
+    return result && result.status === 504;
+  }
+
+  const SLOW_AI_TEXT = "時間がかかっています。AI の処理は続いていることがあります。少し待ってから「更新」を押すと、届いた結果を確かめられます。";
 
   async function guarded(fn) {
     if (state.busy) return;
@@ -301,7 +350,9 @@
 
   async function loadFrames() {
     const result = await api("/frames");
-    state.frames = result.ok ? ((result.data && result.data.frames) || []) : [];
+    state.framesFailed = !result.ok;
+    // 取得に失敗したときは、前に読めた一覧を消さない（「枠がない」と見せない）。
+    if (result.ok) state.frames = (result.data && result.data.frames) || [];
     if (!result.ok) flash(detailText(result.data, result.status), "error");
     renderFrameList();
   }
@@ -309,6 +360,13 @@
   function renderFrameList() {
     const box = $("wb-frame-list");
     clear(box);
+    if (state.framesFailed) {
+      box.appendChild(el("p", {
+        className: "wb-notice",
+        text: "枠の一覧を読み込めませんでした。枠が消えたわけではありません。少し待ってから「更新」を押してください。",
+      }));
+      if (!state.frames.length) return;
+    }
     if (!state.frames.length) {
       box.appendChild(emptyLine("まだ枠がありません。最初の一歩は、問いを 1 つ書いて枠を作ることです。"));
       return;
@@ -468,6 +526,33 @@
           text: "この枠は AI が作った対立する枠です。読み取り専用で、あなたの枠へ写す操作はありません。取り入れたい切り方があれば、あなたの枠に自分の言葉で書いてください。",
         })
       );
+    }
+    const additions = detail.scope_additions || [];
+    if (additions.length && !readOnly) {
+      view.appendChild(el("div", { className: "wb-card wb-notice" }, [
+        el("p", { text: detail.scope_additions_fact || "" }),
+        docTitleList(additions),
+        el("button", {
+          type: "button",
+          className: "wb-btn",
+          text: "範囲に足す",
+          onClick: function () {
+            guarded(async function () {
+              const ids = (frame.scope_document_ids || []).concat(additions.map(function (d) { return d.document_id; }));
+              const result = await api("/frames/" + encodeURIComponent(frame.id), {
+                method: "PATCH",
+                json: { scope_document_ids: ids },
+              });
+              if (!result.ok) {
+                flash(detailText(result.data, result.status), "error");
+                return;
+              }
+              flash("範囲に足しました。「当てはまりを計算する」で、足した論文がどこに入るかが出ます。");
+              showFrameDetail(result.data);
+            });
+          },
+        }),
+      ]));
     }
     view.appendChild(renderFitArea(detail, readOnly));
 
@@ -636,6 +721,17 @@
     ]);
   }
 
+  /** 置き方の決め方（サーバの文をそのまま）と、軸ごとの数。 */
+  function appendFitMethod(box, fit) {
+    if (fit.method_label) box.appendChild(el("p", { className: "wb-hint", text: fit.method_label + "。" }));
+    const axes = (fit.axes || []).filter(function (a) { return a.axis_id; });
+    if (axes.length > 1) {
+      box.appendChild(el("ul", { className: "wb-axis-counts" }, axes.map(function (a) {
+        return el("li", { text: "軸「" + (a.label || "") + "」: 置けた " + a.placed_count + " 本 / はみ出した " + a.overflow_count + " 本" });
+      })));
+    }
+  }
+
   /** POST /fit の応答（差つき）を描く。 */
   function renderFitResult(data) {
     const box = el("div", { className: "wb-fit-result" });
@@ -646,17 +742,47 @@
         text: "自動の配置は今回できませんでした。下の数は、あなたが自分で置いた論文だけを数えたものです。",
       }));
     }
-    if (fit) box.appendChild(countsLine(fit.placed_count, fit.overflow_count));
+    if (fit) {
+      box.appendChild(countsLine(fit.placed_count, fit.overflow_count));
+      appendFitMethod(box, fit);
+    }
     const facts = factList(data.facts);
     if (facts) box.appendChild(facts);
     const diff = data.diff || {};
     if (diff.has_previous) {
+      const moved = diff.moved || [];
+      const diffFacts = factList(diff.facts);
+      if (diffFacts) box.appendChild(diffFacts);
       box.appendChild(el("div", { className: "wb-diff" }, [
-        el("span", { text: "前回から: 置けた " + signed(diff.placed_change) + " 本 / はみ出した " + signed(diff.overflow_change) + " 本" }),
+        el("span", {
+          text: "前回から: 置けた " + signed(diff.placed_change) + " 本 / はみ出した " + signed(diff.overflow_change) +
+            " 本 / ノードを移った " + moved.length + " 本",
+        }),
       ]));
       box.appendChild(el("div", { className: "wb-diff-lists" }, [
-        el("div", null, [el("h4", { text: "新しく置けた論文" }), docTitleList(diff.newly_placed, "ありません。")]),
+        el("div", null, [
+          el("h4", { text: "新しく置けた論文（入った場所）" }),
+          (diff.newly_placed || []).length
+            ? el("ul", { className: "wb-doc-list" }, diff.newly_placed.map(function (d) {
+              return el("li", null, [
+                el("div", { className: "wb-doc-title", text: d.title || "（題なし）" }),
+                (d.to_labels || []).length ? el("div", { className: "wb-hint", text: "→ " + d.to_labels.join("・") }) : null,
+              ]);
+            }))
+            : emptyLine("ありません。"),
+        ]),
         el("div", null, [el("h4", { text: "新しくはみ出した論文" }), docTitleList(diff.newly_overflow, "ありません。")]),
+        el("div", null, [
+          el("h4", { text: "ノードを移った論文（前 → 後）" }),
+          moved.length
+            ? el("ul", { className: "wb-doc-list" }, moved.map(function (m) {
+              return el("li", null, [
+                el("div", { className: "wb-doc-title", text: m.title || "（題なし）" }),
+                el("div", { className: "wb-hint", text: ((m.from_labels || []).join("・") || "（なし）") + " → " + ((m.to_labels || []).join("・") || "（なし）") }),
+              ]);
+            }))
+            : emptyLine("ありません。"),
+        ]),
       ]));
     } else {
       box.appendChild(el("p", { className: "wb-hint", text: "これが最初の記録です。ノードを直してからもう一度計算すると、前回との差が出ます。" }));
@@ -674,6 +800,7 @@
       }));
     }
     box.appendChild(countsLine(latest.placed_count, latest.overflow_count));
+    appendFitMethod(box, latest);
     const facts = factList(latest.facts);
     if (facts) box.appendChild(facts);
     if (previous) {
@@ -699,6 +826,10 @@
   async function requestChallenges() {
     const frame = state.frameDetail.frame;
     const result = await api("/frames/" + encodeURIComponent(frame.id) + "/challenges", { method: "POST" });
+    if (isGatewayTimeout(result)) {
+      flash(SLOW_AI_TEXT);
+      return;
+    }
     if (isMissingRoute(result)) {
       flash("この環境では、AI に反例を探させる機能はまだ使えません。", "error");
       return;
@@ -722,6 +853,12 @@
   async function requestRival() {
     const frame = state.frameDetail.frame;
     const result = await api("/frames/" + encodeURIComponent(frame.id) + "/rival", { method: "POST" });
+    if (isGatewayTimeout(result)) {
+      // 対立する枠は裏で保存されることがある。更新すると枠の一覧に現れる。
+      flash(SLOW_AI_TEXT);
+      await loadFrames();
+      return;
+    }
     if (isMissingRoute(result)) {
       flash("この環境では、AI に対立する枠を作らせる機能はまだ使えません。", "error");
       return;
@@ -795,6 +932,76 @@
     return out;
   }
 
+  /**
+   * 軸・領域を立てる手がかり（名前の列挙だけ）: 読める論文・自分の部品・共通ライブラリの確定済みの項目。
+   * AI は呼ばない。決めるのは本人で、手がかりは枠に書き込まれない（WB4）。開いたときに 1 回だけ取る。
+   */
+  function hintsPanel() {
+    const body = el("div", { className: "wb-hints-body" }, emptyLine("開くと読み込みます。"));
+    const panel = el("details", { className: "wb-hints" }, [
+      el("summary", { text: "手がかりを見る（読める論文・自分の部品・共通ライブラリ）" }),
+      body,
+    ]);
+    panel.addEventListener("toggle", function () {
+      if (!panel.open) return;
+      if (state.hints) {
+        renderHints(body, state.hints);
+        return;
+      }
+      clear(body);
+      body.appendChild(emptyLine("読み込んでいます…"));
+      api("/hints").then(function (result) {
+        clear(body);
+        if (!result.ok) {
+          body.appendChild(el("p", { className: "wb-notice", text: "手がかりを読み込めませんでした。閉じてからもう一度開いてください。" }));
+          return;
+        }
+        state.hints = result.data || {};
+        renderHints(body, state.hints);
+      }).catch(function () {
+        clear(body);
+        body.appendChild(el("p", { className: "wb-notice", text: "手がかりを読み込めませんでした。" }));
+      });
+    });
+    return panel;
+  }
+
+  function renderHints(body, hints) {
+    clear(body);
+    body.appendChild(el("p", {
+      className: "wb-hint",
+      text: "軸は「論文をどの違いで分けたいか」、領域・概念は「その違いの値」です。下の名前を見ながら、自分の言葉で書いてください。",
+    }));
+    function block(title, items, emptyText, extra) {
+      return el("div", { className: "wb-hints-block" }, [
+        el("h5", { text: title }),
+        items.length
+          ? el("ul", { className: "wb-hints-list" }, items.map(function (t) { return el("li", { text: t }); }))
+          : emptyLine(emptyText),
+        extra || null,
+      ]);
+    }
+    const papers = hints.papers || [];
+    body.appendChild(block(
+      "読める論文の題",
+      papers,
+      "読める論文はまだありません。",
+      hints.papers_truncated ? el("p", { className: "wb-hint", text: "多いため一部だけを並べています。" }) : null
+    ));
+    body.appendChild(block(
+      "自分の部品",
+      (hints.parts || []).map(function (p) { return (p.layer_label ? "〔" + p.layer_label + "〕" : "") + p.name; }),
+      "部品はまだありません。"
+    ));
+    body.appendChild(block(
+      "共通ライブラリ（確定済みの項目）",
+      (hints.library || []).map(function (e) { return (e.entry_type_label ? "〔" + e.entry_type_label + "〕" : "") + e.name; }),
+      "確定済みの項目はまだありません。"
+    ));
+    const facts = factList(hints.facts);
+    if (facts) body.appendChild(facts);
+  }
+
   function renderNodeCreateForm(detail) {
     const frame = detail.frame;
     const parentSelect = el("select", { name: "parent_id" }, [el("option", { value: "", text: "（上位なし）" })]);
@@ -811,7 +1018,9 @@
       el("label", null, ["名前", el("input", { type: "text", name: "label", maxlength: "200", required: true })]),
       el("label", null, ["説明（当てはまりの計算に使います）", el("textarea", { name: "description", rows: "2", maxlength: "2000" })]),
       el("label", null, ["上位", parentSelect]),
+      el("p", { className: "wb-hint", text: "上位に軸を選ぶと、論文はその軸ごとに 1 つずつ置かれます（2 つの軸なら升目で見られます）。" }),
       el("button", { type: "submit", className: "wb-btn wb-btn-primary", text: "足す" }),
+      hintsPanel(),
     ]);
     form.addEventListener("submit", function (event) {
       event.preventDefault();
@@ -858,10 +1067,25 @@
   // 中央: ノードごとの論文 / 右: はみ出し・未測定・AI の指摘
   // -------------------------------------------------------------------------
 
+  /** 論文が置ける軸ごとのまとまり（サーバの detail.axes。軸の無い枠は 1 つ）。 */
+  function frameAxes(detail) {
+    const axes = detail.axes || [];
+    return axes.length ? axes : [{ axis_id: null, label: "" }];
+  }
+
+  function sameAxis(a, b) {
+    return (a || null) === (b || null);
+  }
+
   function placementActions(detail, p, readOnly) {
     if (readOnly) return null;
     const frame = detail.frame;
-    const nodes = placeableNodes(detail).filter(function (n) { return n.id !== p.node_id; });
+    // 置き方は論文 × 軸で 1 行。行のある論文は同じ軸のノードの中でだけ置き直す。
+    const hasAxis = Object.prototype.hasOwnProperty.call(p, "axis_id") && Boolean(p.source);
+    const nodes = placeableNodes(detail).filter(function (n) {
+      return n.id !== p.node_id && (!hasAxis || sameAxis(n.axis_id, p.axis_id));
+    });
+    const axisBody = p.axis_id ? { axis_id: p.axis_id } : {};
     const select = el("select", { className: "wb-place-select", "aria-label": "置くノード" }, [
       el("option", { value: "", text: "ノードを選ぶ…" }),
     ]);
@@ -885,47 +1109,55 @@
     // 置き方の行がまだ無い論文（未測定・まだ並べていない）は「ここに置く」だけ。
     const hasRow = Boolean(p.source);
     const automatic = hasRow && p.source !== "self";
+    // ボタンの文言は動作そのものを言う（S1 所見 11: 「引き受ける」「はみ出しに戻す」が分かりにくかった）。
     if (automatic && p.status === "proposed" && p.node_id) {
       buttons.push(el("button", {
-        type: "button", className: "wb-btn wb-btn-small", text: "引き受ける",
-        onClick: function () { setPlacement(frame.id, p.document_id, { action: "confirm" }); },
+        type: "button", className: "wb-btn wb-btn-small", text: "この位置で確定",
+        onClick: function () { setPlacement(frame.id, p.document_id, Object.assign({ action: "confirm" }, axisBody)); },
       }));
     }
     if (automatic && !p.node_id) {
       buttons.push(el("button", {
-        type: "button", className: "wb-btn wb-btn-small", text: "はみ出しとして引き受ける",
-        onClick: function () { setPlacement(frame.id, p.document_id, { action: "overflow" }); },
+        type: "button", className: "wb-btn wb-btn-small", text: "はみ出しで確定",
+        onClick: function () { setPlacement(frame.id, p.document_id, Object.assign({ action: "overflow" }, axisBody)); },
       }));
     }
     if (hasRow && p.node_id) {
       buttons.push(el("button", {
-        type: "button", className: "wb-btn wb-btn-small", text: "はみ出しに戻す",
-        onClick: function () { setPlacement(frame.id, p.document_id, { action: "overflow" }); },
+        type: "button", className: "wb-btn wb-btn-small", text: "はみ出しにする",
+        onClick: function () { setPlacement(frame.id, p.document_id, Object.assign({ action: "overflow" }, axisBody)); },
       }));
     }
     if (automatic && p.node_id && p.status !== "rejected") {
       buttons.push(el("button", {
-        type: "button", className: "wb-btn wb-btn-small", text: "退ける",
-        onClick: function () { setPlacement(frame.id, p.document_id, { action: "reject" }); },
+        type: "button", className: "wb-btn wb-btn-small", text: "自動の位置を退ける",
+        onClick: function () { setPlacement(frame.id, p.document_id, Object.assign({ action: "reject" }, axisBody)); },
       }));
     }
     if (hasRow && (p.source === "self" || p.status !== "proposed")) {
       buttons.push(el("button", {
         type: "button", className: "wb-btn wb-btn-small wb-btn-ghost", text: "自動に戻す",
-        onClick: function () { setPlacement(frame.id, p.document_id, { action: "release" }); },
+        onClick: function () { setPlacement(frame.id, p.document_id, Object.assign({ action: "release" }, axisBody)); },
       }));
     }
     return el("div", { className: "wb-actions wb-place-actions" }, buttons);
   }
 
+  function placementAnchor(documentId, axisId) {
+    return "wb-pl-" + documentId + "-" + (axisId || "none");
+  }
+
   function placementRow(detail, p, readOnly) {
-    return el("div", { className: "wb-placement" }, [
+    return el("div", { className: "wb-placement", id: p.source ? placementAnchor(p.document_id, p.axis_id) : null }, [
       el("div", { className: "wb-doc-title", text: p.title || "（題なし）" }),
       el("div", { className: "wb-meta" }, [
         p.source_label ? el("span", { className: "wb-chip", text: p.source_label }) : null,
         p.nearness_label ? el("span", { className: "wb-chip", text: p.nearness_label }) : null,
         p.status === "rejected" ? el("span", { className: "wb-chip", text: "自動の位置を退けた" }) : null,
       ]),
+      (p.reason_terms || []).length
+        ? el("div", { className: "wb-hint", text: "ノードの説明と論文の要点に共通する語: " + p.reason_terms.join("・") })
+        : null,
       p.note ? el("div", { className: "wb-hint", text: p.note }) : null,
       placementActions(detail, p, readOnly),
     ]);
@@ -934,24 +1166,115 @@
   function renderPlacedColumn(detail, readOnly) {
     const out = [el("h3", { text: "置かれた論文" })];
     const placements = detail.placements || [];
-    const nodes = activeNodes(detail);
+    const nodes = placeableNodes(detail);
     if (!nodes.length) {
-      out.push(emptyLine("ノードがまだ無いので、論文を置く場所がありません。"));
+      out.push(emptyLine("領域・概念のノードがまだ無いので、論文を置く場所がありません。"));
       return out;
     }
-    nodes.forEach(function (n) {
-      const here = placements.filter(function (p) { return p.node_id === n.id; });
-      out.push(el("div", { className: "wb-node-bucket" }, [
-        el("div", { className: "wb-node-head" }, [
-          el("span", { className: "wb-chip", text: n.kind_label }),
-          el("span", { className: "wb-node-label", text: n.label || "（名前なし）" }),
-        ]),
-        here.length
-          ? here.map(function (p) { return placementRow(detail, p, readOnly); })
-          : emptyLine("ここに置かれた論文はありません。"),
-      ]));
+    const axes = frameAxes(detail);
+    const realAxes = axes.filter(function (a) { return a.axis_id; });
+    if (realAxes.length >= 2) out.push(renderAxisGrid(detail, realAxes[0], realAxes[1]));
+    axes.forEach(function (axis) {
+      const axisNodes = nodes.filter(function (n) { return sameAxis(n.axis_id, axis.axis_id); });
+      if (!axisNodes.length) return;
+      if (axes.length > 1) {
+        out.push(el("h4", { className: "wb-axis-head", text: axis.axis_id ? "軸: " + (axis.label || "（名前なし）") : "軸の外のノード" }));
+      }
+      axisNodes.forEach(function (n) {
+        const here = placements.filter(function (p) { return p.node_id === n.id; });
+        out.push(el("div", { className: "wb-node-bucket" }, [
+          el("div", { className: "wb-node-head" }, [
+            el("span", { className: "wb-chip", text: n.kind_label }),
+            el("span", { className: "wb-node-label", text: n.label || "（名前なし）" }),
+          ]),
+          here.length
+            ? here.map(function (p) { return placementRow(detail, p, readOnly); })
+            : emptyLine("ここに置かれた論文はありません。"),
+        ]));
+      });
     });
     return out;
+  }
+
+  /**
+   * 2 つの軸の交差表（升目）。論文は軸ごとに 1 つずつ置かれるので、行の軸と列の軸の両方で
+   * そのノードに置かれた論文が升目に入る。論文の無い升目は「空き」。自動の配置は誤ることがあるので、
+   * 空きは「論文が無い」ではなく「この枠の置き方では入っていない」と書く（偽の空き地 — S2-F5）。
+   */
+  function renderAxisGrid(detail, rowAxis, colAxis) {
+    const nodes = placeableNodes(detail);
+    const rows = nodes.filter(function (n) { return sameAxis(n.axis_id, rowAxis.axis_id); });
+    const cols = nodes.filter(function (n) { return sameAxis(n.axis_id, colAxis.axis_id); });
+    const rowIds = {};
+    rows.forEach(function (n) { rowIds[n.id] = true; });
+    const colIds = {};
+    cols.forEach(function (n) { colIds[n.id] = true; });
+    const byDoc = {};
+    (detail.placements || []).forEach(function (p) {
+      if (!p.node_id) return;
+      const entry = byDoc[p.document_id] || (byDoc[p.document_id] = { title: p.title, nodes: {}, auto: false });
+      entry.nodes[p.node_id] = true;
+      if (p.source !== "self") entry.auto = true;
+    });
+    function hasAny(entry, ids) {
+      return Object.keys(entry.nodes).some(function (n) { return ids[n]; });
+    }
+    function docList(docs) {
+      return el("ul", { className: "wb-doc-list" }, docs.map(function (d) {
+        // 升目の論文から 1 操作で置き直しの行へ移る（第 3 周 M3: 自動の誤配置を直す導線）。
+        return el("li", { className: "wb-doc-title" + (byDoc[d].auto ? " wb-grid-auto" : "") }, [
+          el("span", { text: (byDoc[d].auto ? "〔自動〕" : "") + (byDoc[d].title || "（題なし）") }),
+          el("button", {
+            type: "button",
+            className: "wb-btn wb-btn-small wb-btn-ghost",
+            text: "置き直す",
+            onClick: function () { jumpToPlacement(d, rowAxis.axis_id); },
+          }),
+        ]);
+      }));
+    }
+    function cell(docs) {
+      // 空きは断定しない: 自動の配置の結果としての空き（第 2 周 N4）。
+      if (!docs.length) return el("td", { className: "wb-grid-empty", text: "空き（自動の配置では）" });
+      return el("td", null, docList(docs));
+    }
+    // 片方の軸だけで置けた論文は升目から消さず、「もう一方は未定」の行・列に出す（N4）。
+    const undecidedCol = "（" + (colAxis.label || "") + ": 未定）";
+    const undecidedRow = "（" + (rowAxis.label || "") + ": 未定）";
+    const head = el("tr", null, [el("th", { text: (rowAxis.label || "") + " ＼ " + (colAxis.label || "") })]
+      .concat(cols.map(function (c) { return el("th", { text: c.label || "（名前なし）" }); }))
+      .concat([el("th", { className: "wb-grid-undecided", text: undecidedCol })]));
+    const body = rows.map(function (r) {
+      const inRow = Object.keys(byDoc).filter(function (d) { return byDoc[d].nodes[r.id]; });
+      return el("tr", null, [el("th", { text: r.label || "（名前なし）" })]
+        .concat(cols.map(function (c) { return cell(inRow.filter(function (d) { return byDoc[d].nodes[c.id]; })); }))
+        .concat([el("td", { className: "wb-grid-undecided" }, docList(inRow.filter(function (d) { return !hasAny(byDoc[d], colIds); })))]));
+    });
+    const onlyCol = Object.keys(byDoc).filter(function (d) { return !hasAny(byDoc[d], rowIds) && hasAny(byDoc[d], colIds); });
+    body.push(el("tr", { className: "wb-grid-undecided" }, [el("th", { text: undecidedRow })]
+      .concat(cols.map(function (c) {
+        return el("td", null, docList(onlyCol.filter(function (d) { return byDoc[d].nodes[c.id]; })));
+      }))
+      .concat([el("td", { text: "" })])));
+    return el("div", { className: "wb-card wb-axis-grid" }, [
+      el("h4", { text: "2 つの軸の升目" }),
+      el("p", {
+        className: "wb-hint",
+        text: "論文は軸ごとに 1 つずつ置かれます。片方の軸でしか置けなかった論文は「未定」の行・列に出ます。"
+          + "「空き」は、いまの自動の配置ではその組み合わせに入った論文が無いという意味で、論文を置き直すと変わります。"
+          + "自動の配置（斜体）は誤ることがあるので、空きが本当に空いているかは、論文を自分で置き直して確かめてください。",
+      }),
+      el("div", { className: "wb-grid-wrap" }, el("table", { className: "wb-grid" }, [el("thead", null, head), el("tbody", null, body)])),
+    ]);
+  }
+
+  function jumpToPlacement(documentId, axisId) {
+    const row = document.getElementById(placementAnchor(documentId, axisId))
+      || document.querySelector('[id^="' + "wb-pl-" + documentId + '-"]');
+    if (!row) return;
+    row.scrollIntoView({ block: "center" });
+    const select = row.querySelector("select");
+    if (select) select.focus();
   }
 
   function renderSideColumn(detail, readOnly) {
@@ -959,14 +1282,24 @@
     const placements = detail.placements || [];
     const overflow = placements.filter(function (p) { return !p.node_id; });
     out.push(el("h3", { text: "はみ出した論文" }));
-    if (overflow.length) {
-      overflow.forEach(function (p) { out.push(placementRow(detail, p, readOnly)); });
-    } else {
+    const axes = frameAxes(detail);
+    if (!overflow.length) {
       out.push(emptyLine("はみ出した論文はありません。"));
+    } else if (axes.length > 1) {
+      // 軸ごとに、どのノードにも特に近くなかった論文。
+      axes.forEach(function (axis) {
+        const here = overflow.filter(function (p) { return sameAxis(p.axis_id, axis.axis_id); });
+        if (!here.length) return;
+        out.push(el("h4", { className: "wb-axis-head", text: axis.axis_id ? "軸「" + (axis.label || "") + "」で" : "軸の外のノードで" }));
+        here.forEach(function (p) { out.push(placementRow(detail, p, readOnly)); });
+      });
+    } else {
+      overflow.forEach(function (p) { out.push(placementRow(detail, p, readOnly)); });
     }
 
     const latest = (detail.fits || [])[0];
     const notCounted = (latest && latest.not_counted) || [];
+    // 置き方の行の「軸」を持たない形で描く行（未測定・まだ並べていない論文）は、全ノードから置ける。
     const placedIds = {};
     placements.forEach(function (p) { placedIds[p.document_id] = true; });
     notCounted.forEach(function (d) { placedIds[d.document_id] = true; });
@@ -1019,6 +1352,52 @@
     });
   }
 
+  /**
+   * 論文の中心の問い・中心命題（解析の要約）を開く入口。AI の指摘の根拠の引用がどこから来たかを
+   * 確かめられるようにする（S1 所見 7・S2-F8）。開いたときに 1 回だけ取る。
+   */
+  function paperSummaryToggle(documentId) {
+    const body = el("div", { className: "wb-summary-body" });
+    const panel = el("details", { className: "wb-paper-summary" }, [
+      el("summary", { text: "この論文の要約を見る（根拠の出どころ）" }),
+      body,
+    ]);
+    panel.addEventListener("toggle", function () {
+      if (!panel.open) return;
+      const cached = state.summaries[documentId];
+      if (cached) {
+        renderSummary(body, cached);
+        return;
+      }
+      clear(body);
+      body.appendChild(emptyLine("読み込んでいます…"));
+      api("/papers/" + encodeURIComponent(documentId) + "/summary").then(function (result) {
+        clear(body);
+        if (!result.ok) {
+          body.appendChild(el("p", { className: "wb-notice", text: "要約を読み込めませんでした。" }));
+          return;
+        }
+        state.summaries[documentId] = result.data || {};
+        renderSummary(body, state.summaries[documentId]);
+      }).catch(function () {
+        clear(body);
+        body.appendChild(el("p", { className: "wb-notice", text: "要約を読み込めませんでした。" }));
+      });
+    });
+    return panel;
+  }
+
+  function renderSummary(body, data) {
+    clear(body);
+    body.appendChild(el("dl", { className: "wb-iface" }, [
+      el("dt", { text: "中心の問い" }),
+      el("dd", { text: data.central_question || "（まだ取り出されていません）" }),
+      el("dt", { text: "中心命題" }),
+      el("dd", { text: data.central_thesis || "（まだ取り出されていません）" }),
+    ]));
+    if (data.source_note) body.appendChild(el("p", { className: "wb-hint", text: data.source_note }));
+  }
+
   function challengeCard(c, readOnly) {
     const title = c.document_title || c.title || "";
     const card = el("div", { className: "wb-card wb-challenge" }, [
@@ -1028,7 +1407,9 @@
       ]),
       title ? el("div", { className: "wb-doc-title", text: title }) : null,
       el("p", { className: "wb-challenge-statement", text: c.statement || "" }),
+      c.evidence_quote ? el("div", { className: "wb-hint", text: "根拠の引用（AI に渡した資料から一字一句）" }) : null,
       c.evidence_quote ? el("blockquote", { className: "wb-quote", text: c.evidence_quote }) : null,
+      c.document_id ? paperSummaryToggle(c.document_id) : null,
     ]);
     if (readOnly || (c.status && c.status !== "open")) return card;
     const note = el("textarea", { rows: "2", maxlength: "2000", placeholder: "どう直したか、または退ける理由を書きます", "aria-label": "応じ方" });
@@ -1121,6 +1502,25 @@
         ? el("div", null, [el("h4", { text: "どちらかでまだ並べていない論文" }), docTitleList(data.undetermined)])
         : null,
     ]));
+    // 同じ論文が 2 つの枠でどのノードに入ったか（置けた数が同じでも、切り方の違いはここに出る）。
+    const cross = data.cross || [];
+    if (cross.length) {
+      box.appendChild(el("h4", { text: "同じ論文が、それぞれの枠でどこに入ったか" }));
+      box.appendChild(el("table", { className: "wb-compare-table wb-cross-table" }, [
+        el("thead", null, el("tr", null, [
+          el("th", { text: data.a.title || "（題なし）" }),
+          el("th", { text: data.b.title || "（題なし）" }),
+          el("th", { text: "論文" }),
+        ])),
+        el("tbody", null, cross.map(function (c) {
+          return el("tr", null, [
+            el("td", { text: c.a_node_label || "（はみ出し）" }),
+            el("td", { text: c.b_node_label || "（はみ出し）" }),
+            el("td", null, docTitleList(c.documents)),
+          ]);
+        })),
+      ]));
+    }
     return box;
   }
 
@@ -1179,9 +1579,46 @@
 
   async function loadParts() {
     const result = await api("/parts");
-    state.parts = result.ok ? ((result.data && result.data.parts) || []) : [];
+    state.partsFailed = !result.ok;
+    if (result.ok) state.parts = (result.data && result.data.parts) || [];
     if (!result.ok) flash(detailText(result.data, result.status), "error");
     renderParts();
+  }
+
+  /** 部品の名前・内容に似た、共通ライブラリの確定済みの項目を並べる（決定論・埋め込みなし）。 */
+  async function lookupLibrary(name, statement, box, partId) {
+    clear(box);
+    box.appendChild(emptyLine("共通ライブラリを照らし合わせています…"));
+    const body = { name: name, statement: statement };
+    if (partId) body.part_id = partId;  // 結んだ現れ方の式も、式の形の照合に使う
+    const result = await api("/library/lookup", { method: "POST", json: body });
+    clear(box);
+    if (!result.ok) {
+      box.appendChild(el("p", { className: "wb-notice", text: "共通ライブラリを読み込めませんでした。" }));
+      return;
+    }
+    const data = result.data || {};
+    const matches = data.matches || [];
+    box.appendChild(el("h5", { text: "共通ライブラリの似た項目（確定済み）" }));
+    if (!matches.length) {
+      const facts = factList(data.facts);
+      box.appendChild(facts || emptyLine("似た項目はありません。"));
+      return;
+    }
+    box.appendChild(el("ul", { className: "wb-library-matches" }, matches.map(function (m) {
+      return el("li", null, [
+        el("div", null, [
+          m.entry_type_label ? el("span", { className: "wb-chip", text: m.entry_type_label }) : null,
+          el("span", { className: "wb-node-label", text: m.name || "（名前なし）" }),
+        ]),
+        el("div", { className: "wb-hint", text: "一致の理由: " + (m.reason_labels || []).join("・") }),
+        m.summary ? richText(m.summary, "wb-hint") : null,
+      ]);
+    })));
+    box.appendChild(el("p", {
+      className: "wb-hint",
+      text: "同じものなら、自分の部品を「共通ライブラリの候補に出す」と、教員が同じ項目として確かめられます。",
+    }));
   }
 
   function interfaceOf(form) {
@@ -1218,6 +1655,9 @@
       form.reset();
       flash("部品を作りました。論文での現れ方を結んでおくと、あとで共通ライブラリの候補に出すときの根拠になります。");
       await loadParts();
+      const created = result.data && result.data.part;
+      const libraryBox = $("wb-part-library");
+      if (created && libraryBox) await lookupLibrary(created.name, created.statement, libraryBox);
     });
   }
 
@@ -1231,11 +1671,26 @@
   function renderParts() {
     const box = $("wb-part-list");
     clear(box);
+    if (state.partsFailed) {
+      box.appendChild(el("p", {
+        className: "wb-notice",
+        text: "部品の一覧を読み込めませんでした。部品が消えたわけではありません。少し待ってから「更新」を押してください。",
+      }));
+      if (!state.parts.length) return;
+    }
     if (!state.parts.length) {
       box.appendChild(emptyLine("まだ部品がありません。論文を読んで見抜いた形を、1 つ名前を付けて書いてみます。"));
       return;
     }
-    state.parts.forEach(function (part) { box.appendChild(partCard(part)); });
+    const live = state.parts.filter(function (p) { return p.status !== "retired"; });
+    const retired = state.parts.filter(function (p) { return p.status === "retired"; });
+    live.forEach(function (part) { box.appendChild(partCard(part)); });
+    if (retired.length) {
+      // 退いた部品は消さずに残すが、既定では畳む（S1 所見 12）。
+      box.appendChild(el("details", { className: "wb-retired-parts" }, [
+        el("summary", { text: "退いた部品（" + retired.length + "）" }),
+      ].concat(retired.map(function (part) { return partCard(part); }))));
+    }
   }
 
   function partCard(part) {
@@ -1248,7 +1703,7 @@
         retired ? el("span", { className: "wb-chip", text: "退いた部品" }) : null,
         part.status === "draft" ? el("span", { className: "wb-chip", text: "下書き" }) : null,
       ]),
-      part.statement ? el("p", { className: "wb-part-statement", text: part.statement }) : null,
+      part.statement ? el("p", { className: "wb-part-statement" }, richText(part.statement)) : null,
       el("dl", { className: "wb-iface" }, INTERFACE_ROWS.map(function (row) {
         const items = iface[row[0]] || [];
         return [
@@ -1269,12 +1724,16 @@
       card.appendChild(emptyLine("まだ結んでいません。"));
     } else {
       card.appendChild(el("ul", { className: "wb-instances" }, instances.map(function (i) {
+        // 内部 ID は出さない。論文の中で見つかった式は、表示ラベル・章・式そのもの（LaTeX）を出す。
         return el("li", { className: "wb-instance" }, [
           el("div", { className: "wb-doc-title", text: i.document_title || "（読めない論文）" }),
           el("div", { className: "wb-meta" }, [
             el("span", { className: "wb-chip", text: elementTypeText(i.element_type) }),
-            i.element_id ? el("span", { className: "wb-chip", text: i.element_id }) : null,
+            i.element_resolved && i.element_label ? el("span", { className: "wb-chip" }, richText(i.element_label)) : null,
+            i.element_resolved && i.element_section ? el("span", { className: "wb-chip", text: "章: " + i.element_section }) : null,
           ]),
+          i.element_resolved && i.element_latex ? el("div", { className: "wb-instance-math" }, mathNode(i.element_latex, true)) : null,
+          !i.element_resolved && i.element_note ? el("div", { className: "wb-hint", text: "メモ: " + i.element_note }) : null,
           i.quote ? el("blockquote", { className: "wb-quote", text: i.quote }) : null,
           (i.symbol_map || []).length
             ? el("ul", { className: "wb-symbols" }, i.symbol_map.map(function (s) { return el("li", { text: s.symbol + " → " + s.meaning }); }))
@@ -1296,12 +1755,20 @@
       ];
       if (!part.shared) {
         actions.push(el("button", { type: "button", className: "wb-btn", text: "共通ライブラリの候補に出す", onClick: function () { sharePart(part); } }));
+      } else if (part.layer === "equation") {
+        // 共有の後に結んだ式も、ライブラリの項目との同一性の候補に足せる（既存の候補は上書きしない）。
+        actions.push(el("button", { type: "button", className: "wb-btn wb-btn-ghost", text: "結んだ式を候補に足す", onClick: function () { sharePart(part, true); } }));
       }
+      const libraryBox = el("div", { className: "wb-library-box" });
+      actions.push(el("button", { type: "button", className: "wb-btn wb-btn-ghost", text: "共通ライブラリで似た項目を探す", onClick: function () {
+        guarded(function () { return lookupLibrary(part.name, part.statement, libraryBox, part.id); });
+      } }));
       actions.push(el("button", { type: "button", className: "wb-btn wb-btn-ghost", text: "退ける", onClick: function () {
         if (!window.confirm("この部品を退けます。消えはせず、一覧に「退いた部品」として残ります。")) return;
         patchPart(part.id, { status: "retired" });
       } }));
       card.appendChild(el("div", { className: "wb-actions" }, actions));
+      card.appendChild(libraryBox);
       card.appendChild(instanceForm);
       card.appendChild(editForm);
     } else {
@@ -1334,21 +1801,83 @@
     if (!papers.length) select.appendChild(el("option", { value: "", text: "（読める論文がありません）", disabled: true }));
   }
 
+  /**
+   * 現れ方を結ぶフォーム。論文を選ぶと、その論文の式・理論モジュールの一覧から選べる（S2-F6）。
+   * 一覧から選んだものだけを「式」「理論のまとまり」として結び、番号を手で入れる欄は作らない。
+   * 式が分からないときは種別「本文の一節」などにして、メモに書く。
+   */
   function buildInstanceForm(part) {
+    const elementSelect = el("select", { name: "element_ref" }, [el("option", { value: "", text: "先に論文を選んでください" })]);
+    const preview = el("div", { className: "wb-instance-preview" });
+    const elementsFacts = el("div", { className: "wb-elements-facts" });
+    const otherType = el("select", { name: "other_type" }, ELEMENT_TYPE_OPTIONS.filter(function (o) {
+      return o[0] !== "equation" && o[0] !== "theory_module";
+    }).map(function (o) { return el("option", { value: o[0], text: o[1] }); }));
+    const paperSelect = el("select", { name: "document_id", required: true }, [el("option", { value: "", text: "論文を選ぶ…" })]);
     const form = el("form", { className: "wb-form wb-inline-form", hidden: true }, [
-      el("label", null, ["論文", el("select", { name: "document_id", required: true }, [el("option", { value: "", text: "論文を選ぶ…" })])]),
-      el("label", null, ["種別", el("select", { name: "element_type" }, ELEMENT_TYPE_OPTIONS.map(function (o) {
-        return el("option", { value: o[0], text: o[1] });
-      }))]),
-      el("label", null, ["式の番号など（任意）", el("input", { type: "text", name: "element_id", maxlength: "200" })]),
+      el("label", null, ["論文", paperSelect]),
+      el("label", null, ["論文の中の式・理論モジュール（一覧から選ぶ）", elementSelect]),
+      elementsFacts,
+      preview,
+      el("label", null, ["一覧に無いとき・式ではないときの種別", otherType]),
       el("label", null, ["引用（論文の文をそのまま）", el("textarea", { name: "quote", rows: "2", maxlength: "2000" })]),
       el("label", null, ["記号の対応（1 行に「記号=意味」）", el("textarea", { name: "symbol_map", rows: "2" })]),
-      el("label", null, ["メモ", el("textarea", { name: "note", rows: "2", maxlength: "2000" })]),
+      el("label", null, ["メモ（式の番号が分からないときはここに書く）", el("textarea", { name: "note", rows: "2", maxlength: "2000" })]),
       el("button", { type: "submit", className: "wb-btn wb-btn-primary", text: "結ぶ" }),
     ]);
+    const items = {};
+    paperSelect.addEventListener("change", function () {
+      const documentId = paperSelect.value;
+      clear(elementSelect);
+      clear(preview);
+      clear(elementsFacts);
+      Object.keys(items).forEach(function (k) { delete items[k]; });
+      if (!documentId) {
+        elementSelect.appendChild(el("option", { value: "", text: "先に論文を選んでください" }));
+        return;
+      }
+      elementSelect.appendChild(el("option", { value: "", text: "読み込んでいます…" }));
+      api("/papers/" + encodeURIComponent(documentId) + "/elements").then(function (result) {
+        clear(elementSelect);
+        elementSelect.appendChild(el("option", { value: "", text: "選ばない（下の種別で結ぶ）" }));
+        if (!result.ok) {
+          elementsFacts.appendChild(el("p", { className: "wb-notice", text: "この論文の式の一覧を読み込めませんでした。" }));
+          return;
+        }
+        const data = result.data || {};
+        const facts = factList(data.facts);
+        if (facts) elementsFacts.appendChild(facts);
+        function addGroup(label, list) {
+          if (!list.length) return;
+          const group = el("optgroup", { label: label });
+          list.forEach(function (item, index) {
+            const key = item.element_type + ":" + index;
+            items[key] = item;
+            const where = item.section_title ? "（" + item.section_title + "）" : "";
+            // option は数式を描けないので、区切りの $ を外した文字で出す（選ぶと下に式を描く）。
+            const label = String(item.display_label || "").replace(/\$/g, "");
+            group.appendChild(el("option", { value: key, text: label + where }));
+          });
+          elementSelect.appendChild(group);
+        }
+        addGroup("式", data.equations || []);
+        addGroup("理論モジュール", data.modules || []);
+      }).catch(function () {
+        clear(elementSelect);
+        elementSelect.appendChild(el("option", { value: "", text: "選ばない（下の種別で結ぶ）" }));
+        elementsFacts.appendChild(el("p", { className: "wb-notice", text: "この論文の式の一覧を読み込めませんでした。" }));
+      });
+    });
+    elementSelect.addEventListener("change", function () {
+      clear(preview);
+      const item = items[elementSelect.value];
+      if (!item) return;
+      if (item.latex) preview.appendChild(mathNode(item.latex, true));
+      if (item.theory_object) preview.appendChild(el("div", { className: "wb-hint", text: item.theory_object }));
+    });
     form.addEventListener("submit", function (event) {
       event.preventDefault();
-      const documentId = form.elements.document_id.value;
+      const documentId = paperSelect.value;
       if (!documentId) {
         flash("論文を選んでください。", "error");
         return;
@@ -1359,13 +1888,14 @@
         if (at <= 0) return;
         symbolMap[line.slice(0, at).trim()] = line.slice(at + 1).trim();
       });
+      const item = items[elementSelect.value];
       guarded(async function () {
         const result = await api("/parts/" + encodeURIComponent(part.id) + "/instances", {
           method: "POST",
           json: {
             document_id: documentId,
-            element_type: form.elements.element_type.value,
-            element_id: form.elements.element_id.value.trim(),
+            element_type: item ? item.element_type : otherType.value,
+            element_id: item ? item.element_id : "",
             symbol_map: symbolMap,
             quote: form.elements.quote.value.trim(),
             note: form.elements.note.value.trim(),
@@ -1416,10 +1946,11 @@
     });
   }
 
-  function sharePart(part) {
-    if (!window.confirm(
-      "この部品を共通ライブラリの候補に出します。教員が確かめるまで、候補のままで、ほかの人の共通ライブラリには出ません。出したあとに取り下げる操作はありません。"
-    )) return;
+  function sharePart(part, again) {
+    const question = again
+      ? "結んだ式のうち、まだ候補になっていないものを、共通ライブラリの項目と同じものかどうか教員が確かめる候補に足します。"
+      : "この部品を共通ライブラリの候補に出します。教員が確かめるまで、候補のままで、ほかの人の共通ライブラリには出ません。出したあとに取り下げる操作はありません。";
+    if (!window.confirm(question)) return;
     guarded(async function () {
       const result = await api("/parts/" + encodeURIComponent(part.id) + "/share", { method: "POST" });
       if (!result.ok) {
@@ -1462,6 +1993,18 @@
     });
     $("wb-frames-refresh").addEventListener("click", function () { guarded(loadFrames); });
     $("wb-part-create").addEventListener("submit", onCreatePart);
+    $("wb-part-lookup").addEventListener("click", function () {
+      const form = $("wb-part-create");
+      const name = form.elements.name.value.trim();
+      if (!name) {
+        flash("部品の名前を書いてから探してください。", "error");
+        return;
+      }
+      guarded(function () { return lookupLibrary(name, form.elements.statement.value.trim(), $("wb-part-library")); });
+    });
+    // 枠を作る場面にも、軸・領域の手がかりを置く（名前の列挙だけ — S1 所見 4）。
+    const createForm = $("wb-frame-create");
+    createForm.insertBefore(hintsPanel(), createForm.querySelector('button[type="submit"]'));
     $("wb-parts-refresh").addEventListener("click", function () { guarded(loadParts); });
     $("wb-paper-upload").addEventListener("submit", onUpload);
     $("wb-papers-refresh").addEventListener("click", function () { guarded(loadPapers); });

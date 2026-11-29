@@ -18,6 +18,7 @@ adopted artifact）と、いまの置き方（どのノードか / はみ出し 
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from core.text_hygiene import strip_control_sequences
@@ -74,7 +75,16 @@ def default_thesis_loader(session: Any, document_ids: Sequence[str]) -> dict[str
     out: dict[str, dict[str, str]] = {}
     for doc in document_ids:
         try:
-            artifacts = document_run_artifacts(str(doc), policy="adopted", session=session) or {}
+            # 中心命題に要る 2 段だけを読む（全段の artifact を 30 本ぶん読むとメモリを食う）。
+            try:
+                artifacts = document_run_artifacts(
+                    str(doc),
+                    policy="adopted",
+                    session=session,
+                    stages=("thesis_reconstruction", "paper_skeleton"),
+                ) or {}
+            except TypeError:  # stages を受けない版の persistence（読み込み範囲の絞り込みなし）
+                artifacts = document_run_artifacts(str(doc), policy="adopted", session=session) or {}
         except Exception:  # noqa: BLE001 — その論文だけ題のみに縮退する
             logger.debug("workbench material: artifacts unavailable for %s", doc, exc_info=True)
             try:
@@ -87,20 +97,27 @@ def default_thesis_loader(session: Any, document_ids: Sequence[str]) -> dict[str
 
 
 def placement_states(placements: Iterable[Mapping[str, Any]]) -> dict[str, dict]:
-    """置き方の行から論文ごとの ``{state, node_id, source}``（行が無い論文は含めない）。"""
+    """置き方の行から論文ごとの ``{state, node_id, node_ids, source}``（行が無い論文は含めない）。
+
+    2 軸の枠では論文 × 軸で行が並ぶ（migration 104）。1 つでもノードに置かれていれば ``placed``
+    で、置かれたノードをすべて ``node_ids`` に持つ（``node_id`` は先頭）。
+    """
+    from core.workbench import fit as _fit  # fit は material を import しない（循環なし）
+
     out: dict[str, dict] = {}
-    for row in placements or ():
+    for row in _fit.effective_placements(list(placements or ())):
         doc = str(row.get("document_id") or "")
         if not doc:
             continue
         node_id = row.get("node_id")
         if row.get("status") == schema.PLACEMENT_STATUS_REJECTED:
             node_id = None
-        out[doc] = {
-            "state": STATE_PLACED if node_id else STATE_OVERFLOW,
-            "node_id": str(node_id) if node_id else None,
-            "source": row.get("source"),
-        }
+        entry = out.setdefault(doc, {"state": STATE_OVERFLOW, "node_id": None, "node_ids": [], "source": row.get("source")})
+        if node_id:
+            entry["node_ids"].append(str(node_id))
+            entry["state"] = STATE_PLACED
+            entry["node_id"] = entry["node_ids"][0]
+            entry["source"] = row.get("source")
     return out
 
 
@@ -109,10 +126,42 @@ def _state_line(entry: Mapping[str, Any], node_labels: Mapping[str, str]) -> str
     if state == STATE_OVERFLOW:
         return "はみ出し（どのノードにも置かれていない）"
     if state == STATE_PLACED:
-        label = node_labels.get(entry.get("node_id") or "", "")
+        ids = list(entry.get("node_ids") or ([entry.get("node_id")] if entry.get("node_id") else []))
+        names = [node_labels.get(i or "", "") for i in ids]
+        names = [n for n in names if n]
         who = "本人が置いた" if entry.get("source") == schema.PLACEMENT_SOURCE_SELF else "自動の配置"
-        return f"「{label}」に置かれている（{who}）" if label else f"置かれている（{who}）"
+        if names:
+            return "".join(f"「{n}」" for n in names) + f"に置かれている（{who}）"
+        return f"置かれている（{who}）"
     return "まだ置かれていない（当てはまりを計算していない）"
+
+
+_HANDLE_RE = re.compile(r"(?<![0-9A-Za-z_])D([0-9]{1,3})(?![0-9A-Za-z_])")
+
+
+def replace_handles(text: Any, material: Mapping[str, Any]) -> str:
+    """AI の文に出たプロンプト内の論文の持ち手（``D5`` など）を、論文の題「…」に置き換える。
+
+    持ち手はプロンプトの中だけの番号で、利用者には意味が無い（S1 所見 7・S2-F8）。反例役と
+    対立する枠の**保存の前**にここを通す（表示経路ごとに直さない）。素材表に無い持ち手は残す。
+    """
+    value = str(text or "")
+    if not value:
+        return value
+    titles = {
+        str(doc.get("handle")): clean_text(doc.get("title"), 80)
+        for doc in material.get("documents") or []
+        if doc.get("handle") and doc.get("title")
+    }
+    if not titles:
+        return value
+
+    def _sub(match: "re.Match[str]") -> str:
+        handle = "D" + match.group(1)
+        title = titles.get(handle)
+        return f"「{title}」" if title else match.group(0)
+
+    return _HANDLE_RE.sub(_sub, value)
 
 
 def frame_section(frame: Mapping[str, Any], nodes: Sequence[Mapping[str, Any]]) -> dict:
@@ -298,6 +347,7 @@ __all__ = [
     "normalize_ws",
     "placement_states",
     "quote_is_verbatim",
+    "replace_handles",
     "select_documents",
     "source_texts_for",
     "thesis_from_artifacts",

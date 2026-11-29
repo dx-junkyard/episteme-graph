@@ -219,7 +219,7 @@ class TestRivalApi:
         cmp = body["compare"]
         assert cmp["a"]["frame_id"] == frame["id"] and cmp["b"]["frame_id"] == rv["frame"]["id"]
         assert set(cmp) == {"common_documents", "a", "b", "only_a_placed", "only_b_placed",
-                            "both_overflow", "undetermined"}
+                            "both_overflow", "undetermined", "cross"}
         own = c.get(f"/api/me/workbench/frames/{frame['id']}").json()
         assert [n["label"] for n in own["nodes"]] == ["観測"]  # 本人の枠は変わらない
 

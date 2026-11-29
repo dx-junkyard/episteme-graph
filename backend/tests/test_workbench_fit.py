@@ -52,7 +52,9 @@ class TestPure:
             "mid": vec(ANCHOR_LANDING_THRESHOLD_MID + 0.01, (1 - (ANCHOR_LANDING_THRESHOLD_MID + 0.01) ** 2) ** 0.5),
             "far": vec(0, 1),                        # cos = 0
         }
-        out = fit.assign_placements(docs, {"n1": near_node})
+        result = fit.assign_placements(docs, {"n1": near_node})
+        assert result["method"] == schema.FIT_METHOD_ABSOLUTE  # 論文が少ないときは絶対の閾値
+        out = {d: v[schema.NO_AXIS_KEY] for d, v in result["assignments"].items()}
         assert out["near"] == {"node_id": "n1", "nearness": schema.NEARNESS_NEAR}
         assert out["mid"] == {"node_id": "n1", "nearness": schema.NEARNESS_MID}
         assert out["far"] == {"node_id": None, "nearness": None}
@@ -63,12 +65,13 @@ class TestPure:
         assert "ANCHOR_LANDING_THRESHOLD_NEAR" in src and "ANCHOR_LANDING_THRESHOLD_MID" in src
 
     def test_assign_picks_nearest_node_deterministically(self):
-        out = fit.assign_placements({"d": vec(1, 0)}, {"b": vec(1, 0), "a": vec(1, 0)})
-        assert out["d"]["node_id"] == "a"
+        out = fit.assign_placements({"d": vec(1, 0)}, {"b": vec(1, 0), "a": vec(1, 0)})["assignments"]
+        assert out["d"][schema.NO_AXIS_KEY]["node_id"] == "a"
 
     def test_assign_does_not_return_scores(self):
-        out = fit.assign_placements({"d": vec(1, 0)}, {"n": vec(1, 0)})
-        assert set(out["d"]) == {"node_id", "nearness"}
+        result = fit.assign_placements({"d": vec(1, 0)}, {"n": vec(1, 0)})
+        assert set(result) == {"method", "assignments"}
+        assert set(result["assignments"]["d"][schema.NO_AXIS_KEY]) == {"node_id", "nearness"}
 
     def test_source_hash_changes_with_label_or_description(self):
         a = fit.node_source_hash({"label": "x", "description": "y"})
@@ -92,7 +95,7 @@ class TestPure:
         prev = {"nodes": {"n": [D1]}, "overflow": [D2, D3]}
         cur = {"nodes": {"n": [D1, D2]}, "overflow": [D3, D4], "not_counted": []}
         d = fit.diff_fits(prev, cur)
-        assert d == {"has_previous": True, "newly_placed": [D2], "newly_overflow": [D4]}
+        assert d == {"has_previous": True, "newly_placed": [D2], "newly_overflow": [D4], "moved": [], "facts": []}
         assert fit.diff_fits(None, cur)["has_previous"] is False
 
     def test_summary_without_vector_counts_only_self(self):
@@ -162,7 +165,7 @@ class TestComputeFit:
                                  daily_limit=5, embed=_embed_factory([]), centroid=_centroid)
         placed = {doc for docs in result["fit"]["detail"]["nodes"].values() for doc in docs}
         assert D1 not in placed and D1 not in result["fit"]["detail"]["overflow"]
-        assert all(doc != D1 for (_f, doc) in fake.placements)
+        assert all(doc != D1 for (_f, doc, _axis) in fake.placements)
 
     def test_self_placement_is_not_moved_by_recompute(self, fake):
         s, frame, region, concept = _setup(fake)
@@ -170,7 +173,7 @@ class TestComputeFit:
                                 node_id=concept["id"], allowed_document_ids=[D1])
         fit.compute_fit(s, owner_id=OWNER, frame_id=frame["id"], allowed_document_ids=[D1, D2],
                         daily_limit=5, embed=_embed_factory([]), centroid=_centroid)
-        row = fake.placements[(frame["id"], D1)]
+        row = fake.placements[(frame["id"], D1, schema.NO_AXIS_KEY)]
         assert row["source"] == "self" and row["node_id"] == concept["id"]
 
     def test_second_fit_reports_diff_and_skips_unchanged_embeddings(self, fake):

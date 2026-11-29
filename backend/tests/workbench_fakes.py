@@ -181,16 +181,33 @@ class FakeStore:
         if not self._own_frame(owner_id, frame_id) or not allowed:
             return []
         return [
-            copy.deepcopy(p) for (fid, doc), p in self.placements.items()
+            copy.deepcopy(p) for (fid, doc, _axis), p in self.placements.items()
             if fid == str(frame_id) and doc in allowed
         ]
 
+    def _node_axis(self, frame_id):
+        from core.workbench.fit import node_axis_keys
+
+        return node_axis_keys([n for n in self.nodes.values() if n["frame_id"] == str(frame_id)])
+
     def set_self_placement(self, session, *, owner_id, frame_id, document_id, action, allowed_document_ids,
-                           node_id=None, note=None):
+                           node_id=None, note=None, axis_id=None):
         f = self._own_frame(owner_id, frame_id)
         if not f or str(document_id) not in set(real_store.allowed_set(allowed_document_ids)):
             return None
-        existing = self.placements.get((f["id"], str(document_id)))
+        node_axis = self._node_axis(f["id"])
+        doc_rows = {k[2]: v for k, v in self.placements.items() if k[0] == f["id"] and k[1] == str(document_id)}
+        if action == "place":
+            axis = node_axis.get(str(node_id or ""), schema.NO_AXIS_KEY)
+        elif axis_id:
+            axis = str(axis_id)
+        elif len(doc_rows) == 1:
+            axis = next(iter(doc_rows))
+        elif len(set(node_axis.values())) == 1:
+            axis = next(iter(set(node_axis.values())))
+        else:
+            axis = schema.NO_AXIS_KEY
+        existing = doc_rows.get(axis)
         source, status, nearness, target = "self", "confirmed", None, None
         if action == "place":
             n = self.nodes.get(str(node_id or ""))
@@ -207,11 +224,11 @@ class FakeStore:
             source, status = "vector", "proposed"
         row = {
             "id": (existing or {}).get("id") or _new_id(), "frame_id": f["id"], "document_id": str(document_id),
-            "node_id": target, "source": source, "status": status, "nearness": nearness,
+            "axis_key": axis, "node_id": target, "source": source, "status": status, "nearness": nearness,
             "note": note if note is not None else (existing or {}).get("note", ""),
             "frame_revision": f["revision"], "created_at": _now(), "updated_at": _now(),
         }
-        self.placements[(f["id"], str(document_id))] = row
+        self.placements[(f["id"], str(document_id), axis)] = row
         return copy.deepcopy(row)
 
     def upsert_vector_placements(self, session, *, owner_id, frame_id, rows, allowed_document_ids, frame_revision):
@@ -224,11 +241,13 @@ class FakeStore:
             doc = str(item["document_id"])
             if doc not in allowed:
                 continue
-            existing = self.placements.get((f["id"], doc))
+            axis = str(item.get("axis_key") or schema.NO_AXIS_KEY)
+            existing = self.placements.get((f["id"], doc, axis))
             if existing and existing["source"] == "self":
                 continue
-            self.placements[(f["id"], doc)] = {
+            self.placements[(f["id"], doc, axis)] = {
                 "id": (existing or {}).get("id") or _new_id(), "frame_id": f["id"], "document_id": doc,
+                "axis_key": axis,
                 "node_id": item.get("node_id") if item.get("nearness") else None, "source": "vector",
                 "status": "proposed", "nearness": item.get("nearness"), "note": "",
                 "frame_revision": frame_revision, "created_at": _now(), "updated_at": _now(),

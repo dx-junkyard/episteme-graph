@@ -140,7 +140,7 @@ class TestFit:
         _node(c, frame["id"], "concept", "B 概念")
         body2 = c.post(f"/api/me/workbench/frames/{frame['id']}/fit").json()
         assert body2["diff"]["placed_change"] == 1
-        assert body2["diff"]["newly_placed"] == [{"document_id": D2, "title": "論文二"}]
+        assert body2["diff"]["newly_placed"] == [{"document_id": D2, "title": "論文二", "to_labels": ["B 概念"]}]
 
     def test_self_placement_survives_and_is_counted(self, env):
         c = env["client"]

@@ -103,7 +103,8 @@ def validate_items(items: Iterable[Mapping[str, Any]], material: Mapping[str, An
             {
                 "kind": kind,
                 "document_id": handles.get(handle) if handle else None,
-                "statement": statement[: schema.MAX_STATEMENT_CHARS - 20],
+                # プロンプト内の論文の持ち手（D5 など）を題に置き換えてから保存する（S1 所見 7・S2-F8）。
+                "statement": wb_material.replace_handles(statement, material)[: schema.MAX_STATEMENT_CHARS - 20],
                 "evidence_quote": quote[: schema.MAX_QUOTE_CHARS],
             }
         )

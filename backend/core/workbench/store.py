@@ -580,8 +580,8 @@ def set_node_embeddings(
 
 _PLACEMENT_SELECT = """
     p.id::text AS id, p.frame_id::text AS frame_id, p.document_id::text AS document_id,
-    p.node_id::text AS node_id, p.source, p.status, p.nearness, p.note, p.frame_revision,
-    p.created_at, p.updated_at
+    p.node_id::text AS node_id, p.axis_key::text AS axis_key, p.source, p.status, p.nearness, p.note,
+    p.frame_revision, p.created_at, p.updated_at
 """
 
 
@@ -624,11 +624,15 @@ def set_self_placement(
     allowed_document_ids: Iterable[Any],
     node_id: str | None = None,
     note: str | None = None,
+    axis_id: str | None = None,
 ) -> dict | None:
     """本人が置く・外す・はみ出しにする（``schema.PLACEMENT_ACTIONS``）。
 
     他人の枠・読めない論文・UUID でない id は ``None``。``place`` のノードは同じ枠の
     生きた領域・概念でなければならない（``confirm`` は自動の位置をそのまま引き受ける）。
+
+    置き方は論文 × 軸で 1 行（migration 104）。軸は ``place`` ならノードの属する軸、それ以外は
+    ``axis_id``（軸ノードの id。省略 = 軸の外のまとまり ``schema.NO_AXIS_KEY``）。
     """
     owner = _require_owner(owner_id)
     if action not in schema.PLACEMENT_ACTIONS:
@@ -639,9 +643,34 @@ def set_self_placement(
     if frame is None or not doc or doc not in allowed:
         return None
 
+    from core.workbench.fit import node_axis_keys  # 循環 import を避ける（fit は store を import する）
+
+    node_axis = node_axis_keys(list_nodes(session, owner_id=owner, frame_id=frame["id"]))
+    doc_rows = list_placements(session, owner_id=owner, frame_id=frame["id"], allowed_document_ids=[doc])
+
+    def _axis_of(row: Mapping[str, Any]) -> str:
+        return node_axis.get(row.get("node_id") or "", row.get("axis_key") or schema.NO_AXIS_KEY)
+
+    if action == schema.PLACEMENT_ACTION_PLACE:
+        axis = node_axis.get(_uuid(node_id) or "", schema.NO_AXIS_KEY)
+    elif _uuid(axis_id):
+        axis = _uuid(axis_id)
+    else:
+        # 軸を指定しない呼び出し（1 軸・軸なしの枠の従来の形）: 論文の行が 1 つの軸にしか無ければ
+        # その軸、枠の置けるノードが 1 つの軸にまとまっていればその軸、どちらでもなければ軸の外。
+        row_axes = {_axis_of(r) for r in doc_rows}
+        frame_axes = set(node_axis.values())
+        if len(row_axes) == 1:
+            axis = next(iter(row_axes))
+        elif len(frame_axes) == 1:
+            axis = next(iter(frame_axes))
+        else:
+            axis = schema.NO_AXIS_KEY
+
     existing = None
-    for row in list_placements(session, owner_id=owner, frame_id=frame["id"], allowed_document_ids=[doc]):
-        existing = row
+    for row in doc_rows:
+        if _axis_of(row) == axis:
+            existing = row
 
     source = schema.PLACEMENT_SOURCE_SELF
     status = schema.PLACEMENT_STATUS_CONFIRMED
@@ -673,13 +702,13 @@ def set_self_placement(
         sa_text(
             f"""
             INSERT INTO workbench_frame_placements AS p
-                (frame_id, document_id, node_id, source, status, nearness, note, frame_revision)
-            SELECT f.id, CAST(:document_id AS uuid), CAST(:node_id AS uuid), :source, :status,
-                   :nearness, :note, f.revision
+                (frame_id, document_id, axis_key, node_id, source, status, nearness, note, frame_revision)
+            SELECT f.id, CAST(:document_id AS uuid), CAST(:axis_key AS uuid), CAST(:node_id AS uuid),
+                   :source, :status, :nearness, :note, f.revision
               FROM workbench_frames f
              WHERE f.id = CAST(:frame_id AS uuid) AND f.owner_id = :owner_id
                AND CAST(:document_id AS text) = ANY(CAST(:allowed AS text[]))
-            ON CONFLICT (frame_id, document_id) DO UPDATE
+            ON CONFLICT (frame_id, document_id, axis_key) DO UPDATE
                SET node_id = EXCLUDED.node_id, source = EXCLUDED.source, status = EXCLUDED.status,
                    nearness = EXCLUDED.nearness,
                    note = CASE WHEN :note_given THEN EXCLUDED.note ELSE p.note END,
@@ -692,6 +721,7 @@ def set_self_placement(
             "owner_id": owner,
             "document_id": doc,
             "allowed": allowed,
+            "axis_key": axis,
             "node_id": target_node,
             "source": source,
             "status": status,
@@ -712,7 +742,7 @@ def upsert_vector_placements(
     allowed_document_ids: Iterable[Any],
     frame_revision: int,
 ) -> int:
-    """自動の置き方を書く（``[{document_id, node_id|None, nearness|None}]``）。
+    """自動の置き方を書く（``[{document_id, axis_key?, node_id|None, nearness|None}]``・論文 × 軸で 1 行）。
 
     **本人が置いた行（source='self'）は上書きしない**（``ON CONFLICT ... WHERE``）。
     読めない論文・他人の枠の行は SQL の中で落ちる。書いた行数を返す。
@@ -728,18 +758,19 @@ def upsert_vector_placements(
         if not doc or doc not in allowed:
             continue
         node = _uuid(item.get("node_id"))
+        axis = _uuid(item.get("axis_key")) or schema.NO_AXIS_KEY
         nearness = item.get("nearness") if item.get("nearness") in schema.NEARNESS_VALUES else None
         result = session.execute(
             sa_text(
                 """
                 INSERT INTO workbench_frame_placements AS p
-                    (frame_id, document_id, node_id, source, status, nearness, frame_revision)
-                SELECT f.id, CAST(:document_id AS uuid), CAST(:node_id AS uuid), 'vector', 'proposed',
-                       :nearness, :frame_revision
+                    (frame_id, document_id, axis_key, node_id, source, status, nearness, frame_revision)
+                SELECT f.id, CAST(:document_id AS uuid), CAST(:axis_key AS uuid), CAST(:node_id AS uuid),
+                       'vector', 'proposed', :nearness, :frame_revision
                   FROM workbench_frames f
                  WHERE f.id = CAST(:frame_id AS uuid) AND f.owner_id = :owner_id
                    AND CAST(:document_id AS text) = ANY(CAST(:allowed AS text[]))
-                ON CONFLICT (frame_id, document_id) DO UPDATE
+                ON CONFLICT (frame_id, document_id, axis_key) DO UPDATE
                    SET node_id = EXCLUDED.node_id, nearness = EXCLUDED.nearness,
                        status = 'proposed', frame_revision = EXCLUDED.frame_revision, updated_at = now()
                  WHERE p.source <> 'self'
@@ -751,6 +782,7 @@ def upsert_vector_placements(
                 "owner_id": owner,
                 "document_id": doc,
                 "allowed": allowed,
+                "axis_key": axis,
                 "node_id": node if nearness else None,
                 "nearness": nearness,
                 "frame_revision": int(frame_revision),

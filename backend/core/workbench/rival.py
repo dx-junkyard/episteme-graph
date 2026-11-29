@@ -116,6 +116,15 @@ def validate_rival(raw: Mapping[str, Any], material: Mapping[str, Any]) -> tuple
     title = wb_material.clean_text(raw.get("title"), schema.MAX_TITLE_CHARS) or DEFAULT_RIVAL_TITLE
     question = wb_material.clean_text(raw.get("question"), schema.MAX_QUESTION_CHARS)
     rationale = wb_material.clean_text(raw.get("rationale"), schema.MAX_QUESTION_CHARS)
+    # プロンプト内の論文の持ち手（D5 など）を題に置き換えてから保存する（S1 所見 7）。
+    for node in kept:
+        node["label"] = wb_material.replace_handles(node["label"], material)[: schema.MAX_LABEL_CHARS]
+        node["description"] = wb_material.replace_handles(node["description"], material)[
+            : schema.MAX_DESCRIPTION_CHARS
+        ]
+    title = wb_material.replace_handles(title, material)[: schema.MAX_TITLE_CHARS]
+    question = wb_material.replace_handles(question, material)[: schema.MAX_QUESTION_CHARS]
+    rationale = wb_material.replace_handles(rationale, material)[: schema.MAX_QUESTION_CHARS]
     return {"title": title, "question": question, "rationale": rationale, "nodes": kept}, dropped
 
 

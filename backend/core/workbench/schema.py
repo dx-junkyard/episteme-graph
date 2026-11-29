@@ -59,6 +59,34 @@ NEARNESS_NEAR = "near"
 NEARNESS_MID = "mid"
 NEARNESS_VALUES: tuple[str, ...] = (NEARNESS_NEAR, NEARNESS_MID)
 
+#: 軸を持たないノードのまとまりを表す置き方の ``axis_key``（migration 104）。
+#: 論文 × 軸 で 1 行の置き方を持つ（2 軸の枠で論文を両方の軸に置く — S2-F5）。
+#: 軸の外のノード（祖先に軸が無い領域・概念）は 1 つのまとまりとしてこの値に集める。
+NO_AXIS_KEY = "00000000-0000-0000-0000-000000000000"
+
+# --- 当てはまりの判定（設計書 §6・§11.10 の実測で決めたコード定数。env で緩めない）---
+#: 範囲の論文がこの本数以上あれば、ノードごとに「範囲の論文の中で相対的にどれだけ近いか」
+#: （ノードごとの cosine の平均と標準偏差で標準化した値）で判定する。未満なら絶対の閾値だけ。
+#: 実測（§11.10）: 日本語の短いノード文 × 英語の論文重心では cosine が 0.42〜0.58 に集まり、
+#: 絶対の閾値（0.36 / 0.30）では 35 本中 35 本が「かなり近い」に張り付いた。
+FIT_RELATIVE_MIN_DOCUMENTS = 6
+#: 相対の判定で「置ける」とする最小の標準化値（範囲の平均より標準偏差の半分だけ近い）。
+FIT_RELATIVE_PLACE_Z = 0.5
+#: 相対の判定で、軸の中の最良と次点の差がこれ未満なら「決めきれない」としてその軸ではみ出す
+#: （どのノードにも特に近くない論文を最良のノードへ押し込まない — 第 2 周 N4・§11.11 の実測）。
+FIT_RELATIVE_MARGIN_Z = 0.15
+#: 最良から z がこれ以内のノードのうち、本人が書いた語（名前・説明）が論文の題・要点に現れるものが
+#: 1 つだけなら、それを決め手にする（§11.12 の実測で決めた）。
+FIT_TERM_TIEBREAK_Z = 0.35
+#: 相対の判定で「かなり近い」とする標準化値。
+FIT_RELATIVE_NEAR_Z = 1.0
+
+#: 判定の規則の版（規則を変えたら上げる）。記録に刻み、前回と違えば差の事実文で言う（第 3 周 M1）。
+FIT_RULE_VERSION = "z-margin-terms-1"
+
+FIT_METHOD_RELATIVE = "relative"
+FIT_METHOD_ABSOLUTE = "absolute"
+
 #: 本人の置き方の操作（``PUT /frames/{id}/placements/{document_id}`` の ``action``）。
 #: - ``place``   … 本人がノードに置く（source=self / confirmed / node あり）
 #: - ``confirm`` … 自動で置かれた位置をそのまま自分の判断にする（source=self / confirmed）
@@ -104,10 +132,11 @@ PART_STATUSES: tuple[str, ...] = (PART_STATUS_DRAFT, PART_STATUS_ACTIVE, PART_ST
 PART_INTERFACE_KEYS: tuple[str, ...] = ("inputs", "assumptions", "outputs", "not_applicable")
 
 #: 共通ライブラリに出すときの layer → entry_type の写像（§5 ``POST /parts/{id}/share``）。
-#: ``equation`` は共通ライブラリ側の式の種別に依存せず ``theory`` に置く（別担当の作業と独立）。
+#: ``equation`` は共通ライブラリの式の層（migration 101 の ``entry_type='equation'``）に出す
+#: （2026-11-26 是正 S2-F7。以前は ``theory`` に置いていて、式どうしの同一性を確かめる行が生まれなかった）。
 PART_LAYER_TO_ENTRY_TYPE: dict[str, str] = {
     PART_LAYER_TERM: "concept",
-    PART_LAYER_EQUATION: "theory",
+    PART_LAYER_EQUATION: "equation",
     PART_LAYER_PROCEDURE: "method",
     PART_LAYER_ASSUMPTION: "assumption",
     PART_LAYER_VERIFICATION: "observable",
@@ -204,6 +233,11 @@ WORKBENCH_NEARNESS_LABELS: dict[str, str] = {
     NEARNESS_MID: "近い可能性（自動）",
 }
 
+WORKBENCH_FIT_METHOD_LABELS: dict[str, str] = {
+    FIT_METHOD_RELATIVE: "範囲の論文の中で、ほかの論文よりそのノードに近い論文だけを置いています",
+    FIT_METHOD_ABSOLUTE: "範囲の論文が少ないので、近さの目安だけで置いています",
+}
+
 WORKBENCH_PART_LAYER_LABELS: dict[str, str] = {
     PART_LAYER_TERM: "語",
     PART_LAYER_EQUATION: "式",
@@ -270,6 +304,35 @@ FACT_NO_PLACEABLE_NODES = (
 FACT_NO_DOCUMENTS = "範囲に読める論文がありません。"
 FACT_UNMEASURED_DOCUMENTS = "解析が済んでいない論文は、自動の配置の対象にしていません。"
 FACT_STALE_FIT = "直近の当てはまりは、いまの枠より前の版で計算したものです。"
+FACT_FIT_FEW_DOCUMENTS = (
+    "範囲の測れた論文が少ないため、ほかの論文との比べ方は使わず、近さの目安だけで置きました。"
+    "論文が増えると、どのノードにも特に近くない論文ははみ出しとして出るようになります。"
+)
+
+FACT_ELEMENT_NOT_FOUND = (
+    "この論文の中に、その式（理論モジュール）は見つかりませんでした。一覧から選ぶか、"
+    "番号が分からないときは種別を「本文の一節」にしてメモに書いてください。"
+)
+FACT_NO_PAPER_ELEMENTS = (
+    "この論文からは、まだ式も理論モジュールも取り出されていません（解析が済んでいないか、式の少ない論文です）。"
+)
+FACT_DIFF_RULE_CHANGED = (
+    "前回の記録とは置き方を決める規則が変わっています（システムの更新）。枠も範囲も変えていなくても、置き場所が動くことがあります。"
+)
+FACT_DIFF_SCOPE_CHANGED = (
+    "前回の記録から範囲の論文が変わりました。置き方は範囲の論文の中での相対の近さで決めるので、"
+    "ほかの論文の置き場所も動くことがあります。"
+)
+FACT_SCOPE_ADDITIONS = "この枠を作った後に読めるようになった論文があります。範囲に足すと、次の計算から対象になります。"
+FACT_NO_SAVED_MODULES = (
+    "この論文は、理論モジュールの保存がまだです（式は選べます）。"
+    "理論モジュールは解析の段で保存されると、ここから選べるようになります。"
+)
+FACT_PAPER_ELEMENTS_TRUNCATED = "式・モジュールが多いため、一覧は先頭の一部だけです。"
+FACT_SUMMARY_SOURCE = (
+    "中心の問い・中心命題は、解析が論文から取り出した要約です（論文の原文そのものではありません）。"
+    "AI の指摘の根拠の引用は、この要約から一字一句取られています。"
+)
 
 # --- AI の 2 つの役割（§7） ---
 FACT_MATERIAL_TRUNCATED = (

@@ -44,9 +44,12 @@ from core.postgres import get_session as _pg_session
 from core.workbench import challenger as wb_challenger
 from core.workbench import compare as wb_compare
 from core.workbench import fit as wb_fit
+from core.workbench import library_lookup as wb_library
 from core.workbench import material as wb_material
+from core.workbench import paper_elements as wb_elements
 from core.workbench import rival as wb_rival
 from core.workbench import schema, share as wb_share, store
+from core.workbench import titles as wb_titles
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +110,8 @@ class PlacementRequest(BaseModel):
     action: Literal["place", "confirm", "overflow", "reject", "release"]
     node_id: str | None = None
     note: str | None = None
+    #: 置き方は論文 × 軸で 1 行（migration 104）。place 以外で軸を指すとき（軸ノードの id）。
+    axis_id: str | None = None
 
 
 class ChallengeResponseRequest(BaseModel):
@@ -169,18 +174,44 @@ def _state_error(exc: Exception) -> HTTPException:
 
 
 def _document_titles(session: Any, document_ids: list[str], visible: list[str]) -> dict[str, str]:
-    """読める論文だけの題（題が無ければファイル名）。読めない論文は鍵ごと現れない。"""
+    """読める論文だけの表示する題（読めない論文は鍵ごと現れない）。
+
+    題がファイル名のときは arXiv のメタデータの写しの題、同じ題の論文が読める論文の中に
+    2 本以上あれば形式と取り込み日を添える（``core/workbench/titles.py`` が正本）。
+    """
     ids = sorted(set(document_ids) & set(visible))
     if not ids:
         return {}
     rows = session.execute(
         sa_text(
-            "SELECT id::text, COALESCE(NULLIF(BTRIM(title), ''), filename, '') "
+            "SELECT id::text AS id, COALESCE(title, '') AS title, COALESCE(filename, '') AS filename, "
+            "COALESCE(source_url, '') AS source_url, created_at "
             "FROM documents WHERE id::text = ANY(CAST(:ids AS text[]))"
         ),
-        {"ids": ids},
-    ).fetchall()
-    return {str(r[0]): str(r[1] or "") for r in rows or []}
+        {"ids": sorted(set(visible))},
+    ).mappings().fetchall()
+    rows = [dict(r) for r in rows or []]
+    from core.paper_discovery.schema import arxiv_id_from_filename, normalize_arxiv_id
+
+    for r in rows:
+        r["arxiv_id"] = normalize_arxiv_id(r.get("source_url")) or arxiv_id_from_filename(r.get("filename")) or ""
+    wanted = sorted({r["arxiv_id"] for r in rows if r["arxiv_id"] and wb_titles.looks_like_filename(r["title"], r["filename"])})
+    arxiv_titles: dict[str, str] = {}
+    if wanted:
+        try:
+            cached = session.execute(
+                sa_text(
+                    "SELECT arxiv_id, title FROM paper_discovery_arxiv_metadata_cache "
+                    "WHERE arxiv_id = ANY(CAST(:ids AS text[]))"
+                ),
+                {"ids": wanted},
+            ).fetchall()
+            arxiv_titles = {str(a): str(t or "") for a, t in cached or []}
+        except Exception:  # noqa: BLE001 — 写しが読めなければファイル名のまま
+            logger.debug("workbench: arxiv metadata cache unavailable", exc_info=True)
+            session.rollback()
+    titles = wb_titles.display_titles(rows, arxiv_titles)
+    return {d: titles[d] for d in ids if d in titles}
 
 
 def _doc_items(ids: list[str], titles: dict[str, str]) -> list[dict]:
@@ -219,6 +250,11 @@ def _node_dto(node: dict) -> dict:
     }
 
 
+def _axis_id(axis: str | None) -> str | None:
+    """置き方の軸（軸の外のまとまりは ``None``）。"""
+    return None if not axis or axis == schema.NO_AXIS_KEY else axis
+
+
 def _placement_dto(row: dict, titles: dict[str, str], node_labels: dict[str, str]) -> dict | None:
     doc = row.get("document_id")
     if doc not in titles:
@@ -226,11 +262,14 @@ def _placement_dto(row: dict, titles: dict[str, str], node_labels: dict[str, str
     node_id = row.get("node_id")
     if row.get("status") == schema.PLACEMENT_STATUS_REJECTED:
         node_id = None
+    axis = _axis_id(row.get("axis") or row.get("axis_key"))
     return {
         "document_id": doc,
         "title": titles[doc],
         "node_id": node_id,
         "node_label": node_labels.get(node_id or "", ""),
+        "axis_id": axis,
+        "axis_label": node_labels.get(axis or "", ""),
         "source": row.get("source"),
         "source_label": schema.WORKBENCH_PLACEMENT_SOURCE_LABELS.get(row.get("source"), ""),
         "status": row.get("status"),
@@ -250,6 +289,16 @@ def _fit_dto(fit: dict | None, titles: dict[str, str], node_labels: dict[str, st
         {"node_id": nid, "label": node_labels.get(nid, ""), "documents": _doc_items(docs or [], titles)}
         for nid, docs in (detail.get("nodes") or {}).items()
     ]
+    axes = [
+        {
+            "axis_id": _axis_id(axis),
+            "label": node_labels.get(_axis_id(axis) or "", ""),
+            "placed_count": len({d for docs in (entry.get("nodes") or {}).values() for d in docs or []}),
+            "overflow_count": len(entry.get("overflow") or []),
+            "overflow": _doc_items(entry.get("overflow") or [], titles),
+        }
+        for axis, entry in (detail.get("axes") or {}).items()
+    ]
     return {
         "id": fit.get("id"),
         "frame_revision": int(fit.get("frame_revision") or 0),
@@ -258,7 +307,10 @@ def _fit_dto(fit: dict | None, titles: dict[str, str], node_labels: dict[str, st
         "overflow_count": int(fit.get("overflow_count") or 0),
         "available": bool(detail.get("available", True)),
         "facts": list(detail.get("facts") or []),
+        "method": detail.get("method"),
+        "method_label": schema.WORKBENCH_FIT_METHOD_LABELS.get(detail.get("method") or "", ""),
         "nodes": nodes,
+        "axes": axes,
         "overflow": _doc_items(detail.get("overflow") or [], titles),
         "not_counted": _doc_items(detail.get("not_counted") or [], titles),
     }
@@ -271,6 +323,8 @@ def _fit_document_ids(fit: dict | None) -> list[str]:
         ids.extend(docs or [])
     for key in ("overflow", "not_counted"):
         ids.extend(detail.get(key) or [])
+    for entry in (detail.get("axes") or {}).values():
+        ids.extend((entry or {}).get("overflow") or [])
     return [str(d) for d in ids]
 
 
@@ -296,8 +350,39 @@ def _challenge_dto(row: dict, titles: dict[str, str]) -> dict:
     }
 
 
-def _part_dto(part: dict, instances: list[dict] | None = None, titles: dict[str, str] | None = None) -> dict:
+def _part_dto(
+    part: dict,
+    instances: list[dict] | None = None,
+    titles: dict[str, str] | None = None,
+    elements: dict[tuple[str, str, str], dict] | None = None,
+) -> dict:
+    """部品の DTO。現れ方は論文の中の式・モジュールに解決できたものだけ、式そのもの（LaTeX）・
+    表示ラベル・章を添える（``elements`` = ``{(document_id, element_type, element_id): 項目}``）。
+    解決できない番号（自由記入の名残）は内部の文字列を出さず ``element_resolved: False``。"""
     titles = titles or {}
+    elements = elements or {}
+
+    def _element(i: dict) -> dict:
+        key = (str(i.get("document_id") or ""), str(i.get("element_type") or ""), str(i.get("element_id") or ""))
+        item = elements.get(key)
+        if item:
+            return {
+                "element_resolved": True,
+                "element_label": item.get("display_label") or "",
+                "element_latex": item.get("latex") or "",
+                "element_section": item.get("section_title") or "",
+            }
+        return {
+            "element_resolved": False,
+            "element_label": "",
+            "element_latex": "",
+            "element_section": "",
+            # 解決できない自由記入（「木レベルの Kaiser 項」など）は本人のメモとして見せる。
+            "element_note": ""
+            if wb_elements.looks_like_internal_id(i.get("element_id"))
+            else str(i.get("element_id") or ""),
+        }
+
     return {
         "id": part["id"],
         "layer": part.get("layer"),
@@ -317,6 +402,7 @@ def _part_dto(part: dict, instances: list[dict] | None = None, titles: dict[str,
                 "document_title": titles.get(i.get("document_id") or "", ""),
                 "element_type": i.get("element_type"),
                 "element_id": i.get("element_id") or "",
+                **_element(i),
                 "symbol_map": [{"symbol": k, "meaning": v} for k, v in (i.get("symbol_map") or {}).items()],
                 "quote": i.get("quote") or "",
                 "note": i.get("note") or "",
@@ -327,10 +413,66 @@ def _part_dto(part: dict, instances: list[dict] | None = None, titles: dict[str,
     }
 
 
+def _instance_elements(session: Any, instances: list[dict], visible: list[str]) -> dict:
+    """現れ方が指す式・モジュールを論文ごとにまとめて解決する（読める論文だけ）。"""
+    by_doc: dict[str, list[tuple[str, str]]] = {}
+    for inst in instances or []:
+        if inst.get("element_type") in wb_elements.VERIFIABLE_ELEMENT_TYPES and inst.get("element_id"):
+            by_doc.setdefault(str(inst.get("document_id") or ""), []).append(
+                (str(inst["element_type"]), str(inst["element_id"]))
+            )
+    out: dict[tuple[str, str, str], dict] = {}
+    for doc, refs in by_doc.items():
+        try:
+            found = wb_elements.resolve_elements(
+                session, document_id=doc, element_refs=refs, allowed_document_ids=visible
+            )
+        except Exception:  # noqa: BLE001 — 解決できなければ式を添えないだけ
+            logger.debug("workbench: element resolution failed", exc_info=True)
+            found = {}
+        for (etype, eid), item in found.items():
+            out[(doc, etype, eid)] = item
+    return out
+
+
+def _scope_additions(session: Any, frame: dict, visible: list[str], scope: set[str]) -> list[str]:
+    """範囲が「選んだ論文」の枠で、範囲の外にあり、枠を作った後に取り込まれた読める論文。"""
+    if frame.get("scope_mode") != schema.SCOPE_SELECTED:
+        return []  # 「読める論文すべて」の枠は、読めるようになった論文が自動で範囲に入る
+    outside = sorted(set(visible) - scope)
+    if not outside or not frame.get("created_at"):
+        return []
+    try:
+        rows = session.execute(
+            sa_text(
+                "SELECT id::text FROM documents WHERE id::text = ANY(CAST(:ids AS text[])) "
+                "AND created_at > CAST(:since AS timestamptz) ORDER BY created_at"
+            ),
+            {"ids": outside, "since": str(frame.get("created_at"))},
+        ).fetchall()
+    except Exception:  # noqa: BLE001 — 読めなければ出さない
+        logger.debug("workbench: scope additions unavailable", exc_info=True)
+        session.rollback()
+        return []
+    return [str(r[0]) for r in rows or []]
+
+
+def _with_reason(dto: dict, reasons: dict) -> dict:
+    """自動で置かれた行に、ノードの説明と論文の要点に共通する語（直近の計算の記録から）を添える。"""
+    terms = []
+    if dto.get("source") != schema.PLACEMENT_SOURCE_SELF and dto.get("node_id"):
+        terms = list(((reasons or {}).get(dto["document_id"]) or {}).get(dto["node_id"]) or [])
+    return {**dto, "reason_terms": terms}
+
+
 def _frame_detail(session: Any, user_id: str, frame: dict, visible: list[str]) -> dict:
     nodes = store.list_nodes(session, owner_id=user_id, frame_id=frame["id"])
     node_labels = {n["id"]: n.get("label") or "" for n in nodes}
-    placements = store.list_placements(session, owner_id=user_id, frame_id=frame["id"], allowed_document_ids=visible)
+    node_axis = wb_fit.node_axis_keys([n for n in nodes if n.get("status") != schema.NODE_STATUS_RETIRED])
+    placements = wb_fit.effective_placements(
+        store.list_placements(session, owner_id=user_id, frame_id=frame["id"], allowed_document_ids=visible),
+        node_axis,
+    )
     fits = store.list_fits(session, owner_id=user_id, frame_id=frame["id"], limit=2)
     challenges = store.list_challenges(session, owner_id=user_id, frame_id=frame["id"])
     scope_docs = wb_fit.scope_documents(frame, visible)
@@ -341,13 +483,32 @@ def _frame_detail(session: Any, user_id: str, frame: dict, visible: list[str]) -
     doc_ids += [c["document_id"] for c in challenges if c.get("document_id")]
     titles = _document_titles(session, doc_ids, visible)
     latest = fits[0] if fits else None
+    reasons = ((latest or {}).get("detail") or {}).get("reasons") or {}
     stale = bool(latest) and int(latest.get("frame_revision") or 0) < int(frame.get("revision") or 0)
+    scope_additions = _scope_additions(session, frame, visible, set(scope_docs))
+    titles.update(_document_titles(session, scope_additions, visible))
+    live_axes = [
+        n for n in nodes if n.get("kind") == schema.NODE_KIND_AXIS and n.get("status") != schema.NODE_STATUS_RETIRED
+    ]
+    used_axes = sorted(set(node_axis.values()))
     return {
         "frame": _frame_dto(frame),
         "scope_documents": _doc_items(scope_docs, titles),
-        "nodes": [_node_dto(n) for n in nodes],
-        "placements": [d for d in (_placement_dto(p, titles, node_labels) for p in placements) if d],
+        "nodes": [{**_node_dto(n), "axis_id": _axis_id(node_axis.get(n["id"]))} for n in nodes],
+        # 論文は軸ごとに 1 つずつ置かれる。2 軸なら画面は交差表（升目）を描く。
+        "axes": [
+            {"axis_id": n["id"], "label": n.get("label") or ""}
+            for n in live_axes
+            if n["id"] in used_axes
+        ]
+        + ([{"axis_id": None, "label": ""}] if schema.NO_AXIS_KEY in used_axes else []),
+        "placements": [
+            _with_reason(d, reasons) for d in (_placement_dto(p, titles, node_labels) for p in placements) if d
+        ],
         "fits": [_fit_dto(f, titles, node_labels) for f in fits],
+        # 範囲が「選んだ論文」の枠で、枠を作った後に読めるようになった論文（黙って範囲に入れない — WB3）。
+        "scope_additions": _doc_items(scope_additions, titles),
+        "scope_additions_fact": schema.FACT_SCOPE_ADDITIONS if scope_additions else "",
         "fit_is_stale": stale,
         "stale_fact": schema.FACT_STALE_FIT if stale else "",
         "challenges": [
@@ -381,6 +542,8 @@ def _require_own_editable_frame(session: Any, user_id: str, frame_id: str) -> di
 
 def _compare_payload(session: Any, user_id: str, frame_a: dict, frame_b: dict, visible: list[str]) -> dict:
     """2 つの枠を両者の範囲の積 ∩ 読める論文で並べる（``GET /compare`` と同じ形）。"""
+    nodes_a = store.list_nodes(session, owner_id=user_id, frame_id=frame_a["id"])
+    nodes_b = store.list_nodes(session, owner_id=user_id, frame_id=frame_b["id"])
     result = wb_compare.compare_frames(
         scope_a=wb_fit.scope_documents(frame_a, visible),
         scope_b=wb_fit.scope_documents(frame_b, visible),
@@ -390,8 +553,12 @@ def _compare_payload(session: Any, user_id: str, frame_a: dict, frame_b: dict, v
         placements_b=store.list_placements(
             session, owner_id=user_id, frame_id=frame_b["id"], allowed_document_ids=visible
         ),
+        node_axis_a=wb_fit.node_axis_keys(nodes_a),
+        node_axis_b=wb_fit.node_axis_keys(nodes_b),
     )
     titles = _document_titles(session, result["common_document_ids"], visible)
+    labels_a = {n["id"]: n.get("label") or "" for n in nodes_a}
+    labels_b = {n["id"]: n.get("label") or "" for n in nodes_b}
 
     def _side(frame: dict, side: dict) -> dict:
         return {
@@ -411,6 +578,16 @@ def _compare_payload(session: Any, user_id: str, frame_a: dict, frame_b: dict, v
         "only_b_placed": _doc_items(result["only_b_placed"], titles),
         "both_overflow": _doc_items(result["both_overflow"], titles),
         "undetermined": _doc_items(result["undetermined"], titles),
+        # 同じ論文が 2 つの枠でどのノードに入ったか（ノードの組ごとの束。None ははみ出し）。
+        "cross": [
+            {
+                "a_node_label": labels_a.get(c["a_node_id"] or "", "") if c["a_node_id"] else "",
+                "b_node_label": labels_b.get(c["b_node_id"] or "", "") if c["b_node_id"] else "",
+                "documents": _doc_items(c["document_ids"], titles),
+            }
+            for c in result["cross"]
+            if any(d in titles for d in c["document_ids"])
+        ],
     }
 
 
@@ -625,8 +802,10 @@ def compute_workbench_fit(frame_id: str, current_user: dict = Depends(_get_curre
         nodes = store.list_nodes(session, owner_id=user_id, frame_id=frame_id)
         node_labels = {n["id"]: n.get("label") or "" for n in nodes}
         diff = result["diff"]
+        cur_nodes = wb_fit.document_nodes((result["fit"] or {}).get("detail"))
         doc_ids = _fit_document_ids(result["fit"]) + _fit_document_ids(result.get("previous_fit"))
         doc_ids += list(diff["newly_placed"]) + list(diff["newly_overflow"])
+        doc_ids += [m["document_id"] for m in diff.get("moved") or []]
         titles = _document_titles(session, doc_ids, visible)
         previous = result.get("previous_fit")
         return {
@@ -643,8 +822,23 @@ def compute_workbench_fit(frame_id: str, current_user: dict = Depends(_get_curre
                 "overflow_change": (
                     int(result["fit"]["overflow_count"]) - int(previous["overflow_count"]) if previous else None
                 ),
-                "newly_placed": _doc_items(diff["newly_placed"], titles),
+                "newly_placed": [
+                    {**item, "to_labels": [node_labels.get(n, "") for n in sorted(cur_nodes.get(item["document_id"], set())) if node_labels.get(n)]}
+                    for item in _doc_items(diff["newly_placed"], titles)
+                ],
+                "facts": list(diff.get("facts") or []),
                 "newly_overflow": _doc_items(diff["newly_overflow"], titles),
+                # ノードを移った論文（前 → 後）。置けた数が変わらなくても、直した効果がここに出る。
+                "moved": [
+                    {
+                        "document_id": m["document_id"],
+                        "title": titles[m["document_id"]],
+                        "from_labels": [node_labels.get(n, "") for n in m["from_node_ids"] if node_labels.get(n)],
+                        "to_labels": [node_labels.get(n, "") for n in m["to_node_ids"] if node_labels.get(n)],
+                    }
+                    for m in diff.get("moved") or []
+                    if m["document_id"] in titles
+                ],
             },
         }
     finally:
@@ -669,6 +863,7 @@ def put_workbench_placement(
                 action=body.action,
                 node_id=body.node_id,
                 note=body.note,
+                axis_id=body.axis_id,
                 allowed_document_ids=visible,
             )
         except store.WorkbenchStateError as exc:
@@ -849,7 +1044,8 @@ def list_workbench_parts(current_user: dict = Depends(_get_current_user)) -> dic
         }
         doc_ids = [i["document_id"] for rows in instances.values() for i in rows]
         titles = _document_titles(session, doc_ids, visible)
-        return {"parts": [_part_dto(p, instances.get(p["id"]), titles) for p in parts]}
+        elements = _instance_elements(session, [i for rows in instances.values() for i in rows], visible)
+        return {"parts": [_part_dto(p, instances.get(p["id"]), titles, elements) for p in parts]}
     finally:
         session.close()
 
@@ -916,6 +1112,18 @@ def add_workbench_part_instance(
     visible = _visible(user_id)
     session = _session()
     try:
+        element_id = (body.element_id or "").strip()
+        if body.element_type in wb_elements.VERIFIABLE_ELEMENT_TYPES and element_id:
+            # 式・理論モジュールは論文の中に実在するものだけを結ぶ（S2-F6: 存在しない ID が通っていた）。
+            # 自由記入はメモ（note）へ。
+            found = wb_elements.resolve_elements(
+                session,
+                document_id=body.document_id,
+                element_refs=[(body.element_type, element_id)],
+                allowed_document_ids=visible,
+            )
+            if (body.element_type, element_id) not in found:
+                raise HTTPException(status_code=422, detail=schema.FACT_ELEMENT_NOT_FOUND)
         try:
             row = store.add_instance(
                 session,
@@ -938,7 +1146,8 @@ def add_workbench_part_instance(
         session.commit()
         titles = _document_titles(session, [row["document_id"]], visible)
         part = store.get_part(session, owner_id=user_id, part_id=part_id)
-        return {"part": _part_dto(part or {"id": part_id}, [row], titles), "instance_id": row["id"]}
+        elements = _instance_elements(session, [row], visible)
+        return {"part": _part_dto(part or {"id": part_id}, [row], titles, elements), "instance_id": row["id"]}
     finally:
         session.close()
 
@@ -965,10 +1174,15 @@ def share_workbench_part(part_id: str, current_user: dict = Depends(_get_current
             session.rollback()
             raise _not_found()
         session.commit()
+        links = result.get("link_candidates") or []
+        fact = "共通ライブラリの候補に出しました。教員が確かめるまで、候補のままです。"
+        if links:
+            fact += "結んだ式は、ライブラリの項目と同じものかどうかを教員が確かめる候補になりました。"
         return {
             "part": _part_dto(result["part"]),
             "created": bool(result["created"]),
-            "fact": "共通ライブラリの候補に出しました。教員が確かめるまで、候補のままです。",
+            "link_candidate_count": len(links),
+            "fact": fact,
         }
     finally:
         session.close()
@@ -1000,19 +1214,129 @@ def list_workbench_papers(current_user: dict = Depends(_get_current_user)) -> di
             ),
             {"ids": visible, "uid": user_id},
         ).fetchall()
+        display = _document_titles(session, [str(r[0]) for r in rows or []], visible)
     finally:
         session.close()
     return {
         "papers": [
             {
                 "document_id": str(r[0]),
-                "title": str(r[1] or ""),
+                "title": display.get(str(r[0])) or str(r[1] or ""),
                 "status": str(r[2] or ""),
                 "is_mine": bool(r[3]),
                 "created_at": r[4].isoformat() if hasattr(r[4], "isoformat") else (str(r[4]) if r[4] else None),
             }
             for r in rows or []
         ]
+    }
+
+
+@me_router.get("/papers/{document_id}/elements")
+def list_workbench_paper_elements(document_id: str, current_user: dict = Depends(_get_current_user)) -> dict:
+    """論文の中の式・理論モジュールの一覧（部品の現れ方のピッカー。読める論文だけ・読み取り専用）。"""
+    user_id = _uid(current_user)
+    visible = _visible(user_id)
+    session = _session()
+    try:
+        result = wb_elements.list_paper_elements(session, document_id=document_id, allowed_document_ids=visible)
+    finally:
+        session.close()
+    if result is None:
+        raise _not_found()
+    facts = []
+    if not result["equations"] and not result["modules"]:
+        facts.append(schema.FACT_NO_PAPER_ELEMENTS)
+    elif not result["modules"]:
+        # 保存行（knowledge_theory_modules_live）が無い教材。読み時の組み立ては全段の artifact と
+        # 理論操作グラフを読むので（IK-1207）ピッカーでは行わず、事実で言う（N6）。
+        facts.append(schema.FACT_NO_SAVED_MODULES)
+    if result["truncated"]:
+        facts.append(schema.FACT_PAPER_ELEMENTS_TRUNCATED)
+    return {**result, "facts": facts}
+
+
+@me_router.get("/papers/{document_id}/summary")
+def get_workbench_paper_summary(document_id: str, current_user: dict = Depends(_get_current_user)) -> dict:
+    """論文の中心の問い・中心命題（解析の成果からの要約。AI の指摘の根拠を確かめる入口）。"""
+    user_id = _uid(current_user)
+    visible = _visible(user_id)
+    doc = store.allowed_set([document_id])
+    if not doc or doc[0] not in set(visible):
+        raise _not_found()
+    session = _session()
+    try:
+        titles = _document_titles(session, doc, visible)
+        theses = wb_material.default_thesis_loader(session, doc)
+    finally:
+        session.close()
+    thesis = theses.get(doc[0]) or {}
+    return {
+        "document_id": doc[0],
+        "title": titles.get(doc[0], ""),
+        "central_question": thesis.get("central_question") or "",
+        "central_thesis": thesis.get("central_thesis") or "",
+        "source_note": schema.FACT_SUMMARY_SOURCE,
+    }
+
+
+class LibraryLookupRequest(BaseModel):
+    name: str = ""
+    statement: str = ""
+    #: 自分の部品を指すと、結んだ現れ方の式（LaTeX）も式の形の照合に使う（第 3 周 M6）。
+    part_id: str | None = None
+
+
+@me_router.post("/library/lookup")
+def lookup_workbench_library(body: LibraryLookupRequest, current_user: dict = Depends(_get_current_user)) -> dict:
+    """部品の名前・内容に似た、共通ライブラリの確定済みの項目（決定論・埋め込みなし・読み取り専用）。"""
+    user_id = _uid(current_user)
+    statement = body.statement or ""
+    session = _session()
+    try:
+        entries = wb_library.load_confirmed_entries(session)
+        if body.part_id:
+            visible = _visible(user_id)
+            instances = store.list_instances(
+                session, owner_id=user_id, part_id=body.part_id, allowed_document_ids=visible
+            )
+            latex = [
+                item.get("latex") or ""
+                for item in _instance_elements(session, instances, visible).values()
+                if item.get("latex")
+            ]
+            statement = " ".join([statement, *(f"${x}$" for x in latex)]).strip()
+    finally:
+        session.close()
+    matches = wb_library.match_entries(entries, name=body.name, statement=statement)
+    facts = [] if matches else [wb_library.FACT_NO_MATCH if entries else wb_library.FACT_EMPTY_LIBRARY]
+    return {"matches": matches, "facts": facts}
+
+
+@me_router.get("/hints")
+def get_workbench_hints(current_user: dict = Depends(_get_current_user)) -> dict:
+    """枠を作る場面の手がかり（名前の列挙だけ）: 読める論文・自分の部品・共通ライブラリの確定済みの項目。
+
+    AI は呼ばない。決めるのは本人（WB4）— 手がかりは本人の枠に書き込まれない。
+    """
+    user_id = _uid(current_user)
+    visible = _visible(user_id)
+    session = _session()
+    try:
+        titles = _document_titles(session, visible, visible)
+        parts = [p for p in store.list_parts(session, owner_id=user_id, include_retired=False)]
+        entries = wb_library.load_confirmed_entries(session)
+    finally:
+        session.close()
+    papers = sorted({t for t in titles.values() if t})
+    return {
+        "papers": papers[: wb_library.MAX_LISTED],
+        "papers_truncated": len(papers) > wb_library.MAX_LISTED,
+        "parts": [
+            {"name": p.get("name") or "", "layer_label": schema.WORKBENCH_PART_LAYER_LABELS.get(p.get("layer"), "")}
+            for p in parts
+        ],
+        "library": wb_library.listing(entries),
+        "facts": [] if entries else [wb_library.FACT_EMPTY_LIBRARY],
     }
 
 
