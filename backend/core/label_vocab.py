@@ -253,16 +253,25 @@ DISCOVERY_RELEVANCE_SCALE = GradedScale(
 # seed 教材のチャンク重心（または seed 論文要旨）と候補アブストラクトの **cosine
 # 類似度**の段階化（``core/paper_discovery/ranking.py::band_candidates``、正本
 # ``docs/features/paper_radar_design.md`` §5.2）。分野重心の代わりに教材1件の重心を
-# 使うだけで、写す数値の意味は :data:`DISCOVERY_RELEVANCE_SCALE` と同じなので、
-# **閾値も同じ 0.45 / 0.30 を初期値に採用する**（発明値・実測見直し前提。ヒストグラムを
-# 見て変えるときは設計書 §9 も更新する）。
+# 使うだけで、写す数値の意味は :data:`DISCOVERY_RELEVANCE_SCALE` と同じとみなし、
+# 当初は閾値も同じ 0.45 / 0.30 を使っていた。
+#
+# **2026-11-26 実測校正（設計書 §26・IK-1227 — 型 ``threshold-reused-across-regimes``）**:
+# レーダーの網は起点と同じ arXiv カテゴリに絞った候補で、比較は「1 本の論文の本文重心 ×
+# 同じ分野の要旨」というレジーム。開発 DB の宇宙論の教材 5 本を起点に、他の教材 34 本の
+# 先頭チャンク（要旨の代用）との cosine を取ると 170 組で 10% 点 0.42 / 25% 点 0.47 /
+# 中央 0.54 / 75% 点 0.59 / 90% 点 0.64 で、0.45 では 8 割が「近い」に張り付いた
+# （T2 所見 8: 実網 50 件中 36 件が「近い」）。同じ下位分野（Horndeski 起点の Galileon・
+# 修正重力の成長）は 0.60 以上、同じ分野の別主題は 0.50〜0.60、分野内でも離れた主題
+# （Horndeski 起点の 2 ループ計算・BAO）は 0.50 未満に分かれたので、**0.60 / 0.50** にする。
+# 別の分野・別の埋め込みモデルに替えたときは同じ手順で測り直す（値は env にしない）。
 #
 # **未測定（``None``）はこのスケールに通さない**（PR2）。:class:`GradedScale` の慎重側
 # フォールバックはここでは偽装になる — 「測れなかった」と「遠い」は別の事実であり、
 # 未測定候補には ``distance_label`` キー自体を付けない（呼び出し側
 # ``ranking.band_candidates`` が ``None`` を弾いてからラベルを引く）。
-RADAR_DISTANCE_THRESHOLD_NEAR = 0.45
-RADAR_DISTANCE_THRESHOLD_MID = 0.30
+RADAR_DISTANCE_THRESHOLD_NEAR = 0.60
+RADAR_DISTANCE_THRESHOLD_MID = 0.50
 
 RADAR_DISTANCE_LABEL_NEAR = "近い"
 RADAR_DISTANCE_LABEL_MID = "中間"

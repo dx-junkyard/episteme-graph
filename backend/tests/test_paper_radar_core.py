@@ -228,6 +228,16 @@ class FakeSession:
             return _Result(
                 [(c.get("concepts"),) for c in self.claims if c.get("document_id") in wanted]
             )
+        if "FROM landscape_placements" in sql and "GROUP BY p.domain_key" in sql:
+            # radar.placement_domain_key（コースが無い起点の照合先・§26）
+            counts: dict[str, int] = {}
+            for row in self.placements:
+                if row.get("document_id") == p.get("document_id") and row.get(
+                    "status"
+                ) not in ("superseded", "rejected"):
+                    counts[row["domain_key"]] = counts.get(row["domain_key"], 0) + 1
+            ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+            return _Result([ranked[0]] if ranked else [])
         if "FROM landscape_placements" in sql:
             live = sorted(
                 {
@@ -2468,7 +2478,7 @@ class TestCompareMaterialGate:
             {"title": "起点", "summary": "要旨"}, [_candidate_entry()]
         )
         assert "アブストラクトに書かれていることだけを比較する" in content
-        assert "断定せず推量形で書く" in content
+        assert compare_mod.COMPARE_STYLE_RULE in content
         assert "数値スコア・優劣の評価を書かない" in content
         assert "2608.00002" in content
 
@@ -2524,7 +2534,7 @@ class TestCompareIngestedCandidateAnalysis:
         assert "起点論文の部品リストか、その候補の部品リスト" in content
         assert "却下済み" not in content
         # 既存の制約は残る（PR4）。
-        assert "断定せず推量形で書く" in content
+        assert compare_mod.COMPARE_STYLE_RULE in content
 
     def test_thesis_quote_and_candidate_side_are_accepted(self):
         items, notes = compare_mod.validate_items(

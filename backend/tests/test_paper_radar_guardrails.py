@@ -171,7 +171,7 @@ class TestCoreIsolation:
 class TestCompareGuards:
     _REQUIRED_PROMPT_CONSTRAINTS = (
         "アブストラクトに書かれていることだけを比較する",
-        "断定せず推量形で書く",
+        "本文は簡潔な断定調で書く",
         "数値スコア・優劣の評価を書かない",
         # 重なり2区画（overlaps）— 閉世界の部品リストと逐語引用を原文で固定する。
         "- 重なり（overlaps）は、起点論文と同じ内容を別の表現・文脈で扱っていそうな箇所だけを挙げる（最大3件）",
@@ -185,8 +185,8 @@ class TestCompareGuards:
             assert phrase in _COMPARE_SRC, phrase
 
     def test_overlap_constraints_stay_under_the_hedging_rule(self):
-        """重なりの指示が「断定せず推量形で書く」より後ろにある（制約の射程に入る）。"""
-        hedge = _COMPARE_SRC.index("断定せず推量形で書く")
+        """重なりの指示が文体の契約より後ろにある（制約の射程に入る）。"""
+        hedge = _COMPARE_SRC.index("COMPARE_STYLE_RULE,")
         assert _COMPARE_SRC.index("- 重なり（overlaps）は、") > hedge
 
     def test_overlap_quotes_are_checked_verbatim_and_labels_are_closed_world(self):
