@@ -158,9 +158,20 @@ def _thesis_facts(node: Mapping[str, Any]) -> list[str]:
     return facts
 
 
-def _equation_facts(node: Mapping[str, Any]) -> list[str]:
+def _equation_rows(node: Mapping[str, Any], dto: Mapping[str, Any] | None = None) -> list[dict]:
+    """ノードの式（本体はトップの ``equations`` 表・IK-1252。旧形のノード内の本体も読む）。"""
+    table = _dict(_dict(dto).get("equations")) if dto is not None else {}
+    rows: list[dict] = []
+    for ref in _list(node.get("equations")):
+        ref = _dict(ref)
+        body = _dict(table.get(str(ref.get("equation_id") or "")))
+        rows.append({**body, **ref} if body else ref)
+    return rows
+
+
+def _equation_facts(node: Mapping[str, Any], dto: Mapping[str, Any] | None = None) -> list[str]:
     facts: list[str] = []
-    for equation in _list(node.get("equations"))[:MAX_EQUATION_ITEMS]:
+    for equation in _equation_rows(node, dto)[:MAX_EQUATION_ITEMS]:
         row = _dict(equation)
         label = _text(row.get("display_label"), _MAX_LABEL_CHARS)
         if not label:
@@ -222,10 +233,17 @@ def _symbol_facts(node: Mapping[str, Any]) -> list[str]:
     return facts
 
 
-def _derivation_facts(node: Mapping[str, Any]) -> list[str]:
+def _derivation_facts(node: Mapping[str, Any], dto: Mapping[str, Any] | None = None) -> list[str]:
     facts: list[str] = []
+    # 手順はチェーンごとに DTO の derivation_chains に 1 回だけ載る（IK-1207）。
+    # 旧形（ノードの derivations[].steps）も読む。
+    chains_table = _dict(_dict(dto).get("derivation_chains")) if dto is not None else {}
     for chain in _list(node.get("derivations")):
-        for step in _list(_dict(chain).get("steps")):
+        chain = _dict(chain)
+        steps = chain.get("steps")
+        if steps is None:
+            steps = _dict(chains_table.get(str(chain.get("derivation_id") or ""))).get("steps")
+        for step in _list(steps):
             if len(facts) >= MAX_DERIVATION_STEPS:
                 return facts
             row = _dict(step)
@@ -288,11 +306,11 @@ def resolve_graph_node(ctx: ScreenContext, sources: Mapping[str, Any]) -> list[s
 
     facts.append(_location_fact(node, titles))
     facts.extend(_thesis_facts(node))
-    facts.extend(_equation_facts(node))
+    facts.extend(_equation_facts(node, dto))
     facts.extend(_evidence_facts(node, titles))
     facts.extend(_figure_facts(node))
     facts.extend(_symbol_facts(node))
-    facts.extend(_derivation_facts(node))
+    facts.extend(_derivation_facts(node, dto))
 
     explanation = _explanation_fact(node)
     if explanation:
@@ -378,7 +396,7 @@ def resolve_document_graph(ctx: ScreenContext, sources: Mapping[str, Any]) -> li
             if title and is_heading_like_title(title) and title not in chapters:
                 chapters.append(title)
         printed: list[str] = []
-        for equation in _list(row.get("equations")):
+        for equation in _equation_rows(row, dto):
             eq_label = _text(_dict(equation).get("display_label"), _MAX_LABEL_CHARS)
             if eq_label.startswith("式 (") and eq_label not in printed:
                 printed.append(eq_label)

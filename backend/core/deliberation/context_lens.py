@@ -1721,18 +1721,14 @@ def _chunk_section_ids(chunk_ids: list[str]) -> list[str]:
 
 
 def _load_component_graph(document_id: str) -> dict[str, list[dict[str, Any]]]:
+    # 読み出しの正本（辺は同じ工程の重複を畳み、DB 側で流しながら読む — IK-1207）。
+    from core.component_graph_read import load_latest_component_graph
+
     session = get_session()
     try:
-        row = session.execute(
-            sa_text(
-                "SELECT graph_json FROM theory_component_graphs WHERE document_id = CAST(NULLIF(:doc, '') AS uuid) "
-                "ORDER BY updated_at DESC LIMIT 1"
-            ),
-            {"doc": document_id},
-        ).fetchone()
+        graph = load_latest_component_graph(str(document_id or ""), session) if str(document_id or "").strip() else {}
     finally:
         session.close()
-    graph = row[0] if row and isinstance(row[0], dict) else {}
     nodes = graph.get("nodes") if isinstance(graph.get("nodes"), list) else []
     edges = graph.get("edges") if isinstance(graph.get("edges"), list) else []
     return {

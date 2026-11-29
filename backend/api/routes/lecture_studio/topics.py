@@ -1340,7 +1340,7 @@ def get_lecture_studio_document_structure(
     if doc_ids:
         session = _pg_session()
         try:
-            adopted_runs = resolve_artifact_runs(session, doc_ids)
+            adopted_runs = resolve_artifact_runs(session, doc_ids, stages=("document_structure",))
         finally:
             session.close()
 

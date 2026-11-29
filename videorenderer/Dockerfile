@@ -35,6 +35,7 @@ WORKDIR /app
 COPY videorenderer/server.py /app/server.py
 COPY videorenderer/stage/ /app/stage/
 # 共有レンダラ（学習画面・管理画面と同じファイル）。
+COPY frontend/public/js/math-macros.js /app/stage/math-macros.js
 COPY frontend/public/js/paper-plates.js /app/stage/paper-plates.js
 COPY frontend/public/js/paper-plates-chart.js /app/stage/paper-plates-chart.js
 COPY frontend/public/js/paper-plates-space.js /app/stage/paper-plates-space.js

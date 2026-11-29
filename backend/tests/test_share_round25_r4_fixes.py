@@ -246,7 +246,7 @@ class TestIdentityRulesVersion:
 
         monkeypatch.setattr(
             persistence, "resolve_artifact_runs",
-            lambda _s, ids, policy="adopted": {
+            lambda _s, ids, policy="adopted", **_k: {
                 "a": {"status": "completed", "stage_outputs": {"_artifacts": {"identity_candidates": {"rules_version": ic.IDENTITY_RULES_VERSION}}}},
                 "b": {"status": "completed", "stage_outputs": {}},
             },
@@ -258,7 +258,7 @@ class TestIdentityRulesVersion:
 
         monkeypatch.setattr(
             persistence, "resolve_artifact_runs",
-            lambda _s, ids, policy="adopted": {
+            lambda _s, ids, policy="adopted", **_k: {
                 "a": {"status": "completed", "stage_outputs": {"_artifacts": {"identity_candidates": {"rules_version": ic.IDENTITY_RULES_VERSION}}}},
             },
         )

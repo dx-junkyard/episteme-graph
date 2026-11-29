@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import re
 import logging
 import uuid
 from typing import Any
@@ -373,6 +374,34 @@ def get_entry_by_candidate_key(candidate_key: str) -> dict | None:
     return _row_to_entry(row) if row else None
 
 
+_LATEX_COMMAND_RE = re.compile(r"\\[A-Za-z]")
+
+
+def _has_latex_command(q: Any) -> bool:
+    return bool(_LATEX_COMMAND_RE.search(str(q or "")))
+
+
+def latex_search_pattern(q: Any) -> str:
+    """検索語を式の字句区切り（``equation_skeleton`` の字句）に通し、空白なしの LIKE パターンにする。
+
+    式らしい検索語（命令・括弧・添字・上付きのいずれかを含む）だけを対象にし、それ以外は空文字
+    （通常の名前検索だけを使う）。LIKE の特殊字（``%`` ``_``）と ``!`` は ``!`` で逃がす。
+    """
+    import unicodedata
+
+    from .equation_skeleton import _tokenize
+
+    text = unicodedata.normalize("NFKC", str(q or "").strip())
+    if not text or not re.search(r"[\\(){}^_]", text):
+        return ""
+    # 添字・上付きの波括弧は書き方の違いでしかないので落とす（``^3`` と ``^{3}`` を同じにする）。
+    joined = "".join(t for t in _tokenize(text) if t not in ("{", "}"))
+    if not joined:
+        return ""
+    escaped = joined.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return f"%{escaped}%"
+
+
 def list_entries(
     *,
     domain_key: str | None = None,
@@ -408,14 +437,32 @@ def list_entries(
         # **正規化の完全一致**だけを使う（部分一致は `SM` が `cosmological` に当たる
         # F-7 の再発源）。`hidden` ラベル（OCR ノイズ・旧表記）は検索には当たるが、
         # 一覧に出るのはエントリ行なので表示テキストには現れない = SKOS hiddenLabel。
+        # IK-1217: 式・記号の検索は、検索語と保存された式の両方を骨格と同じ字句区切りに通し、
+        # 空白を除いた形で突き合わせる（``\mu(a,k)`` で ``\mu ( a , k )`` に当たる）。LaTeX の
+        # 命令を含む検索語は大文字小文字を区別する（``\Pi`` を ``\pi`` に当てない）。
+        latex_pattern = latex_search_pattern(q)
+        text_match = (
+            "(name ILIKE :q OR aliases::text ILIKE :q OR summary ILIKE :q)"
+            if not latex_pattern or not _has_latex_command(q)
+            else "FALSE"
+        )
+        latex_match = (
+            " OR regexp_replace(name || ' ' || COALESCE(summary, '') || ' '"
+            " || COALESCE(body->>'matched_form_latex', ''), '[[:space:]{}]+', '', 'g')"
+            " LIKE :q_latex ESCAPE '!'"
+            if latex_pattern
+            else ""
+        )
         conditions.append(
-            "(name ILIKE :q OR aliases::text ILIKE :q OR summary ILIKE :q"
+            f"({text_match}{latex_match}"
             " OR EXISTS (SELECT 1 FROM library_entry_labels lbl"
             "             WHERE lbl.entry_id = library_entries.id"
             "               AND lbl.status = :label_confirmed"
             "               AND lbl.normalized_label = :q_normalized))"
         )
         params["q"] = f"%{q}%"
+        if latex_pattern:
+            params["q_latex"] = latex_pattern
         params["label_confirmed"] = schema.LABEL_STATUS_CONFIRMED
         params["q_normalized"] = schema.normalize_label(q)
     where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
@@ -644,6 +691,55 @@ def freeze_entry(
         "created_at": version_row[2].isoformat() if version_row[2] else "",
         "embedding_status": embedding_status,
     }
+
+
+# ---------------------------------------------------------------------------
+# 分野の付け替え（IK-1212） — ガバナンス列。draft 本文編集とは別経路・revision は進めない
+# ---------------------------------------------------------------------------
+
+
+def set_domain_key(entry_id: str, domain_key: str, *, updated_by: str | None = None) -> tuple[dict, str]:
+    """エントリの分野を付け替える（教員の明示操作だけ・監査は呼び出し側）。
+
+    Returns:
+        ``(更新後のエントリ, 前の分野キー)``。
+    Raises:
+        LibraryNotFoundError / LibraryRetiredError / ValueError（空の分野）。
+    """
+    key = str(domain_key or "").strip()
+    if not key:
+        raise ValueError("分野を選んでください。")
+    session = get_session()
+    try:
+        current = session.execute(
+            sa_text(f"{_SELECT_ENTRY_SQL} WHERE id = CAST(:id AS uuid) LIMIT 1"),
+            {"id": entry_id},
+        ).fetchone()
+        if current is None:
+            raise LibraryNotFoundError(f"library entry not found: {entry_id}")
+        before = _row_to_entry(current)
+        if before.get("status") == schema.STATUS_RETIRED:
+            raise LibraryRetiredError(
+                "retired のエントリは編集できません。復元してから編集してください"
+            )
+        row = session.execute(
+            sa_text(
+                f"""
+                UPDATE library_entries
+                   SET domain_key = :domain_key, updated_by = :updated_by, updated_at = now()
+                 WHERE id = CAST(:id AS uuid)
+                RETURNING {_ENTRY_COLUMNS_SQL}
+                """
+            ),
+            {"id": entry_id, "domain_key": key, "updated_by": updated_by or None},
+        ).fetchone()
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+    return _row_to_entry(row), str(before.get("domain_key") or "")
 
 
 # ---------------------------------------------------------------------------

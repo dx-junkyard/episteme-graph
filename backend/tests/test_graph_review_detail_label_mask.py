@@ -31,7 +31,7 @@ def test_unknown_id_is_also_masked():
 
 def test_graph_nodes_are_masked_without_touching_ids():
     graph = {"nodes": [{"component_id": "eq_op_1", "label": "Derive result eq_6", "display_label": "", "visual_label": "Define eq_6"}]}
-    with patch.object(tc, "document_run_artifacts", return_value={"equation_semantics": {"records": list(RECORDS.values())}}):
+    with patch.object(tc, "equation_semantics_artifacts", return_value={"equation_semantics": {"records": list(RECORDS.values())}}):
         tc._mask_node_equation_ids("d", graph)
     node = graph["nodes"][0]
     assert node["component_id"] == "eq_op_1"

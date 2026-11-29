@@ -1439,7 +1439,9 @@ def list_materials(
                 # 見出しの出所は**成果物**なので採用 run から読む（C-8）。
                 # 進捗表示の latest_runs とは run が違い得る（走行中の再解析中でも
                 # 一覧には採用済みの構造が出る）。
-                for doc_uuid, entry in resolve_artifact_runs(session, doc_uuids).items():
+                for doc_uuid, entry in resolve_artifact_runs(
+                    session, doc_uuids, stages=("document_structure",)
+                ).items():
                     stage_outputs = entry.get("stage_outputs") or {}
                     structure = (stage_outputs.get("_artifacts") or {}).get("document_structure")
                     mid = uuid_to_mid.get(doc_uuid)
@@ -2653,7 +2655,11 @@ def _build_material_context(
         # 走行中の再解析 run の途中構造をコース設計の文脈に混ぜ得た）。
         # 戻り値は ``{document_id: {"run_id", "stage_outputs", "status", "cartridge_id"}}``。
         analysis_by_uuid: dict[str, dict] = (
-            resolve_artifact_runs(session, doc_uuids) if doc_uuids else {}
+            resolve_artifact_runs(
+                session, doc_uuids, stages=("document_structure", "equation_semantics")
+            )
+            if doc_uuids
+            else {}
         )
 
         # --- 7) 学ぶ単位の候補（learning_units_design.md §6.2 / P2-3）---

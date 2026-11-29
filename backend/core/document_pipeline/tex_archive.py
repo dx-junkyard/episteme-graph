@@ -1299,6 +1299,7 @@ def _clean_equation(
     cleaned = re.sub(r"^\\\[|\\\]$", "", cleaned)
     cleaned = _LABEL_RE.sub("", cleaned)
     cleaned = _expand_simple_macros(cleaned, _math_mode_macros(macros))
+    cleaned = _expand_package_math(cleaned, macros)
     cleaned = _XSPACE_RE.sub("", cleaned)
     cleaned = _unwrap_ensuremath(cleaned)
     cleaned = _replace_math_refs(cleaned, labels)
@@ -1401,7 +1402,33 @@ def _extract_simple_macros(tex: str) -> dict[str, TexMacro]:
             pos = end
         else:
             pos = after
+    if _declares_math_package(tex):
+        # physics / tensor 等の命令は KaTeX が知らない。論文がそのパッケージを宣言しているときだけ、
+        # 式の掃除で標準の LaTeX に展開する（IK-1221。規則の正本は agents/tex_package_macros.py）。
+        macros[_PACKAGE_MACROS_MARKER] = TexMacro(_PACKAGE_MACROS_MARKER, "", 0)
     return macros
+
+
+#: 式の掃除でパッケージの命令を展開する印（マクロ表に相乗りさせる。本文に現れない名前）。
+_PACKAGE_MACROS_MARKER = "\\@egpackagemacros"
+#: 展開の規則を持つパッケージ（``\\usepackage{physics}`` 等）。
+_MATH_PACKAGES = frozenset({"physics", "physics2", "tensor", "braket"})
+
+
+def _declares_math_package(tex: str) -> bool:
+    for match in _USEPACKAGE_RE.finditer(_preamble(tex or "")):
+        names = {name.strip() for name in match.group(1).split(",")}
+        if names & _MATH_PACKAGES:
+            return True
+    return False
+
+
+def _expand_package_math(latex: str, macros: dict[str, TexMacro] | None) -> str:
+    if not latex or not macros or _PACKAGE_MACROS_MARKER not in macros:
+        return latex
+    from episteme_graph.agents.tex_package_macros import expand_package_macros
+
+    return expand_package_macros(latex)
 
 
 def _expand_simple_macros(latex: str, macros: dict[str, TexMacro]) -> str:
@@ -1762,6 +1789,7 @@ def _clean_inline_math(
 ) -> str:
     cleaned = _LABEL_RE.sub("", latex or "")
     cleaned = _expand_simple_macros(cleaned, _math_mode_macros(macros))
+    cleaned = _expand_package_math(cleaned, macros)
     cleaned = _XSPACE_RE.sub("", cleaned)
     cleaned = _unwrap_ensuremath(cleaned)
     cleaned = _replace_math_refs(cleaned, labels)

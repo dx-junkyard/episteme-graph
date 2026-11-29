@@ -211,7 +211,7 @@ def _graph_node_for_component(document_id: str, component_id: str) -> dict[str, 
         row = session.execute(
             sa_text(
                 """
-                SELECT graph_json FROM theory_component_graphs
+                SELECT graph_json - 'edges' AS graph_json FROM theory_component_graphs
                 WHERE document_id = :document_id
                 ORDER BY updated_at DESC LIMIT 1
                 """

@@ -134,7 +134,7 @@ def test_export_loaders_use_active_run(monkeypatch):
 def test_course_content_loader_uses_active_run(monkeypatch):
     import core.course_content_builder as ccb
 
-    monkeypatch.setattr(persistence, "resolve_artifact_runs", lambda session, ids: {
+    monkeypatch.setattr(persistence, "resolve_artifact_runs", lambda session, ids, **_k: {
         "doc-1": {"run_id": "active-1",
                   "stage_outputs": {"_artifacts": {"course_mapping": {"topics": []}}},
                   "status": "completed"},

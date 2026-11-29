@@ -104,6 +104,9 @@ BASIS_KNOWLEDGE_IMPORT_BUNDLE = "knowledge_import.bundle"
 #: 原稿スタジオの［付録をまとめて付け直す］（第 25 周 第 6 波・オーナー判断 1）。保存済みの付録は
 #: システムが書き直さず、所有者がこの 1 操作で一覧のトピックの付録を付け直して保存する。
 BASIS_LECTURE_STUDIO_APPENDIX_REATTACH_ALL = "lecture_studio.appendix_reattach_all"
+#: ナレッジライブラリの［確定］（goal_loop r1・IK-1213）。候補の概念の確定と、提示した結び付き
+#: （同一性リンク）のうち外さなかった行の確認を 1 回の操作で行う。外した行は候補のまま残る。
+BASIS_KNOWLEDGE_LIBRARY_CONFIRM_WITH_LINKS = "knowledge_library.confirm_with_links"
 
 #: basis 語彙のカタログ（「画面.操作」規約の検査用。**検証はしない** —
 #: :func:`build_decision_context` は任意の basis を受ける。経路が定数を使うことは
@@ -119,6 +122,7 @@ BASIS_VALUES = (
     BASIS_DISCOVERY_INGEST_BATCH,
     BASIS_EXPLANATION_REVIEW_BULK,
     BASIS_KNOWLEDGE_IMPORT_BUNDLE,
+    BASIS_KNOWLEDGE_LIBRARY_CONFIRM_WITH_LINKS,
     BASIS_LECTURE_STUDIO_APPENDIX_REATTACH_ALL,
     BASIS_RELEASE_REVIEW_PLACEMENTS,
 )

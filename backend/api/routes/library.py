@@ -87,6 +87,9 @@ class LibraryEntryCreateRequest(BaseModel):
     source_component_ids: list[str] = Field(default_factory=list)
     source_document_ids: list[str] = Field(default_factory=list)
     exemplar_images: list[ExemplarImageIn] = Field(default_factory=list)
+    # 候補として起こす（教員が式から新しい部品の候補を立てる経路・IK-1278）。確定はライブラリで
+    # 別操作。既定 False で従来どおり（人が作った確定済みの行）。
+    as_candidate: bool = False
 
 
 class LibraryEntryUpdateRequest(BaseModel):
@@ -136,12 +139,17 @@ class LabelDismissRequest(BaseModel):
 
 
 class RelationCreateRequest(BaseModel):
-    """概念どうしの関係候補の手動作成（KR3: リンクであってマージではない）。"""
+    """概念どうしの関係候補の手動作成（KR3: リンクであってマージではない）。
+
+    ``confirm=true``（IK-1214）: 足した本人がその場で確定する（判断は人間・帰属は本人・
+    ``mapping_justification=manual_curation``・確定の理由は足したときの理由）。既定は従来どおり候補。
+    """
 
     subject_entry_id: str
     object_entry_id: str
     kind: str
     reason: str = ""
+    confirm: bool = False
 
 
 class RelationDecisionReasonRequest(BaseModel):
@@ -494,6 +502,7 @@ def create_entry(payload: LibraryEntryCreateRequest, current_user: dict = Depend
             source_component_ids=payload.source_component_ids,
             source_document_ids=payload.source_document_ids,
             created_by=uid,
+            **({"review_status": library_schema.REVIEW_STATUS_CANDIDATE} if payload.as_candidate else {}),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -525,7 +534,13 @@ def create_entry(payload: LibraryEntryCreateRequest, current_user: dict = Depend
 
 @router.get("/entries/{entry_id}")
 def get_entry(entry_id: str, current_user: dict = Depends(_require_teacher)):
-    return _display_entry(_get_entry_or_404(entry_id))
+    entry = _display_entry(_get_entry_or_404(entry_id))
+    # IK-1213: 由来の論文は題名で（UUID の列を画面に出さない）。閲覧できない論文は題名を返さない（KR10）。
+    can_view = _document_access_checker(str(_uid(current_user) or ""))
+    visible = [str(d) for d in entry.get("source_document_ids") or [] if can_view(d)]
+    titles = _document_titles(visible) if visible else {}
+    entry["source_document_titles"] = [titles[d] for d in visible if titles.get(d)]
+    return entry
 
 
 @router.get("/entries/{entry_id}/versions")
@@ -738,6 +753,433 @@ def domain_summary(current_user: dict = Depends(_require_teacher)):
     return {"domains": domains}
 
 
+# ---------------------------------------------------------------------------
+# goal_loop r1 是正（IK-1210〜1213）: 分野の付け替え・論文での所在・一望・確定の 1 回化
+# 正本: docs/features/shared_library_vision_design.md §12.6
+# ---------------------------------------------------------------------------
+
+#: 分野の選択肢・付け替えの事実文（JS は素通し）。
+DOMAIN_CHANGED_FACT = "分野を「{before}」から「{after}」に付け替えました。"
+DOMAIN_UNKNOWN_DETAIL = "その分野はありません。一覧から選んでください。"
+#: 一望の区分（理論の部品と装置模型を混ぜない — IK-1211）。
+OVERVIEW_GROUP_THEORY = "theory_parts"
+OVERVIEW_GROUP_INSTRUMENT = "instrument_parts"
+OVERVIEW_GROUP_LABELS = {
+    OVERVIEW_GROUP_THEORY: "理論の部品（式・理論・概念など）",
+    OVERVIEW_GROUP_INSTRUMENT: "装置模型（実験機のシミュレーション部品）",
+}
+OVERVIEW_NO_PAPERS_LINE = "結びついた論文はまだありません（結び付きを確認すると、ここに並びます）。"
+OVERVIEW_EMPTY_FACT = "確定した共通部品はまだありません。"
+OVERVIEW_CANDIDATES_NOTE = "候補（未確定）を含めて表示しています。候補の行には［候補］の印があります。"
+OVERVIEW_HIDDEN_FACT = "あなたが閲覧できない論文に結ばれた部品・論文は表示していません。"
+#: 所在の解決ができなかったときの事実文（一覧は返す）。
+LOCATIONS_UNAVAILABLE_FACT = "論文での所在を引けませんでした。部品名と論文名だけを表示しています。"
+#: 確定の 1 回化（IK-1213）の事実文。
+CONFIRM_PROVISIONAL_NAME_REQUIRED = (
+    "この候補の名前は機械が付けた仮の名前です。何の式・部品かが分かる名前に直してから確定してください。"
+)
+CONFIRM_WITH_LINKS_ENTRY_FACT = "「{name}」を確定しました。"
+CONFIRM_WITH_LINKS_LINKS_FACT = "結び付きを確認しました: {titles}。"
+CONFIRM_WITH_LINKS_KEPT_FACT = "外した結び付きは候補のまま残しています: {titles}。"
+CONFIRM_WITH_LINKS_SKIPPED_FACT = (
+    "編集権限の無い論文・いま参照できない部品の結び付きは確認していません（候補のまま）: {titles}。"
+)
+CONFIRM_WITH_LINKS_NOT_CANDIDATE = "この概念は候補ではないため、確定の操作はできません。"
+
+
+class DomainChangeRequest(BaseModel):
+    domain_key: str
+    reason: str = ""
+
+
+class ConfirmWithLinksRequest(BaseModel):
+    """候補の概念の確定と、結び付き（同一性リンク）の確認を 1 回で行う（IK-1213）。
+
+    ``name``: 確定する名前。仮の名前の候補では必須（画面は名前の確認欄を必ず 1 回通す）。
+    ``link_ids``: 確認する結び付き（画面で外さなかった行）。``presented_link_ids``: 画面に出した行。
+    """
+
+    name: str = ""
+    link_ids: list[str] = Field(default_factory=list)
+    presented_link_ids: list[str] = Field(default_factory=list)
+    review_note: str = ""
+
+
+def _domain_choices() -> list[dict]:
+    """分野の選択肢（共通 + 分野の地図の分野 + カートリッジ）。名前は既存の表示名の正本から引く。"""
+    keys: list[str] = []
+    try:
+        session = get_session()
+        try:
+            for d in atlas_store.list_domains(session):
+                if str(d.get("lifecycle") or "active") == "active":
+                    keys.append(str(d.get("domain_key") or ""))
+        finally:
+            session.close()
+    except Exception:  # noqa: BLE001 — 骨格の一覧が引けなくてもカートリッジと共通は出す
+        logger.debug("atlas domain list unavailable", exc_info=True)
+    try:
+        from core.cartridges import list_cartridges
+
+        keys.extend(c.cartridge_id for c in list_cartridges())
+    except Exception:  # noqa: BLE001
+        logger.debug("cartridge list unavailable", exc_info=True)
+    ordered = [library_schema.DOMAIN_KEY_UNASSIGNED]
+    for key in keys:
+        if key and key not in ordered:
+            ordered.append(key)
+    out: list[dict] = []
+    session = get_session()
+    try:
+        cache: dict[str, str] = {}
+        for key in ordered:
+            out.append({"domain_key": key, "domain_label": _library_domain_label(session, key, cache)})
+    finally:
+        session.close()
+    return out
+
+
+@router.get("/domain-choices")
+def domain_choices(current_user: dict = Depends(_require_teacher)):
+    """エントリの分野を付け替えるときの選択肢（IK-1212）。"""
+    return {"domains": _domain_choices()}
+
+
+@router.post("/entries/{entry_id}/domain")
+def change_entry_domain(
+    entry_id: str, payload: DomainChangeRequest, current_user: dict = Depends(_require_teacher)
+):
+    """エントリの分野を付け替える（IK-1212・教員の明示操作・監査記帳）。
+
+    候補の分野は支持する論文がすべて同じ分野のときだけ機械が付ける。それ以外・誤りはここで直す。
+    """
+    uid = _uid(current_user)
+    _get_entry_or_404(entry_id)
+    choices = {d["domain_key"]: d["domain_label"] for d in _domain_choices()}
+    key = str(payload.domain_key or "").strip()
+    if key not in choices:
+        raise HTTPException(status_code=422, detail=DOMAIN_UNKNOWN_DETAIL)
+    try:
+        entry, before = library_store.set_domain_key(entry_id, key, updated_by=uid)
+    except LibraryNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except LibraryRetiredError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _audit(
+        AUDIT_ENTITY_LIBRARY_ENTRY,
+        entry_id,
+        before,
+        key,
+        uid,
+        {
+            "action": library_schema.AUDIT_ACTION_DOMAIN_CHANGE,
+            "domain_key": key,
+            "previous_domain_key": before,
+            "reason": str(payload.reason or "").strip()[:500],
+        },
+    )
+    session = get_session()
+    try:
+        cache: dict[str, str] = {}
+        before_label = _library_domain_label(session, before, cache) or before
+    finally:
+        session.close()
+    return {
+        "entry": _display_entry(entry),
+        "facts": [DOMAIN_CHANGED_FACT.format(before=before_label, after=choices.get(key, key))],
+    }
+
+
+def _visible_links_for_entries(entry_ids: list[str], uid: str) -> tuple[dict[str, list[dict]], bool]:
+    """エントリ → 見える（閲覧可能な論文の）同一性リンク。隠した行があったかを真偽で返す。"""
+    links_by_entry = _identity_links.list_for_shared_parts(entry_ids) if entry_ids else {}
+    can_view = _document_access_checker(uid)
+    hidden = False
+    out: dict[str, list[dict]] = {}
+    for entry_id, links in links_by_entry.items():
+        kept = []
+        for link in links:
+            if can_view(link.get("instance_document_id")):
+                kept.append(link)
+            else:
+                hidden = True
+        out[entry_id] = kept
+    return out, hidden
+
+
+@router.get("/entries/{entry_id}/locations")
+def entry_link_locations(entry_id: str, current_user: dict = Depends(_require_teacher)):
+    """結びついた教材の部品の「論文での所在」（章の見出し・印字番号）（IK-1210）。
+
+    一覧のために論文層を丸ごと組み立てない（``core.library.locations`` が必要な行と
+    ``document_structure`` の 1 stage だけを読む）。閲覧できない論文の行は返さない（KR10）。
+    """
+    uid = str(_uid(current_user) or "")
+    _get_entry_or_404(entry_id)
+    links_by_entry, hidden = _visible_links_for_entries([entry_id], uid)
+    links = links_by_entry.get(entry_id, [])
+    facts: list[str] = []
+    locations: dict[str, dict] = {}
+    if links:
+        from core.library.locations import resolve_link_locations
+
+        session = get_session()
+        try:
+            locations = resolve_link_locations(session, links)
+        except Exception:  # noqa: BLE001 — 所在は補助（一覧は返す）
+            logger.warning("library link locations failed", exc_info=True)
+            facts.append(LOCATIONS_UNAVAILABLE_FACT)
+        finally:
+            session.close()
+    titles = _document_titles(sorted({str(l.get("instance_document_id") or "") for l in links} - {""}))
+    for link in links:
+        loc = locations.setdefault(str(link["id"]), {"document_id": str(link.get("instance_document_id") or "")})
+        loc["document_title"] = titles.get(loc.get("document_id", ""), "")
+    if hidden:
+        facts.append(OVERVIEW_HIDDEN_FACT)
+    return {"locations": locations, "facts": facts}
+
+
+@router.get("/overview")
+def library_overview(
+    include_candidates: bool = False,
+    domain_key: str | None = None,
+    current_user: dict = Depends(_require_teacher),
+):
+    """共通部品 × 論文の一望（IK-1211）。
+
+    行 = 部品（確定済み。``include_candidates`` で候補も印つきで）、行内 = 結び付きが現れる論文の題
+    （確定した結び付きと候補の結び付きを分けて列挙）。**数は出さない**（名前の列挙だけ）。
+    理論の部品と装置模型は別の区分に分ける。閲覧できない論文は出さない（KR10）。
+    """
+    uid = str(_uid(current_user) or "")
+    entries = [
+        e
+        for e in library_store.list_entries(domain_key=domain_key, include_candidates=include_candidates)
+        if e.get("review_status") in (
+            library_schema.REVIEW_STATUS_CONFIRMED,
+            *((library_schema.REVIEW_STATUS_CANDIDATE,) if include_candidates else ()),
+        )
+    ]
+    entries = _display_entries(entries)
+    links_by_entry, hidden = _visible_links_for_entries([e["id"] for e in entries], uid)
+    doc_ids = sorted({
+        str(l.get("instance_document_id") or "")
+        for links in links_by_entry.values() for l in links
+    } - {""})
+    titles = _document_titles(doc_ids)
+    can_view = _document_access_checker(uid)
+    groups: dict[str, list[dict]] = {OVERVIEW_GROUP_THEORY: [], OVERVIEW_GROUP_INSTRUMENT: []}
+    for entry in entries:
+        links = [
+            l for l in links_by_entry.get(entry["id"], [])
+            if str(l.get("status") or "") in ("confirmed", "candidate")
+        ]
+        confirmed_titles: list[str] = []
+        candidate_titles: list[str] = []
+        for link in links:
+            title = titles.get(str(link.get("instance_document_id") or ""), "")
+            if not title:
+                continue
+            bucket = confirmed_titles if link.get("status") == "confirmed" else candidate_titles
+            if title not in bucket:
+                bucket.append(title)
+        candidate_titles = [t for t in candidate_titles if t not in confirmed_titles]
+        if not links:
+            # 結び付きが無い部品: 支持する論文（source_document_ids）のうち見えるものだけ。
+            for doc in entry.get("source_document_ids") or []:
+                if can_view(doc):
+                    title = _document_titles([str(doc)]).get(str(doc), "")
+                    if title and title not in candidate_titles:
+                        candidate_titles.append(title)
+        group = (
+            OVERVIEW_GROUP_INSTRUMENT
+            if entry.get("entry_type") in library_schema.INSTRUMENT_ENTRY_TYPES
+            else OVERVIEW_GROUP_THEORY
+        )
+        row = {
+            "id": entry["id"],
+            "name": entry.get("name") or "",
+            "entry_type": entry.get("entry_type") or "",
+            "entry_type_label": library_schema.entry_type_label(entry.get("entry_type") or ""),
+            "domain_label": entry.get("domain_label") or "",
+            "review_status": entry.get("review_status") or "",
+            "review_status_label": library_schema.REVIEW_STATUS_LABELS.get(entry.get("review_status") or "", ""),
+            "confirmed_papers": confirmed_titles,
+            "candidate_papers": candidate_titles,
+        }
+        if not confirmed_titles and not candidate_titles:
+            row["no_papers_line"] = OVERVIEW_NO_PAPERS_LINE
+        groups[group].append(row)
+    out_groups = []
+    for key in (OVERVIEW_GROUP_THEORY, OVERVIEW_GROUP_INSTRUMENT):
+        rows = sorted(groups[key], key=lambda r: (r["entry_type_label"], r["review_status"] != "confirmed", r["name"]))
+        if rows:
+            out_groups.append({"key": key, "label": OVERVIEW_GROUP_LABELS[key], "rows": rows})
+    facts: list[str] = []
+    if not out_groups:
+        facts.append(OVERVIEW_EMPTY_FACT)
+    if include_candidates:
+        facts.append(OVERVIEW_CANDIDATES_NOTE)
+    if hidden:
+        facts.append(OVERVIEW_HIDDEN_FACT)
+    return {"groups": out_groups, "facts": facts}
+
+
+def _link_titles(links: list[dict]) -> str:
+    titles = _document_titles(sorted({str(l.get("instance_document_id") or "") for l in links} - {""}))
+    seen: list[str] = []
+    for link in links:
+        title = titles.get(str(link.get("instance_document_id") or ""), "") or "（題名なし）"
+        if title not in seen:
+            seen.append(title)
+    return "、".join(f"『{t}』" for t in seen)
+
+
+@router.post("/entries/{entry_id}/confirm-with-links")
+def confirm_entry_with_links(
+    entry_id: str, payload: ConfirmWithLinksRequest, current_user: dict = Depends(_require_teacher)
+):
+    """候補の概念の確定と、提示した結び付きの確認を 1 回の操作で行う（IK-1213）。
+
+    - 確定は人間（KR2）: 画面の確認ダイアログ（支持する論文を全部挙げる）を通した 1 操作。
+    - 仮の名前の候補は ``name`` が必須（直した名前で ``name_provisional`` を外す）。
+    - 外した結び付き・権限の無い論文の結び付きは候補のまま残す（行は消さない = KR7）。
+    - 一括確定なので ``decision_context`` を監査に記帳する（DC1〜DC4）。
+    """
+    from core import decision_context as _dc
+    from core.library.equation_groups import PROVISIONAL_SUMMARY
+    from core.schema import AUDIT_ENTITY_DELIBERATION
+
+    uid = str(_uid(current_user) or "")
+    entry = _get_entry_or_404(entry_id)
+    review_status = entry.get("review_status")
+    if review_status not in (library_schema.REVIEW_STATUS_CANDIDATE, library_schema.REVIEW_STATUS_CONFIRMED):
+        raise HTTPException(status_code=409, detail=CONFIRM_WITH_LINKS_NOT_CANDIDATE)
+    body = dict(entry.get("body") or {}) if isinstance(entry.get("body"), dict) else {}
+    provisional = bool(body.get("name_provisional"))
+    new_name = str(payload.name or "").strip()
+    if review_status == library_schema.REVIEW_STATUS_CANDIDATE and provisional:
+        if not new_name or new_name.startswith("仮の名前"):
+            raise HTTPException(status_code=422, detail=CONFIRM_PROVISIONAL_NAME_REQUIRED)
+
+    # 結び付き: このエントリの候補の行だけ・見える論文・編集できる論文・いま参照できる部品。
+    all_links = _identity_links.list_for_shared_part(entry_id)
+    by_id = {str(l["id"]): l for l in all_links}
+    requested = [str(i) for i in payload.link_ids if str(i) in by_id]
+    presented = [str(i) for i in (payload.presented_link_ids or payload.link_ids) if str(i) in by_id]
+    links_for_live = {entry_id: [by_id[i] for i in requested]}
+    live_components = _live_component_ids(links_for_live)
+    live_modules = _live_module_ids(links_for_live)
+    edit_cache: dict[str, bool] = {}
+
+    def _can_edit(document_id: Any) -> bool:
+        key = str(document_id or "")
+        if key not in edit_cache:
+            try:
+                edit_cache[key] = bool(services.resolve_document_access(uid, key).can_edit)
+            except Exception:  # noqa: BLE001 — 判定できないものは確認しない（fail-closed）
+                edit_cache[key] = False
+        return edit_cache[key]
+
+    to_confirm: list[dict] = []
+    skipped: list[dict] = []
+    for link_id in requested:
+        link = by_id[link_id]
+        if str(link.get("status") or "") != "candidate":
+            continue
+        if not _can_edit(link.get("instance_document_id")) or not _link_resolves_to_live_component(
+            link, live_components, live_modules
+        ):
+            skipped.append(link)
+            continue
+        to_confirm.append(link)
+    kept = [by_id[i] for i in presented if i not in requested and str(by_id[i].get("status") or "") == "candidate"]
+
+    facts: list[str] = []
+    # 1) 名前（仮の名前を外す）→ 2) 概念の確定 → 3) 結び付きの確認。
+    if review_status == library_schema.REVIEW_STATUS_CANDIDATE:
+        if new_name and (new_name != entry.get("name") or provisional):
+            fields: dict[str, Any] = {"name": new_name}
+            if provisional:
+                body.pop("name_provisional", None)
+                fields["body"] = body
+                summary = str(entry.get("summary") or "")
+                if summary.startswith(PROVISIONAL_SUMMARY):
+                    fields["summary"] = summary[len(PROVISIONAL_SUMMARY):].strip()
+            try:
+                entry = library_store.update_entry(
+                    entry_id, expected_revision=int(entry.get("revision") or 1), updated_by=uid, **fields
+                )
+            except LibraryConflictError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail={"message": "他の教員が更新しました。再読み込みしてください", "current_revision": exc.current_revision},
+                ) from exc
+            except LibraryRetiredError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            _audit(
+                AUDIT_ENTITY_LIBRARY_ENTRY, entry_id, "", "draft_updated", uid,
+                {"domain_key": entry["domain_key"], "fields": sorted(fields.keys()), "action": "confirm_with_links.rename"},
+            )
+        try:
+            decided = library_registry.decide_entry_review(
+                entry_id,
+                status=library_schema.REVIEW_STATUS_CONFIRMED,
+                actor_id=uid,
+                review_note=payload.review_note,
+                record_audit=_registry_audit,
+            )
+        except LibraryRetiredError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if decided is not None:
+            entry = decided
+        facts.append(CONFIRM_WITH_LINKS_ENTRY_FACT.format(name=entry.get("name") or ""))
+
+    applied: list[dict] = []
+    for link in to_confirm:
+        result = _identity_links.decide(str(link["id"]), status="confirmed", decided_by=uid)
+        if result is None:
+            skipped.append(link)
+            continue
+        applied.append(link)
+        services.record_review_event(
+            AUDIT_ENTITY_DELIBERATION, str(link["id"]), "candidate", "confirmed", uid,
+            {"action": "identity_link.confirmed", "via": "knowledge_library.confirm_with_links"},
+        )
+    if applied:
+        facts.append(CONFIRM_WITH_LINKS_LINKS_FACT.format(titles=_link_titles(applied)))
+    if kept:
+        facts.append(CONFIRM_WITH_LINKS_KEPT_FACT.format(titles=_link_titles(kept)))
+    if skipped:
+        facts.append(CONFIRM_WITH_LINKS_SKIPPED_FACT.format(titles=_link_titles(skipped)))
+
+    if presented:
+        ctx = _dc.build_decision_context(
+            basis=_dc.BASIS_KNOWLEDGE_LIBRARY_CONFIRM_WITH_LINKS,
+            presented_ids=presented,
+            applied_ids=[str(l["id"]) for l in applied],
+            alternatives=[_dc.ALT_DESELECT, _dc.ALT_DISMISS, _dc.ALT_EDIT],
+            reopen_path="POST /api/admin/deliberation/identity-links/{link_id}/revoke",
+            reopen_statuses=["revoked"],
+            evidence_shown=None,
+            skipped_ids=[str(l["id"]) for l in skipped],
+            skipped_document_ids=[str(l.get("instance_document_id") or "") for l in skipped],
+            skipped_reason="not_editable_or_unresolved" if skipped else "",
+        )
+        _audit(
+            AUDIT_ENTITY_LIBRARY_ENTRY, entry_id, str(review_status or ""), "confirmed", uid,
+            _dc.attach_decision_context({"action": "confirm_with_links"}, ctx),
+        )
+    return {"entry": _display_entry(entry), "facts": facts}
+
+
 @router.post("/entries/similar")
 def find_similar_entries(payload: SimilarEntriesRequest, current_user: dict = Depends(_require_teacher)):
     entries = library_search.find_similar_entries(
@@ -790,7 +1232,15 @@ def review_entry(
     止める）とは別軸なので、この操作では ``status`` 列は変わらない。
     """
     uid = _uid(current_user)
-    _get_entry_or_404(entry_id)
+    current = _get_entry_or_404(entry_id)
+    body = current.get("body") if isinstance(current.get("body"), dict) else {}
+    if (
+        str(payload.status or "") == library_schema.REVIEW_STATUS_CONFIRMED
+        and current.get("review_status") == library_schema.REVIEW_STATUS_CANDIDATE
+        and body.get("name_provisional")
+    ):
+        # IK-1213: 仮の名前のまま確定させない（名前の確認は confirm-with-links の 1 回で通す）。
+        raise HTTPException(status_code=422, detail=CONFIRM_PROVISIONAL_NAME_REQUIRED)
     try:
         entry = library_registry.decide_entry_review(
             entry_id,
@@ -834,6 +1284,11 @@ SYMBOL_CANDIDATES_EXISTING_FACT = (
     "定義の文に名前（または別名）が語として現れた記号は、すでに下の「結びついた記号」にあります: {items}。"
     "新しい候補は作りませんでした。"
 )
+#: IK-1215: 装置模型（実験機のシミュレーション部品）には記号の候補を作らない。
+SYMBOL_CANDIDATES_INSTRUMENT_FACT = (
+    "装置模型（実験機のシミュレーション部品）には、論文の記号の候補を作りません。"
+    "部品は信号への操作で、定義の文に同じ語が現れても論文の記号と同じものにはならないためです。"
+)
 SYMBOL_CANDIDATES_NOT_CONFIRMED_DETAIL = "確定した概念にだけ、記号の候補を探します。先に概念を確定してください。"
 #: 1 回の候補づくりで照らす閲覧可能な document の上限（重い全件走査を避ける）。
 _SYMBOL_DERIVE_DOCUMENT_LIMIT = 200
@@ -863,11 +1318,19 @@ def derive_entry_symbol_candidates(
     except Exception:  # noqa: BLE001 — 可視性が判定できなければ何も作らない（fail-closed）
         logger.warning("visible documents lookup failed", exc_info=True)
         visible = []
+    if entry.get("entry_type") in library_schema.INSTRUMENT_ENTRY_TYPES:
+        # IK-1215: 装置模型の部品には記号を結ばない（規則の対象外）。探して無かったとは言わない。
+        return {"facts": [SYMBOL_CANDIDATES_INSTRUMENT_FACT]}
     session = get_session()
     try:
         stats = derive_symbol_concept_candidates(
             session, document_ids=visible, entry_ids=[entry["id"]]
         )
+        # 規則の改訂で倒した旧い候補の整理（retire_instrument_symbol_candidates）を確定する。
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
     created = int(stats.get("links_created") or 0)
@@ -979,6 +1442,8 @@ RELATION_OUTCOME_FACTS = {
     "existing": "この関係は既に記録されています。変更はありません。",
     "dismissed": "この関係は見送り済みです。戻すときは見送り済みの一覧から差し戻します。",
 }
+#: IK-1214: 足した本人がその場で確定したとき（確定の理由は足したときの理由）。
+RELATION_CONFIRMED_ON_ADD_FACT = "関係を足し、あなたの判断として確定しました（確定の理由は、足したときに書いた理由です）。"
 #: IK-1063 の残り（第 9 波）: 既にある関係を足し直したときに書いた理由の行方（黙って捨てない）。
 RELATION_REASON_ADDED_FACT = "この関係は既に記録されていました。書いた理由を、理由の無かったこの関係の記録に足しました。"
 RELATION_REASON_KEPT_FACT = (
@@ -1179,8 +1644,17 @@ def _describe_relations(
         r["decision_line"] = library_schema.relation_decision_line(
             r.get("status") or "", decided_label, r.get("decided_at")
         )
+        # IK-1214: 足した本人がその場で確定した行は、足したときの理由がそのまま確定の理由
+        # （確定の操作で理由を書き直させないので、review_note が空でも「記録なし」と言わない）。
+        own_reason = ""
+        if (
+            str(r.get("status") or "") == "confirmed"
+            and not str(r.get("review_note") or "").strip()
+            and decided and decided == created
+        ):
+            own_reason = str(r.get("reason") or "").strip()
         r["decision_reason_line"] = library_schema.relation_decision_reason_line(
-            r.get("status") or "", r.get("review_note")
+            r.get("status") or "", r.get("review_note") or own_reason
         )
         r["added_line"] = library_schema.relation_added_line(
             created_label, r.get("created_at"), r.get("reason")
@@ -1236,6 +1710,22 @@ def create_relation(
         relation, reason_fact = _relation_readd_reason_fact(relation, payload.reason, uid)
         if reason_fact:
             facts = [reason_fact]
+    if payload.confirm and str(relation.get("status") or "") == library_schema.CANDIDATE_STATUS_CANDIDATE:
+        # IK-1214: 足した本人がその場で確定する（2 手にしない）。見送り済みの行は戻さない
+        # （見送りを覆すのは［候補に戻す］の明示操作）。
+        try:
+            decided = library_registry.decide_relation(
+                relation["id"],
+                status=library_schema.REVIEW_STATUS_CONFIRMED,
+                actor_id=str(uid or ""),
+                review_note=payload.reason,
+                record_audit=_registry_audit,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if decided is not None:
+            relation = dict(decided)
+            facts = [RELATION_CONFIRMED_ON_ADD_FACT]
     return {
         "relation": relation,
         "outcome": outcome,
@@ -1596,7 +2086,9 @@ def _identity_rules_scan_facts(user_id: str) -> list[str]:
     visible = visible[:_IDENTITY_RULES_SCAN_DOCUMENT_LIMIT]
     session = get_session()
     try:
-        resolved = resolve_artifact_runs(session, visible, policy="adopted")
+        resolved = resolve_artifact_runs(
+            session, visible, policy="adopted", exclude_stages=("component_graph",)
+        )
     except Exception:  # noqa: BLE001 — 判定できなければ黙る
         logger.debug("identity rules scan lookup failed", exc_info=True)
         return []
@@ -1784,6 +2276,79 @@ def _component_display(links_by_entry: dict[str, list[dict]]) -> dict[str, dict]
     }
 
 
+#: IK-1216: 構造の一致の候補カードに並べる式の上限（片側あたり）。
+_MODULE_VIEW_EQUATIONS_MAX = 4
+
+
+def _module_display(links_by_entry: dict[str, list[dict]]) -> dict[str, dict]:
+    """理論モジュールの行の中身（工程・理論対象・受け取る式・生む式）（IK-1216・2 クエリ・fail-soft）。
+
+    構造の一致の候補は「工程の型の並び」が同じというだけなので、カードで両側の中身を見比べられないと
+    判断できない（T1-9）。式は論文層と同じ表示の正本（``equation_display_latex``）で描く。
+    """
+    pairs = sorted({
+        (str(link.get("instance_document_id") or ""), str(link.get("instance_element_id") or ""))
+        for links in links_by_entry.values()
+        for link in links
+        if str(link.get("instance_element_type") or "") == _ELEMENT_THEORY_MODULE
+        and str(link.get("instance_element_id") or "")
+    })
+    if not pairs:
+        return {}
+    session = get_session()
+    try:
+        rows = session.execute(
+            sa_text(
+                "SELECT id::text, document_id::text, COALESCE(label, ''), process_verbs, "
+                "input_equation_ids, produced_equation_ids "
+                "FROM knowledge_theory_modules_live WHERE id = ANY(CAST(:ids AS uuid[]))"
+            ),
+            {"ids": [p[1] for p in pairs]},
+        ).fetchall()
+        wanted: set[tuple[str, str]] = set()
+        modules: dict[str, dict] = {}
+        for row in rows:
+            inputs = [str(e) for e in (row[4] or []) if str(e or "")][:_MODULE_VIEW_EQUATIONS_MAX]
+            produced = [str(e) for e in (row[5] or []) if str(e or "")][:_MODULE_VIEW_EQUATIONS_MAX]
+            modules[str(row[0])] = {
+                "document_id": str(row[1]), "label": str(row[2] or ""),
+                "process_labels": [str(v) for v in (row[3] or []) if str(v or "")],
+                "inputs": inputs, "produced": produced,
+            }
+            wanted.update((str(row[1]), e) for e in inputs + produced)
+        latex: dict[tuple[str, str], str] = {}
+        if wanted:
+            from core.graph_paper_layer.schema import equation_display_latex
+
+            eq_rows = session.execute(
+                sa_text(
+                    "SELECT document_id::text, agent_equation_id, agent_payload "
+                    "FROM knowledge_equations_live "
+                    "WHERE document_id = ANY(CAST(:docs AS uuid[])) AND agent_equation_id = ANY(:eqs)"
+                ),
+                {"docs": sorted({d for d, _e in wanted}), "eqs": sorted({e for _d, e in wanted})},
+            ).fetchall()
+            for doc, eq, payload in eq_rows:
+                text = equation_display_latex(payload if isinstance(payload, dict) else {}, 160)
+                if text:
+                    latex[(str(doc), str(eq))] = text
+    except Exception:  # noqa: BLE001 — 表示の補助（fail-soft）
+        logger.debug("module display lookup failed", exc_info=True)
+        return {}
+    finally:
+        session.close()
+    out: dict[str, dict] = {}
+    for module_id, m in modules.items():
+        doc = m["document_id"]
+        out[module_id] = {
+            "label": m["label"],
+            "process_labels": m["process_labels"],
+            "input_equations": [latex[(doc, e)] for e in m["inputs"] if (doc, e) in latex],
+            "produced_equations": [latex[(doc, e)] for e in m["produced"] if (doc, e) in latex],
+        }
+    return out
+
+
 def _link_basis(link: dict) -> str:
     for item in link.get("evidence") or ():
         if isinstance(item, dict) and str(item.get("basis") or ""):
@@ -1855,13 +2420,16 @@ def equation_symbol_table(items: list[dict]) -> list[dict]:
 
 
 def _identity_candidate_item(
-    link: dict, *, entry: dict, document_id: str, display: dict, component: dict | None
+    link: dict, *, entry: dict, document_id: str, display: dict, component: dict | None,
+    location: dict | None = None,
 ) -> dict:
     """候補一覧の 1 リンク行（既存キーは不変・第 5 波で表示の材料を追加）。"""
     from core.library.identity_candidates import SAME_PAPER_BASIS, SAME_PAPER_BASIS_LABEL
+    from core.library.locations import fill_local_expression
 
     element_type = str(link.get("instance_element_type") or "")
-    local = link.get("local_expression") or {}
+    # IK-1300: 人が結んだ行（local_expression が空）も、式本文と表示名を読み時に解決して同じ形にする。
+    local = fill_local_expression(link.get("local_expression"), location)
     instance_label = str(local.get("name") or "") if isinstance(local, dict) else str(local or "")
     item: dict[str, Any] = {
         "link_id": link["id"],
@@ -1907,6 +2475,11 @@ def _identity_candidate_item(
         # IK-0956（一覧側）: 同じ題名の論文が並ぶときだけ版の手がかり。
         item["document_version_label"] = display["version_label"]
     equation_match = _equation_match_view(link)
+    if equation_match is None and element_type == "equation" and local.get("notation"):
+        # IK-1300: 段の一致の記録が無い行（人が結んだ行）にも、この論文での式を出す。
+        equation_match = {"notation": str(local.get("notation") or "")}
+    if location and location.get("location_line"):
+        item["location_line"] = str(location.get("location_line") or "")
     if equation_match:
         # §12.5: 式の候補の段・一致した部分式・この論文での式・記号の表（自分の側だけ = KR10）。
         item["equation_match"] = equation_match
@@ -2046,10 +2619,22 @@ def _mark_machine_retired_links(items: list[dict], links: list[dict]) -> None:
     """機械が規則の改訂で倒したリンクの行に、人の判断と区別した事実文を置く（§12.5）。"""
     from core.library.equation_groups import MACHINE_RETIRED_NOTE, is_machine_retired_link
 
-    retired = {str(link.get("id") or "") for link in links if is_machine_retired_link(link)}
+    retired: dict[str, str] = {}
+    for link in links:
+        if is_machine_retired_link(link):
+            # 印に書いた文（規則ごとの文）を優先する（記号の規則の印は式の規則の文で言わない）。
+            note = next(
+                (
+                    str(ev.get("note") or "")
+                    for ev in reversed(link.get("evidence") or [])
+                    if isinstance(ev, dict) and ev.get("basis") == "rule_retired" and ev.get("note")
+                ),
+                "",
+            )
+            retired[str(link.get("id") or "")] = note or MACHINE_RETIRED_NOTE
     for item in items:
         if str(item.get("link_id") or "") in retired:
-            item["decision_line"] = MACHINE_RETIRED_NOTE
+            item["decision_line"] = retired[str(item.get("link_id") or "")]
             item.pop("decision_reason_line", None)
 
 
@@ -2161,6 +2746,7 @@ def list_identity_candidates(
         [link.get("instance_document_id") for links in links_by_entry.values() for link in links]
     )
     component_facts = _component_display(links_by_entry)
+    module_facts = _module_display(links_by_entry)
     # IK-1050: 見送った概念のカードに、見送った人・日付・理由を出す（名前はまとめて 1 回で引く）。
     dismissed_actor_labels: dict[str, str] = {}
     dismissed_actors = [
@@ -2181,6 +2767,22 @@ def list_identity_candidates(
                 _session.close()
         except Exception:  # noqa: BLE001 — 名前が引けなくても理由と日付は出す
             logger.debug("dismissed entry actor labels unavailable", exc_info=True)
+    # IK-1210 / IK-1300: 所在と式本文を見える行だけ・1 回で解決する（行を組む前に — 問いの文が式の名前を使う）。
+    link_locations: dict[str, dict] = {}
+    viewable_links = [
+        l for ls in links_by_entry.values() for l in ls if _can_view(str(l.get("instance_document_id") or ""))
+    ]
+    if viewable_links:
+        try:
+            from core.library.locations import resolve_link_locations
+
+            _loc_session = get_session()
+            try:
+                link_locations = resolve_link_locations(_loc_session, viewable_links)
+            finally:
+                _loc_session.close()
+        except Exception:  # noqa: BLE001 — 所在は補助（一覧は返す）
+            logger.warning("candidate locations failed", exc_info=True)
     for entry in entries:
         entry_confirmed = entry.get("review_status") == library_schema.REVIEW_STATUS_CONFIRMED
         links = links_by_entry.get(entry["id"], [])
@@ -2220,8 +2822,12 @@ def list_identity_candidates(
                     document_id=document_id,
                     display=display,
                     component=component_facts.get(str(link.get("instance_element_id") or "")),
+                    location=link_locations.get(str(link.get("id") or "")),
                 )
             )
+            module_view = module_facts.get(str(link.get("instance_element_id") or ""))
+            if module_view and str(link.get("instance_element_type") or "") == _ELEMENT_THEORY_MODULE:
+                items[-1]["module_view"] = module_view
         if not items and hidden == 0 and not hidden_unresolved and not include_dismissed:
             # リンクがまだ 1 本も無い候補（entry だけ先にできた状態）は出さない
             # （教員が判断する材料が無いため）。

@@ -199,7 +199,7 @@ class TestBuildMaterialIO:
         from core.document_pipeline import persistence
 
         monkeypatch.setattr(
-            persistence, "resolve_artifact_runs", lambda session, ids, policy: {ids[0]: {"run_id": "r1"}}
+            persistence, "resolve_artifact_runs", lambda session, ids, policy, **_k: {ids[0]: {"run_id": "r1"}}
         )
 
         class _Session:

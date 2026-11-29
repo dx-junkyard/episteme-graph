@@ -335,7 +335,7 @@ def _load_latest_artifacts(session, document_ids: list[str]) -> dict[str, dict]:
     from core.document_pipeline.persistence import resolve_artifact_runs
 
     artifacts: dict[str, dict] = {}
-    resolved = resolve_artifact_runs(session, document_ids)
+    resolved = resolve_artifact_runs(session, document_ids, exclude_stages=("component_graph",))
     for document_id, info in resolved.items():
         stage_outputs = info.get("stage_outputs")
         doc_artifacts = stage_outputs.get("_artifacts") if isinstance(stage_outputs, dict) else None

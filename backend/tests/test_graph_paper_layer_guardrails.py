@@ -55,6 +55,12 @@ def _iter_strings(payload):
         yield payload
 
 
+
+def _node_equations(out, node):
+    """ノードの式（本体はトップの equations 表・IK-1252）。"""
+    table = out.get("equations") or {}
+    return [{**(table.get(ref["equation_id"]) or {}), **ref} for ref in node["equations"]]
+
 class TestCoreIsPure:
     def test_core_does_not_import_frameworks_db_or_llm(self):
         assert_module_tree_does_not_import(
@@ -110,7 +116,10 @@ class TestNoNumbersLeak:
                 for item in node[bucket]:
                     assert "reason" not in item
         # 導出ステップの reason（非LLM の決定論的理由文）は残す。
-        step = out["nodes"]["eq_op_0001"]["derivations"][0]["steps"][0]
+        # 手順はチェーンごとに derivation_chains に 1 回だけ載る（IK-1207）。
+        derivation_id = out["nodes"]["eq_op_0001"]["derivations"][0]["derivation_id"]
+        assert "steps" not in out["nodes"]["eq_op_0001"]["derivations"][0]
+        step = out["derivation_chains"][derivation_id]["steps"][0]
         assert step["reason"] == "expand to first order"
 
 
@@ -118,7 +127,7 @@ class TestNoInternalIdsInLabels:
     def test_display_labels_never_contain_internal_ids(self):
         out = _build_full()
         for node in out["nodes"].values():
-            for item in node["equations"]:
+            for item in _node_equations(out, node):
                 for prefix in pl_schema.INTERNAL_ID_PREFIXES:
                     assert prefix not in item["display_label"]
             for item in node["figures"] + node["tables"]:
@@ -146,7 +155,7 @@ class TestReadOnly:
         out = build_paper_layer(
             graph, artifacts, figure_rows=figure_rows, explanation_rows=explanation_rows
         )
-        out["nodes"]["eq_op_0001"]["equations"][0]["display_label"] = "MUTATED"
+        next(iter(out["equations"].values()))["display_label"] = "MUTATED"
         out["paper"]["sections"][0]["title"] = "MUTATED"
         assert artifacts["equation_semantics"]["equations"][0]["label"] == "12"
         assert artifacts["document_structure"]["sections"][0]["title"] == "Introduction"
@@ -181,7 +190,7 @@ class TestVocabularyIsDeclared:
     def test_emitted_role_values_stay_inside_the_vocabulary(self):
         out = _build_full()
         for node in out["nodes"].values():
-            for item in node["equations"]:
+            for item in _node_equations(out, node):
                 assert item["role"] in pl_schema.EQUATION_ROLES
             for item in node["symbols"]:
                 assert item["role"] in pl_schema.SYMBOL_ROLES

@@ -295,7 +295,7 @@ def _load_graph_narrative(document_id: str) -> dict:
         row = session.execute(
             sa_text(
                 """
-                SELECT graph_json FROM theory_component_graphs
+                SELECT graph_json - 'edges' AS graph_json FROM theory_component_graphs
                 WHERE document_id = CAST(NULLIF(:doc, '') AS uuid) ORDER BY updated_at DESC LIMIT 1
                 """
             ),
@@ -320,7 +320,7 @@ def _load_graph_node_labels(document_id: str) -> dict[str, str]:
         row = session.execute(
             sa_text(
                 """
-                SELECT graph_json FROM theory_component_graphs
+                SELECT graph_json - 'edges' AS graph_json FROM theory_component_graphs
                 WHERE document_id = CAST(NULLIF(:doc, '') AS uuid) ORDER BY updated_at DESC LIMIT 1
                 """
             ),

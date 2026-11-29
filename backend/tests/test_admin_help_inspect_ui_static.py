@@ -218,9 +218,13 @@ _ADMIN_FRONTEND_SOURCES = [
     ROOT / "frontend" / "public" / "js" / "admin-paper-radar.js",
     # 束の取り込み（知識の転用層 P4-1）。モーダル本体とアンカー担体を持つ。
     ROOT / "frontend" / "public" / "js" / "admin-knowledge-import.js",
+    # ナレッジライブラリの補助（goal_loop r1・IK-1210〜1213）。確定のダイアログ・所在の入口のアンカー担体を持つ。
+    ROOT / "frontend" / "public" / "js" / "admin-library-tools.js",
     ROOT / "frontend" / "public" / "js" / "admin-graph-review.js",
     # 検証シミュレーション層（simulation_bridge_design.md §7）。モーダル本体とアンカー担体を持つ。
     ROOT / "frontend" / "public" / "js" / "admin-simulation-bridge.js",
+    # 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）。モーダル本体とアンカー担体を持つ。
+    ROOT / "frontend" / "public" / "js" / "admin-paper-compare.js",
     # 論文の図解（paper_visual_explainer_design.md §10.1）。確認画面のモーダル本体とアンカー担体を持つ。
     ROOT / "frontend" / "public" / "js" / "admin-visual-explainer.js",
     # 絵の部品ライブラリのギャラリー（paper_visual_explainer_design.md §20）。オーバーレイ本体とアンカー担体を持つ。

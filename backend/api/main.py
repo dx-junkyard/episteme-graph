@@ -71,6 +71,7 @@ from routes import simulation_bridge as simulation_bridge_routes
 from routes import simulation_lab as simulation_lab_routes
 from routes import visual_explainer as visual_explainer_routes
 from routes import theory_part_names as theory_part_names_routes
+from routes import paper_compare as paper_compare_routes
 from routes import visual_explainer_audio as visual_explainer_audio_routes
 from routes import visual_explainer_video as visual_explainer_video_routes
 from routes import discuss_observation as discuss_observation_routes
@@ -507,6 +508,8 @@ app.include_router(simulation_lab_routes.learning_router)
 app.include_router(visual_explainer_routes.router)
 # 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12, migration 103）。教員の明示操作で AI の候補を作り、教員が確定する。
 app.include_router(theory_part_names_routes.router)
+# 2 本の論文の部品を並べて比べる（paper_pair_compare_design.md §6）。読み取り専用・LLM 0 回。
+app.include_router(paper_compare_routes.router)
 app.include_router(visual_explainer_audio_routes.admin_router)
 app.include_router(visual_explainer_audio_routes.learning_router)
 # 音声解説つきの動画（同設計書 §17, migration 100）。

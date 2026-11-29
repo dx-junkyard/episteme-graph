@@ -384,10 +384,10 @@
   // （element_context_presentation_redesign.md RC8 / §6 S4）。
   function _renderMath(expr, display) {
     var text = String(expr == null ? "" : expr);
-    if (!text || !window.katex) return "";
+    if (!text || !window.katex || !window.EGMath) return "";
     try {
       return '<span class="' + (display ? "lecture-formula-block visible" : "lecture-formula visible") + '">' +
-        window.katex.renderToString(text, {
+        window.EGMath.renderToString(text, {
           displayMode: !!display,
           throwOnError: false,
           strict: "ignore",

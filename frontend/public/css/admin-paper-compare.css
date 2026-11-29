@@ -1,0 +1,91 @@
+/* 2 本の論文の部品を並べて比べる（paper_pair_compare_design.md §7）。外枠は graph-review-modal を再利用。
+   接頭辞は pc-。「両方にある」列を主役（幅広・強調）に、片側だけの列は畳んで細く置く。 */
+.pc-frame { max-width: 1280px; }
+.pc-body { padding: 12px 16px 24px; overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+.pc-lead { color: var(--color-text-secondary); margin: 4px 0 12px; }
+.pc-error { color: var(--color-text-danger); }
+.pc-empty { color: var(--color-text-tertiary); font-size: 13px; margin: 6px 0; }
+.pc-facts { margin: 0 0 12px; padding-left: 18px; color: var(--color-text-secondary); font-size: 13px; }
+.pc-facts li { margin: 2px 0; }
+
+.pc-heads { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px; }
+.pc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px;
+  border: 1px solid var(--color-border-tertiary); border-radius: 8px; background: var(--color-background-secondary);
+  font-weight: 600; }
+.pc-side-tag { display: inline-block; min-width: 18px; padding: 0 5px; margin-right: 6px; border-radius: 4px;
+  background: var(--color-background-tertiary); color: var(--color-text-secondary); font-size: 11px;
+  font-weight: 700; text-align: center; }
+.pc-head-a .pc-side-tag, .pc-col-a .pc-side-tag { background: #e8f0fe; color: #1a56c4; }
+.pc-head-b .pc-side-tag, .pc-col-b .pc-side-tag { background: #fdeee4; color: #b4541a; }
+.pc-pair-side:first-child .pc-side-tag { background: #e8f0fe; color: #1a56c4; }
+.pc-pair-side + .pc-pair-side .pc-side-tag { background: #fdeee4; color: #b4541a; }
+.pc-link-btn { border: none; background: none; color: var(--color-text-info); cursor: pointer; font-size: 12px;
+  padding: 0; margin-left: auto; font-weight: 400; }
+.pc-link-btn:hover { text-decoration: underline; }
+
+.pc-library { margin: 8px 0 16px; padding: 10px 12px; border: 1px solid var(--color-border-success);
+  border-radius: 8px; background: var(--color-background-success); }
+.pc-library h3 { margin: 0 0 6px; font-size: 14px; }
+.pc-library-list { list-style: none; margin: 0; padding: 0; }
+.pc-library-item { padding: 6px 0; border-top: 1px solid var(--color-border-tertiary); }
+.pc-library-item:first-child { border-top: none; }
+.pc-library-name { font-weight: 600; margin-right: 8px; }
+.pc-library-sides { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; color: var(--color-text-secondary); margin-top: 2px; }
+.pc-library-candidates summary { cursor: pointer; font-size: 13px; color: var(--color-text-secondary); }
+
+.pc-section { margin: 18px 0 8px; }
+.pc-section > h3 { margin: 0 0 6px; font-size: 15px; border-bottom: 2px solid var(--color-border-tertiary); padding-bottom: 4px; }
+.pc-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.pc-col-title { font-size: 13px; font-weight: 700; color: var(--color-text-primary); margin-bottom: 6px; }
+.pc-col-both { padding: 8px 10px; border: 1px solid var(--color-border-info); border-radius: 8px; background: var(--color-background-info); }
+.pc-one summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--color-text-secondary); padding: 6px 0; }
+.pc-one[open] summary { color: var(--color-text-primary); }
+
+.pc-item { background: var(--color-background-primary); border: 1px solid var(--color-border-tertiary);
+  border-radius: 6px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
+.pc-one-item { padding: 6px 8px; }
+.pc-tier { display: inline-block; font-size: 12px; font-weight: 600; color: #1a56c4; background: #e8f0fe;
+  border-radius: 4px; padding: 1px 6px; }
+.pc-reason { margin: 4px 0 6px; color: var(--color-text-secondary); font-size: 12px; }
+.pc-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pc-pair-side { min-width: 0; }
+.pc-eq-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-weight: 600; }
+.pc-section-title { font-weight: 400; font-size: 12px; color: var(--color-text-secondary); }
+.pc-tex { overflow-x: auto; padding: 4px 0; max-height: 9em; }
+.pc-sub { font-size: 12px; color: var(--color-text-secondary); overflow-x: auto; }
+.pc-note { font-size: 12px; color: var(--color-text-secondary); margin: 4px 0; }
+.pc-notice { color: var(--color-text-primary); }
+.pc-chip { display: inline-block; font-size: 11px; border-radius: 10px; padding: 0 7px; margin-right: 4px;
+  background: var(--color-background-tertiary); color: var(--color-text-secondary); font-weight: 400; }
+.pc-chip-soft { background: transparent; border: 1px solid var(--color-border-tertiary); }
+.pc-chip-warn { background: #fff4e0; color: #9a5b00; }
+.pc-symbol-map { border-collapse: collapse; margin: 6px 0; font-size: 12px; }
+.pc-symbol-map th, .pc-symbol-map td { border: 1px solid var(--color-border-tertiary); padding: 2px 8px; text-align: left; }
+.pc-symbol-map tr.is-renamed td { background: #fffbe8; }
+.pc-propose { font-size: 12px; margin-top: 6px; }
+
+.pc-symbol-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pc-symbol { font-size: 14px; }
+.pc-defs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; color: var(--color-text-secondary); font-size: 12px; }
+.pc-def { color: var(--color-text-secondary); font-size: 12px; }
+.pc-rel-definitions_may_differ .pc-tier, .pc-rel-definition_not_comparable .pc-tier {
+  background: var(--color-background-tertiary); color: var(--color-text-secondary); }
+.pc-generic summary { cursor: pointer; font-size: 12px; color: var(--color-text-secondary); }
+
+.pc-module-label { font-weight: 600; }
+.pc-process { font-size: 12px; color: var(--color-text-secondary); }
+.pc-summary { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+.pc-basis { margin: 6px 0 0; padding-left: 18px; }
+
+.pc-picker-filter { width: 100%; max-width: 420px; padding: 6px 8px; margin-bottom: 8px; }
+.pc-picker-list { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
+.pc-picker-item { display: block; width: 100%; text-align: left; border: 1px solid var(--color-border-tertiary);
+  background: var(--color-background-primary); border-radius: 6px; padding: 8px 10px; margin: 4px 0; cursor: pointer; }
+.pc-picker-item:hover { background: var(--color-background-info); }
+
+@media (max-width: 900px) {
+  .pc-columns, .pc-heads, .pc-pair, .pc-defs { grid-template-columns: 1fr; }
+}
+.pc-paper-link { margin-left: 8px; font-size: 12px; }
+.pc-return { position: fixed; left: 20px; bottom: 20px; z-index: 3000; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+.pc-return[hidden] { display: none; }

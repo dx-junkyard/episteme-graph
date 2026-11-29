@@ -211,6 +211,9 @@
   var PAPER_ERROR_TEXT = "論文層を取得できませんでした。";
   var PAPER_UNAVAILABLE_TEXT = "この教材では、論文の順で表示できる解析結果がありません。";
   var PAPER_SECTION_EMPTY_TEXT = "この章は、図の部品と対応づけられていません。";
+  var NEAR_STRUCTURE_SAME_FORM_TEXT = "同じ形の式がある";
+  var SHARED_PARTS_HEADING = "共通ライブラリ";
+  var SHARED_PART_GLYPH = "◆";
   var PAPER_UNLOCATED_TEXT = "論文上の位置を特定できませんでした（式・根拠・claim へのリンクがありません）";
   var PAPER_NODE_MISSING_TEXT = "このノードに対応する論文側の情報はありません。";
 
@@ -529,6 +532,12 @@
     modal.querySelector("#graph-review-close").addEventListener("click", close);
     modal.addEventListener("click", function (e) {
       if (e.target === modal) close();
+      // 式の項・論文の順の式チップの「共通の部品に結ぶ…」（IK-1277・描き直しに強い委譲）。
+      var linkEl = e.target && e.target.closest ? e.target.closest("[data-graph-review-link-eq]") : null;
+      if (linkEl && modal.contains(linkEl)) {
+        e.preventDefault();
+        openLinkDialog(linkEl.getAttribute("data-graph-review-link-eq"));
+      }
     });
     modal.querySelector("#graph-review-reset-layout").addEventListener("click", resetNodePositions);
     modal.querySelector("#graph-review-module-names-propose").addEventListener("click", proposePartNames);
@@ -601,6 +610,7 @@
     state.selectedModuleFamily = "";
     state.paperHighlight = null;
     state.paperLocations = [];
+    state.pendingOpenAt = null;
     state.theoryModules = null;
     state.theoryModulesError = null;
     state.layerChosenByUser = false;
@@ -629,6 +639,292 @@
     loadTheoryModules(documentId);
   }
 
+  // 外の画面（ライブラリ・論文の比較）から、教材・表示・項目を指定して開く公開口。
+  // opts.view = "paper" なら論文の順で開く。opts.sectionId / opts.equationId は論文層が届いた後に
+  // その章（式のチップ）を強調して送り、opts.nodeId はグラフが届いた後にそのノードを選ぶ。
+  // 該当が無ければ黙って無視する（推測で別の場所へ飛ばない）。
+  function openAt(documentId, title, opts) {
+    open(documentId, title);
+    var o = opts || {};
+    state.pendingOpenAt = {
+      view: o.view === "paper" ? "paper" : "",
+      sectionId: String(o.sectionId || ""),
+      equationId: String(o.equationId || ""),
+      nodeId: String(o.nodeId || ""),
+    };
+    if (state.pendingOpenAt.view === "paper") {
+      state.layerChosenByUser = true; // 構成図へ自動で切り替えない
+      setView("paper");
+    }
+  }
+
+  function applyPendingOpenAt() {
+    var pending = state.pendingOpenAt;
+    if (!pending) return;
+    if (pending.nodeId && state.graph && nodeById(pending.nodeId)) {
+      state.focusNodeOnce = pending.nodeId;
+      selectNode(pending.nodeId);
+      pending.nodeId = "";
+    }
+    if ((pending.sectionId || pending.equationId) && paperData()) {
+      var sectionId = pending.sectionId;
+      var equationIds = {};
+      if (pending.equationId) {
+        equationIds[pending.equationId] = true;
+        var sections = (paperData().paper && paperData().paper.sections) || [];
+        for (var i = 0; !sectionId && i < sections.length; i++) {
+          (sections[i].equations || []).forEach(function (item) {
+            if (item && String(item.equation_id) === pending.equationId) sectionId = String(sections[i].section_id || "");
+          });
+        }
+      }
+      if (sectionId) {
+        state.paperHighlight = { sectionId: sectionId, equationIds: equationIds };
+        if (state.view !== "paper") setView("paper");
+        renderPaperOutline();
+        var container = document.getElementById("graph-review-paper");
+        var targets = container ? container.querySelectorAll("[data-graph-review-section-id]") : [];
+        for (var j = 0; j < targets.length; j++) {
+          if (targets[j].getAttribute("data-graph-review-section-id") !== sectionId) continue;
+          if (targets[j].tagName === "DETAILS") targets[j].open = true;
+          var delta = targets[j].getBoundingClientRect().top - container.getBoundingClientRect().top;
+          container.scrollTop = container.scrollTop + delta - 8;
+          break;
+        }
+      }
+      pending.sectionId = "";
+      pending.equationId = "";
+    }
+    if (!pending.nodeId && !pending.sectionId && !pending.equationId) state.pendingOpenAt = null;
+  }
+
+  // -------------------------------------------------------------------------
+  // 共通の部品に結ぶ（IK-1277）: 式の形が違う「同じものの別の書き方」を教員が結ぶ画面の経路。
+  // 書き込みは既存の同一性リンク API（作成 = 候補 / 確定）を呼ぶだけ。内部 ID は画面に出さない。
+  // -------------------------------------------------------------------------
+
+  var LINK_REASON_REQUIRED_TEXT = "結ぶ理由を 1 行書いてください（記録に残ります）。";
+  var LINK_PICK_REQUIRED_TEXT = "結ぶ共通の部品を一覧から選んでください。";
+  var LINK_NEW_NAME_REQUIRED_TEXT = "新しい部品の名前を書いてください（何を定める式かが分かる名前）。";
+
+  // 式の表示（IK-1278 / 所見 5）: 印字番号があれば番号と式本文、無ければ式本文だけ（同じ式を二度出さない）。
+  function linkEquationHtml(eq) {
+    var label = String((eq && eq.label) || "");
+    var latex = String((eq && eq.latex) || "");
+    var printed = /^式\s*\(/.test(label);
+    if (latex) return (printed ? richText(label) + " " : "") + richText("$" + latex + "$");
+    return richText(withoutUnnumberedPrefix(label));
+  }
+
+  function linkEquationBody(equationId) {
+    var data = paperData();
+    var table = (data && data.equations && !Array.isArray(data.equations)) ? data.equations : {};
+    var body = table[String(equationId)] || null;
+    if (body) return { label: String(body.display_label || ""), latex: String(body.latex || "") };
+    var modules = moduleList();
+    for (var i = 0; i < modules.length; i++) {
+      var list = (modules[i].member_equations || []).concat(modules[i].outputs || [], modules[i].inputs || []);
+      for (var j = 0; j < list.length; j++) {
+        if (list[j] && String(list[j].equation_id) === String(equationId)) {
+          return { label: String(list[j].display_label || ""), latex: String(list[j].latex_snippet || "").replace(/^\$|\$…?$/g, "") };
+        }
+      }
+    }
+    return { label: "", latex: "" };
+  }
+
+  function linkButtonHtml(equationId) {
+    if (!equationId) return "";
+    return '<button type="button" class="admin-action-btn graph-review-link-btn" data-graph-review-link-eq="' +
+      esc(String(equationId)) + '" data-ui-anchor="graph-review.link-shared-part">共通の部品に結ぶ…</button>';
+  }
+
+  function openLinkDialog(equationId) {
+    var eq = linkEquationBody(equationId);
+    var dialog = document.getElementById("graph-review-link-dialog");
+    if (!dialog) {
+      dialog = document.createElement("div");
+      dialog.id = "graph-review-link-dialog";
+      dialog.className = "graph-review-link-dialog";
+      dialog.setAttribute("data-ui-anchor", "graph-review.link-shared-part-dialog");
+      document.body.appendChild(dialog);
+    }
+    var link = { equationId: String(equationId), entry: null, linkId: "", documentId: state.documentId };
+    dialog.hidden = false;
+    dialog.innerHTML =
+      '<div class="graph-review-link-box" role="dialog" aria-label="共通の部品に結ぶ">' +
+        '<div class="graph-review-detail-title">共通の部品に結ぶ</div>' +
+        '<div class="graph-review-paper-note">式の形が違っても同じものなら、教員が結べます。既定は候補として記録し、確定は別に押します。</div>' +
+        '<div class="graph-review-paper-subtitle">結ぼうとしている式</div>' +
+        '<div class="graph-review-paper-item-body">' + linkEquationHtml(eq) + "</div>" +
+        '<div class="graph-review-paper-subtitle">共通ライブラリを探す（名前・別名・式）</div>' +
+        '<div class="graph-review-link-search"><input type="text" id="graph-review-link-q" placeholder="例: Horndeski / w_0 / FLRW">' +
+          '<button type="button" class="admin-action-btn" id="graph-review-link-search-btn">探す</button></div>' +
+        '<div id="graph-review-link-results"></div>' +
+        '<details class="graph-review-paper-ops" data-ui-anchor="graph-review.link-shared-part-new">' +
+          "<summary>該当する部品が無いとき: この式で新しい共通の部品の候補を起こす</summary>" +
+          '<div class="graph-review-link-search"><input type="text" id="graph-review-link-new-name" placeholder="部品の名前（何を定める式か）">' +
+          "</div>" +
+          '<div class="graph-review-paper-note">候補として起こし、この式を結びます（理由は下の欄）。確定はナレッジライブラリで別に行います。</div>' +
+          '<button type="button" class="admin-action-btn" id="graph-review-link-new-btn">候補を起こして結ぶ</button>' +
+        "</details>" +
+        '<div id="graph-review-link-compare"></div>' +
+        '<div class="graph-review-paper-subtitle">結ぶ理由（必須・1 行）</div>' +
+        '<input type="text" id="graph-review-link-reason" class="graph-review-link-reason">' +
+        '<div class="graph-review-link-actions">' +
+          '<button type="button" class="admin-action-btn" id="graph-review-link-submit" data-ui-anchor="graph-review.link-shared-part-submit">結ぶ（候補として記録）</button>' +
+          '<button type="button" class="admin-action-btn" id="graph-review-link-confirm" data-ui-anchor="graph-review.link-shared-part-confirm" hidden>確定する</button>' +
+          '<button type="button" class="admin-action-btn" id="graph-review-link-close">閉じる</button>' +
+        "</div>" +
+        '<div id="graph-review-link-status" class="graph-review-paper-note"></div>' +
+      "</div>";
+    function status(text) { dialog.querySelector("#graph-review-link-status").textContent = text || ""; }
+    function renderCompare() {
+      var el = dialog.querySelector("#graph-review-link-compare");
+      if (!link.entry) { el.innerHTML = ""; return; }
+      var form = linkEntryForm(link.entry);
+      el.innerHTML = '<div class="graph-review-link-pair">' +
+        '<div><div class="graph-review-paper-subtitle">共通の部品</div>' + richText(String(link.entry.name || "")) +
+          (form ? "<div>" + richText(form) + "</div>" : "") + "</div>" +
+        '<div><div class="graph-review-paper-subtitle">この論文の式</div>' + linkEquationHtml(eq) + "</div></div>";
+    }
+    function search() {
+      var q = String(dialog.querySelector("#graph-review-link-q").value || "").trim();
+      var out = dialog.querySelector("#graph-review-link-results");
+      if (!q) { out.innerHTML = ""; return; }
+      out.textContent = "探しています…";
+      // 確定済みに加えて、人が作った候補（作業台の共有・教員の手作り = manual_curation）も探す（IK-1278）。
+      // 機械が立てた候補・見送り済みは出さない。候補に結んでもリンクは候補のまま（部品の確定はライブラリ）。
+      deps.apiFetch("/admin/library/entries?include_candidates=true&q=" + encodeURIComponent(q))
+        .then(function (res) { if (!res.ok) throw new Error(); return res.json(); })
+        .then(function (data) {
+          var all = (data && data.entries) || [];
+          var confirmed = all.filter(function (e) { return String(e.review_status || "confirmed") === "confirmed"; }).slice(0, 10);
+          var candidates = all.filter(function (e) {
+            return String(e.review_status || "") === "candidate" &&
+              String(e.mapping_justification || "") === "manual_curation";
+          }).slice(0, 10);
+          var entries = confirmed.concat(candidates);
+          if (!entries.length) {
+            out.innerHTML = paperFactLine("該当する共通の部品（確定済み・人が作った候補）はありません。下の欄から、この式で新しい候補を起こせます。");
+            return;
+          }
+          function group(title, list, offset) {
+            if (!list.length) return "";
+            return '<div class="graph-review-paper-subtitle">' + esc(title) + '</div><ul class="graph-review-link-list">' +
+              list.map(function (entry, i) {
+                var form = linkEntryForm(entry);
+                return '<li><label><input type="radio" name="graph-review-link-pick" value="' + (offset + i) + '"> ' +
+                  richText(String(entry.name || "")) + (form ? ' <span class="graph-review-paper-note">' + richText(form) + "</span>" : "") +
+                  "</label></li>";
+              }).join("") + "</ul>";
+          }
+          out.innerHTML = group("確定済みの共通の部品", confirmed, 0) +
+            group("候補（未確定・人が作ったもの。結んだリンクも候補のまま）", candidates, confirmed.length);
+          out.querySelectorAll("input[name='graph-review-link-pick']").forEach(function (radio) {
+            radio.addEventListener("change", function () { link.entry = entries[parseInt(this.value, 10)] || null; renderCompare(); });
+          });
+        })
+        .catch(function () { out.innerHTML = paperFactLine("共通ライブラリを読み込めませんでした。"); });
+    }
+    dialog.querySelector("#graph-review-link-search-btn").addEventListener("click", search);
+    dialog.querySelector("#graph-review-link-q").addEventListener("keydown", function (e) { if (e.key === "Enter") search(); });
+    dialog.querySelector("#graph-review-link-close").addEventListener("click", function () { dialog.hidden = true; });
+    dialog.querySelector("#graph-review-link-new-btn").addEventListener("click", function () {
+      var name = String(dialog.querySelector("#graph-review-link-new-name").value || "").trim();
+      var reason = String(dialog.querySelector("#graph-review-link-reason").value || "").trim();
+      if (!name) { status(LINK_NEW_NAME_REQUIRED_TEXT); return; }
+      if (!reason) { status(LINK_REASON_REQUIRED_TEXT); return; }
+      var btn = this;
+      btn.disabled = true;
+      // 既存 API の 2 段（論文の比較画面と同じ作法）: ①エントリを候補として作る ②この式を結ぶ。
+      deps.apiFetch("/admin/library/entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          domain_key: "unassigned", entry_type: "equation", name: name, as_candidate: true,
+          summary: reason, body: { matched_form_latex: eq.latex || "" },
+          source_document_ids: [link.documentId]
+        })
+      }).then(function (res) {
+        return res.json().then(function (body) { return { ok: res.ok, body: body }; }, function () { return { ok: res.ok, body: {} }; });
+      }).then(function (r) {
+        if (!r.ok || !(r.body && r.body.id)) { btn.disabled = false; status(linkErrorText(r.body)); return; }
+        link.entry = r.body;
+        renderCompare();
+        dialog.querySelector("#graph-review-link-submit").click();
+      }).catch(function () { btn.disabled = false; status("候補を起こせませんでした。"); });
+    });
+    dialog.querySelector("#graph-review-link-submit").addEventListener("click", function () {
+      var reason = String(dialog.querySelector("#graph-review-link-reason").value || "").trim();
+      if (!link.entry) { status(LINK_PICK_REQUIRED_TEXT); return; }
+      if (!reason) { status(LINK_REASON_REQUIRED_TEXT); return; }
+      var btn = this;
+      btn.disabled = true;
+      deps.apiFetch("/admin/deliberation/identity-links", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instance_element_type: "equation", instance_element_id: link.equationId,
+          document_id: link.documentId, shared_part_id: String(link.entry.id || ""), reason: reason
+        })
+      }).then(function (res) {
+        return res.json().then(function (body) { return { ok: res.ok, body: body }; }, function () { return { ok: res.ok, body: {} }; });
+      }).then(function (r) {
+        if (!r.ok) { btn.disabled = false; status(linkErrorText(r.body)); return; }
+        link.linkId = String((r.body && r.body.id) || "");
+        var facts = ((r.body && r.body.facts) || []).filter(function (f) { return String(f || "").trim(); });
+        var candidatePart = String(link.entry.review_status || "confirmed") !== "confirmed";
+        status((facts.join(" ") || "候補として記録しました。") +
+          (candidatePart ? " 結んだ部品はまだ候補です。部品と結び付きの確定はナレッジライブラリで行います。" : ""));
+        var confirmBtn = dialog.querySelector("#graph-review-link-confirm");
+        // 部品そのものが候補のときは、リンクの確定もライブラリで部品と一緒に判断する（ここでは出さない）。
+        confirmBtn.hidden = !(link.linkId && r.body && r.body.status === "candidate" &&
+          String(link.entry.review_status || "confirmed") === "confirmed");
+        reloadSharedParts();
+      }).catch(function () { btn.disabled = false; status("記録できませんでした。"); });
+    });
+    dialog.querySelector("#graph-review-link-confirm").addEventListener("click", function () {
+      if (!link.linkId || !link.entry) return;
+      var question = "この論文の式「" + plainLabel(eq.label) + "」と共通の部品『" + plainLabel(link.entry.name) +
+        "』を同じものとして確定します。学生の画面にも共通部品として出ることがあります。よろしいですか？";
+      if (!window.confirm(question)) return;
+      var btn = this;
+      btn.disabled = true;
+      deps.apiFetch("/admin/deliberation/identity-links/" + encodeURIComponent(link.linkId) + "/confirm", { method: "POST" })
+        .then(function (res) {
+          return res.json().then(function (body) { return { ok: res.ok, body: body }; }, function () { return { ok: res.ok, body: {} }; });
+        }).then(function (r) {
+          if (!r.ok) { btn.disabled = false; status(linkErrorText(r.body)); return; }
+          btn.hidden = true;
+          status("確定しました。");
+          reloadSharedParts();
+        }).catch(function () { btn.disabled = false; status("確定できませんでした。"); });
+    });
+  }
+
+  function linkEntryForm(entry) {
+    var body = (entry && entry.body) || {};
+    var latex = String(body.matched_form_latex || "").trim();
+    if (latex) return latex.indexOf("$") >= 0 ? latex : "$" + latex + "$";
+    return String((entry && entry.summary) || "").trim().slice(0, 80);
+  }
+
+  function linkErrorText(body) {
+    var detail = body && body.detail;
+    if (typeof detail === "string" && /[\u3040-\u30ff\u3400-\u9fff]/.test(detail)) return detail;
+    return "結べませんでした（この式か共通の部品を確かめてください）。";
+  }
+
+  function plainLabel(text) {
+    return String(text || "").replace(/\$/g, "").replace(/\s+/g, " ").trim();
+  }
+
+  // 結んだ後は論文層（shared_parts）を読み直し、詳細の「共通ライブラリ」区画に反映する。
+  function reloadSharedParts() {
+    if (state.documentId) loadPaperLayer(state.documentId);
+  }
+
   function close() {
     var modal = document.getElementById("graph-review-modal");
     if (modal) modal.hidden = true;
@@ -653,18 +949,13 @@
         state.graph = graph || {};
         if (!keepSelection) state.selectedNodeId = "";
         setStatus("graph-review-graph-status", "", "");
-        if (!graphNodes().length) {
-          setStatus(
-            "graph-review-graph-status",
-            "この教材には表示できる理論操作グラフがありません。教材一覧で解析状況を確認してください。解析が完了していてもグラフが生成されない場合があります。完了済みの場合は、教材行の「⋯」→「検出要素」で解析結果を確認してください。",
-            "info"
-          );
-        }
+        updateEmptyGraphStatus();
         // レビュー確定後の再読み込みでは、見ている範囲（ズーム・パン）を保つ。
         if (keepSelection) state.preserveViewOnce = true;
         // 理論モジュールが先に届いていれば、ここで初期表示を決める（O-3 (b)）。
         maybeStartWithModuleView();
         render();
+        applyPendingOpenAt();
       })
       .catch(function (err) {
         setStatus("graph-review-graph-status", (err && err.message) || "グラフの読み込みに失敗しました", "error");
@@ -695,6 +986,7 @@
         renderPaperCueLegend();
         renderPaperOutline();
         renderDetail();
+        applyPendingOpenAt();
       })
       .catch(function () {
         if (state.documentId !== documentId) return;
@@ -729,8 +1021,23 @@
       });
   }
 
+  var EMPTY_GRAPH_TEXT = "この教材には表示できる理論操作グラフがありません。教材一覧で解析状況を確認してください。解析が完了していてもグラフが生成されない場合があります。完了済みの場合は、教材行の「⋯」→「検出要素」で解析結果を確認してください。";
+  var EMPTY_GRAPH_WITH_MODULES_TEXT = "この教材には理論操作グラフのノードがありませんが、式の導出から理論モジュールの構成図は描けます。";
+
+  // 理論操作グラフのノードが 0 のときの事実文（S2-F9 / IK-1249）。理論モジュールが導出できれば
+  // 構成図へ進めることを言う（「グラフがありません」で止めない）。
+  function updateEmptyGraphStatus() {
+    if (!state.graph || graphNodes().length) return;
+    if (moduleMapAvailable()) {
+      setStatus("graph-review-graph-status", EMPTY_GRAPH_WITH_MODULES_TEXT, "info");
+    } else if (state.theoryModules || state.theoryModulesError) {
+      setStatus("graph-review-graph-status", EMPTY_GRAPH_TEXT, "info");
+    }
+  }
+
   function afterTheoryModulesArrived() {
     if (!state.graph) return; // グラフ到着時（loadGraph）に初期表示を決める
+    updateEmptyGraphStatus();
     var switched = maybeStartWithModuleView();
     // 目印（claim_sequence_node_ids）はこの時点で初めて決まるので描き直す。
     // 自動で切り替えないときは見ている範囲を動かさない。
@@ -818,7 +1125,10 @@
     var el = document.getElementById("graph-review-graph-updated");
     if (!el) return;
     var updatedAt = String((state.graph && state.graph.graph_updated_at) || "");
-    el.textContent = updatedAt ? "（" + updatedAt.slice(0, 10) + " の解析結果を表示しています）" : "";
+    // 同じ工程の重複からの線を畳んだ事実文（IK-1207。文はサーバの正本をそのまま出す・数なし）。
+    var foldFact = String((state.graph && state.graph.edge_folding_fact) || "");
+    el.textContent = (updatedAt ? "（" + updatedAt.slice(0, 10) + " の解析結果を表示しています）" : "") +
+      (foldFact ? " " + foldFact : "");
   }
 
   // 解析の縮退（IK-0715）。採用 run で AI の応答が得られず決定論の代替・空の成果に
@@ -926,7 +1236,7 @@
       state.network = null;
     }
     state.archView = null;
-    if (!graphNodes().length) {
+    if (!graphNodes().length && !state.moduleView) {
       // ノード0件の事実文は loadGraph が出しているので、ここではステータスを触らない。
       container.innerHTML = "";
       return;
@@ -1121,6 +1431,22 @@
 
   // このノードに結び付いている論文要素の**種別**（設計書 §5.3 / PL4: 件数は出さない）。
   // 空配列 = 論文層に対応が無い（マークを出さない）。
+  // ノードの式。本体（LaTeX・章・説明）はトップの equations 表に式ごとに 1 回だけあり、
+  // ノードは {equation_id, role} の参照を持つ（IK-1252）。旧形（ノード内に本体）も読む。
+  function paperEntryEquations(entry) {
+    var data = paperData();
+    var table = (data && data.equations && typeof data.equations === "object" && !Array.isArray(data.equations))
+      ? data.equations : {};
+    return ((entry && entry.equations) || []).map(function (ref) {
+      var body = ref && table[String(ref.equation_id || "")];
+      if (!body) return ref;
+      var merged = {};
+      Object.keys(body).forEach(function (key) { merged[key] = body[key]; });
+      Object.keys(ref).forEach(function (key) { merged[key] = ref[key]; });
+      return merged;
+    }).filter(Boolean);
+  }
+
   function paperNodeElementKinds(nodeId) {
     var entry = paperNodeEntry(nodeId);
     if (!entry) return [];
@@ -1177,6 +1503,11 @@
   function paperNodeLabel(nodeId) {
     var view = gv();
     var node = state.graph ? nodeById(nodeId) : null;
+    // 式の詳細ノードはサーバが日本語の工程名 + 式の呼び名で組んだ display_label を持つ
+    // （IK-1245。数式は $…$ のまま richText で描く）。
+    if (node && node.operation_label && String(node.display_label || "").trim()) {
+      return String(node.display_label);
+    }
     if (node && view && view.detailHeading) {
       var heading = String(view.detailHeading(node, nodeId) || "");
       if (heading && heading !== nodeId) return heading;
@@ -1212,9 +1543,65 @@
     return '<div class="graph-review-paper-chips">' + list.map(function (item) {
       var located = item.equation_id && state.paperHighlight && state.paperHighlight.equationIds &&
         state.paperHighlight.equationIds[String(item.equation_id)] ? " is-located" : "";
-      return '<span class="graph-review-paper-chip is-static' + located + '">' +
+      var shared = item.equation_id && sharedPartsOf(item.equation_id).some(function (part) {
+        return part && part.status === "confirmed";
+      });
+      var linkAttr = item.equation_id ? ' data-graph-review-link-eq="' + esc(String(item.equation_id)) +
+        '" data-ui-anchor="graph-review.link-shared-part" role="button" tabindex="0"' : "";
+      return '<span class="graph-review-paper-chip is-static' + located + (shared ? " is-shared" : "") + '"' + linkAttr +
+        (shared ? ' title="共通ライブラリの確定した部品に結ばれた式"' : "") + ">" +
+        (shared ? '<span class="graph-review-shared-mark" aria-hidden="true">' + SHARED_PART_GLYPH + "</span>" : "") +
         richText(withoutUnnumberedPrefix(String(item.display_label))) + "</span>";
     }).join("") + "</div>";
+  }
+
+  // 章の骨組み（IK-1245）: 式の詳細ノードを工程の日本語名ごとにまとめ、「定義: $A$、$B$ ほか」の
+  // 行にする。数は出さない。材料はサーバが付けた operation_label / display_label だけ。
+  var PAPER_SKELETON_OBJECTS_MAX = 4;
+
+  function paperSectionSkeleton(nodeIds) {
+    var groups = [];
+    var byOp = {};
+    (nodeIds || []).forEach(function (nodeId) {
+      var node = state.graph ? nodeById(nodeId) : null;
+      var op = node ? String(node.operation_label || "").trim() : "";
+      if (!op) return;
+      var label = String(node.display_label || "");
+      var prefix = op + ": ";
+      var object = label.indexOf(prefix) === 0 ? label.slice(prefix.length).trim() : "";
+      if (!byOp[op]) { byOp[op] = { op: op, objects: [], more: false }; groups.push(byOp[op]); }
+      var group = byOp[op];
+      if (!object) return;
+      object.split("、").forEach(function (part) {
+        var item = part.replace(/\s*ほか$/, "").trim();
+        if (!item || group.objects.indexOf(item) >= 0) return;
+        if (group.objects.length >= PAPER_SKELETON_OBJECTS_MAX) { group.more = true; return; }
+        group.objects.push(item);
+      });
+    });
+    if (!groups.length) return "";
+    return '<ul class="graph-review-paper-skeleton">' + groups.map(function (group) {
+      return '<li><span class="graph-review-paper-strong">' + esc(group.op) + "</span>" +
+        (group.objects.length ? ": " + richText(group.objects.join("、") + (group.more ? " ほか" : "")) : "") +
+        "</li>";
+    }).join("") + "</ul>";
+  }
+
+  // 主張の並び（claim チェーン由来）のノードは章のチップに出さない（主張は「この章の主張」で読む）。
+  function paperSectionNodeIds(nodeIds) {
+    var hidden = claimSequenceNodeIndex() || {};
+    return (nodeIds || []).filter(function (id) { return id && !hidden[String(id)]; });
+  }
+
+  function isDetailNodeId(nodeId) {
+    var node = state.graph ? nodeById(nodeId) : null;
+    return !!(node && String(node.graph_layer || "") === "equation_detail");
+  }
+
+  // 式から機械が合成した英語の定型主張（「An equation of this paper defines …」）は、章の骨組みと
+  // 同じことを英語で言うだけなので出さない（IK-1245）。
+  function isSynthesizedClaim(claim) {
+    return /^synth_claim_/.test(String((claim && claim.agent_id) || ""));
   }
 
   function paperSectionHtml(section) {
@@ -1223,13 +1610,25 @@
     if (level > 3) level = 3;
     var pageLabel = paperPageLabel(section.page_start, section.page_end);
     var title = String(section.title || "").trim() || "（無題の章）";
-    var nodeIds = section.node_ids || [];
+    var nodeIds = paperSectionNodeIds(section.node_ids || []);
     var claims = (section.claims || []).filter(function (claim) {
-      return claim && String(claim.text || "").trim();
+      return claim && String(claim.text || "").trim() && !isSynthesizedClaim(claim);
     });
+    var mainIds = nodeIds.filter(function (id) { return !isDetailNodeId(id); });
+    var detailIds = nodeIds.filter(isDetailNodeId);
     var body = "";
-    if (nodeIds.length) body += paperNodeChips(nodeIds);
-    body += paperStaticChips(section.equations);
+    // 既定で見せるのは章の骨組み（何を定義し何を導くか）と主グラフの段のチップだけ。
+    // 式の操作のチップと式の一覧は章ごとに畳む（IK-1245: 数百のチップで論文の順が読めなかった）。
+    body += paperSectionSkeleton(detailIds);
+    body += paperSectionSharedHtml(section.equations);
+    if (mainIds.length) body += paperNodeChips(mainIds);
+    var folded = "";
+    if (detailIds.length) folded += paperNodeChips(detailIds);
+    folded += paperStaticChips(section.equations);
+    if (folded) {
+      body += '<details class="graph-review-paper-ops"' + (paperSectionLocated(section) ? " open" : "") +
+        "><summary>この章の式と操作</summary>" + folded + "</details>";
+    }
     body += paperStaticChips(section.figures);
     body += paperStaticChips(section.tables);
     if (claims.length) {
@@ -1239,8 +1638,7 @@
         }).join("") + "</ul></details>";
     }
     var sectionKey = String(section.section_id || "");
-    var sectionLocated = state.paperHighlight && sectionKey && state.paperHighlight.sectionId === sectionKey
-      ? " is-located" : "";
+    var sectionLocated = paperSectionLocated(section) ? " is-located" : "";
     var headHtml = esc(title) + (pageLabel ? '<span class="graph-review-paper-page">' + esc(pageLabel) + "</span>" : "");
     if (!nodeIds.length) {
       // 図の部品と対応づけられていない章は、閉じた 1 行に畳む（開くと従来の中身）。
@@ -1254,6 +1652,25 @@
       '" data-graph-review-section-id="' + esc(sectionKey) + '">' +
       '<div class="graph-review-paper-section-head">' + headHtml +
       "</div>" + body + "</div>";
+  }
+
+  // 章の式のうち、共通ライブラリの確定した部品に結ばれたものの名前（IK-1246・畳んだ中に隠さない）。
+  function paperSectionSharedHtml(equations) {
+    var names = [];
+    (equations || []).forEach(function (item) {
+      sharedPartsOf(item && item.equation_id).forEach(function (part) {
+        if (part && part.status === "confirmed" && names.indexOf(String(part.name)) < 0) names.push(String(part.name));
+      });
+    });
+    if (!names.length) return "";
+    return '<div class="graph-review-paper-shared"><span class="graph-review-shared-mark" aria-hidden="true">' +
+      SHARED_PART_GLYPH + "</span>共通の部品: " +
+      names.map(function (name) { return "『" + richText(name) + "』"; }).join("、") + "</div>";
+  }
+
+  function paperSectionLocated(section) {
+    var key = String((section && section.section_id) || "");
+    return !!(state.paperHighlight && key && state.paperHighlight.sectionId === key);
   }
 
   function paperHeaderHtml(paper) {
@@ -1336,7 +1753,10 @@
             return { display_label: label };
           }));
         }
-        item += paperNodeChips((entry && entry.node_ids) || []);
+        // 主グラフの段のチップだけを並べ、式の操作は工程ごとの骨組みの行にまとめる（IK-1245）。
+        var entryIds = paperSectionNodeIds((entry && entry.node_ids) || []);
+        item += paperNodeChips(entryIds.filter(function (id) { return !isDetailNodeId(id); }));
+        item += paperSectionSkeleton(entryIds.filter(isDetailNodeId));
         if (!item) return;
         body += "<li>" + item + "</li>";
       });
@@ -1353,21 +1773,31 @@
   // 主語は node_value で、node_id（n_001 等）は**表示しない**（PL7。DTO には
   // 識別キーとして入っているが画面には出さない）。極性は記号ではなくサーバが
   // 添えた語（polarity_label）で書く。
+  // 空白を含まない snake_case の英語の識別子（解析の内部名）。
+  function looksLikeIdentifier(value) {
+    return /^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+$/.test(String(value || "").trim());
+  }
+
   function paperDslHtml(dsl) {
     var nodes = (dsl && Array.isArray(dsl.nodes)) ? dsl.nodes : [];
     if (!nodes.length) return "";
     var valueById = {};
     nodes.forEach(function (node) {
       var value = String((node && node.node_value) || "").trim();
-      if (node && node.node_id && value) valueById[String(node.node_id)] = value;
+      if (node && node.node_id && value && !looksLikeIdentifier(value)) valueById[String(node.node_id)] = value;
     });
-    var html = '<div class="graph-review-paper-block">' +
-      '<div class="graph-review-paper-block-title">概念関係（DSL）</div><ul>';
+    if (!Object.keys(valueById).length) return "";
+    // 既定は畳む（論文の順の主役は章の骨組み。IK-1245）。
+    var html = '<details class="graph-review-paper-block"><summary class="graph-review-paper-block-title">' +
+      "概念関係（DSL）</summary><ul>";
     nodes.forEach(function (node) {
       var value = String((node && node.node_value) || "").trim();
-      if (!value) return;
+      // 解析が付けた英語の識別子（model_constraints_not_information_loss）は表示しない（IK-1245）。
+      if (!value || looksLikeIdentifier(value)) return;
       html += '<li><span class="graph-review-paper-strong">' + esc(value) + "</span>" +
-        paperNodeChips((node && node.node_ids) || []) + "</li>";
+        paperNodeChips(paperSectionNodeIds((node && node.node_ids) || []).filter(function (id) {
+          return !isDetailNodeId(id);
+        })) + "</li>";
     });
     html += "</ul>";
     var edges = ((dsl && Array.isArray(dsl.edges)) ? dsl.edges : []).filter(function (edge) {
@@ -1387,7 +1817,7 @@
       });
       html += "</ul>";
     }
-    html += "</div>";
+    html += "</details>";
     return html;
   }
 
@@ -1544,7 +1974,7 @@
       }).join("") + "</ul>");
     }
 
-    var equations = entry.equations || [];
+    var equations = paperEntryEquations(entry);
     if (equations.length) {
       block("式", equations.map(function (equation) {
         var chips = [];
@@ -1562,8 +1992,11 @@
           "</div>" +
           '<div class="graph-review-paper-item-body">' + body + "</div>" +
           itemExplanationHtml(equation.explanation) +
+          linkButtonHtml(equation.equation_id) +
           "</div>";
       }).join(""));
+      var shared = sharedPartsHtml(equations.map(function (equation) { return equation.equation_id; }));
+      if (shared) block(SHARED_PARTS_HEADING, shared);
     }
 
     var evidence = (entry.evidence || []).filter(function (item) {
@@ -1605,9 +2038,14 @@
     }
 
     var derivations = entry.derivations || [];
+    // 手順はチェーンごとに DTO の derivation_chains に 1 回だけ載る（IK-1207）。旧形の
+    // derivation.steps も読む。
+    var chainTable = (state.paperLayer && state.paperLayer.derivation_chains) || {};
     if (derivations.length) {
       block("導出", derivations.map(function (derivation) {
-        var steps = (derivation.steps || []).map(function (step) {
+        var chainSteps = derivation.steps ||
+          ((chainTable[String(derivation.derivation_id || "")] || {}).steps) || [];
+        var steps = chainSteps.map(function (step) {
           var inputs = (step.input_labels || []).join(" , ");
           var outputs = (step.output_labels || []).join(" , ");
           var flow = inputs || outputs ? richText(inputs) + " → " + richText(outputs) : "";
@@ -1882,7 +2320,7 @@
   function refitAfterSummaryChange() {
     setTimeout(function () {
       if (!state.network || !state.moduleView) return;
-      try { state.network.redraw(); state.network.fit({ animation: false }); } catch (e) { /* noop */ }
+      try { state.network.redraw(); fitFirstZone(state.network, state.archView && state.archView.model); } catch (e) { /* noop */ }
     }, 60);
   }
 
@@ -1909,6 +2347,27 @@
   }
 
   // 構成図で描く。独自描画が使えなければ false を返し、呼び出し側が従来の箱の図へ落とす（AD8）。
+  // 初期表示は読む順 1 の区画に寄せ、札の字が読める倍率にする（T2-11 / IK-1276）。全体は
+  // ホイール・ドラッグで見渡せる。区画が取れなければ従来どおり全体を収める。
+  var MODULE_INITIAL_SCALE_MAX = 0.8;
+  var MODULE_INITIAL_ZONES = 2;
+
+  function fitFirstZone(network, model) {
+    var ids = [];
+    ((model && model.zones) || []).slice(0, MODULE_INITIAL_ZONES).forEach(function (zone) {
+      ids = ids.concat((zone && zone.ids) || []);
+    });
+    try {
+      if (!ids.length) { network.fit({ animation: false }); return; }
+      network.fit({ nodes: ids, animation: false });
+      if (network.getScale() > MODULE_INITIAL_SCALE_MAX) {
+        network.moveTo({ scale: MODULE_INITIAL_SCALE_MAX, animation: false });
+      }
+    } catch (e) {
+      try { network.fit({ animation: false }); } catch (e2) { /* noop */ }
+    }
+  }
+
   function renderModuleArchitecture(container, savedPosition, savedScale) {
     var arch = window.TheoryArchitecture;
     if (!arch || !arch.mount) return false;
@@ -1949,7 +2408,7 @@
           return;
         } catch (e) { /* 失敗時は fit へ落とす */ }
       }
-      network.fit({ animation: false });
+      fitFirstZone(network, result.model);
     });
     network.on("dragEnd", function (params) {
       rememberDraggedNodes(network, (params && params.nodes) || []);
@@ -2210,9 +2669,14 @@
 
   // 手順が扱う式のうち、解析による要約があるものだけ（要約は英語のことがあるがそのまま出す）。
   // 出所の注意は見出しの横に 1 回だけ。
+  // 日本語の文字（かな・漢字）を含むか。英語の要約は日本語の欄に出さない（IK-1250）。
+  function hasJapaneseText(text) {
+    return /[\u3040-\u30ff\u3400-\u9fff]/.test(String(text || ""));
+  }
+
   function memberEquationsHtml(items) {
     var rows = (items || []).filter(function (item) {
-      return item && String(item.summary || "").trim();
+      return item && String(item.summary || "").trim() && hasJapaneseText(item.summary);
     });
     if (!rows.length) return "";
     var seen = {};
@@ -2228,6 +2692,84 @@
       rows.map(function (item) {
         return "<li>" + richText(String(item.display_label || "")) + ": " + esc(String(item.summary)) + "</li>";
       }).join("") + "</ul></div>";
+  }
+
+  // 詳細の見出し（IK-1250）: 名前があれば名前、無ければ主役の工程（2 つまで）+ 理論対象。
+  // 工程の全部は直下の「工程」区画にあるので見出しで列挙しない。
+  function moduleShortTitle(module) {
+    if (module && module.name && String(module.name.text || "").trim()) return String(module.name.text);
+    var words = [];
+    (module && module.process_icons || []).forEach(function (item) {
+      var label = item && String(item.label || "").trim();
+      if (label && words.length < 2 && words.indexOf(label) < 0) words.push(label);
+    });
+    var object = String((module && module.theory_object) || "").trim();
+    if (words.length && object) return words.join("・") + ": " + object;
+    return words.join("・") || object || moduleDisplayLabel(module);
+  }
+
+  // 部品の式ごとの「共通の部品に結ぶ…」（IK-1277）。外へ出す式・成員の式だけ（多すぎる列挙を避ける）。
+  function moduleLinkListHtml(module) {
+    var seen = {};
+    var rows = [];
+    ((module && module.outputs) || []).concat((module && module.member_equations) || []).forEach(function (item) {
+      var id = String((item && item.equation_id) || "");
+      if (!id || seen[id] || rows.length >= 8) return;
+      seen[id] = true;
+      rows.push("<li>" + richText(withoutUnnumberedPrefix(String(item.display_label || ""))) + " " + linkButtonHtml(id) + "</li>");
+    });
+    if (!rows.length) return "";
+    return '<details class="graph-review-paper-ops"><summary>式を共通の部品に結ぶ</summary><ul>' + rows.join("") + "</ul></details>";
+  }
+
+  function moduleEquationIds(module) {
+    var ids = [];
+    ["outputs", "inputs", "foundation", "member_equations"].forEach(function (key) {
+      ((module && module[key]) || []).forEach(function (item) {
+        var id = String((item && item.equation_id) || "");
+        if (id && ids.indexOf(id) < 0) ids.push(id);
+      });
+    });
+    return ids;
+  }
+
+  // 共通ライブラリとの結び付き（IK-1246）。材料は論文層 DTO の shared_parts（既存の同一性リンクを
+  // 読んだもの）だけ。確定と候補を分け、他の論文は題名で挙げる（件数は出さない）。
+  function sharedPartsOf(equationId) {
+    var data = paperData();
+    var table = (data && data.shared_parts && data.shared_parts.equation) || {};
+    return table[String(equationId || "")] || [];
+  }
+
+  function sharedPartsHtml(equationIds) {
+    var seen = {};
+    var confirmed = [];
+    var candidates = [];
+    (equationIds || []).forEach(function (id) {
+      sharedPartsOf(id).forEach(function (part) {
+        if (!part || seen[part.entry_id]) return;
+        seen[part.entry_id] = true;
+        (part.status === "confirmed" ? confirmed : candidates).push(part);
+      });
+    });
+    if (!confirmed.length && !candidates.length) return "";
+    function line(part) {
+      var others = (part.other_documents || []).filter(function (t) { return String(t || "").trim(); });
+      var tail = others.length ? " — 他の論文: " + others.map(function (t) { return "『" + esc(t) + "』"; }).join("、") : "";
+      if (part.others_hidden) tail += "（閲覧できない論文にもあります）";
+      return '<li><span class="graph-review-shared-mark" aria-hidden="true">' + SHARED_PART_GLYPH + "</span>" +
+        "共通の部品『" + richText(String(part.name || "")) + "』" + tail + "</li>";
+    }
+    var html = "";
+    if (confirmed.length) {
+      html += '<div class="graph-review-paper-subtitle">' + esc(confirmed[0].status_label || "") + "</div><ul>" +
+        confirmed.map(line).join("") + "</ul>";
+    }
+    if (candidates.length) {
+      html += '<div class="graph-review-paper-subtitle">' + esc(candidates[0].status_label || "") + "</div><ul>" +
+        candidates.map(line).join("") + "</ul>";
+    }
+    return html;
   }
 
   function moduleFlowText(inputs, outputs) {
@@ -2306,7 +2848,7 @@
       var entry = paperNodeEntry(nodeId);
       if (!entry) return;
       (entry.sections || []).forEach(function (section) { rowFor(String((section && section.section_id) || "")); });
-      (entry.equations || []).forEach(function (item) {
+      paperEntryEquations(entry).forEach(function (item) {
         addEquation(String(item.section_id || ""), String(item.equation_id || ""), String(item.display_label || ""));
       });
       (entry.evidence || []).forEach(function (item) {
@@ -2479,8 +3021,14 @@
       var ops = (pair.shared_operation_labels || []).filter(function (op) { return String(op || "").trim(); });
       // 題名がファイル名のまま・arXiv の題名を表示している / 未取得の事実（§22.4・サーバの文面）。
       var titleNote = pair.peer_document_title_note ? "（" + esc(String(pair.peer_document_title_note)) + "）" : "";
+      // 結んだ手がかり（IK-1247）: 共有する記号と、同じ形の式を共有するか（サーバが要求した根拠）。
+      var symbols = (pair.shared_symbol_labels || []).filter(function (sym) { return String(sym || "").trim(); });
+      var anchors = [];
+      if (symbols.length) anchors.push("共通する記号: " + richText(symbols.join("、")));
+      if (pair.shares_equation_form) anchors.push(esc(NEAR_STRUCTURE_SAME_FORM_TEXT));
       lines.push("<li>" + esc(String(pair.peer_document_title || "")) + titleNote + " — " +
         richText(String(pair.peer_module_label || "")) +
+        (anchors.length ? "（" + anchors.join("・") + "）" : "") +
         (ops.length ? "（共通する工程: " + esc(ops.join("・")) + "）" : "") + "</li>");
     });
     if (!lines.length) return "";
@@ -2559,7 +3107,7 @@
       if (label && stageLabels.indexOf(label) < 0) stageLabels.push(label);
     });
     var html = '<div class="graph-review-detail-head">' +
-      '<div class="graph-review-detail-title">' + richText(moduleDisplayLabel(module)) + "</div>" +
+      '<div class="graph-review-detail-title">' + richText(moduleShortTitle(module)) + "</div>" +
       (String(module.subtitle || "").trim()
         ? '<div class="graph-review-paper-note">' + richText(String(module.subtitle)) + "</div>" : "") +
       moduleHeadlineHtml(module) +
@@ -2580,6 +3128,7 @@
     html += moduleBlock("外へ出す式", moduleEquationChips(module.outputs));
     html += moduleBlock("共通に使う式", moduleEquationChips(module.foundation));
     html += memberEquationsHtml(module.member_equations);
+    html += moduleBlock(SHARED_PARTS_HEADING, sharedPartsHtml(moduleEquationIds(module)) + moduleLinkListHtml(module));
     var claims = (module.required_claims || []).filter(function (claim) {
       return claim && String(claim.text || "").trim();
     });
@@ -3069,8 +3618,10 @@
   function renderDetail() {
     var container = document.getElementById("graph-review-detail");
     if (!container) return;
-    if (!state.graph || !graphNodes().length) {
-      container.innerHTML = '<div class="graph-review-empty">グラフがありません。</div>';
+    if (!state.graph || (!graphNodes().length && !state.moduleView)) {
+      container.innerHTML = '<div class="graph-review-empty">' +
+        (state.graph && moduleMapAvailable() ? "「理論モジュール」を押すと、構成図と部品の詳細を見られます。" : "グラフがありません。") +
+        "</div>";
       state.detailNotice = null; // 表示先が無くなったので持ち越さない
       return;
     }
@@ -3860,6 +4411,7 @@
       deps.getToken = options.getToken || null;
     },
     open: open,
+    openAt: openAt,
     close: close,
     // 画面文脈アダプター（assistant_screen_adapter_design.md §4.1）。参照だけを返す。
     getScreenContext: getScreenContext,

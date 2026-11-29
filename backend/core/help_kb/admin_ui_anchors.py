@@ -176,6 +176,11 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "graph-review.filter-unreviewed",
         "graph-review.graph-chat",
         "graph-review.layer",
+        "graph-review.link-shared-part",
+        "graph-review.link-shared-part-confirm",
+        "graph-review.link-shared-part-dialog",
+        "graph-review.link-shared-part-new",
+        "graph-review.link-shared-part-submit",
         "graph-review.modal",
         "graph-review.module-member",
         "graph-review.module-name-edit",
@@ -215,6 +220,11 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "interest-dashboard.dashboard-body",
         "interest-dashboard.refresh-btn",
         "knowledge-library.atlas-link-manual",
+        "knowledge-library.detail-domain",
+        "knowledge-library.entry-confirm-dialog",
+        "knowledge-library.overview",
+        "knowledge-library.part-location-open",
+        "knowledge-library.relation-confirm-now",
         "knowledge-library.atlas-links",
         "knowledge-library.bound-parts",
         "knowledge-library.bound-part-decide",
@@ -412,6 +422,8 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "materials.row-seminar-brief",
         # 検証シミュレーション層（simulation_bridge_design.md §7）: 「⋯」メニューの入口。
         "materials.row-simulation",
+        # 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）: 「⋯」メニューの入口。
+        "materials.row-paper-compare",
         # 論文の図解（paper_visual_explainer_design.md §10.1）: 「⋯」メニューの入口。
         "materials.row-visual-explainer",
         "materials.row-share",
@@ -453,6 +465,11 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "stumbles.refresh-btn",
         "stumbles.table",
         # 検証シミュレーション層（simulation_bridge_design.md §7）: モーダルの4区画。
+        # 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）: モーダル・相手の選択・移動・候補化。
+        "paper-compare.library-propose",
+        "paper-compare.modal",
+        "paper-compare.open-graph",
+        "paper-compare.partner-select",
         "simulation.generate",
         "simulation.ledger-candidate",
         "simulation.ledger-candidate-decide",
@@ -792,6 +809,11 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "graph-review.module-names-propose": "teacher/26-admin-graph-review.md#theory-module-names",
     "graph-review.module-paper-location": "teacher/26-admin-graph-review.md#theory-module-paper-location",
     "graph-review.module-view": "teacher/26-admin-graph-review.md#theory-modules",
+    "graph-review.link-shared-part": "teacher/26-admin-graph-review.md#link-shared-part",
+    "graph-review.link-shared-part-dialog": "teacher/26-admin-graph-review.md#link-shared-part",
+    "graph-review.link-shared-part-submit": "teacher/26-admin-graph-review.md#link-shared-part-submit",
+    "graph-review.link-shared-part-confirm": "teacher/26-admin-graph-review.md#link-shared-part-confirm",
+    "graph-review.link-shared-part-new": "teacher/26-admin-graph-review.md#link-shared-part-new",
     "graph-review.new-chat": "teacher/26-admin-graph-review.md#new-chat",
     "graph-review.next-unreviewed": "teacher/26-admin-graph-review.md#next-unreviewed",
     "graph-review.open-deliberation": "teacher/26-admin-graph-review.md#open-deliberation",
@@ -800,6 +822,12 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "graph-review.reject": "teacher/26-admin-graph-review.md#node-reject",
     "graph-review.reset-layout": "teacher/26-admin-graph-review.md#reset-layout",
     "graph-review.voice": "teacher/26-admin-graph-review.md#voice-chat",
+
+    # --- paper-compare.* — 2 本の論文を並べて比べる（paper_pair_compare_design.md §7） ----
+    "paper-compare.modal": "teacher/29-admin-paper-compare.md#paper-compare-modal",
+    "paper-compare.partner-select": "teacher/29-admin-paper-compare.md#paper-compare-partner",
+    "paper-compare.open-graph": "teacher/29-admin-paper-compare.md#paper-compare-open-graph",
+    "paper-compare.library-propose": "teacher/29-admin-paper-compare.md#paper-compare-library-propose",
 
     # --- simulation.* — 検証シミュレーション（simulation_bridge_design.md §7） ----------
     "simulation.generate": "teacher/27-admin-simulation-bridge.md#simulation-generate",
@@ -902,6 +930,12 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "knowledge-library.atlas-links": "teacher/19-admin-knowledge-library.md#atlas-links",
     # 地図の概念を名前で探して手で対応を付ける（IK-0927）
     "knowledge-library.atlas-link-manual": "teacher/19-admin-knowledge-library.md#atlas-link-manual",
+    # goal_loop r1 是正（IK-1210〜1214）: 分野の付け替え / 確定の 1 回化 / 一望 / 論文での所在の入口 / 関係をその場で確定
+    "knowledge-library.detail-domain": "teacher/19-admin-knowledge-library.md#detail-domain",
+    "knowledge-library.entry-confirm-dialog": "teacher/19-admin-knowledge-library.md#entry-confirm-dialog",
+    "knowledge-library.overview": "teacher/19-admin-knowledge-library.md#library-overview",
+    "knowledge-library.part-location-open": "teacher/19-admin-knowledge-library.md#part-location-open",
+    "knowledge-library.relation-confirm-now": "teacher/19-admin-knowledge-library.md#relation-confirm-now",
     # 深く検討
     "knowledge-library.detail-deliberate": "teacher/19-admin-knowledge-library.md#detail-deliberate",
     # 凍結（版発行）
@@ -1264,6 +1298,7 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     # ゼミ前ブリーフ…（seminar_brief_mirroring_design.md §1: 輪講前の read-only 合成ビュー）
     "materials.row-seminar-brief": "teacher/11-admin-materials.md#seminar-brief-open",
     "materials.row-simulation": "teacher/27-admin-simulation-bridge.md#row-simulation",
+    "materials.row-paper-compare": "teacher/29-admin-paper-compare.md#row-paper-compare",
     "materials.row-visual-explainer": "teacher/28-admin-visual-explainer.md#row-visual-explainer",
     # 共有設定
     "materials.row-share": "teacher/11-admin-materials.md#row-share",

@@ -123,11 +123,16 @@
       "tables":    [ { "table_id": "…", "display_label": "Table 1", "caption": "…", "page": 6, "via_claim_ids": [...] } ],
       "symbols":   [ { "symbol": "…", "kind": "parameter", "role": "eliminated" | "retained",
                        "definition_quote": "…", "defining_equation_labels": ["式 (3)"] } ],
-      "derivations": [ { "derivation_id": "…", "operation": "…", "chain_type": "…",
-                         "steps": [ { "step_id": "…", "operation": "…", "input_labels": ["式 (3)"],
-                                      "output_labels": ["式 (4)"], "reason": "…" } ] } ],
+      "derivations": [ { "derivation_id": "…", "operation": "…", "chain_type": "…" } ],
+                                     // 手順はトップの derivation_chains[derivation_id].steps（IK-1207）
       "unlocated": false             // sections が空のとき true（PL3・PL8 の事実文は facts でなく node 単位で UI が出す）
     }
+  },
+
+  "derivation_chains": {            // 導出チェーンの手順（チェーンごとに 1 回。ノードは derivation_id で指す）
+    "<derivation_id>": { "derivation_id": "…", "operation": "…", "chain_type": "…",
+                         "steps": [ { "step_id": "…", "operation": "…", "input_labels": ["式 (3)"],
+                                      "output_labels": ["式 (4)"], "reason": "…" } ] }
   },
 
   "edges": {                         // 遷移文（NarrativeAnnotator）と根拠式ラベル
@@ -453,3 +458,47 @@ DTO 契約（§3）・core・route・migration・アンカーはいずれも変�
 この関数に委ねる（ラベル規則の複製を持たない = P-0014）。内部 ID を含む結果は使わない（PL7）。テストは
 `test_graph_paper_layer_core.py` の期待値を新しい順に合わせた。
 
+
+## 15. 追補 — 読み出しの大きさの規律（IK-1207・2026-11-26）
+
+式の多い論文（辺 62,753 本・保存行 59 MB・理論操作グラフの生成ログ 219 MB）で、グラフレビューを開く・論文層を
+1 回取得する・教材一覧を 1 回開くだけで api-server がメモリ不足で落ちた。原因と是正:
+
+| 原因 | 是正 | 正本 |
+|---|---|---|
+| 式の詳細層の辺を「先行するすべての出し手」から張っていた。導出チェーンが同じ step を chain ごとに繰り返すため、同じ受け渡しを言う辺が重複数 × 受け手数に膨らんだ | 同じ型（操作・入出力の式と主張が同一）の出し手からの辺は、受け手にいちばん近い 1 本だけを残す。型の違う出し手は畳まない。構築時（normalizer）と読み時（保存済みグラフ）が同じ規則を使う（冪等） | `src/episteme_graph/agents/component_graph/edge_folding.py` |
+| 保存済みグラフを `SELECT graph_json` で丸ごと読んでいた | 辺を除いた本体を読み、辺は DB 側で `jsonb_array_elements` に展開して流しながら畳む。畳んだときだけ `edge_folding = {"folded": true}` を付け、画面には数なしの事実文（`FACT_EDGES_FOLDED`）を出す。グラフ取得・論文層・理論モジュール・グラフ全体対話・旅・文脈レンズ・パイプラインの理論モジュール段がこの 1 関数を通る | `backend/core/component_graph_read.py::load_latest_component_graph` |
+| 生成ログの読み出しが全 stage の payload を返していた | `document_run_artifacts` / `resolve_artifact_runs` / `load_run_artifacts` に `stages` / `exclude_stages`（SQL 側で絞る・既定は従来どおり全 stage）。表示の読み手の入口 `refs.document_run_artifacts` は理論操作グラフの生成ログ（`GRAPH_LOG_STAGES`）を既定で読まない。教材一覧・原稿スタジオの章立ては `document_structure`、式のプレビューは `equation_semantics` だけを読む | `backend/core/document_pipeline/persistence.py` |
+| 論文層がノードごとに導出チェーン全体の手順を複製していた | 手順はトップの `derivation_chains[derivation_id].steps` にチェーンごと 1 回。ノードの `derivations[]` は見出しだけ（§3 の DTO を更新）。画面とSA層の解決器は表から引く（旧形も読む） | `backend/core/graph_paper_layer/builder.py` |
+| 論文層が生成ログを 2 回読んでいた（根拠索引の内部でもう 1 回） | 論文層が読んだ生成ログを `_build_graph_reference_index(..., artifacts)` に渡す | `backend/api/routes/theory_components.py` |
+
+実測（サーバの外で同じ関数を呼び、常駐メモリの増分を読んだ。辺 62,753 本の論文）: グラフ取得 約 2.5 GB → 約 0.13 GB
+（応答 57 MB → 6 MB）/ 論文層 約 2.6 GB → 約 0.12 GB（84 MB → 16 MB）/ 理論モジュール 約 2.4 GB → 約 0.07 GB（応答不変）。
+教材一覧の生成ログ読み（35 教材）約 2.8 GB → 約 0.03 GB。理論モジュールと論文層のノード・章・被覆は畳む前と一致した。
+
+残り: 既存の保存行と生成ログは再解析まで大きいまま（読み出しで畳む）/ 論文層はノードごとの式の一覧が残り、最大の
+論文で十数 MB / 縮退のスナップショットを持たない旧 run はグラフ取得時に生成ログを丸ごと読む / 保存の段（IK-1197）は
+新しい規則で辺がノード数の定数倍に収まるが、常駐メモリは測っていない。ガードレールは
+`backend/tests/test_graph_read_memory_bound.py`（辺 2 万本超の合成グラフで応答が上限以下・SQL 側の stage 絞り込み・
+読み手が丸ごと読まないこと）と `src/tests/agents/component_graph/test_edge_folding.py`。
+
+## 16. 追補 — 論文の順の読みやすさ・共通ライブラリ・近い構造（goal_loop r1・2026-11-27・IK-1245〜1252）
+
+- **式の詳細ノードの表示名**（IK-1245）: `component-graph` の読み時射影（`theory_components.readable_detail_node_label`）が
+  `element_vocab.OPERATION_LABELS` の日本語工程名 + 論文層の式の呼び名（印字番号 → 定義する記号 → 本文先頭）で
+  `label` / `display_label` / `visual_label` を組み直し、`operation_label` を足す（graph_json は不変）。
+- **論文の順**: 章の既定表示は骨組み（工程ごとの対象の列）と主グラフの段のチップだけ。式の操作のチップと式の一覧は
+  章ごとに畳む。主張の並び（`claim_sequence_node_ids`）のノード・英語の合成主張（`synth_claim_*`）・DSL の snake_case
+  識別子は出さない。DSL 区画は既定で畳む。
+- **共通ライブラリ**（IK-1246）: `GET .../paper-layer` に `shared_parts`（`{equation|theory_component: {id: [{entry_id, name,
+  status, status_label, other_documents, others_hidden}]}}`。既存の同一性リンクの confirmed / candidate を読むだけ・
+  相手は閲覧できる論文の題名のみ）。部品詳細・式の項・章の行（◆）に出す。
+- **近い構造**（IK-1247・`theory_module_layer_design` §22 B の改訂）: 工程の型の共有に加え、特徴的な記号か式の骨格の
+  共有を 1 つ以上要求。DTO の対に `shared_symbol_labels` / `shares_equation_form` を追加（既存キーは不変）。
+- **空グラフでも構成図**（IK-1249）/ 詳細の見出しは主役の工程 + 理論対象・英語要約を出さない（IK-1250）/
+  吸い込み口の結果は中心命題・直接の支持に結ばれた式を優先（`result_source`・IK-1251）。
+- **読み出しの大きさ**（IK-1252・§15 の残り）: ノードの `equations` は `{equation_id, role}` の参照にし、本体はトップの
+  `equations` 表に式ごとに 1 回（画面・SA層解決器は表を引き旧形も読む）。旧 run の縮退判定は生成ログを `nodes` / `edges`
+  を除いて読み、式の記録は `equation_semantics` の 1 stage だけを読む。
+- **公開口**: `window.GraphReview.openAt(documentId, title, opts)`（`opts.view = "paper"` / `sectionId` / `equationId` /
+  `nodeId`。該当が無ければ無視）。

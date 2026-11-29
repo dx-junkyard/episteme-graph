@@ -701,8 +701,9 @@ def _is_synthesized_claim(claim: dict) -> bool:
     return bool(_SYNTHESIZED_CLAIM_TEXT_RE.match(str(claim.get("text") or "")))
 
 
-_SYNTH_DEFINES_RE = re.compile(r"defines\s+(\$[^$]+\$)")
-_SYNTH_DEPENDS_RE = re.compile(r",\s*(\$[^$]+\$)\s+depends on")
+# 記号は ``$…$`` で区切られているとは限らない（旧 artifact は ``defines FoM.`` — IK-1295）。
+_SYNTH_DEFINES_RE = re.compile(r"defines\s+(\$[^$]+\$|[^\s$.,;]+)")
+_SYNTH_DEPENDS_RE = re.compile(r",\s*(\$[^$]+\$|[^\s$.,;]+)\s+depends on")
 
 
 def _symbol_of_synthesized(text: str) -> str:
@@ -749,6 +750,9 @@ def _strip_unnumbered_prefix(label: str) -> str:
     return label
 
 
+_JAPANESE_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+
+
 class _Labels:
     """式の表示ラベル・主張本文・部品名の索引（読むだけ）。"""
 
@@ -791,6 +795,13 @@ class _Labels:
         return _strip_unnumbered_prefix(label)
 
     @staticmethod
+    def _japanese_sentence(body: Any) -> str:
+        """説明の最初の 1 文。日本語（かな・漢字）を含まなければ ""（IK-1276: 解析言語が英語の教材で
+        札・帯の見出しに英語の説明が出ていた。札・詳細の日本語の欄に英語を出さない規律の 1 箇所）。"""
+        text = _Labels._clean_summary(_first_sentence(str(body or "")))
+        return text if text and _JAPANESE_RE.search(text) else ""
+
+    @staticmethod
     def _clean_summary(raw: Any) -> str:
         text = plain_math(strip_control_sequences(str(raw or ""))).strip()
         if not text or contains_internal_id(text):
@@ -802,7 +813,7 @@ class _Labels:
         内部 ID を含むものは空にする（TM10）。長さは切らない（描画側が幅に合わせる）。"""
         entry = self.equation_explanations.get(eq_id)
         if entry:
-            text = self._clean_summary(_first_sentence(entry["body"]))
+            text = self._japanese_sentence(entry["body"])
             if text:
                 return text, SUMMARY_SOURCE_EXPLANATION
         record = self.equation_records.get(eq_id)
@@ -818,7 +829,7 @@ class _Labels:
             entry = self.equation_explanations.get(eq_id)
             if not entry:
                 continue
-            text = self._clean_summary(_first_sentence(entry["body"]))
+            text = self._japanese_sentence(entry["body"])
             if text:
                 return text, SUMMARY_SOURCE_EXPLANATION
         return "", ""
@@ -907,7 +918,8 @@ class _Labels:
             if rank[0]:
                 break
             text = clean_text(claim.get("text"))
-            if text and not contains_internal_id(text):
+            # 英語の主張本文は札・詳細の日本語の欄に出さない（IK-1276）。記号の列挙へ落とす。
+            if text and not contains_internal_id(text) and _JAPANESE_RE.search(text):
                 return truncate_snippet(text, THEORY_OBJECT_MAX)
         # 2) 合成主張は定型文（「… defines $S$.」「…, $T$ depends on …」）なので本文を
         #    そのまま並べず、対象の記号だけを取り出して列挙する（最大 THEORY_OBJECT_LABELS_MAX）。
@@ -919,7 +931,8 @@ class _Labels:
             return "、".join(symbols[:THEORY_OBJECT_LABELS_MAX])
         for _rank, claim in candidates:  # 2) 式 ID を印字番号に置き換えられる本文
             text = self.mask_equation_ids(clean_text(claim.get("text")), printed_only=True)
-            if text:
+            # 英語の本文（合成主張の定型文を含む）は札・事実文に出さない（IK-1276 / IK-1295）。
+            if text and _JAPANESE_RE.search(text):
                 return truncate_snippet(text, THEORY_OBJECT_MAX)
         labels = _dedup(self.equation_label(eq) for eq in equations[:THEORY_OBJECT_LABELS_MAX])
         return truncate_snippet("、".join(labels), THEORY_OBJECT_MAX)
@@ -1426,6 +1439,59 @@ def _key_map(value: Mapping[str, str] | None) -> dict[str, str]:
     return out
 
 
+#: 論文層の「導いたこと」に当たる支持構造の節（中心命題と並べて結果の式の材料にする）。
+THESIS_RESULT_SUPPORT_SECTIONS = ("direct_supports", "diagnostic_consequences")
+#: 結果として挙げる式の上限（中心命題に近いものから）。
+THESIS_RESULT_EQUATIONS_MAX = 3
+
+
+def _distinguish_sink_headings(sink_rows: list[dict], sinks: list, labels: "_Labels") -> None:
+    """同じ見出しになる吸い込み口の札を、それぞれの結果の式が定める記号（無ければ式の呼び名）で
+    区別する（IK-1279: 結果の札 5 枚が「論文全体の結果をまとめる」で並び見分けられなかった）。
+    重複の検出はここ 1 箇所。見出しが 1 枚だけのときは変えない。"""
+    counts: dict[str, int] = {}
+    for row in sink_rows:
+        counts[row.get("heading", "")] = counts.get(row.get("heading", ""), 0) + 1
+    def _marks(eq_ids: list[str]) -> list[str]:
+        marks: list[str] = []
+        for eq_id in eq_ids:
+            detail = labels.equation_detail(eq_id) if eq_id else {}
+            symbols = [s for s in detail.get("defined_symbols") or [] if s]
+            text = canvas_math(symbols[0]) if symbols else canvas_math(labels.equation_label(eq_id))
+            if text and text not in marks:
+                marks.append(text)
+            if len(marks) >= 2:
+                break
+        return marks
+
+    for index, row in enumerate(sink_rows):
+        heading = row.get("heading", "")
+        if counts.get(heading, 0) < 2:
+            continue
+        outputs = [str(_mapping(item).get("equation_id") or "") for item in row.get("output_equations") or []]
+        marks = _marks([eq for eq in outputs if eq])
+        if marks:
+            row["heading"] = f"{heading}（{'、'.join(marks)}）"
+            continue
+        # 結果の式を持たない手順は、工程の言葉と受け取る式の記号で区別する。
+        inputs = list(getattr(sinks[index], "inputs", []) or []) if index < len(sinks) else []
+        marks = _marks(inputs)
+        op = str(row.get("operation_label") or "")
+        if marks:
+            row["heading"] = f"{heading}（{op + ': ' if op else ''}{'、'.join(marks)}）"
+
+
+def thesis_result_equation_ids(artifacts: Mapping[str, Any]) -> list[str]:
+    """中心命題 → 直接の支持 → 診断の帰結に結ばれた式 ID（出現順・重複なし・推定しない）。"""
+    thesis = _mapping(_mapping(artifacts).get("thesis_reconstruction"))
+    out: list[str] = list(_ids(_mapping(thesis.get("central_thesis")).get("equation_ids")))
+    support = _mapping(thesis.get("support_structure"))
+    for key in THESIS_RESULT_SUPPORT_SECTIONS:
+        for entry in _dicts(support.get(key)):
+            out.extend(_ids(entry.get("equation_ids")))
+    return _dedup(out)
+
+
 def _build(
     document_id: str,
     artifacts: dict,
@@ -1593,15 +1659,22 @@ def _build(
     inner_parent = {m["module_key"]: m["parent_module_key"] for m in modules if m["level"] == LEVEL_INNER}
     _edges_for(inner_keys, LEVEL_INNER, inner_parent)
 
+    thesis_equations = thesis_result_equation_ids(artifacts)
     sink_rows: list[dict] = []
     for sink in sinks:
         from_keys = _dedup(
             key for members, key in outer_keys
             if set(flow.produced(members)) & set(sink.inputs)
         )
-        output_labels = [labels.equation_label(eq) for eq in sink.outputs]
+        # IK-1251: 論文全体をまとめる手順の「結果」は、論文層の「導いたこと」（中心命題・直接の支持・
+        # 診断の帰結）に結ばれた式がこの手順に入っていればそれを優先する（決定論）。無ければ従来どおり
+        # A層の手順の出力（入力の多い式が結果に見えることがある）。
+        in_sink = set(sink.inputs) | set(sink.outputs)
+        preferred = [eq for eq in thesis_equations if eq in in_sink][:THESIS_RESULT_EQUATIONS_MAX]
+        result_equations = preferred or list(sink.outputs)
+        output_labels = [labels.equation_label(eq) for eq in result_equations]
         operation_label = _operation_label(sink.operation)
-        sink_headline, sink_headline_source = labels.equation_headline(sink.outputs)
+        sink_headline, sink_headline_source = labels.equation_headline(result_equations)
         sink_rows.append({
             "operation_label": operation_label,
             "headline": sink_headline,
@@ -1609,7 +1682,9 @@ def _build(
             "family": icon_family_for_edge_type(_classify_operation(sink.operation)[0]),
             "primary_family": icon_family_for_edge_type(_classify_operation(sink.operation)[0]),
             "heading": SINK_HEADING,
-            "output_equations": [labels.equation_item(eq) for eq in sink.outputs],
+            "output_equations": [labels.equation_item(eq) for eq in result_equations],
+            # 結果の式をどこから選んだか（thesis = 論文層の「導いたこと」に結ばれた式 / step = 手順の出力）。
+            "result_source": "thesis" if preferred else "step",
             "input_labels": [labels.equation_label(eq) for eq in sink.inputs],
             "output_labels": output_labels,
             # ノード（プレーンテキスト）用。$…$ をモジュールの visual_label と同じ規則で落とす。
@@ -1621,6 +1696,7 @@ def _build(
             "visual_outputs": canvas_math(", ".join(output_labels)),
             "source_module_keys": from_keys,
         })
+    _distinguish_sink_headings(sink_rows, sinks, labels)
     if sink_rows:
         _add_fact(FACT_SINKS)
 

@@ -209,6 +209,12 @@ class _PaperIndex:
 
         structure = _mapping(self.artifacts.get("document_structure"))
         self.metadata = _mapping(structure.get("metadata"))
+        # 頁を持たない取り込み（TeX 経路は ``metadata.pages == 0`` で、章は一律 p.1 になる）では
+        # 頁を出さない（誤った頁を見せない・IK-1296）。頁数の記録が無い旧 artifact は従来どおり。
+        pages_known = not (
+            "pages" in self.metadata and _int_or(self.metadata.get("pages"), 0) <= 0
+        )
+        self.pages_known = pages_known
         self.sections: list[dict] = []
         self.sections_by_id: dict[str, dict] = {}
         for order_fallback, section in enumerate(_dicts(structure.get("sections"))):
@@ -220,8 +226,8 @@ class _PaperIndex:
                 "title": str(section.get("title") or ""),
                 "level": _int_or(section.get("level") or 1, 1),
                 "order": _int_or(section.get("order"), order_fallback),
-                "page_start": section.get("page_start"),
-                "page_end": section.get("page_end"),
+                "page_start": section.get("page_start") if pages_known else None,
+                "page_end": section.get("page_end") if pages_known else None,
                 "parent_section_id": str(section.get("parent_section_id") or "") or None,
             }
             self.sections.append(entry)
@@ -521,7 +527,7 @@ def _equation_items(index: _PaperIndex, refs: dict) -> list[dict]:
             "plain_text": body["plain_text"],
             "role": role if role in {r for r, _ in EQUATION_ROLE_NODE_KEYS} else EQUATION_ROLE_LINKED,
             "section_id": section_id,
-            "page": body["page"],
+            "page": body["page"] if index.pages_known else None,
             "needs_math_review": body["needs_math_review"],
             # 二層説明（contextual）。式に付いた説明行があれば添える（additive）。
             "explanation": _copy_explanation(index.equation_explanations.get(equation_id)),
@@ -604,7 +610,7 @@ def _evidence_items(index: _PaperIndex, reference_evidence: dict, refs: dict) ->
             "evidence_id": evidence_id,
             "text": truncate_snippet(text),
             "section_id": index.resolve_section(source.get("section_id"), block_id),
-            "page": source.get("page"),
+            "page": source.get("page") if index.pages_known else None,
             "block_id": block_id,
             "role": str(_mapping(record).get("evidence_role") or ""),
         })
@@ -631,7 +637,7 @@ def _figure_items(index: _PaperIndex, claim_ids: set[str]) -> tuple[list[dict], 
                 kind="figure",
             ),
             "caption": truncate_snippet(record.get("caption")),
-            "page": location.get("page") if location.get("page") is not None else _mapping(row).get("page"),
+            "page": (location.get("page") if location.get("page") is not None else _mapping(row).get("page")) if index.pages_known else None,
             "via_claim_ids": shared,
         })
     tables: list[dict] = []
@@ -646,7 +652,7 @@ def _figure_items(index: _PaperIndex, claim_ids: set[str]) -> tuple[list[dict], 
             "table_id": table_id,
             "display_label": figure_display_label(table_id, caption=record.get("caption"), kind="table"),
             "caption": truncate_snippet(record.get("caption")),
-            "page": location.get("page"),
+            "page": location.get("page") if index.pages_known else None,
             "via_claim_ids": shared,
         })
     return figures, tables
@@ -675,7 +681,13 @@ def _symbol_items(index: _PaperIndex, refs: dict) -> list[dict]:
     return items
 
 
-def _derivation_items(index: _PaperIndex, refs: dict) -> list[dict]:
+def _derivation_items(index: _PaperIndex, refs: dict, chains: dict[str, dict]) -> list[dict]:
+    """ノードが指す導出チェーンの見出し（``derivation_id`` / ``operation`` / ``chain_type``）。
+
+    手順（steps）はチェーンごとに 1 回だけ ``chains``（DTO の ``derivation_chains``）に
+    書き、ノードには載せない（IK-1207）。以前はノードごとにチェーン全体の手順を複製して
+    いたため、同じチェーンに属する詳細ノードが数百あると応答が数十メガバイトになった。
+    """
     items: list[dict] = []
     seen: set[str] = set()
     for ref_id in refs["derivations"]:
@@ -686,24 +698,34 @@ def _derivation_items(index: _PaperIndex, refs: dict) -> list[dict]:
         chain = index.derivations.get(derivation_id)
         if chain is None:
             continue
-        steps: list[dict] = []
-        for step in _dicts(chain.get("steps")):
-            steps.append({
-                "step_id": str(step.get("step_id") or ""),
-                "operation": str(step.get("operation") or ""),
-                "input_labels": _equation_labels(index, _id_list(step, "input_equation_ids")),
-                "output_labels": _equation_labels(index, _id_list(step, "output_equation_ids")),
-                # PL4: step の reason は非LLM の決定論的な理由文なので残す
-                # （claim / evidence / figure の LLM reason は載せない）。
-                "reason": str(step.get("reason") or ""),
-            })
+        if derivation_id not in chains:
+            chains[derivation_id] = _derivation_chain_entry(index, derivation_id, chain)
         items.append({
             "derivation_id": derivation_id,
             "operation": str(chain.get("operation") or ""),
             "chain_type": str(chain.get("chain_type") or ""),
-            "steps": steps,
         })
     return items
+
+
+def _derivation_chain_entry(index: _PaperIndex, derivation_id: str, chain: dict) -> dict:
+    steps: list[dict] = []
+    for step in _dicts(chain.get("steps")):
+        steps.append({
+            "step_id": str(step.get("step_id") or ""),
+            "operation": str(step.get("operation") or ""),
+            "input_labels": _equation_labels(index, _id_list(step, "input_equation_ids")),
+            "output_labels": _equation_labels(index, _id_list(step, "output_equation_ids")),
+            # PL4: step の reason は非LLM の決定論的な理由文なので残す
+            # （claim / evidence / figure の LLM reason は載せない）。
+            "reason": str(step.get("reason") or ""),
+        })
+    return {
+        "derivation_id": derivation_id,
+        "operation": str(chain.get("operation") or ""),
+        "chain_type": str(chain.get("chain_type") or ""),
+        "steps": steps,
+    }
 
 
 def _equation_labels(index: _PaperIndex, equation_ids: list[str]) -> list[str]:
@@ -772,6 +794,8 @@ def build_paper_layer(
             "graph_updated_at": graph_updated_at,
             "paper": _empty_paper(index),
             "nodes": {},
+            "derivation_chains": {},
+            "equations": {},
             "edges": {},
             "coverage": {
                 "unbound_sections": [],
@@ -791,6 +815,11 @@ def build_paper_layer(
     bound_equation_ids: set[str] = set()
     bound_claim_ids: set[str] = set()
 
+    derivation_chains: dict[str, dict] = {}
+    # 式の本体（LaTeX・平文・説明）は式ごとに 1 回だけトップの ``equations`` 表に置き、ノードは
+    # ``{equation_id, role}`` の参照だけを持つ（IK-1252: 式の多い論文でノード数 × 式の数の複製になり
+    # 論文層の応答が十数 MB になっていた）。
+    equation_table: dict[str, dict] = {}
     for node in sorted(nodes, key=lambda n: (_int_or(n.get("display_order"), 0), _node_id(n))):
         node_id = _node_id(node)
         graph_layer = str(node.get("graph_layer") or "main")
@@ -808,9 +837,12 @@ def build_paper_layer(
         claim_id_set = {c["agent_id"] for c in claims}
         figures, tables = _figure_items(index, claim_id_set)
         symbols = _symbol_items(index, refs)
-        derivations = _derivation_items(index, refs)
+        derivations = _derivation_items(index, refs, derivation_chains)
 
         bound_equation_ids.update(item["equation_id"] for item in equations)
+        for item in equations:
+            if item["equation_id"] not in equation_table:
+                equation_table[item["equation_id"]] = {k: v for k, v in item.items() if k != "role"}
         bound_claim_ids.update(claim_id_set)
 
         section_ids = _dedup(
@@ -870,7 +902,9 @@ def build_paper_layer(
             "explanation_element": explanation_element,
             "thesis_roles": thesis_roles,
             "sections": [index.section_entry(section_id) for section_id in section_ids],
-            "equations": equations,
+            "equations": [
+                {"equation_id": item["equation_id"], "role": item["role"]} for item in equations
+            ],
             "claims": claims,
             "evidence": evidence,
             "figures": figures,
@@ -900,6 +934,10 @@ def build_paper_layer(
         "graph_updated_at": graph_updated_at,
         "paper": paper,
         "nodes": node_dtos,
+        # ノードの ``derivations[].derivation_id`` が指す導出チェーンの手順（チェーンごとに 1 回）。
+        "derivation_chains": derivation_chains,
+        # ノードの ``equations[].equation_id`` が指す式の本体（式ごとに 1 回・IK-1252）。
+        "equations": equation_table,
         "edges": edges,
         "coverage": coverage,
         "narrative": {"graph_summary": str(narrative.get("graph_summary") or "")},

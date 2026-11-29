@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Episteme Graph — 管理画面</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=pv8-library-20261123">
+  <link rel="stylesheet" href="/css/styles.css?v=pv8-library-20261127-graph-link">
   <!-- 論文の図解の共有レンダラの見た目（paper_visual_explainer_design.md §10.3。学習画面と共有） -->
+  <link rel="stylesheet" href="/css/admin-paper-compare.css?v=paper-compare-20261127-2">
   <link rel="stylesheet" href="/css/paper-plates.css?v=pv8-library-20261123-1">
   <script defer src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
 </head>
@@ -773,7 +774,15 @@
       <div class="admin-section">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px">
           <h3 class="admin-section-title" style="margin-bottom:0">ナレッジライブラリ</h3>
-          <button id="library-new-entry-btn" data-ui-anchor="knowledge-library.new-entry-btn" class="admin-action-btn">新規エントリ作成</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button id="library-overview-btn" data-ui-anchor="knowledge-library.overview" class="admin-action-btn">一望（部品 × 論文）</button>
+            <button id="library-new-entry-btn" data-ui-anchor="knowledge-library.new-entry-btn" class="admin-action-btn">新規エントリ作成</button>
+          </div>
+        </div>
+        <!-- IK-1211: 共通部品 × 論文の一望（行 = 部品・行内 = 現れる論文の題。数は出さない） -->
+        <div id="library-overview" class="library-overview" hidden>
+          <label class="library-overview-toggle"><input type="checkbox" id="library-overview-include-candidates"> 候補（未確定）も含める</label>
+          <div id="library-overview-body"></div>
         </div>
         <p style="font-size:12px;color:var(--color-text-tertiary);margin-bottom:12px">
           分野ごとの装置・理論コンポーネントの記述を教員コミュニティで編集・凍結する共有ライブラリです。
@@ -1009,6 +1018,7 @@
   <!-- 統一パーツカード（admin_ux_issues_2026-08-01.md §3.2 / Phase 1）。element-vocab.js
        へ委譲するので後、これを使う全スクリプト（deliberation.js / admin-lecture-studio.js /
        admin.js）より前。カード自身は fetch も data-ui-anchor 直書きもしない。 -->
+  <script src="/js/math-macros.js?v=math1-20261126"></script>
   <script src="/js/element-card.js?v=share-r2-20261023-1"></script>
   <!-- D層（Doubt Layer）管理 UI — 「分野の地図」(atlas-*) とは別機能 -->
   <script src="/js/doubt-atlas.js?v=round25-doubt-20261031-doubt11"></script>
@@ -1033,9 +1043,9 @@
        それらより前に読み込む。 -->
   <script src="/js/disclosure-note.js?v=disclosure-20260910-1"></script>
   <!-- 原稿スタジオ（Lecture Script Studio, Issue #70）— admin.js から分離（Tier 3-17b） -->
-  <script src="/js/admin-lecture-studio.js?v=round25-share-r3-20261023-1-studio3-share4-studio4-share5-studio5-studio6-share6-studio7-share7-studio8-share9-studio9-studio10"></script>
+  <script src="/js/admin-lecture-studio.js?v=round25-share-r3-20261023-1-studio3-share4-studio4-share5-studio5-studio6-share6-studio7-share7-studio8-share9-studio9-studio10-math1"></script>
   <!-- W層（要素検討ワークスペース, Phase 0）— 「深く検討」統合パネル -->
-  <script src="/js/deliberation.js?v=share-r3-20261023-1-share4-share7-share8-share9-share10-pv2"></script>
+  <script src="/js/deliberation.js?v=share-r3-20261023-1-share4-share7-share8-share9-share10-pv2-math1"></script>
   <!-- 制度指標カタログ（indicator_governance_design.md, IG1）— 計器の定義の1行表示。
        計器パネル（admin-llm-usage / admin-discuss-observation / admin.js の関心集約）が
        window.AdminIndicators.mount() を呼ぶため、それらより前に読み込む。 -->
@@ -1068,8 +1078,8 @@
   <!-- 理論の構成図（theory_architecture_diagram_design.md）。絵柄の表・配置・独自描画・凡例。
        admin-graph-review.js より前に読み込む。 -->
   <script src="/js/theory-architecture-router.js?v=theory-architecture-router-20261123-2"></script>
-  <script src="/js/theory-architecture.js?v=theory-architecture-20261123-14"></script>
-  <script src="/js/admin-graph-review.js?v=theory-modules-architecture-20261123-11"></script>
+  <script src="/js/theory-architecture.js?v=theory-architecture-20261127-card"></script>
+  <script src="/js/admin-graph-review.js?v=theory-modules-architecture-20261127-link2"></script>
   <!-- 検証シミュレーション（simulation_bridge_design.md §7）— 教材行の「⋯」から開く 4 区画の
        フルモーダル（グラフレビューのモーダル CSS を再利用）。admin-indicators.js と
        admin-llm-models.js に任意で依存し、admin.js から DI 注入するため admin.js より前。 -->
@@ -1078,7 +1088,7 @@
        教員の確認画面（教材行の「⋯」→「図解…」）をその後に読む。admin-visual-explainer.js は
        admin-llm-models.js / disclosure-note.js に任意で依存し、admin.js から DI 注入するため admin.js より前。
        説明レビューキュー（deliberation.js）の図解のカードも window.VisualExplainer を開く。 -->
-  <script src="/js/paper-plates.js?v=pv8-library-20261123-1"></script>
+  <script src="/js/paper-plates.js?v=pv8-library-20261123-1-math1"></script>
   <script src="/js/paper-plates-chart.js?v=pv8-library-20261123-1"></script>
   <script src="/js/paper-plates-space.js?v=pv8-library-20261123-1"></script>
   <script src="/js/paper-plates-matter.js?v=pv8-library-20261123-1"></script>
@@ -1086,8 +1096,11 @@
   <script src="/js/admin-visual-explainer.js?v=pv8-library-20261123-1"></script>
   <!-- 束の取り込み（knowledge_transfer_design.md §4.3）— 教材行の「⋯」から開く
        dry-run → 確定の 2 段モーダル。admin.js から DI 注入するため admin.js より前。 -->
+  <!-- 2 本の論文の部品を並べて比べる（paper_pair_compare_design.md §7）。数式は math-macros.js（EGMath）。admin.js より前。 -->
+  <script src="/js/admin-paper-compare.js?v=paper-compare-20261127-2-libgrow2"></script>
   <script src="/js/admin-knowledge-import.js?v=knowledge-transfer-20260913-1"></script>
-  <script src="/js/admin.js?v=round25-share-r3-20261023-2-db3-atlas3-studio3-atlas4-doubt4-share4-atlas5-share5-name5-atlas6-share6-atlas7-share7-atlas8-share8-share9-atlas10-share10-share11-atlas11-pv2-eqgroups1"></script>
+  <script src="/js/admin-library-tools.js?v=library-goal-r5-20261127-1"></script>
+  <script src="/js/admin.js?v=round25-share-r3-20261023-2-db3-atlas3-studio3-atlas4-doubt4-share4-atlas5-share5-name5-atlas6-share6-atlas7-share7-atlas8-share8-share9-atlas10-share10-share11-atlas11-pv2-eqgroups1-libr1-pcmp1-pcmp2-libgrow1"></script>
   <script src="/js/profile-name.js?v=round25-name5"></script>
 </body>
 </html>

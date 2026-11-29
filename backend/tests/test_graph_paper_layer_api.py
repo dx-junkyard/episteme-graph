@@ -96,7 +96,7 @@ def _install_common(monkeypatch, *, artifacts=None, sessions=None, graph=None, b
         lambda doc, components: pytest.fail("stored graph があるときは build しない"),
     )
     monkeypatch.setattr(
-        tc, "_build_graph_reference_index", lambda doc, payload: {"claims": {"claim_a": {"text": "t"}}}
+        tc, "_build_graph_reference_index", lambda doc, payload, *_artifacts: {"claims": {"claim_a": {"text": "t"}}}
     )
 
     if artifacts is None:
@@ -365,3 +365,16 @@ class TestExistingGraphEndpointUntouched:
         assert len(routes) == 1
         assert routes[0].response_model is None
         assert "GET" in routes[0].methods
+
+
+def test_readable_detail_node_label_uses_japanese_operation_and_symbols():
+    """IK-1245: 式の詳細ノードは日本語の工程名 + 式の呼び名（内部 ID・英語の工程名なし）。"""
+    from routes.theory_components import readable_detail_node_label
+
+    records = {"eq_a": {"equation_id": "eq_a", "semantics": {"defined_symbols": ["\\Omega_s"]}}}
+    display, visual = readable_detail_node_label(
+        {"operation": "define", "output_equation_ids": ["eq_a"]}, records
+    )
+    assert display == "定義: $\\Omega_s$"
+    assert "Define" not in visual and "eq_a" not in visual
+    assert readable_detail_node_label({"operation": "zzz_unknown"}, records) == ("", "")

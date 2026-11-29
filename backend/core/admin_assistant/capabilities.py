@@ -1392,6 +1392,27 @@ _REGISTRY: list[Capability] = [
                   precondition="material_menu_open"),
         ),
     ),
+    # 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）: 読み取り専用の比較で道案内のみ。
+    Capability(
+        id="materials.paper_compare",
+        screen="materials",
+        title="2 本の論文の部品を並べて比べる",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/materials.md#paper-compare",
+        description="2 本の論文の解析結果を、式の形・記号・手続き（理論モジュール）のそれぞれで「両方にある / "
+                    "A だけ / B だけ」に分けて並べる。読み取り専用で数値は出さない。一致は同じ道具の候補で、確定は"
+                    "ナレッジライブラリで行う。両方にある式の組から共通ライブラリに候補として出せる（両方の論文の"
+                    "編集権限が要る）。",
+        api={"method": "GET", "path": "/api/admin/documents/{document_a}/compare/{document_b}"},
+        locate_steps=(
+            _step("materials", "material_row:{material_id}", "対象の教材の行を選びます"),
+            _step("materials", "material_row_menu", "行の「⋯」メニューを開きます",
+                  precondition="material_selected"),
+            _step("materials", "paper_compare_button", "「ほかの論文と並べて比べる…」を押します",
+                  precondition="material_menu_open"),
+        ),
+    ),
     # 論文の図解（paper_visual_explainer_design.md §10.1）: 道案内のみ。図の生成は LLM を 2 回呼び、
     # 承認は教員の明示ボタンなので Copilot の代行に載せない（PV1）。
     Capability(

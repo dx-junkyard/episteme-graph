@@ -136,6 +136,16 @@ def _expand_fractions(text: str, depth: int = 0) -> str:
     return "".join(out)
 
 
+def _expand_tex_for_plain(text: str) -> str:
+    """A層の正本（``agents/tex_package_macros``）を関数内 import で使う（SA層解決器の推移的純粋性
+    検査は backend だけを sys.path に置くので、読めない環境では元のまま返す）。"""
+    try:
+        from episteme_graph.agents.tex_package_macros import expand_package_macros, split_glued_commands
+    except Exception:  # noqa: BLE001
+        return text
+    return split_glued_commands(expand_package_macros(text))
+
+
 def plain_math(text: str) -> str:
     """``$…$`` の LaTeX を、ノードのラベル（プレーンテキスト）用に読める形へ落とす。
 
@@ -143,6 +153,9 @@ def plain_math(text: str) -> str:
     ``theory_object`` の ``$…$`` を数式として描く。
     """
     out = str(text or "").replace("$", "")
+    # パッケージの命令（\\vb v / \\qty(…) / \\dd）は標準の LaTeX に開いてから落とす（「vb v」の残骸を
+    # 出さない）。詰まって保存された命令（\\barW）は分け直す（IK-1220 / IK-1222）。
+    out = _expand_tex_for_plain(out)
     # 二重化した区切り（JSON 由来の ``\\Theta`` / TeX の改行 ``\\``）を先に畳む
     # （第 14 周: 「\Θ^2_GW\」の残骸）。関係記号は読める記号へ（``z\mid Λ`` →「z | Λ」）。
     out = re.sub(r"\\\\+(?=[A-Za-z])", r"\\", out)

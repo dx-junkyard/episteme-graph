@@ -8500,9 +8500,9 @@
     var formula = lsNormalizeKatexFormula(expr, display);
     if (!formula) return "";
     var cls = display ? "lecture-formula-block visible" : "lecture-formula visible";
-    if (window.katex) {
+    if (window.katex && window.EGMath) {
       try {
-        var rendered = window.katex.renderToString(formula, {
+        var rendered = window.EGMath.renderToString(formula, {
           displayMode: !!display,
           throwOnError: false,
           strict: "ignore",

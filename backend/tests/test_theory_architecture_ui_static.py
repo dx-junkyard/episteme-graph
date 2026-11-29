@@ -355,7 +355,10 @@ class TestImprovementLoop3:
         block = _function_block(ARCH_SRC, "aiHeadlineOf")
         assert '"explanation"' in block
         head = _function_block(ARCH_SRC, "headTextOf")
-        assert "aiHeadlineOf(node)" in head and "process_icons" in head and '"・"' in head
+        # IK-1275: 名前の無い札は「主役の工程 + 記号（2 つまで）」の 1 行。説明の文は札に載せない。
+        assert "aiHeadlineOf(node)" not in head
+        assert "primaryWordOf(node)" in head and "cardSymbolsOf(node)" in head
+        assert "process_icons" in _function_block(ARCH_SRC, "primaryWordOf")
         assert "SYMBOL_TOP_NO_HEAD" not in ARCH_SRC
 
     def test_headline_up_to_three_lines(self):

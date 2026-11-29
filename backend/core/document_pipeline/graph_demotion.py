@@ -40,8 +40,13 @@ _MAIN_ONLY_RULE_IDS = frozenset({
 })
 # 降格に加えてノードの宣言を中和すると解消できる規則。
 _ELIMINATION_RULE_ID = "elimination_missing_eliminated_symbols"
+# 制約の工程（operation="constrain"）なのに出力の式が無い（IK-1293・2026-11-27 実測: 200 ノード中
+# 1 ノードのこの error で 4d93f5e0 のグラフ全体が保存されなかった）。降格に加えて工程を汎用に
+# 中和する（出力の無い「制約」を制約として残さない）。
+_CONSTRAINT_RULE_ID = "constraint_component_missing_output_equations"
 _NEUTRALIZED_RULE_IDS = frozenset({
     _ELIMINATION_RULE_ID,
+    _CONSTRAINT_RULE_ID,
     "fallback_node_marked_source_backed",
     "review_required_node_missing_reasons",
 })
@@ -106,6 +111,11 @@ def _demote_node(node, rules: set[str]):
             "kept as a generic step."
         )
         prior = str(getattr(node, "review_reason", "") or "")
+        changes["review_reason"] = f"{note} {prior}".strip()
+    if _CONSTRAINT_RULE_ID in rules and str(getattr(node, "operation", "") or "") == "constrain":
+        changes["operation"] = UNRESOLVED_ELIMINATION_OPERATION
+        note = "declared operation 'constrain' names no output equation; kept as a generic step."
+        prior = str(changes.get("review_reason") or getattr(node, "review_reason", "") or "")
         changes["review_reason"] = f"{note} {prior}".strip()
     changes["review_reasons"] = _ordered_unique(reasons)
     return replace(node, **changes)

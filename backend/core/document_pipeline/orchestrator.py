@@ -3338,6 +3338,54 @@ LLM_CALLING_STAGE_NAMES = frozenset(
     if step.name and step.llm_kind in (LLM_KIND_TEXT, LLM_KIND_VISION)
 )
 
+def llm_stages_to_backfill(start_stage: str | None, artifacts: dict | None) -> list[str]:
+    """``start_stage`` より前の LLM ステージのうち、artifact が無い（= restart で live 補完される）もの。
+
+    restart は前段の artifact が欠けていると live 実行で補う（``note_backfilled_stage``）。
+    非 LLM の段だけを流し直したい教員の意図に反して AI 呼び出し（費用）が黙って発生しないよう、
+    route はこの一覧が空でなければ同意なしには走らせない（IK-1294）。純関数・PIPELINE_STAGES 順。
+    """
+    if not start_stage or start_stage not in PIPELINE_STAGES:
+        return []
+    start_index = PIPELINE_STAGES.index(start_stage)
+    have = set((artifacts or {}).keys())
+    return [
+        stage
+        for stage in PIPELINE_STAGES[:start_index]
+        if stage in LLM_CALLING_STAGE_NAMES and stage not in have
+    ]
+
+
+def llm_stages_to_backfill_for_document(document_id: str, start_stage: str | None) -> list[str]:
+    """restart の前の段で AI の補完が要るステージ（restart が読む最新 run の artifact で判定）。
+
+    読めないときは空（止めない）。読むのは対象の LLM ステージの artifact だけ（重い成果を読まない）。
+    """
+    if not start_stage or start_stage not in PIPELINE_STAGES:
+        return []
+    wanted = [
+        stage
+        for stage in PIPELINE_STAGES[: PIPELINE_STAGES.index(start_stage)]
+        if stage in LLM_CALLING_STAGE_NAMES
+    ]
+    if not wanted:
+        return []
+    try:
+        from .persistence import document_run_artifacts
+
+        # run の有無を見分けるため、必ず残る非 LLM の段（文書構造）も一緒に引く。
+        probe = "document_structure"
+        artifacts = document_run_artifacts(
+            document_id, policy="latest", stages=[*wanted, probe]
+        ) or {}
+    except Exception:  # noqa: BLE001
+        logger.warning("artifact lookup failed before restart (non-fatal)", exc_info=True)
+        return []
+    if not artifacts:
+        return []  # run が無い（初回）— 補完ではなく通常の実行
+    return llm_stages_to_backfill(start_stage, artifacts)
+
+
 # vision LLM を主たる呼び出しとするステージ（`pipeline.vision` scene / vision
 # capability の必須判定に使う。条件付き vision の `vision_optional` は含めない）。
 VISION_STAGE_NAMES = frozenset(

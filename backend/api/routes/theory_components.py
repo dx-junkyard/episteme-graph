@@ -2099,33 +2099,21 @@ def _build_component_graph_payload(document_id: str, components: list[TheoryComp
 
 
 def _stored_component_graph(document_id: str) -> dict:
+    """最新の保存済みグラフ（辺は同じ工程の重複を畳んで読む — IK-1207）。
+
+    読み出しの正本は ``core.component_graph_read.load_latest_component_graph``
+    （辺を DB 側で展開して 1 本ずつ流しながら畳むので、全対全の辺を Python に載せない）。
+    ``graph_updated_at``（このグラフが「いつの解析結果か」）も同関数が付ける。
+    review_reasons は解析時点の焼き込み値なので、パイプライン修正後も再解析まで
+    変わらない — 教員が古さを判断できるようにする最小の読み時導出。
+    """
+    from core.component_graph_read import load_latest_component_graph
+
     session = _pg_session()
     try:
-        row = session.execute(
-            sa_text("""
-                SELECT graph_json, validation_results, updated_at
-                FROM theory_component_graphs
-                WHERE document_id = :document_id
-                ORDER BY updated_at DESC
-                LIMIT 1
-            """),
-            {"document_id": document_id},
-        ).fetchone()
+        return load_latest_component_graph(document_id, session)
     finally:
         session.close()
-    if not row:
-        return {}
-    graph = _json_value(row[0], {})
-    if not isinstance(graph, dict):
-        return {}
-    if "validation_results" not in graph:
-        graph["validation_results"] = _json_value(row[1], [])
-    # このグラフが「いつの解析結果か」を事実として持ち回る（表示は UI 側）。
-    # review_reasons はこの時点の焼き込み値なので、パイプライン修正後も再解析まで
-    # 変わらない — 教員が古さを判断できるようにする最小の読み時導出。
-    if row[2] is not None:
-        graph["graph_updated_at"] = row[2].isoformat() if hasattr(row[2], "isoformat") else str(row[2])
-    return graph
 
 
 def _normalize_stored_component_graph(document_id: str, graph: dict, components: list[TheoryComponentOut]) -> dict:
@@ -2330,7 +2318,7 @@ def _normalize_stored_component_graph(document_id: str, graph: dict, components:
         })
     if not normalized_nodes and not normalized_edges:
         return {}
-    return {
+    normalized = {
         "graph_id": str(graph.get("graph_id") or f"graph_{document_id}"),
         "document_id": str(graph.get("document_id") or document_id),
         "scope": graph.get("scope") if isinstance(graph.get("scope"), dict) else {"level": "paper"},
@@ -2343,6 +2331,10 @@ def _normalize_stored_component_graph(document_id: str, graph: dict, components:
         # 未保存グラフの読み時組み立て経路では空）。
         "graph_updated_at": str(graph.get("graph_updated_at") or ""),
     }
+    # 重複 step からの辺を畳んだ事実（IK-1207。本数は持たない）。畳んだときだけ足す（additive）。
+    if isinstance(graph.get("edge_folding"), dict) and graph["edge_folding"].get("folded"):
+        normalized["edge_folding"] = {"folded": True}
+    return normalized
 
 
 # ---------------------------------------------------------------------------
@@ -2801,7 +2793,9 @@ def _resolve_derivation_reference_index(artifacts: dict, ref_ids: set[str]) -> d
     return index
 
 
-def _build_graph_reference_index(document_id: str, graph_payload: dict) -> dict:
+def _build_graph_reference_index(
+    document_id: str, graph_payload: dict, artifacts: dict | None = None
+) -> dict:
     """理論グラフの根拠リンク（claim/evidence/derivation）解決用の索引を組み立てる。
 
     graph_payload（stored / build いずれの経路も可）に現れる参照済み ID のみを対象と
@@ -2815,9 +2809,10 @@ def _build_graph_reference_index(document_id: str, graph_payload: dict) -> dict:
     claim_ids, evidence_ids, derivation_ids = _collect_graph_reference_ids(graph_payload)
 
     # artifacts は claim（DB 未解決分の読み時フォールバック）/ evidence / derivation の
-    # 3者で共有するので1回だけ読む。
-    artifacts: dict = {}
-    if claim_ids or evidence_ids or derivation_ids:
+    # 3者で共有するので1回だけ読む。呼び出し側が既に読んでいれば渡してもらう
+    # （論文層の二重読みをやめる — IK-1207）。
+    artifacts = artifacts if isinstance(artifacts, dict) else {}
+    if not artifacts and (claim_ids or evidence_ids or derivation_ids):
         try:
             artifacts = document_run_artifacts(document_id)
         except Exception:
@@ -3363,11 +3358,20 @@ def mask_equation_ids_in_label(text: str, equation_records: dict) -> str:
     return mask_internal_ids_readable(text, equation_records)
 
 
+def equation_semantics_artifacts(document_id: str) -> dict:
+    """採用 run の ``equation_semantics`` の生成ログだけを読む（IK-1252・テストの差し替え口）。"""
+    from core.document_pipeline.persistence import document_run_artifacts as _stage_artifacts
+
+    return _stage_artifacts(document_id, stages=("equation_semantics",)) or {}
+
+
 def _equation_records_for_document(document_id: str, artifacts: dict | None = None) -> dict:
     """``equation_semantics`` の記録を ``equation_id`` で引く索引（取れなければ空・fail-soft）。"""
     if artifacts is None:
+        # 式の記録だけが要る — equation_semantics の 1 stage だけを読む（IK-1252: 全 stage を
+        # 読むと式の多い論文で数十 MB を毎回組み立てていた）。
         try:
-            artifacts = document_run_artifacts(document_id) or {}
+            artifacts = equation_semantics_artifacts(document_id) or {}
         except Exception:
             logger.debug("equation records unavailable for document %s", document_id, exc_info=True)
             artifacts = {}
@@ -3481,8 +3485,79 @@ def _readable_visual_label(value: str, equation_records: dict) -> str:
     return f"{head}\n{masked}" if head else masked
 
 
+#: 式の詳細ノードの表示名に挙げる式の上限（超えた分は「ほか」）。
+_DETAIL_LABEL_OBJECTS_MAX = 2
+_DETAIL_LABEL_OBJECT_LATEX_MAX = 28
+
+
+def _detail_operation_label(operation: Any) -> str:
+    """工程の日本語名（``element_vocab.OPERATION_LABELS`` の 1 表。無ければ先頭語で引き直す）。"""
+    from core.element_vocab import operation_label
+
+    op = str(operation or "").strip()
+    if not op:
+        return ""
+    label = operation_label(op)
+    if label:
+        return label
+    return operation_label(op.lower().replace("-", "_").split("_", 1)[0])
+
+
+def _detail_equation_object(record: Any) -> str:
+    """式 1 つの短い呼び名（``$…$`` 付き）。印字番号 → 定義する記号 → 式本文の先頭。内部 ID は出さない。"""
+    from core.display_projection import contains_internal_id
+    from core.graph_paper_layer.schema import (
+        equation_defined_symbols,
+        equation_display_label,
+        equation_latex_snippet,
+    )
+    from core.theory_modules.schema import has_printed_label
+
+    if not isinstance(record, dict):
+        return ""
+    if has_printed_label(record):
+        label = equation_display_label(record)
+        return "" if contains_internal_id(label) else label
+    symbols = [sym for sym in equation_defined_symbols(record) if sym and not contains_internal_id(sym)]
+    if symbols:
+        return "、".join(f"${sym}$" for sym in symbols[:_DETAIL_LABEL_OBJECTS_MAX])
+    snippet = equation_latex_snippet(record, _DETAIL_LABEL_OBJECT_LATEX_MAX)
+    return "" if contains_internal_id(snippet) else snippet
+
+
+def readable_detail_node_label(node: dict, equation_records: dict) -> tuple[str, str]:
+    """式の詳細ノードの表示名 ``(display_label, visual_label)``（IK-1245）。
+
+    A層は ``Define eq_tex_b40`` / ``Derive result eq_…`` の英語の工程名 + 式 ID を焼き込み、
+    読み時の ID 置換だけでは「Define 番号なしの式」「導出: result 番号なしの式」が数百並んだ。
+    工程は ``element_vocab.OPERATION_LABELS`` の日本語、式は論文層の正本
+    （印字番号 → 定義する記号 → 式本文の先頭）で呼ぶ。工程の訳が無いノードは ``("", "")``
+    （呼び出し側は従来の置換に任せる）。graph_json は書き換えない（読み時の射影）。
+    """
+    from core.theory_modules.schema import plain_math
+
+    op_label = _detail_operation_label(node.get("operation"))
+    if not op_label:
+        return "", ""
+    objects: list[str] = []
+    for key in ("output_equation_ids", "definition_equation_ids", "input_equation_ids"):
+        ids = node.get(key) if isinstance(node.get(key), list) else []
+        for eq_id in ids:
+            text = _detail_equation_object(equation_records.get(str(eq_id)))
+            if text and text not in objects:
+                objects.append(text)
+        if objects:
+            break
+    shown = objects[:_DETAIL_LABEL_OBJECTS_MAX]
+    more = " ほか" if len(objects) > len(shown) else ""
+    display = f"{op_label}: {'、'.join(shown)}{more}" if shown else op_label
+    visual = plain_math(display) if shown else op_label
+    return display, visual
+
+
 def _mask_node_equation_ids(document_id: str, graph: dict) -> None:
     nodes = graph.get("nodes") if isinstance(graph.get("nodes"), list) else []
+    _attach_detail_node_display_labels(document_id, nodes)
     from core.display_projection import contains_internal_id
     from core.theory_modules.schema import EQUATION_ID_TOKEN_RE
     from core.theory_modules.schema import contains_internal_id as tm_contains_internal_id
@@ -3505,6 +3580,25 @@ def _mask_node_equation_ids(document_id: str, graph: dict) -> None:
                 node[key] = _readable_visual_label(value, records)
             else:
                 node[key] = mask_equation_ids_in_label(value, records)
+
+
+def _attach_detail_node_display_labels(document_id: str, nodes: list) -> None:
+    """式の詳細層のノードに日本語の表示名を付ける（IK-1245・読み時の射影）。"""
+    detail = [
+        n for n in nodes
+        if isinstance(n, dict) and str(n.get("graph_layer") or "") == "equation_detail" and n.get("operation")
+    ]
+    if not detail:
+        return
+    records = _equation_records_for_document(document_id)
+    for node in detail:
+        display, visual = readable_detail_node_label(node, records)
+        if not display:
+            continue
+        node["label"] = display
+        node["display_label"] = display
+        node["visual_label"] = visual
+        node["operation_label"] = _detail_operation_label(node.get("operation"))
 
 
 def _attach_main_stage_display_labels(graph: dict, components: list) -> None:
@@ -3565,8 +3659,34 @@ def _graph_analysis_degradation(document_id: str) -> dict:
     try:
         session = _pg_session()
         doc_id = str(document_id or "").strip()
-        entry = resolve_artifact_runs(session, [doc_id]).get(doc_id) or {}
-        summary = degradation_core.summarize_run_degradation(entry.get("stage_outputs") or {})
+        # 完了時に書かれた縮退のスナップショットがあれば生成ログを読まない（IK-1207:
+        # 理論操作グラフの生成ログは 1 本で数百 MB になり得る）。スナップショットの無い
+        # 旧 run だけ、従来どおり生成ログを読んで導出する（情報を落とさない）。
+        entry = resolve_artifact_runs(session, [doc_id], stages=()).get(doc_id) or {}
+        stage_outputs = entry.get("stage_outputs") or {}
+        if degradation_core.DEGRADATION_KEY not in stage_outputs:
+            # 旧 run: 生成ログ以外の stage は丸ごと、理論操作グラフの生成ログは判定に使う部分
+            # （validation_issues ほか）だけを読む — ノード・辺の配列は判定に使わないのに
+            # 数百 MB になる（IK-1207 の残り / IK-1252）。
+            from core.document_pipeline.persistence import GRAPH_LOG_STAGES
+
+            entry = resolve_artifact_runs(session, [doc_id], exclude_stages=GRAPH_LOG_STAGES).get(doc_id) or {}
+            stage_outputs = dict(entry.get("stage_outputs") or {})
+            run_id = str(entry.get("run_id") or "")
+            if run_id:
+                artifacts = dict(stage_outputs.get("_artifacts") or {})
+                rows = session.execute(
+                    sa_text(
+                        "SELECT stage, payload - 'nodes' - 'edges' FROM document_analysis_artifacts "
+                        "WHERE run_id = CAST(:run_id AS uuid) AND stage = ANY(:stages)"
+                    ),
+                    {"run_id": run_id, "stages": list(GRAPH_LOG_STAGES)},
+                ).fetchall()
+                for stage, payload in rows:
+                    if isinstance(payload, dict):
+                        artifacts[str(stage)] = payload
+                stage_outputs["_artifacts"] = artifacts
+        summary = degradation_core.summarize_run_degradation(stage_outputs)
     except Exception:  # noqa: BLE001 — 事実が引けなくてもグラフは出す
         logger.debug("component-graph: degradation unavailable for %s", document_id, exc_info=True)
         summary = {}
@@ -3598,6 +3718,11 @@ def get_component_graph(
         response = ComponentGraphResponse(**project_teacher_dto(document_id, payload))
     # IK-0715: 表示投影の外で付ける（事実文は投影の置き換え対象ではない）。
     response.analysis_degradation = _graph_analysis_degradation(document_id)
+    # IK-1207: 同じ工程の重複から同じ受け手への線を畳んだときの事実文（数は書かない）。
+    if stored_graph and (stored_graph.get("edge_folding") or {}).get("folded"):
+        from core.component_graph_read import FACT_EDGES_FOLDED
+
+        response.edge_folding_fact = FACT_EDGES_FOLDED
     return response
 
 
@@ -3722,7 +3847,124 @@ def get_document_paper_layer(
     _ensure_document_viewable(document_id, current_user)  # PL6
     sink: dict = {}
     dto = build_paper_layer_for_document(document_id, artifacts_sink=sink)
+    # 共通ライブラリとの結び付き（IK-1246）。読めなくても論文層は出す（fail-soft）。
+    try:
+        from routes.library import _document_access_checker
+
+        canonical = str((_resolve_document(document_id) or {}).get("id") or document_id)
+        dto["shared_parts"] = shared_parts_for_document(
+            canonical, _document_access_checker(str(current_user.get("id") or ""))
+        )
+    except Exception:  # noqa: BLE001
+        logger.debug("paper_layer: shared parts unavailable for %s", document_id, exc_info=True)
     return project_teacher_dto(document_id, dto, artifacts=sink.get("artifacts") or {})
+
+
+_SHARED_PART_ELEMENT_TYPES = ("equation", "theory_component")
+
+
+#: 共通ライブラリとの結び付きの見出し（IK-1246）。状態の訳は core/library/schema.py の
+#: REVIEW_STATUS_LABELS（正本）を使い、ここでは見出しの枠だけを持つ（訳語表を増やさない）。
+SHARED_PART_HEADING_FORMAT = "共通の部品（{state}）"
+
+
+def _library_schema_shared_label(status: str) -> str:
+    from core.library.schema import REVIEW_STATUS_LABELS
+
+    state = REVIEW_STATUS_LABELS.get(status, "")
+    return SHARED_PART_HEADING_FORMAT.format(state=state) if state else ""
+_SHARED_PART_OTHERS_MAX = 6
+
+
+def shared_parts_for_document(document_id: str, can_view) -> dict:
+    """この論文の式・部品が結ばれている共通ライブラリのエントリ（IK-1246・読み取りのみ）。
+
+    戻り値 ``{"equation": {equation_id: [part, …]}, "theory_component": {component_id: [part, …]}}``。
+    ``part`` = ``{entry_id, name, status, status_label, other_documents: [題名], others_hidden}``。
+    確定（``confirmed``）と候補（``candidate``）を分ける。見送り・却下・退役は出さない。相手の論文は
+    閲覧できるものだけ題名で挙げ、閲覧できないものがあることは真偽値だけで言う（件数なし）。
+    判定は既存の同一性リンクの状態を読むだけで、新しい照合はしない。
+    """
+    from core.deliberation import identity_links
+
+    out: dict = {key: {} for key in _SHARED_PART_ELEMENT_TYPES}
+    doc = str(document_id or "").strip()
+    if not doc:
+        return out
+    session = _pg_session()
+    try:
+        rows = session.execute(
+            sa_text(
+                """
+                SELECT l.instance_element_type, l.instance_element_id, l.status,
+                       e.id::text, e.name
+                  FROM element_identity_links l
+                  JOIN library_entries e ON e.id = l.shared_part_id
+                 WHERE l.instance_document_id = CAST(:doc AS uuid)
+                   AND l.status IN ('confirmed', 'candidate')
+                   AND l.instance_element_type = ANY(:types)
+                   AND COALESCE(e.status, 'active') <> 'retired'
+                   AND COALESCE(e.review_status, 'confirmed') <> 'dismissed'
+                 ORDER BY l.created_at
+                """
+            ),
+            {"doc": doc, "types": list(_SHARED_PART_ELEMENT_TYPES)},
+        ).fetchall()
+    finally:
+        session.close()
+    if not rows:
+        return out
+    entry_ids = sorted({str(r[3]) for r in rows})
+    peers = identity_links.list_for_shared_parts(entry_ids)
+    peer_docs = sorted({
+        str(link.get("instance_document_id") or "")
+        for links in peers.values() for link in links
+        if str(link.get("instance_document_id") or "") not in ("", doc)
+    })
+    visible = [d for d in peer_docs if can_view(d)]
+    titles: dict[str, str] = {}
+    if visible:
+        session = _pg_session()
+        try:
+            for row in session.execute(
+                sa_text("SELECT id::text, COALESCE(title, '') FROM documents WHERE id = ANY(CAST(:ids AS uuid[]))"),
+                {"ids": visible},
+            ).fetchall():
+                titles[str(row[0])] = str(row[1] or "").strip()
+        finally:
+            session.close()
+    for element_type, element_id, status, entry_id, name in rows:
+        status = str(status)
+        others: list[str] = []
+        hidden = False
+        for link in peers.get(str(entry_id), []):
+            other = str(link.get("instance_document_id") or "")
+            link_status = str(link.get("status") or "")
+            if not other or other == doc or link_status not in ("confirmed", "candidate"):
+                continue
+            if status == "confirmed" and link_status != "confirmed":
+                continue  # 確定の部品の「他の論文」は確定したリンクの相手だけ
+            if not can_view(other):
+                hidden = True
+                continue
+            title = titles.get(other) or "題名のない教材"
+            if title not in others:
+                others.append(title)
+        bucket = out[str(element_type)].setdefault(str(element_id), [])
+        if any(part["entry_id"] == str(entry_id) for part in bucket):
+            continue
+        bucket.append({
+            "entry_id": str(entry_id),
+            "name": str(name or "").strip(),
+            "status": status,
+            "status_label": _library_schema_shared_label(status),
+            "other_documents": others[:_SHARED_PART_OTHERS_MAX],
+            "others_hidden": hidden,
+        })
+    for bucket in out.values():
+        for parts in bucket.values():
+            parts.sort(key=lambda part: (part["status"] != "confirmed", part["name"]))
+    return out
 
 
 def build_paper_layer_for_document(document_id: str, *, artifacts_sink: dict | None = None) -> dict:
@@ -3746,16 +3988,23 @@ def build_paper_layer_for_document(document_id: str, *, artifacts_sink: dict | N
             extra_facts.append(FACT_NO_STORED_GRAPH)
         except Exception:  # pragma: no cover - 防御的（事実文が引けなくても表示は続ける）
             logger.debug("paper_layer: no-stored-graph fact unavailable", exc_info=True)
-    graph["reference_index"] = _build_graph_reference_index(document_id, graph)
+    elif (graph.get("edge_folding") or {}).get("folded"):
+        # IK-1207: 重複 step からの線を畳んだ事実（数は書かない）。
+        from core.component_graph_read import FACT_EDGES_FOLDED
 
-    # NOTE: `_build_graph_reference_index` も内部で `document_run_artifacts` を読むため
-    # 現状 artifact の取得は2回になる。論文層は読み時導出で保存もしないため許容し、
-    # reference_index 側のリファクタは行わない（既存経路を触らない方針）。
+        extra_facts.append(FACT_EDGES_FOLDED)
+    # artifact は1回だけ読み、根拠索引にも渡す（以前は索引側でもう1回読んでいた。
+    # 式の多い論文では1回の読みが数百メガバイトになり得たため — IK-1207）。
+    # 読み手の入口（refs.document_run_artifacts）は理論操作グラフの生成ログを読まない。
     try:
         artifacts = document_run_artifacts(document_id)
     except Exception:
         logger.debug("paper_layer: artifacts unavailable for document %s", document_id, exc_info=True)
         artifacts = {}
+    if artifacts:
+        graph["reference_index"] = _build_graph_reference_index(document_id, graph, artifacts)
+    else:
+        graph["reference_index"] = _build_graph_reference_index(document_id, graph)
     if artifacts_sink is not None:
         # 表示投影（式の印字番号への置き換え）が同じ artifact を使う — 二度読まない。
         artifacts_sink["artifacts"] = artifacts or {}

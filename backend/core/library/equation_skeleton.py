@@ -973,6 +973,19 @@ def _group_end(tokens: list[str], start: int) -> int:
     return -1
 
 
+_CONTROL_WORD_END_RE = re.compile(r"\\[A-Za-z]+$")
+
+
+def _join_tex(left: str, right: str) -> str:
+    """``agents/tex_package_macros.join_tex`` と同じ規則（このモジュールは A層を import しない層の
+    純関数なので複製する。一致は test_math_macros_core.py が固定）。"""
+    if not left:
+        return right
+    if right and _CONTROL_WORD_END_RE.search(left) and right[0].isalpha():
+        return left + " " + right
+    return left + right
+
+
 def _merge_symbol_units(tokens: list[str]) -> list[str]:
     """記号 + 添字（+ 印の上付き）を 1 つの記号の塊にする（段 2 = ``symbol_unit``）。
 
@@ -997,7 +1010,11 @@ def _merge_symbol_units(tokens: list[str]) -> list[str]:
             inner = tokens[i + 2:end]
             if tokens[i] == "^" and not any(t in _LABEL_SUPERSCRIPT_TOKENS for t in inner):
                 break  # 冪は構造として残す
-            key += tokens[i] + "{" + "".join(_raw_key(t) for t in inner) + "}"
+            # 字句の連結は命令語の境界を保つ（``\\phi`` + ``X`` を ``\\phiX`` にしない — IK-1222）。
+            joined = ""
+            for t in inner:
+                joined = _join_tex(joined, _raw_key(t))
+            key += tokens[i] + "{" + joined + "}"
             i = end + 1
         out.append(_ATOM_MARK + "V" + key)
     return out
@@ -1193,6 +1210,49 @@ def _generic_sum_terms(nodes: list[Any]) -> int:
     return terms
 
 
+#: 関数値の積を一般形とみなす上限（因子の数・引数の和の項の数）。
+FUNCTION_VALUE_PRODUCT_MAX_FACTORS = 2
+FUNCTION_VALUE_ARG_MAX_TERMS = 2
+
+
+def _is_plain_sum_args(group: Any) -> bool:
+    """引数の括弧の中身が記号・数値か、その 2 項以下の和だけか（``(r - q)`` ``(P_a + P_b)``）。"""
+    if not _is_group(group, "("):
+        return False
+    inner = group[2]
+    terms = 0
+    expect_factor = True
+    for t in inner:
+        if isinstance(t, str) and t in _SIGN_TOKENS:
+            expect_factor = True
+            continue
+        if not _is_plain_factor_token(t) or not expect_factor:
+            return False
+        terms += 1
+        expect_factor = False
+    return 0 < terms <= FUNCTION_VALUE_ARG_MAX_TERMS
+
+
+def _is_function_value_product(nodes: list[Any]) -> bool:
+    """記号（添字は素朴なもの）に素朴な引数を付けた関数値だけの積で、因子が 2 つ以下か。
+
+    数値の因子・冪・分数・微分・積分などを含む積は対象外（Horndeski の項・運動項の係数・2 点関数の
+    定義はどれも当たらない）。
+    """
+    factors = 0
+    k = 0
+    while k < len(nodes):
+        node = nodes[k]
+        if not (isinstance(node, str) and _is_atom_token(node)):
+            return False
+        k += 1
+        if k >= len(nodes) or not _is_plain_sum_args(nodes[k]):
+            return False
+        k += 1
+        factors += 1
+    return 0 < factors <= FUNCTION_VALUE_PRODUCT_MAX_FACTORS
+
+
 def is_generic_form(span: list[Any]) -> bool:
     """部分式が「一般形」か（決定論。§12.5 で実 DB に立った候補から決めた 2 つの型）。
 
@@ -1227,11 +1287,45 @@ def is_generic_form(span: list[Any]) -> bool:
             k = nxt
         if 0 < factors <= 2:
             return True
+    # 関数値 2 つ（以下）の積で、引数が記号か記号の和だけ（``H(r-q) f(\\Omega_m)`` と
+    # ``P(p) R(P_a + P_b)`` は形が同じでも中身は無関係 — 2026-11-27・IK-1298 で教員が見送った組）
+    if _is_function_value_product(nodes):
+        return True
     # 係数つきの和（1 項だけの積でも、3 項以上の和を括った因子を含めば一般形）
     terms = _generic_sum_terms(nodes)
     if terms >= 2:
         return True
     return terms == 1 and any(_is_group(node, "(") and _is_polynomial_sum(node[2]) for node in nodes)
+
+
+_VALUE_JOINERS = frozenset({"\\times", "\\cdot", "\\,"})
+
+
+def _is_value_declaration(lhs: list[Any], rhs: list[Any]) -> bool:
+    """「記号 = 数値（× 単位）」だけの式か（``m_p = 3.2 \\times 10^9 h^{-1} M_\\odot``・IK-1299）。
+
+    左辺は記号 1 つ、右辺は数値を 1 つ以上含み、数値・記号（単位）・``\\times`` と数値だけの
+    冪でできているもの。設定値の宣言はどの論文でも同じ形になるが、共通の部品ではない。
+    """
+    if len(lhs) != 1 or not (isinstance(lhs[0], str) and _is_atom_token(lhs[0])):
+        return False
+    has_number = False
+    k = 0
+    while k < len(rhs):
+        node = rhs[k]
+        if isinstance(node, str) and (_is_num_token(node) or node == "N"):
+            has_number = True
+        elif isinstance(node, str) and (_is_atom_token(node) or node in _VALUE_JOINERS or node in ("-", "+")):
+            pass
+        elif node == "^" and k + 1 < len(rhs) and _is_group(rhs[k + 1], "{") and all(
+            isinstance(t, str) and (_is_num_token(t) or t in ("-", "+", "N")) for t in rhs[k + 1][2]
+        ):
+            k += 2
+            continue
+        else:
+            return False
+        k += 1
+    return has_number
 
 
 def is_generic_equation(latex: Any, plain_text: Any = None) -> bool:
@@ -1252,6 +1346,8 @@ def is_generic_equation(latex: Any, plain_text: Any = None) -> bool:
             else:
                 sides[-1].append(node)
         rhs = [side for side in sides[1:] if side]
+        if len(sides) == 2 and rhs and _is_value_declaration(sides[0], rhs[0]):
+            return True
         return bool(rhs) and all(is_generic_form(side) for side in rhs)
     except Exception:  # noqa: BLE001
         return False

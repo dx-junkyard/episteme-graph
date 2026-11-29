@@ -3,6 +3,7 @@
 *
 !videorenderer/server.py
 !videorenderer/stage/
+!frontend/public/js/math-macros.js
 !frontend/public/js/paper-plates.js
 !frontend/public/js/paper-plates-chart.js
 !frontend/public/js/paper-plates-space.js

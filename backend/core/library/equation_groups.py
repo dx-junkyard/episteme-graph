@@ -373,7 +373,12 @@ def produced_link_keys(groups: list[Group]) -> set[tuple[str, str, str]]:
     }
 
 
-def retire_unproduced(session: Any, groups: list[Group]) -> dict:
+def retire_unproduced(
+    session: Any,
+    groups: list[Group],
+    *,
+    attached: Optional[set[tuple[str, str, str]]] = None,
+) -> dict:
     """いまの導出が出さない、誰も判断していない機械由来の式の候補を倒す（行は消さない）。
 
     - エントリ: ``entry_type='equation'`` ・``review_status='candidate'`` ・``decided_by IS NULL`` ・
@@ -382,6 +387,8 @@ def retire_unproduced(session: Any, groups: list[Group]) -> dict:
       ``review_note``。
     - リンク: ``instance_element_type='equation'`` ・``status='candidate'`` ・``decided_by IS NULL`` ・
       ``skeleton_match`` で、いまの導出の ``(キー, 論文, 式)`` に無いもの → ``rejected`` + evidence に印。
+      ``attached``（``(エントリ id, 論文, 式)``・:func:`derive_entry_attachments` が出す現れ方の候補）
+      にあるリンクは倒さない（§12.9）。
 
     Returns:
         ``{"entries_retired": bool, "links_retired": bool}``（件数は画面に出さないので真偽だけ）。
@@ -434,7 +441,8 @@ def retire_unproduced(session: Any, groups: list[Group]) -> dict:
     link_rows = session.execute(
         sa_text(
             """
-            SELECT l.id::text, e.candidate_key, l.instance_document_id::text, l.instance_element_id
+            SELECT l.id::text, e.candidate_key, l.instance_document_id::text, l.instance_element_id,
+                   l.shared_part_id::text
               FROM element_identity_links l
               JOIN library_entries e ON e.id = l.shared_part_id
              WHERE l.instance_element_type = 'equation'
@@ -449,6 +457,8 @@ def retire_unproduced(session: Any, groups: list[Group]) -> dict:
         str(row[0])
         for row in link_rows
         if (str(row[1] or ""), str(row[2] or ""), str(row[3] or "")) not in produced
+        and (str(row[4] if len(row) > 4 else "") or "", str(row[2] or ""), str(row[3] or ""))
+        not in (attached or set())
     ]
     if retire_links:
         session.execute(
@@ -534,3 +544,173 @@ def revive_link(session: Any, link_id: str) -> None:
         ),
         {"id": link_id, "basis": MACHINE_RETIRED_BASIS},
     )
+
+
+# ---------------------------------------------------------------------------
+# 既存の部品への「現れ方」の候補（§12.9・IK-1290）
+# ---------------------------------------------------------------------------
+#
+# 集まりのキーは一致した形の digest から作るので、後から来た論文の式が加わると集まりの
+# キーが変わり、確定済みのエントリ（古いキー）に辿り着けなかった（人が確定した式は blocked で
+# 外れ、残りが 1 論文になって集まりも立たない）。ここでは集まりとは別に、**成立済みのエントリに
+# 結ばれている式の一致形**（確定済みリンクの式・集まりが出した候補リンクの式）と骨格の段で
+# 一致する式を、そのエントリへのリンク候補にする。エントリは増やさない（CL3 はエントリの
+# 成立条件であって、成立済みのエントリへ 3 本目を足すことを妨げない）。
+#
+# - 一致形の材料はリンクの evidence の段（式全体の段 → その段の digest / 部分式の段 → 記録した
+#   部分式の digest。部分式の歯止めはそのまま）。段の記録の無い人のリンク（W層で手で結んだ式）は
+#   式全体の骨格を一致形とみなす。
+# - **現れ方の候補から一致形を作らない**（候補が候補を呼ぶ連鎖を作らない）。人が確定したら一致形になる。
+# - 1 論文 1 式（同じ論文の別の版を含む）。そのエントリに同じ論文のリンクが既にあれば
+#   （候補・確定・人の見送りのいずれでも）足さない。機械が整理した印のリンクは判断に数えない。
+# - 人が別の部品に確定した式には足さない（集まりの規則と同じ）。
+
+#: evidence に残す部分式の書き方の長さ（``identity_candidates.EQUATION_SUBEXPRESSION_EVIDENCE_MAX_CHARS``
+#: と同じ値。切り詰められた書き方は前方一致で照らす）。
+SUBEXPRESSION_EVIDENCE_PREFIX_CHARS = 200
+#: 現れ方の候補の evidence の印（一致形の材料から外すため）。
+ATTACHED_TO_ENTRY_KEY = "attached_to_entry"
+_WHOLE_TIERS = (
+    schema.MATCH_TIER_SKELETON,
+    schema.MATCH_TIER_SYMBOL_UNIT,
+    schema.MATCH_TIER_SIGN_INSENSITIVE,
+)
+
+
+@dataclass
+class Attachment:
+    """成立済みのエントリへの現れ方の候補 1 件（自分の側の材料だけ）。"""
+
+    entry_id: str
+    eq: dict
+    tier: str
+    result: Any
+    text: str  # 部分式の段のときの自分の側の書き方
+
+
+def _is_attachment_evidence(evidence: Iterable[Any]) -> bool:
+    return any(isinstance(item, dict) and item.get(ATTACHED_TO_ENTRY_KEY) for item in evidence or ())
+
+
+def _link_tier_and_sub(evidence: Iterable[Any]) -> tuple[str, str]:
+    for item in evidence or ():
+        if isinstance(item, dict) and item.get("match_tier"):
+            return str(item.get("match_tier") or ""), str(item.get("subexpression") or "")
+    return "", ""
+
+
+def entry_forms(
+    links: Iterable[dict],
+    *,
+    equations: dict[str, dict],
+    subexpressions_of: Callable[[dict], list],
+    is_substantial: Callable[[Any], bool],
+) -> dict[tuple, set[str]]:
+    """``{一致形のキー: {エントリ id}}``。
+
+    ``links`` の各要素は ``{entry_id, document_id, equation_id, status, evidence}``（候補と確定の
+    リンクだけを渡す）。現れ方の候補（:data:`ATTACHED_TO_ENTRY_KEY`）は確定済みのときだけ使う。
+    """
+    out: dict[tuple, set[str]] = {}
+    for link in links:
+        status = str(link.get("status") or "")
+        evidence = link.get("evidence") or []
+        if status not in ("confirmed", "candidate"):
+            continue
+        if status != "confirmed" and _is_attachment_evidence(evidence):
+            continue
+        eq = equations.get(f"{link.get('document_id')}|{link.get('equation_id')}")
+        if eq is None:
+            continue
+        tier, sub_text = _link_tier_and_sub(evidence)
+        entry_id = str(link.get("entry_id") or "")
+        if tier == schema.MATCH_TIER_SUBEXPRESSION:
+            if not sub_text:
+                continue
+            for sub in subexpressions_of(eq):
+                if sub.text == sub_text or (
+                    len(sub_text) >= SUBEXPRESSION_EVIDENCE_PREFIX_CHARS and sub.text.startswith(sub_text)
+                ):
+                    out.setdefault(("s", sub.result.digest), set()).add(entry_id)
+                    break
+            continue
+        if eq.get("generic_whole"):
+            continue
+        whole = tier if tier in _WHOLE_TIERS else schema.MATCH_TIER_SKELETON
+        result = (eq.get("tiers") or {}).get(whole)
+        if result is not None and is_substantial(result):
+            out.setdefault(("w", whole, result.digest), set()).add(entry_id)
+    return out
+
+
+def derive_entry_attachments(
+    equations: list[dict],
+    *,
+    forms: dict[tuple, set[str]],
+    paper_of: dict[str, str],
+    entry_links: dict[str, list[dict]],
+    equation_links: dict[str, list[dict]],
+    subexpressions_of: Callable[[dict], list],
+    is_substantial: Callable[[Any], bool],
+    is_reconstructed: Callable[[dict], bool] = lambda eq: False,
+) -> list[Attachment]:
+    """成立済みのエントリへの現れ方の候補（純関数・決定論・並び順に依存しない）。
+
+    ``entry_links``: ``{entry_id: [{document_id, equation_id, status, decided_by, evidence}]}``
+    （状態を問わず）。``equation_links``: ``{式のキー: [{entry_id, status, ...}]}``。
+    """
+    if not forms:
+        return []
+    papers_of_entry: dict[str, set[str]] = {}
+    for entry_id, links in entry_links.items():
+        for link in links:
+            if is_machine_retired_link(link):
+                continue
+            doc = str(link.get("document_id") or "")
+            papers_of_entry.setdefault(entry_id, set()).add(paper_of.get(doc, doc))
+    best: dict[tuple[str, str], tuple[tuple, Attachment]] = {}
+    for eq in sorted(equations, key=equation_key):
+        key = equation_key(eq)
+        own_links = equation_links.get(key, [])
+        confirmed_elsewhere = {
+            str(l.get("entry_id") or "") for l in own_links if l.get("status") == "confirmed"
+        }
+        linked_entries = {
+            str(l.get("entry_id") or "") for l in own_links if not is_machine_retired_link(l)
+        }
+        paper = paper_of.get(eq["document_id"], eq["document_id"])
+        found: dict[str, tuple[str, Any, str]] = {}
+        if not eq.get("generic_whole"):
+            for tier in _WHOLE_TIERS:
+                result = (eq.get("tiers") or {}).get(tier)
+                if result is None or not is_substantial(result):
+                    continue
+                for entry_id in forms.get(("w", tier, result.digest), ()):
+                    found.setdefault(entry_id, (tier, result, ""))
+        if any(k[0] == "s" for k in forms):
+            for sub in subexpressions_of(eq):
+                for entry_id in forms.get(("s", sub.result.digest), ()):
+                    found.setdefault(entry_id, (schema.MATCH_TIER_SUBEXPRESSION, sub.result, sub.text))
+        for entry_id, (tier, result, text) in found.items():
+            if entry_id in linked_entries:
+                continue  # その部品に既に結ばれている（候補・確定・人の見送り）
+            if confirmed_elsewhere - {entry_id}:
+                continue  # 人が別の部品に確定した式
+            if paper in papers_of_entry.get(entry_id, set()):
+                continue  # 1 論文 1 式（同じ論文の別の版を含む）
+            rank = (
+                _TIER_RANK.get(tier, 99),
+                1 if is_reconstructed(eq) else 0,
+                eq["document_id"],
+                eq["equation_id"],
+            )
+            slot = (entry_id, paper)
+            current = best.get(slot)
+            if current is None or rank < current[0]:
+                best[slot] = (rank, Attachment(entry_id=entry_id, eq=eq, tier=tier, result=result, text=text))
+    return [item for _rank, item in sorted(best.values(), key=lambda pair: (pair[1].entry_id, pair[0]))]
+
+
+def attachment_link_keys(attachments: Iterable[Attachment]) -> set[tuple[str, str, str]]:
+    """``(entry_id, document_id, 式 ID)``（:func:`retire_unproduced` が倒さない現れ方の候補）。"""
+    return {(a.entry_id, a.eq["document_id"], a.eq["equation_id"]) for a in attachments}

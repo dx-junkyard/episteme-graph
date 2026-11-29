@@ -46,6 +46,10 @@ ENTRY_TYPE_NOISE_SOURCE = "noise_source"
 ENTRY_TYPE_SIGNAL_PROCESSING = "signal_processing"
 #: 共通ライブラリの「式」の層（shared_library_vision_design.md §4.3・migration 101）。
 ENTRY_TYPE_EQUATION = "equation"
+#: 実験機のシミュレーション部品（理論の部品と混ぜて一望しない・記号の候補の規則で別扱い — IK-1211 / IK-1215）。
+INSTRUMENT_ENTRY_TYPES = frozenset(
+    {ENTRY_TYPE_INSTRUMENT_MODEL, ENTRY_TYPE_NOISE_SOURCE, ENTRY_TYPE_SIGNAL_PROCESSING}
+)
 
 #: entry_type の語彙。正本は ``core/schema.py::LIBRARY_ENTRY_TYPES``（migration 082 の
 #: 語彙表 ``knowledge_entry_types`` が同じ列挙をシードする）。ここは再エクスポートで、
@@ -680,6 +684,8 @@ AUDIT_ACTION_NODE_LINK_RESTORE = "node_link_restore"
 #: 地図との対応候補の決定論導出（§6.1・``core/library/atlas_links.py``）。分野単位の
 #: 1 行で、作られた候補の件数は記帳しない（KR6）。
 AUDIT_ACTION_NODE_LINK_DERIVE = "node_link_derive"
+#: IK-1212: 教員がエントリの分野を付け替えた（前の分野は監査の old_status と metadata に残る）。
+AUDIT_ACTION_DOMAIN_CHANGE = "domain_change"
 
 REGISTRY_AUDIT_ACTIONS = (
     AUDIT_ACTION_REVIEW_CONFIRM,
@@ -699,6 +705,7 @@ REGISTRY_AUDIT_ACTIONS = (
     AUDIT_ACTION_NODE_LINK_DISMISS,
     AUDIT_ACTION_NODE_LINK_RESTORE,
     AUDIT_ACTION_NODE_LINK_DERIVE,
+    AUDIT_ACTION_DOMAIN_CHANGE,
 )
 
 

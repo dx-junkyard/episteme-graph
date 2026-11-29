@@ -1,0 +1,141 @@
+{
+ "_note": "physics / tensor の命令の展開。Python（agents/tex_package_macros.py）と JS（js/math-macros.js）が同じ出力を返す。",
+ "cases": [
+  {
+   "input": "\\dd s^2 = -\\dd t^2 + a^2\\dd{\\vb x}^2",
+   "expected": "\\mathrm{d} s^2 = -\\mathrm{d} t^2 + a^2\\mathrm{d}\\mathbf{x}^2"
+  },
+  {
+   "input": "\\int \\dd[4]x \\sqrt{-g}",
+   "expected": "\\int \\mathrm{d}^{4}x \\sqrt{-g}"
+  },
+  {
+   "input": "\\dd(\\ln a)",
+   "expected": "\\mathrm{d}\\left(\\ln a\\right)"
+  },
+  {
+   "input": "\\qty(\\frac{\\delta P}{\\delta\\rho} - w)",
+   "expected": "\\left(\\frac{\\delta P}{\\delta\\rho} - w\\right)"
+  },
+  {
+   "input": "\\qty[\\H' + \\H^2\\qty(1-3w)]",
+   "expected": "\\left[\\H' + \\H^2\\left(1-3w\\right)\\right]"
+  },
+  {
+   "input": "\\qty{3\\qty(c_s^2-w)}",
+   "expected": "\\left\\{3\\left(c_s^2-w\\right)\\right\\}"
+  },
+  {
+   "input": "\\qty|\\psi|^2",
+   "expected": "\\left|\\psi\\right|^2"
+  },
+  {
+   "input": "\\pqty{a}\\bqty{b}\\Bqty{c}\\vqty{d}",
+   "expected": "\\left(a\\right)\\left[b\\right]\\left\\{c\\right\\}\\left|d\\right|"
+  },
+  {
+   "input": "\\abs{\\vb{k}}^2 + \\norm{x}",
+   "expected": "\\left\\lvert \\mathbf{k}\\right\\rvert ^2 + \\left\\lVert x\\right\\rVert "
+  },
+  {
+   "input": "\\order{k^2}",
+   "expected": "\\mathcal{O}\\left(k^2\\right)"
+  },
+  {
+   "input": "\\expval{\\delta^2}",
+   "expected": "\\left\\langle \\delta^2\\right\\rangle "
+  },
+  {
+   "input": "\\expval{H}{\\psi}",
+   "expected": "\\left\\langle \\psi\\middle|H\\middle|\\psi\\right\\rangle "
+  },
+  {
+   "input": "\\ev{A}",
+   "expected": "\\left\\langle A\\right\\rangle "
+  },
+  {
+   "input": "\\braket{a}{b}",
+   "expected": "\\left\\langle a\\middle|b\\right\\rangle "
+  },
+  {
+   "input": "\\braket{a|b}",
+   "expected": "\\braket{a|b}"
+  },
+  {
+   "input": "\\comm{A}{B} + \\acomm{A}{B}",
+   "expected": "\\left[A,B\\right] + \\left\\{A,B\\right\\}"
+  },
+  {
+   "input": "\\dv{f}{t}",
+   "expected": "\\frac{\\mathrm{d}f}{\\mathrm{d}t}"
+  },
+  {
+   "input": "\\dv[2]{x}{t}",
+   "expected": "\\frac{\\mathrm{d}^{2}x}{\\mathrm{d}t^{2}}"
+  },
+  {
+   "input": "\\dv{x}f",
+   "expected": "\\frac{\\mathrm{d}}{\\mathrm{d}x}f"
+  },
+  {
+   "input": "\\pdv{f}{x}",
+   "expected": "\\frac{\\partial f}{\\partial x}"
+  },
+  {
+   "input": "\\pdv{f}{x}{y}",
+   "expected": "\\frac{\\partial ^{2}f}{\\partial x \\partial y}"
+  },
+  {
+   "input": "\\pdv[2]{\\L_H}{\\phi}",
+   "expected": "\\frac{\\partial ^{2}\\L_H}{\\partial \\phi^{2}}"
+  },
+  {
+   "input": "\\vb v\\cdot\\vb{x}",
+   "expected": "\\mathbf{v}\\cdot\\mathbf{x}"
+  },
+  {
+   "input": "\\vb*{\\theta} + \\vu{r} + \\va{p}",
+   "expected": "\\boldsymbol{\\theta} + \\hat{\\mathbf{r}} + \\vec{p}"
+  },
+  {
+   "input": "\\tensor{T}{^\\mu_\\nu}",
+   "expected": "{T}^{\\mu}{}_{\\nu}"
+  },
+  {
+   "input": "\\tensor{\\Gamma}{^\\nu_\\mu_\\alpha}A^\\alpha",
+   "expected": "{\\Gamma}^{\\nu}{}_{\\mu}{}_{\\alpha}A^\\alpha"
+  },
+  {
+   "input": "\\tensor[^a]{T}{_b}",
+   "expected": "{}^{a}{T}_{b}"
+  },
+  {
+   "input": "T\\indices{^a_b}",
+   "expected": "T{}^{a}{}_{b}"
+  },
+  {
+   "input": "\\ensuremath{x^2}",
+   "expected": "{x^2}"
+  },
+  {
+   "input": "\\phi X + \\dd t",
+   "expected": "\\phi X + \\mathrm{d} t"
+  },
+  {
+   "input": "\\qty",
+   "expected": "\\qty"
+  },
+  {
+   "input": "\\vb",
+   "expected": "\\vb"
+  },
+  {
+   "input": "\\dv{f}",
+   "expected": "\\frac{\\mathrm{d}}{\\mathrm{d}f}"
+  },
+  {
+   "input": "x + y",
+   "expected": "x + y"
+  }
+ ]
+}

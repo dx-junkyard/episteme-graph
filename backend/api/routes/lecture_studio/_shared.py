@@ -274,7 +274,7 @@ def _load_equation_formula_previews(session, document_ids: list[str]) -> dict[st
     """
     if not document_ids:
         return {}
-    resolved = resolve_artifact_runs(session, document_ids)
+    resolved = resolve_artifact_runs(session, document_ids, stages=("equation_semantics",))
     out: dict[str, list[dict]] = {}
     for doc_id, entry in resolved.items():
         stage_outputs = entry.get("stage_outputs") or {}

@@ -73,7 +73,7 @@ purge も同スイーパに相乗り、migration 068/069）→ ⑧論文ディ�
   （/cartridges 配下）/ `atlas_vectors`（/cartridges 配下）/ `atlas_edges`（/cartridges 配下）/
   `doubt.admin_router`（/doubt）/ `admin_assistant.admin_router`（/assistant）/
   `reconstruction.admin_router` / `seminar_brief.admin_router`（/documents 配下）/
-  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `theory_part_names.router`（自前の `/api/admin` プレフィックス）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
+  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `theory_part_names.router`（自前の `/api/admin` プレフィックス）/ `paper_compare.router`（自前の `/api/admin` プレフィックス）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
   `cartridge_shape`（/cartridges/{id}/fit。cartridge の形の宣言に対する適合事実の読み取り専用1本）/ `reference_health`（/documents/{id}/reference-health。DB live 行の参照整合の読み取り専用1本）/ `versioning` / `status`
   （/status）/ `notifications`（/notifications）/ `deliberation`（/deliberation）/ `teaching_figures` /
   `landscape.router`（/landscape）/ `admin_assistant.help_kb_router`（/help-kb）
@@ -383,7 +383,7 @@ intention / 軽量アンカーは行削除せず状態遷移のみで保持す�
 
 > `{user_id}` パスパラメータは作らない。ログイン ID・パスワード・トークン世代には触れない。
 
-### 作業台（`routes/workbench.py`、全ロール・本人のみ・migration 102）
+### 作業台（`routes/workbench.py`、全ロール・本人のみ・migration 102 / 104）
 
 利用者が自分の枠（問い・軸・領域・概念）と部品を立て、読める論文に当てはめる層。正本は
 `docs/features/workbench_design.md`（WB1〜WB8）。実体は `backend/core/workbench/`（store / fit / compare / share。
@@ -397,19 +397,23 @@ FastAPI 非 import）。依存は `_get_current_user`（**全ロール**）で�
 |---|---|---|
 | GET | `/api/me/workbench/frames` | `{frames: [frame]}`（frame = `id, title, question, scope_mode, scope_document_ids, status, revision, origin, rival_of_frame_id, created_at, updated_at`） |
 | POST | `/api/me/workbench/frames` | body `{title, question, scope_mode: all_visible\|selected, scope_document_ids}`（読めない論文は落とす）→ 201 + 枠の詳細（下） |
-| GET | `/api/me/workbench/frames/{id}` | 枠の詳細 `{frame, scope_documents[{document_id,title}], nodes[], placements[], fits[直近2], fit_is_stale, stale_fact, challenges[未対応]}` |
+| GET | `/api/me/workbench/frames/{id}` | 枠の詳細 `{frame, scope_documents[{document_id,title}], nodes[（axis_id 付き）], axes[{axis_id\|null, label}], placements[（論文 × 軸。axis_id, axis_label 付き）], fits[直近2（method, method_label, axes[] 付き）], fit_is_stale, stale_fact, challenges[未対応]}` |
 | PATCH | `/api/me/workbench/frames/{id}` | `{title?, question?, scope_mode?, scope_document_ids?, status?: active\|archived}`（範囲を変えると revision +1） |
 | POST | `/api/me/workbench/frames/{id}/nodes` | `{kind: axis\|region\|concept, label, description?, parent_id?, order_index?}` → 201 `{node, frame_revision}`（revision +1） |
 | PATCH | `/api/me/workbench/frames/{id}/nodes/{nid}` | `{kind?, label?, description?, parent_id?, clear_parent?, order_index?, status?: active\|retired}` → `{node, frame_revision}` |
-| POST | `/api/me/workbench/frames/{id}/fit` | 当てはまりの計算（§6・LLM なし・埋め込みは `embedding:workbench_fit` 1 バッチ・`WORKBENCH_FIT_MAX_CALLS_PER_DAY`）→ `{available, facts, frame_revision, fit, previous_fit, diff{has_previous, placed_change, overflow_change, newly_placed, newly_overflow}}`。上限・障害は 200 + `available:false` + 事実文で、本人が置いた分だけを数える |
-| PUT | `/api/me/workbench/frames/{id}/placements/{document_id}` | `{action: place\|confirm\|overflow\|reject\|release, node_id?, note?}` → `{placement}`（本人の行は自動の再計算で動かない） |
-| GET | `/api/me/workbench/frames/{id}/compare?other={id}` | 両者の範囲の積で並べる `{common_documents, a, b, only_a_placed, only_b_placed, both_overflow, undetermined}` |
+| POST | `/api/me/workbench/frames/{id}/fit` | 当てはまりの計算（§6・LLM なし・埋め込みは `embedding:workbench_fit` 1 バッチ・`WORKBENCH_FIT_MAX_CALLS_PER_DAY`）→ `{available, facts, frame_revision, fit, previous_fit, diff{has_previous, placed_change, overflow_change, newly_placed, newly_overflow, moved[{document_id,title,from_labels,to_labels}]}}`。判定は範囲の論文が 6 本以上ならノードごとの標準化（設計書 §11.10）・論文 × 軸で置く。上限・障害は 200 + `available:false` + 事実文で、本人が置いた分だけを数える |
+| PUT | `/api/me/workbench/frames/{id}/placements/{document_id}` | `{action: place\|confirm\|overflow\|reject\|release, node_id?, note?, axis_id?}` → `{placement}`（論文 × 軸で 1 行・place はノードの軸。本人の行は自動の再計算で動かない） |
+| GET | `/api/me/workbench/frames/{id}/compare?other={id}` | 両者の範囲の積で並べる `{common_documents, a, b, only_a_placed, only_b_placed, both_overflow, undetermined, cross[{a_node_label, b_node_label, documents}]}` |
 | PATCH | `/api/me/workbench/challenges/{id}` | `{status: addressed\|dismissed, response_note（必須）}` → `{challenge}` |
 | GET | `/api/me/workbench/parts` | `{parts: [part（instances 込み）]}` |
 | POST | `/api/me/workbench/parts` | `{layer, name, statement?, interface{inputs,assumptions,outputs,not_applicable}?, status?: draft\|active}` → 201 `{part}` |
 | PATCH | `/api/me/workbench/parts/{id}` | 同じ欄 + `status: retired` → `{part}` |
-| POST | `/api/me/workbench/parts/{id}/instances` | `{document_id, element_type, element_id?, symbol_map?, quote?, note?}` → 201 `{part, instance_id}`（読めない論文は 404） |
-| POST | `/api/me/workbench/parts/{id}/share` | 共通ライブラリの candidate エントリを作る（`manual_curation`・`created_by` = 本人・`cand\|wb\|{part_id}`）→ `{part, created, fact}`。見送られた候補・退いた部品は 409。監査 `AUDIT_ENTITY_WORKBENCH` |
+| POST | `/api/me/workbench/parts/{id}/instances` | `{document_id, element_type, element_id?, symbol_map?, quote?, note?}` → 201 `{part, instance_id}`（読めない論文は 404・式 / 理論モジュールの ID が論文に無ければ 422）。部品の現れ方は `element_resolved` / `element_label` / `element_latex` / `element_section`（内部 ID は表示に使わない） |
+| POST | `/api/me/workbench/parts/{id}/share` | 共通ライブラリの candidate エントリを作る（`manual_curation`・`created_by` = 本人・`cand\|wb\|{part_id}`）→ `{part, created, link_candidate_count, fact}`。層「式」は `entry_type='equation'`、結んだ実在の式は同一性リンクの候補（`manual_curation`）。見送られた候補・退いた部品は 409。監査 `AUDIT_ENTITY_WORKBENCH` |
+| GET | `/api/me/workbench/papers/{document_id}/elements` | 論文の式・理論モジュールの一覧 `{equations[{element_type, element_id, display_label, latex, section_title, page}], modules[], truncated, facts}`（読めない論文は 404・読み取り専用） |
+| GET | `/api/me/workbench/papers/{document_id}/summary` | 中心の問い・中心命題（解析の要約）と出所の事実文 |
+| POST | `/api/me/workbench/library/lookup` | `{name, statement?}` → 共通ライブラリの確定済みの項目との決定論の照合 `{matches[{entry_id, name, entry_type_label, summary, reasons, reason_labels}], facts}`（埋め込みなし） |
+| GET | `/api/me/workbench/hints` | 枠を作る手がかり（名前の列挙だけ）`{papers, papers_truncated, parts[{name, layer_label}], library[{name, entry_type_label}], facts}` |
 | GET | `/api/me/workbench/papers` | 本人が読める論文 `{papers: [{document_id, title, status, is_mine, created_at}]}` |
 | POST | `/api/me/workbench/papers/upload` | multipart `file`（PDF / TeX .tar.gz）→ 202（既存 `_accept_material_source` と同じ応答）。全ロール・本人のみ閲覧（visibility 既定 private）・`analyze_images` は false・`WORKBENCH_UPLOAD_MAX_PER_DAY`（既定 3）超過は 429 |
 
@@ -709,6 +713,7 @@ TEACHER で、**書き込み系はコース所有者 / SYSTEM_ADMIN のみ**（`
 | GET | `/api/admin/documents/{id}/theory-modules` | TEACHER + document 閲覧権 | 理論モジュール（式の操作に「接点の狭さ」で境目を入れた外枠・内側のモジュール・共有の基礎・結果の吸い込み口・主張の並びの目印）の読み時導出。LLM 0回・保存なし。導出できない教材は `available:false` + 事実文で 200。正本は [理論モジュール層](../features/theory_module_layer_design.md) |
 | GET | `/api/admin/documents/{id}/theory-modules/related` | TEACHER + document 閲覧権 | 保存済みの外枠モジュールごとに、構造の指紋（工程の型と受け渡す式の形）が完全一致するモジュールを持つ**閲覧できる**論文のタイトルを列挙。閲覧できない論文にもある事実は `hidden`（真偽値）と事実文だけ・件数と指紋は返さない・教員が見送った組は出さない。LLM 0回・書き込みなし。保存行が無い / 規則の版が違うときは `available:false` + 事実文。正本は [理論モジュール層](../features/theory_module_layer_design.md) §13.7 |
 | POST | `/api/admin/documents/{id}/theory-modules/names/propose` | TEACHER + document 編集権 | 部品（外枠・内側のまとまり・母線・結果の吸い込み口）の短い名前の候補を作る（`routes/theory_part_names.py`・body `{model?, language?}`・日次上限 `THEORY_PART_NAMES_MAX_CALLS_PER_DAY`・素材が無ければ AI を呼ばず 200 + 事実文・LLM 失敗も 200 + 事実文）。応答 `{status, created[{id,part_key,part_kind,name,status,origin}], skipped_facts, facts, dropped}`。倒すのは候補だけ（確定・見送り済みは保持）。正本は [理論の構成図](../features/theory_architecture_diagram_design.md) §12 |
+| GET | `/api/admin/documents/{a}/compare/{b}` | TEACHER + 両 document 閲覧可（不可視と不在は同じ 404） | 2 本の論文の式の形・記号・手続きを「両方にある / A だけ / B だけ」に分ける読み時導出（`routes/paper_compare.py`・保存なし・LLM 0 回）。正本は [2 本の論文を並べて比べる](../features/paper_pair_compare_design.md) |
 | POST | `/api/admin/documents/{id}/theory-modules/names` | TEACHER + document 編集権 | 教員が白紙から名前を付ける（body `{part_key, name}` → 201・origin=teacher・approved） |
 | PATCH | `/api/admin/theory-part-names/{name_id}` | TEACHER + 行の document の編集権（不在・権限なしは 404） | body `{action: approve\|dismiss\|rename, name?}`。rename は新しい行（teacher・approved）を作り旧行を superseded に。DELETE は無い |
 | PATCH | `/api/admin/claims/{claim_id}` | TEACHER + document 編集権 | claim の全項目更新（review_status 遷移は監査、rejected は伝播、承認時は R層 item オーサリングを非同期起動） |

@@ -122,13 +122,15 @@ class TestPerItemExplanations:
         out = _build([
             {"element_id": "eq_12", "element_type": "equation", "body": "式の説明", "status": "approved"},
         ])
-        [equation] = out["nodes"][_NODE]["equations"]
-        assert equation["explanation"] == {"body": "式の説明", "status": "approved"}
+        # 式の本体（説明を含む）はトップの equations 表に式ごとに 1 回（IK-1252・設計書 §16）。
+        [ref] = out["nodes"][_NODE]["equations"]
+        assert out["equations"][ref["equation_id"]]["explanation"] == {"body": "式の説明", "status": "approved"}
 
     def test_items_without_an_explanation_carry_none(self):
         out = _build([])
         assert out["nodes"][_NODE]["claims"][0]["explanation"] is None
-        assert out["nodes"][_NODE]["equations"][0]["explanation"] is None
+        ref = out["nodes"][_NODE]["equations"][0]
+        assert out["equations"][ref["equation_id"]]["explanation"] is None
 
     def test_approved_wins_over_candidate_per_element(self):
         out = _build([

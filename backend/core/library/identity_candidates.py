@@ -1053,6 +1053,47 @@ def resolve_domain_key(session: Any, document_id: str, run_id: str | None) -> st
     return schema.DOMAIN_KEY_UNASSIGNED
 
 
+def _document_domain_key(session: Any, document_id: str) -> str:
+    """1 論文の分野（コースの分野 → 最新 run の ``cartridge_id`` → ``unassigned``）。"""
+    try:
+        row = session.execute(
+            sa_text(
+                "SELECT id::text FROM document_analysis_runs WHERE document_id = CAST(:d AS uuid) "
+                "ORDER BY created_at DESC LIMIT 1"
+            ),
+            {"d": document_id},
+        ).fetchone()
+    except Exception:  # noqa: BLE001
+        logger.debug("latest run lookup failed (non-fatal)", exc_info=True)
+        try:
+            session.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        row = None
+    return resolve_domain_key(session, document_id, str(row[0]) if row else None)
+
+
+def group_domain_key(session: Any, document_ids: list[str], *, cache: dict[str, str] | None = None) -> str:
+    """複数の論文にまたがる候補の分野（IK-1212）。
+
+    **支持する論文すべての分野が一致したときだけ**その分野、ひとつでも違う・引けなければ
+    ``unassigned``。流した 1 本の論文（の run の既定の分野）で決めると、宇宙論の式が
+    素粒子物理に入った（T1-3）。推測で分野名を作らない。
+    """
+    cache = cache if cache is not None else {}
+    keys: set[str] = set()
+    for doc in document_ids:
+        doc = _clean(doc)
+        if not doc:
+            continue
+        if doc not in cache:
+            cache[doc] = _document_domain_key(session, doc)
+        keys.add(cache[doc] or schema.DOMAIN_KEY_UNASSIGNED)
+    if len(keys) == 1:
+        return next(iter(keys))
+    return schema.DOMAIN_KEY_UNASSIGNED
+
+
 def run_identity_candidates(
     *, document_id: str, run_id: str | None = None, session: Any = None
 ) -> dict:
@@ -2458,7 +2499,94 @@ def derive_corpus_equation_groups(session: Any) -> tuple[list, bool]:
         is_reconstructed=lambda eq: _equation_is_reconstructed(eq["payload"]),
         readable=_es.readable_symbol,
     )
+    info = getattr(session, "info", None)
+    if isinstance(info, dict):
+        # 現れ方の候補（§12.9）が同じ式の表・部分式を読み直さないための記憶（このセッションの間だけ）。
+        info[_CORPUS_INFO_KEY] = (equations, paper_of, subexpressions_of)
     return groups, skipped_generic
+
+
+_CORPUS_INFO_KEY = "library_equation_corpus"
+
+#: 現れ方の候補（§12.9）のリンクの理由に足す一文。
+EQUATION_ATTACH_NOTE = "この部品に結ばれている式と同じ形のため、新しい論文での現れ方の候補にしました。"
+
+_ATTACH_LINKS_SQL = """
+    SELECT l.shared_part_id::text, l.instance_document_id::text, l.instance_element_id,
+           l.status, l.decided_by::text, l.evidence, e.review_status, e.status, e.entry_type,
+           e.candidate_key, l.id::text
+      FROM element_identity_links l
+      JOIN library_entries e ON e.id = l.shared_part_id
+     WHERE l.instance_element_type = 'equation'
+"""
+
+
+def derive_corpus_entry_attachments(session: Any, groups: list) -> list:
+    """成立済みのエントリへの現れ方の候補（コーパス全体・§12.9）。読めなければ空（fail-soft）。"""
+    from core.library import equation_skeleton as _es
+
+    info = getattr(session, "info", None)
+    cached = info.get(_CORPUS_INFO_KEY) if isinstance(info, dict) else None
+    if cached is None:
+        documents = _equation_groups.load_document_identities(session)
+        paper_of = _equation_groups.paper_keys(documents, same_paper)
+        equations = load_all_live_equations(session)
+
+        def subexpressions_of(eq: dict) -> list:
+            if not EQUATION_SUBEXPRESSION_ENABLED:
+                return []
+            if "subs" not in eq:
+                eq["subs"], _skipped = _es.subexpressions_with_report(eq["latex"], eq["plain_text"])
+            return eq["subs"]
+    else:
+        equations, paper_of, subexpressions_of = cached
+    group_keys = {g.key for g in groups}
+    rows = session.execute(sa_text(_ATTACH_LINKS_SQL)).fetchall()
+    entry_links: dict[str, list[dict]] = {}
+    equation_links: dict[str, list[dict]] = {}
+    form_links: list[dict] = []
+    for row in rows:
+        if len(row) < 11:
+            continue
+        link = {
+            "entry_id": str(row[0] or ""),
+            "document_id": str(row[1] or ""),
+            "equation_id": str(row[2] or ""),
+            "status": str(row[3] or ""),
+            "decided_by": row[4],
+            "evidence": schema.as_list(row[5]),
+            "id": str(row[10] or ""),
+        }
+        equation_links.setdefault(f"{link['document_id']}|{link['equation_id']}", []).append(link)
+        entry_review, entry_status, entry_type, candidate_key = (
+            str(row[6] or ""), str(row[7] or ""), str(row[8] or ""), str(row[9] or "")
+        )
+        if entry_type != schema.ENTRY_TYPE_EQUATION or entry_status != "active":
+            continue
+        if entry_review not in (schema.REVIEW_STATUS_CONFIRMED, schema.REVIEW_STATUS_CANDIDATE):
+            continue
+        if (
+            entry_review == schema.REVIEW_STATUS_CANDIDATE
+            and candidate_key.startswith("cand|eq|")
+            and candidate_key not in group_keys
+        ):
+            continue  # いまの導出が出さない機械の集まり（この段の最後に整理される）
+        entry_links.setdefault(link["entry_id"], []).append(link)
+        form_links.append(link)
+    by_key = {_equation_groups.equation_key(eq): eq for eq in equations}
+    forms = _equation_groups.entry_forms(
+        form_links, equations=by_key, subexpressions_of=subexpressions_of, is_substantial=_es.is_substantial
+    )
+    return _equation_groups.derive_entry_attachments(
+        equations,
+        forms=forms,
+        paper_of=paper_of,
+        entry_links=entry_links,
+        equation_links=equation_links,
+        subexpressions_of=subexpressions_of,
+        is_substantial=_es.is_substantial,
+        is_reconstructed=lambda eq: _equation_is_reconstructed(eq["payload"]),
+    )
 
 
 def run_equation_skeleton_rule(
@@ -2488,9 +2616,11 @@ def run_equation_skeleton_rule(
     links_created = 0
     processed = 0
     retired = {"entries_retired": False, "links_retired": False}
+    attached_created = False
 
     def _stats() -> dict:
         return {
+            "equation_attached_to_existing_entries": bool(attached_created),
             "equation_entries_created": entries_created,
             "equation_links_created": links_created,
             "coverage_equations": build_coverage_report(
@@ -2510,7 +2640,7 @@ def run_equation_skeleton_rule(
     existing = _existing_equation_links(
         session, sorted({eq["document_id"] for g in mine for eq, _m, _f in g.members})
     )
-    resolved_domain = domain_key or schema.DOMAIN_KEY_UNASSIGNED
+    domain_cache: dict[str, str] = {document_id: domain_key or schema.DOMAIN_KEY_UNASSIGNED}
     for group in mine:
         if processed >= limit:
             reasons.append("equation_candidate_limit")
@@ -2536,7 +2666,14 @@ def run_equation_skeleton_rule(
         if entry is None and len(group.members) - len(blocked) < 2:
             continue  # 結べる式が 1 論文しか残らない集まりは立てない
         if entry is None:
-            entry = _create_group_entry(domain_key=resolved_domain, group=group)
+            entry = _create_group_entry(
+                domain_key=group_domain_key(
+                    session,
+                    sorted({eq["document_id"] for eq, _m, _f in group.members}),
+                    cache=domain_cache,
+                ),
+                group=group,
+            )
             if entry is None:
                 continue
             if entry.get("review_status") == schema.REVIEW_STATUS_CANDIDATE:
@@ -2562,5 +2699,46 @@ def run_equation_skeleton_rule(
                 _equation_groups.revive_link(session, created["id"])
             elif created.get("status") == "candidate":
                 links_created += 1
-    retired = _equation_groups.retire_unproduced(session, groups)
+    try:
+        attachments = derive_corpus_entry_attachments(session, groups)
+    except Exception:  # noqa: BLE001 — 現れ方の候補が作れなくても集まりの候補は残す
+        logger.warning("equation entry attachments failed (non-fatal)", exc_info=True)
+        attachments = []
+    for attachment in attachments:
+        if attachment.eq["document_id"] != document_id:
+            continue
+        evidence = _side_evidence(
+            attachment.eq,
+            attachment.result,
+            tier=attachment.tier,
+            numbers_match=True,
+            subexpression=attachment.text,
+        )
+        evidence[_equation_groups.ATTACHED_TO_ENTRY_KEY] = True
+        evidence["rule_version"] = _equation_groups.EQUATION_GROUP_RULE_VERSION
+        try:
+            created = _identity_links.create_candidate(
+                _equation_element_ref(attachment.eq),
+                attachment.entry_id,
+                local_expression={
+                    "name": evidence.get("equation_label") or "",
+                    "notation": attachment.eq["latex"][:200],
+                },
+                evidence=[evidence],
+                reason=_equation_link_reason(evidence) + EQUATION_ATTACH_NOTE,
+                mapping_justification=schema.JUSTIFICATION_SKELETON,
+            )
+        except Exception:  # noqa: BLE001 — 1 本作れなくても他の候補は残す
+            logger.warning("equation attachment link failed (non-fatal)", exc_info=True)
+            continue
+        if not created:
+            continue
+        if _equation_groups.is_machine_retired_link(created) and created.get("id"):
+            _equation_groups.revive_link(session, created["id"])
+        elif created.get("status") == "candidate":
+            links_created += 1
+            attached_created = True
+    retired = _equation_groups.retire_unproduced(
+        session, groups, attached=_equation_groups.attachment_link_keys(attachments)
+    )
     return _stats()

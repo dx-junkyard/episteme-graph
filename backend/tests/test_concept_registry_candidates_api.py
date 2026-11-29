@@ -273,6 +273,8 @@ class TestIdentityCandidates:
             "status", "mapping_justification", "reason", "confirm_question",
             # 第 7 波（IK-1050）: 札の訳語（rejected / revoked まで覆う）。
             "status_label",
+            # goal_loop r1（IK-1210）: 論文での所在（章の見出し・印字番号の一文。数値なし）。
+            "location_line",
         }
 
     def test_confirmed_entries_without_undecided_links_are_not_listed(

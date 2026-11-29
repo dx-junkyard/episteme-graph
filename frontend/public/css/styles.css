@@ -11893,6 +11893,33 @@ button.element-card-item:focus-visible .element-card-item-label {
   cursor: pointer;
 }
 .corpus-sea-frontier-btn.on { border-color: var(--color-border-primary, #c6c6cc); }
+/* IK-1258: 「この先を知りたい」がどこに出るか / 押した後に何が起きたか（事実文。警告色にしない）。 */
+.corpus-sea-frontier-note,
+.corpus-sea-frontier-fact {
+  font-size: 11.5px;
+  color: var(--color-text-secondary, #6e6e73);
+  margin: 6px 0;
+  line-height: 1.5;
+}
+/* IK-1256: 地図で選んでいる場所を強調する / 取得失敗の事実文。 */
+.corpus-sea-anchor-dot.selected circle {
+  stroke: var(--color-text-primary, #1d1d1f);
+  stroke-width: 2.5;
+}
+.corpus-sea-load-failed {
+  font-size: 12.5px;
+  color: var(--color-text-secondary, #6e6e73);
+  padding: 8px 0;
+}
+.corpus-sea-reload {
+  margin-left: 6px;
+  font-size: 12px;
+  border: 1px solid var(--color-border-primary, #c6c6cc);
+  background: var(--color-background-primary, #fff);
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
 
 .corpus-sea-discuss {
   flex: 1 1 auto;
@@ -12339,6 +12366,12 @@ button.element-card-item:focus-visible .element-card-item-label {
 .graph-review-paper-section-head { font-weight: 600; margin-bottom: 4px; }
 .graph-review-paper-page { color: var(--color-text-tertiary, #6b7280); font-size: 11.5px; margin-left: 8px; }
 .graph-review-paper-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+/* 論文の順: 章の骨組み・畳んだ式と操作・共通ライブラリの印（IK-1245 / IK-1246） */
+.graph-review-paper-skeleton { margin: 2px 0 4px; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.graph-review-paper-ops > summary { cursor: pointer; font-size: 12px; color: var(--color-text-secondary); margin: 2px 0; }
+.graph-review-paper-shared { font-size: 12.5px; margin: 2px 0 4px; }
+.graph-review-shared-mark { color: var(--color-text-warning, var(--color-text-secondary)); margin-right: 4px; }
+.graph-review-paper-chip.is-shared { border-color: var(--color-border-warning, var(--color-border)); }
 .graph-review-paper-chip {
   display: inline-block;
   border: 1px solid var(--color-border, #cbd5e1);
@@ -13071,3 +13104,58 @@ details.ve-section > summary.ve-section-title, details.ve-dismissed > summary.ve
 .graph-review-arch-samples[hidden] { display: none !important; }
 .graph-review-paper-section.is-empty-section > summary { cursor: pointer; font-weight: 400; color: var(--color-text-secondary, #64748b); }
 .graph-review-paper-section.is-empty-section[open] > summary { margin-bottom: 4px; }
+
+/* ナレッジライブラリ（goal_loop r1 是正・IK-1210〜1218）: 所在と入口・一望・確定の 1 回化・読み込み失敗。 */
+.library-load-failed { padding: 8px; font-size: 12.5px; color: var(--color-text-danger, #b91c1c); border: 1px solid var(--color-border, #e2e8f0); border-radius: 4px; background: var(--color-background-secondary, #f8fafc); }
+.library-identity-paper-title { font-weight: 600; color: var(--color-text-primary, #0f172a); }
+.library-location { margin-top: 2px; }
+.library-location-line { font-size: 11.5px; color: var(--color-text-secondary, #334155); }
+.library-location-actions { display: inline-flex; gap: 4px; margin-top: 2px; }
+.library-location-actions .admin-action-btn { font-size: 11px; padding: 1px 7px; }
+.library-module-view { font-size: 11.5px; color: var(--color-text-secondary, #334155); border-left: 3px solid var(--color-border, #cbd5e1); padding: 2px 8px; margin: 4px 0; }
+.library-module-view ul { margin: 0; padding-left: 16px; }
+.library-overview { border: 1px solid var(--color-border, #e2e8f0); border-radius: 6px; padding: 10px; margin-bottom: 14px; }
+.library-overview[hidden] { display: none !important; }
+.library-overview-toggle { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--color-text-secondary, #334155); margin-bottom: 6px; }
+.library-overview-fact { font-size: 12px; color: var(--color-text-secondary, #334155); margin-bottom: 4px; }
+.library-overview-group { margin-top: 8px; }
+.library-overview-group-title { font-size: 13px; font-weight: 600; color: var(--color-text-primary, #0f172a); margin-bottom: 4px; }
+.library-overview-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.library-overview-table th { text-align: left; font-weight: 600; color: var(--color-text-secondary, #334155); border-bottom: 1px solid var(--color-border, #e2e8f0); padding: 3px 6px; }
+.library-overview-table td { vertical-align: top; border-bottom: 1px solid var(--color-border-tertiary, #f1f5f9); padding: 4px 6px; color: var(--color-text-primary, #0f172a); }
+.library-overview-candidate td { background: var(--color-background-secondary, #f8fafc); }
+.library-overview-entry { background: none; border: none; padding: 0; text-align: left; font-weight: 600; color: var(--color-text-info, #1d4ed8); cursor: pointer; font-size: 12px; }
+.library-overview-chip { font-size: 10.5px; padding: 1px 6px; }
+.library-overview-domain, .library-overview-none { font-size: 11px; color: var(--color-text-secondary, #475569); }
+.library-overview-papers { margin: 0; padding-left: 16px; }
+.library-domain-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: var(--color-text-secondary, #334155); margin-bottom: 8px; }
+.library-domain-editor .admin-action-btn { font-size: 11px; padding: 1px 7px; }
+.library-domain-facts { flex: 1 1 100%; font-size: 11.5px; color: var(--color-text-secondary, #334155); }
+.library-detail-form { font-size: 12.5px; margin-bottom: 8px; color: var(--color-text-primary, #0f172a); }
+.library-detail-raw { margin-bottom: 8px; font-size: 11.5px; color: var(--color-text-secondary, #475569); }
+.library-confirm-modal { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; z-index: 3000; }
+.library-confirm-dialog { background: var(--color-background-primary, #fff); color: var(--color-text-primary, #0f172a); border-radius: 8px; padding: 16px; width: min(720px, 94vw); max-height: 88vh; overflow-y: auto; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); font-size: 13px; }
+.library-confirm-title { font-size: 15px; font-weight: 700; margin-bottom: 8px; }
+.library-confirm-form { margin-bottom: 8px; }
+.library-confirm-label { display: block; font-size: 12px; color: var(--color-text-secondary, #334155); margin-bottom: 2px; }
+.library-confirm-name { width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 13px; border: 1px solid var(--color-border, #cbd5e1); border-radius: 4px; margin-bottom: 8px; }
+.library-confirm-question { font-size: 12.5px; margin-bottom: 8px; }
+.library-confirm-links { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.library-confirm-link { display: block; border: 1px solid var(--color-border, #e2e8f0); border-radius: 4px; padding: 6px 8px; cursor: pointer; }
+.library-confirm-link-title { font-weight: 600; }
+.library-confirm-link-loc { display: block; font-size: 11.5px; color: var(--color-text-secondary, #334155); }
+.library-confirm-link-eq { font-size: 12px; margin-top: 2px; }
+.library-confirm-facts { color: var(--color-text-danger, #b91c1c); font-size: 12px; margin-bottom: 6px; }
+.library-confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.library-confirm-submit { background: var(--color-text-success, #15803d); color: var(--color-on-accent, white); }
+/* グラフレビュー: 共通の部品に結ぶ（IK-1277） */
+.graph-review-link-dialog { position: fixed; inset: 0; z-index: 2100; background: var(--color-overlay, rgba(15, 23, 42, 0.35)); display: flex; align-items: center; justify-content: center; }
+.graph-review-link-dialog[hidden] { display: none !important; }
+.graph-review-link-box { background: var(--color-background-primary); color: var(--color-text-primary); border-radius: 8px; padding: 16px; width: min(720px, 94vw); max-height: 88vh; overflow-y: auto; font-size: 13px; }
+.graph-review-link-search { display: flex; gap: 6px; margin: 4px 0; }
+.graph-review-link-search input, .graph-review-link-reason { flex: 1; width: 100%; padding: 4px 6px; }
+.graph-review-link-list { list-style: none; padding-left: 0; margin: 4px 0; max-height: 200px; overflow-y: auto; }
+.graph-review-link-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0; }
+.graph-review-link-actions { display: flex; gap: 8px; margin-top: 10px; }
+.graph-review-link-btn { font-size: 11.5px; padding: 1px 8px; margin-top: 4px; }
+.graph-review-paper-chip[data-graph-review-link-eq] { cursor: pointer; }

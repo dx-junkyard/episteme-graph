@@ -1,0 +1,64 @@
+"""2 本の論文の部品を並べて比べる（paper_pair_compare_design.md）。
+
+読み時導出・保存なし・LLM 0 回・埋め込み呼び出し 0 回。権限の判定は呼び出し側（route）の責務。
+FastAPI・LLM を import しない。
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable, Optional
+
+from . import schema
+from .compare import Side, compare_sides
+
+logger = logging.getLogger(__name__)
+
+__all__ = ["Side", "build_paper_comparison", "compare_sides", "schema"]
+
+
+def build_paper_comparison(
+    document_a: str,
+    document_b: str,
+    *,
+    session_factory: Optional[Callable[[], Any]] = None,
+    artifacts_loader: Optional[Callable[..., dict]] = None,
+) -> dict:
+    """``document_a`` と ``document_b`` の比較 DTO（§4）。
+
+    両方とも閲覧できることは呼び出し側が保証する。同じ document どうしは ``available: false``。
+    """
+    if not document_a or not document_b or document_a == document_b:
+        return {"available": False, "facts": [schema.FACT_SAME_DOCUMENT]}
+    if session_factory is None:
+        from core.postgres import get_session as session_factory  # noqa: N813
+    if artifacts_loader is None:
+        from core.document_pipeline.persistence import document_run_artifacts as artifacts_loader
+
+    from . import loaders
+
+    session = session_factory()
+    try:
+        documents = loaders.load_documents(session, [document_a, document_b])
+        same_paper = False
+        if document_a in documents and document_b in documents:
+            try:
+                from core.library.identity_candidates import same_paper as _same_paper
+
+                same_paper = bool(_same_paper(documents[document_a], documents[document_b]))
+            except Exception:  # noqa: BLE001
+                same_paper = False
+        sides = [
+            loaders.load_side(
+                session,
+                doc_id,
+                str((documents.get(doc_id) or {}).get("title") or ""),
+                artifacts_loader=artifacts_loader,
+            )
+            for doc_id in (document_a, document_b)
+        ]
+        link_rows = loaders.load_link_rows(session, [document_a, document_b])
+        labels = loaders.element_labels(session, link_rows, sides)
+    finally:
+        session.close()
+    return compare_sides(sides[0], sides[1], link_rows=link_rows, element_labels=labels, same_paper=same_paper)

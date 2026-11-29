@@ -90,14 +90,15 @@
     var span = el("span", display ? "pp-math pp-math-display" : "pp-math");
     var source = str(tex);
     var k = katexLib();
-    if (k && source) {
+    var m = root.EGMath; // 数式描画の共有の口（math-macros.js・IK-1220）
+    if (k && m && source) {
       var html = "";
       try {
-        html = k.renderToString(source, { throwOnError: false, trust: false, displayMode: !!display, strict: "ignore" });
+        html = m.renderToString(source, { throwOnError: false, trust: false, displayMode: !!display, strict: "ignore" });
       } catch (e) {
         html = "";
       }
-      if (html && html.indexOf("katex-error") < 0) {
+      if (html && !m.isFailed(html)) {
         span.innerHTML = html;
         return span;
       }

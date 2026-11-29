@@ -576,7 +576,7 @@ def _load_language(session: Any, document_id: str) -> str:
 
     from core.document_pipeline.persistence import resolve_artifact_runs
 
-    resolved = resolve_artifact_runs(session, [str(document_id)], policy="adopted")
+    resolved = resolve_artifact_runs(session, [str(document_id)], policy="adopted", stages=())
     run_id = str(_mapping(resolved.get(str(document_id))).get("run_id") or "")
     if not run_id:
         return DEFAULT_LANGUAGE

@@ -283,9 +283,11 @@ class TestAdminUiAnchorsModule:
         # 作業台（2026-11-21・workbench_design.md §8）: +1 = header.workbench（ヘッダーの「作業台」リンク）。
         # 理論の構成図（2026-11-23・theory_architecture_diagram_design.md §7）: +1 =
         #   graph-review.module-paper-location（部品の詳細の「論文の順で開く」）。
+        # 2 本の論文を並べて比べる（2026-11-27・paper_pair_compare_design.md §7）: +5 = materials.row-paper-compare /
+        #   paper-compare.{modal,partner-select,open-graph,library-propose}。
         # 構成図の短い名前（2026-11-23・§12.6）: +2 = graph-review.module-names-propose（ツールバー）/
         #   graph-review.module-name-edit（詳細ペインの名前の操作）。
-        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 440
+        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 455
 
     def test_resolve_against_real_docs_has_no_broken_mapping_for_system_admin(self):
         """docs/manual/{teacher,system_admin}/ の実データに対し、マップした全アンカーが解決できる。"""

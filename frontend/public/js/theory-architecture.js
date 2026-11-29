@@ -694,26 +694,42 @@
 
   // 見出し（札で一番大きく濃い字）。モジュールは日本語の説明の 1 文、無ければ「工程の言葉（2 つまで）: 記号」。
   // 水色の札は固定の見出し。
+  // 名前の無い札の見出し（IK-1275）: 主役の工程の日本語 1 語 + 理論対象の記号（2 つまで）の 1 行。
+  // 説明の 1 文（日本語でも英語でも）は札に載せず詳細ペインに置く — 文が札の字を潰していた。
+  var CARD_SYMBOLS_MAX = 2;
+
+  function primaryWordOf(node) {
+    var data = node.data || {};
+    var icons = data.process_icons || [];
+    var primary = str(data.primary_family);
+    for (var i = 0; i < icons.length; i++) {
+      if (icons[i] && str(icons[i].family) === primary && plain(icons[i].label)) return plain(icons[i].label);
+    }
+    return icons.length && icons[0] ? plain(icons[0].label) : "";
+  }
+
+  function cardSymbolsOf(node) {
+    var data = node.data || {};
+    var text = plain(data.visual_theory_object);
+    // 英語の文（A層の主張の本文）は記号ではないので札に出さない。
+    if (!text || /[A-Za-z]{3,}\s+[A-Za-z]{3,}/.test(text)) return "";
+    var parts = text.split("、");
+    return parts.slice(0, CARD_SYMBOLS_MAX).join("、") + (parts.length > CARD_SYMBOLS_MAX ? " ほか" : "");
+  }
+
   function headTextOf(node) {
     var data = node.data || {};
     if (node.kind === "sink") return plain(data.heading);
     if (node.kind !== "module") return "";
-    var ai = aiHeadlineOf(node);
-    if (ai) return ai;
-    var words = [];
-    var icons = data.process_icons || [];
-    for (var i = 0; i < icons.length && words.length < 2; i++) {
-      if (icons[i] && plain(icons[i].label)) words.push(plain(icons[i].label));
-    }
-    var symbol = plain(data.visual_theory_object) || plain(data.visual_label) || plain(data.label);
-    if (words.length && symbol) return words.join("・") + ": " + symbol;
-    return words.join("・") || symbol;
+    var word = primaryWordOf(node);
+    var symbol = cardSymbolsOf(node);
+    if (word && symbol) return word + ": " + symbol;
+    return word || symbol;
   }
 
-  // 記号の行（日本語の見出しがあるモジュールだけ。無いときは見出しに織り込み済み）。
+  // 札の 2 行目は出さない（見出しに記号を織り込んだ）。
   function symbolTextOf(node) {
-    if (node.kind !== "module" || !aiHeadlineOf(node)) return "";
-    return nodeTextOf(node);
+    return "";
   }
 
   // 短い名前（live な名前があるときだけ。AI の候補を含む）。

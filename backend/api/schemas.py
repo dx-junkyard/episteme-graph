@@ -1414,6 +1414,9 @@ class ComponentGraphResponse(BaseModel):
     # パイプライン修正は再解析まで既存グラフに反映されない — その古さを教員が
     # 判断できるようにする事実（表示・注意文は UI 側）。
     graph_updated_at: str = ""
+    # 同じ工程が導出の中で繰り返し現れるため、同じ受け渡しの線を受け手にいちばん近い
+    # 工程からの 1 本に畳んだときの事実文（IK-1207。数を書かない。畳んでいなければ空）。
+    edge_folding_fact: str = ""
     # 解析の縮退（IK-0715）。採用 run で AI の応答が得られず決定論の代替・空の成果に
     # 落ちた段の事実 ``{status, facts}``（``core/analysis_degradation.py`` が正本・数字なし）。
     # UI は ``status == "degraded"`` のときだけバナー 1 行を出す。
