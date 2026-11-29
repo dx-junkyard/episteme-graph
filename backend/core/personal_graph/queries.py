@@ -619,24 +619,14 @@ def fetch_component_graph(document_id: str) -> dict:
     ``member_component_ids`` / ``linked_claim_ids`` 等）をそのまま読むだけで足りるため
     （component 一覧を別途引く必要が無い軽量な読み取り）。
     """
+    # 読み出しの正本（辺は同じ工程の重複を畳み、DB 側で流しながら読む — IK-1207）。
+    from core.component_graph_read import load_latest_component_graph
+
     session = _pg_session()
     try:
-        row = session.execute(
-            sa_text("""
-                SELECT graph_json
-                FROM theory_component_graphs
-                WHERE document_id = :document_id
-                ORDER BY updated_at DESC
-                LIMIT 1
-            """),
-            {"document_id": document_id},
-        ).fetchone()
+        return load_latest_component_graph(document_id, session)
     finally:
         session.close()
-    if not row:
-        return {}
-    graph = _payload_dict(row[0])
-    return graph if isinstance(graph, dict) else {}
 
 
 def fetch_course_document_ids(course_id: str) -> set[str]:
@@ -646,7 +636,18 @@ def fetch_course_document_ids(course_id: str) -> set[str]:
     source が明示 ``document_id`` を持てばそれを、無ければ ``material_id`` を集めて
     ``chunks.material_id -> chunks.document_id`` で解決する。解決できない material_id は
     黙って無視する（PN-7 fail-closed。件数に言及しない）。
+
+    コース外の論文議論（センチネル ``_doc:{document_id}``、正本は
+    ``core/discuss/context.py``）は、その 1 論文が「コースの sources」に当たる。
+    センチネルを ``learning_courses`` に流すと 0 件になり、旅・近傍・暫定ノードが
+    全部「記録されていません」で終わっていた（IK-1257）。閲覧可否は呼び出し側の
+    ``can_view_document`` が従来どおり判定する。
     """
+    from core.discuss.context import parse_document_context  # 純関数（DB・FastAPI 非依存）
+
+    sentinel_document_id = parse_document_context(course_id)
+    if sentinel_document_id:
+        return {sentinel_document_id}
     session = _pg_session()
     try:
         row = session.execute(

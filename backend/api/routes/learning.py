@@ -7996,6 +7996,8 @@ def _learning_chat_core(
             else ()
         ),
         opening_document_id=_screen_sel_for_focus.get("document_id"),
+        # IK-1285（FD-note 5）: 学習者が all_visible を明示した往復は、焦点で検索結果を狭めない。
+        learner_widened_scope=bool(_is_discuss and _discuss_scope == "all_visible"),
     )
     # 第 10 波（FD-note 4）: 地図の場所を今の往復で選んでいれば、置かれた論文が明示の焦点（トピックの段は外す）。
     _atlas_place_selected_now = bool(_atlas_node_doc_ids) and _screen_atlas_node_selected_now(

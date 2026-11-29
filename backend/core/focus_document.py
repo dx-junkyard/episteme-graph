@@ -57,6 +57,9 @@ class FocusDocument:
 
     document_ids: tuple[str, ...] = ()
     source: str = SOURCE_NONE
+    #: 学習者が範囲を明示的に広げた往復（discuss の ``all_visible``）。焦点は要素解決・並びの
+    #: 手がかりに使うが、検索結果から焦点の外を外さない（FD3 の除外を掛けない — IK-1285）。
+    widened: bool = False
 
     @property
     def id_set(self) -> set[str]:
@@ -107,6 +110,7 @@ def resolve_focus_document(
     topic_document_ids: Any = (),
     previous_cited_document_ids: Any = (),
     opening_document_id: Any = None,
+    learner_widened_scope: bool = False,
 ) -> FocusDocument:
     """焦点の論文を段順（明示 → トピック → 直前の引用 → 画面の選択）で決める（FD1）。
 
@@ -124,6 +128,10 @@ def resolve_focus_document(
     allowed = set(_ordered_ids(allowed_document_ids))
     if not allowed:
         return NO_FOCUS
+    # IK-1285: 学習者が範囲を明示的に広げた往復（``learner_widened_scope``）でも焦点は決めるが、
+    # ``widened`` を立てて prefer_focus の除外（FD3）を掛けない。直前の引用の段が開いた論文を
+    # 焦点に戻し、「別の論文では」の問いで他の論文の行が全部落ちていた。
+    widened = bool(learner_widened_scope)
     tiers = (
         (SOURCE_EXPLICIT, explicit_document_id),
         (SOURCE_TOPIC, topic_document_ids),
@@ -133,8 +141,8 @@ def resolve_focus_document(
     for source, values in tiers:
         inside = tuple(d for d in _ordered_ids(values) if d in allowed)
         if inside:
-            return FocusDocument(document_ids=inside, source=source)
-    return NO_FOCUS
+            return FocusDocument(document_ids=inside, source=source, widened=widened)
+    return FocusDocument(widened=widened) if widened else NO_FOCUS
 
 
 def with_paper_versions(focus: Any, siblings: Mapping[str, Iterable[str]] | None) -> FocusDocument:
@@ -155,7 +163,7 @@ def with_paper_versions(focus: Any, siblings: Mapping[str, Iterable[str]] | None
                 ordered.append(other)
     if len(ordered) == len(focus.document_ids):
         return focus
-    return FocusDocument(document_ids=tuple(ordered), source=focus.source)
+    return FocusDocument(document_ids=tuple(ordered), source=focus.source, widened=focus.widened)
 
 
 def with_screen_place_documents(
@@ -182,14 +190,16 @@ def with_screen_place_documents(
         # 置かれた論文がスコープに 1 つも無ければ従来の焦点のまま（材料の無い焦点を作らない）。
         placed = [d for d in _ordered_ids(place_document_ids) if d in allowed]
         if placed:
-            return FocusDocument(document_ids=tuple(placed), source=SOURCE_EXPLICIT)
+            return FocusDocument(document_ids=tuple(placed), source=SOURCE_EXPLICIT, widened=base.widened)
         return base
     extra = [d for d in _ordered_ids(place_document_ids) if d in allowed and d not in base.document_ids]
     if not extra:
         return base
     if not base:
-        return FocusDocument(document_ids=tuple(extra), source=SOURCE_OPENING)
-    return FocusDocument(document_ids=tuple(list(base.document_ids) + extra), source=base.source)
+        return FocusDocument(document_ids=tuple(extra), source=SOURCE_OPENING, widened=base.widened)
+    return FocusDocument(
+        document_ids=tuple(list(base.document_ids) + extra), source=base.source, widened=base.widened
+    )
 
 
 def _focus_id_set(focus: Any) -> set[str]:
@@ -229,6 +239,10 @@ def prefer_focus(
 
     焦点が空なら入力をそのまま（list にして）返す。
 
+    IK-1285: ``focus.widened``（学習者が範囲を明示的に広げた往復）のときは、焦点の論文を先に
+    並べず除外もしない。採用できる行を類似度順に並べ、切り詰めで焦点の外の採用できる行が 1 件も
+    残らないときだけ、最良の 1 件を最後の枠に入れる（同じ論文の上位で埋め尽くさない）。
+
     IK-1192: ``adopted_ids`` を渡すと「採用できる行」を類似度の下限ではなくその集合で決める
     （学習チャットの採用の判定 ``core.retrieval_adoption.select_adopted_chunks`` の結果）。
     並べ替え・除外の規則は同じで、採用の判定だけを差し替える。
@@ -247,6 +261,20 @@ def prefer_focus(
         if _adopted_set is not None:
             return str(row.get(id_key) or "") in _adopted_set
         return _score(row, score_key) >= adoption
+
+    if getattr(focus, "widened", False):
+        if reorder:
+            items = sorted(items, key=lambda r: (not _adoptable(r), -_score(r, score_key)))
+        if limit is not None and len(items) > limit and limit > 0:
+            head = items[:limit]
+            if not any(_adoptable(r) and not _in_focus(r) for r in head):
+                other = next((r for r in items[limit:] if _adoptable(r) and not _in_focus(r)), None)
+                if other is not None:
+                    head = head[:-1] + [other]
+            items = head
+        elif limit is not None:
+            items = items[:limit]
+        return items
 
     if reorder:
         items = sorted(

@@ -163,7 +163,8 @@ def post_frontier_interest(
     )
     if trace_id is None:
         raise HTTPException(status_code=500, detail=_DETAIL_RECORD_FAILED)
-    return {"ok": True, "trace_id": trace_id}
+    # 押した後に何が起きるかの事実文（IK-1258。文言の正本は corpus_view）。
+    return {"ok": True, "trace_id": trace_id, "fact": corpus_view.FACT_FRONTIER_RECORDED}
 
 
 @learning_router.post("/corpus/frontier-interest/{trace_id}/withdraw")

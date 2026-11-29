@@ -964,7 +964,7 @@
     // Render KaTeX for any remaining raw LaTeX (fallback)
     if (window.renderMathInElement) {
       try {
-        window.renderMathInElement(ca, {
+        const autoRenderOpts = {
           delimiters: [
             { left: "$$", right: "$$", display: true },
             { left: "\\[", right: "\\]", display: true },
@@ -972,7 +972,8 @@
             { left: "$", right: "$", display: false },
           ],
           throwOnError: false,
-        });
+        };
+        window.renderMathInElement(ca, window.EGMath ? window.EGMath.autoRenderOptions(autoRenderOpts) : autoRenderOpts);
       } catch (e) { /* KaTeX not yet loaded */ }
     }
 
@@ -1851,34 +1852,10 @@
       text = shaped.body;
       closingHtml = '<div class="closing-question">' + renderAiContent(shaped.question, { sources: (msg && msg.sources) || [] }) + "</div>";
     }
-    // Preserve LaTeX expressions before HTML escaping
-    var latexBlocks = [];
-    var preserved = text || "";
-
-    // Preserve display math $$...$$ first
-    preserved = preserved.replace(/\$\$([\s\S]+?)\$\$/g, function (m, expr) {
-      var idx = latexBlocks.length;
-      latexBlocks.push({ display: true, expr: expr });
-      return "\x00LATEX_BLOCK_" + idx + "\x00";
-    });
-    // Preserve display math \[...\]
-    preserved = preserved.replace(/\\\[([\s\S]+?)\\\]/g, function (m, expr) {
-      var idx = latexBlocks.length;
-      latexBlocks.push({ display: true, expr: expr });
-      return "\x00LATEX_BLOCK_" + idx + "\x00";
-    });
-    // Preserve inline math \(...\)
-    preserved = preserved.replace(/\\\(([\s\S]+?)\\\)/g, function (m, expr) {
-      var idx = latexBlocks.length;
-      latexBlocks.push({ display: false, expr: expr });
-      return "\x00LATEX_BLOCK_" + idx + "\x00";
-    });
-    // Preserve inline math $...$
-    preserved = preserved.replace(/\$([^\$\n]+?)\$/g, function (m, expr) {
-      var idx = latexBlocks.length;
-      latexBlocks.push({ display: false, expr: expr });
-      return "\x00LATEX_BLOCK_" + idx + "\x00";
-    });
+    // Preserve LaTeX expressions before HTML escaping（正本は preserveLatexBlocks — IK-1255）
+    var preservedLatex = preserveLatexBlocks(text);
+    var latexBlocks = preservedLatex.blocks;
+    var preserved = preservedLatex.text;
 
     // Click targets are delivered exclusively via the structured `next_actions`
     // contract (normalized server-side). Here we only strip leftover inline
@@ -1898,27 +1875,12 @@
 
     // Escape HTML
     var html = escHtml(preserved);
-    // Inline formatting (applied per-line below): bold / inline code
-    function inlineMd(s) {
-      s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
-      return s;
-    }
     // Block-level markdown: headings (#..######), ordered/unordered lists,
     // and paragraphs. Operates on already-escaped text so markers survive.
-    html = mdBlocksToHtml(html, inlineMd);
+    html = mdBlocksToHtml(html, inlineMarkdown);
 
     // Restore LaTeX blocks
-    html = html.replace(/\x00LATEX_BLOCK_(\d+)\x00/g, function (_, idx) {
-      var block = latexBlocks[parseInt(idx)];
-      try {
-        return window.katex
-          ? window.katex.renderToString(normalizeKatexFormula(block.expr, block.display), { displayMode: block.display, throwOnError: false })
-          : (block.display ? "$$" + block.expr + "$$" : "$" + block.expr + "$");
-      } catch (e) {
-        return block.display ? "$$" + escHtml(block.expr) + "$$" : "$" + escHtml(block.expr) + "$";
-      }
-    });
+    html = restoreLatexBlocks(html, latexBlocks);
 
     // Render next-step buttons — single source: the structured next_actions
     // contract. Each button carries a typed support-action + an explicit
@@ -1937,7 +1899,9 @@
     // アシスタント応答の直後にのみ出す（discuss モード限定・設計 §3.4）。
     // 開幕の立場質問を置いただけのターン（discuss_prompt）には出さない — 学習者に
     // 求めているのは立場の表明なので、深掘り／横展開へ逃がす導線を並べない。
-    if (isDiscussMode() && window.Discuss && !(msg && msg.discuss_prompt)) {
+    // 論文の海の document 直付け議論（surface="document"）は会話欄が別なので出さない。
+    var docSurface = !!(msg && msg.surface === "document");
+    if (isDiscussMode() && !docSurface && window.Discuss && !(msg && msg.discuss_prompt)) {
       html += window.Discuss.renderBranchChips();
     }
 
@@ -1974,6 +1938,92 @@
     // 本文中の連番出典 [出典N] を、該当チャンクをポップアップ表示できる span に変換する。
     return linkifyCitations(html, msg) + closingHtml;
   }
+
+  // ── 学習画面の文章レンダラ（数式・強調）の正本（IK-1255）────────────────────────
+  // 学習チャットの応答・論文の海の議論（corpus-sea.js）・discuss 開幕画面（discuss.js）が
+  // 同じ規則で $…$ / $$…$$ / \(…\) / \[…\] と **強調** を描く。画面ごとに描画を
+  // 書き写さない（書き写すと片方だけ生の LaTeX が残る — 論文の海で起きた）。
+  function preserveLatexBlocks(text) {
+    var blocks = [];
+    var out = String(text || "");
+    function keep(display) {
+      return function (m, expr) {
+        var idx = blocks.length;
+        blocks.push({ display: display, expr: expr });
+        return "\x00LATEX_BLOCK_" + idx + "\x00";
+      };
+    }
+    out = out.replace(/\$\$([\s\S]+?)\$\$/g, keep(true));
+    out = out.replace(/\\\[([\s\S]+?)\\\]/g, keep(true));
+    out = out.replace(/\\\(([\s\S]+?)\\\)/g, keep(false));
+    out = out.replace(/\$([^\$\n]+?)\$/g, keep(false));
+    return { text: out, blocks: blocks };
+  }
+
+  function restoreLatexBlocks(html, blocks) {
+    return html.replace(/\x00LATEX_BLOCK_(\d+)\x00/g, function (_, idx) {
+      var block = blocks[parseInt(idx)];
+      try {
+        return window.katex && window.EGMath
+          ? window.EGMath.renderToString(normalizeKatexFormula(block.expr, block.display), { displayMode: block.display, throwOnError: false })
+          : (block.display ? "$$" + escHtml(block.expr) + "$$" : "$" + escHtml(block.expr) + "$");
+      } catch (e) {
+        return block.display ? "$$" + escHtml(block.expr) + "$$" : "$" + escHtml(block.expr) + "$";
+      }
+    });
+  }
+
+  // Inline formatting: bold / inline code（エスケープ済みの文字列に掛ける）。
+  function inlineMarkdown(s) {
+    s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    return s;
+  }
+
+  // 1 行ぶんの文（ラベル・チップ・短い本文）を数式と強調つきで描く。段落は作らない。
+  function renderInlineRich(text) {
+    var p = preserveLatexBlocks(text);
+    return restoreLatexBlocks(inlineMarkdown(escHtml(p.text)), p.blocks);
+  }
+
+  var RICH_TEXT_PATTERN = /\$|\\\(|\\\[|\*\*/;
+  var RICH_TEXT_SKIP_TAGS = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, INPUT: 1, CODE: 1, PRE: 1, SVG: 1 };
+
+  // 既に描いた区画（innerHTML 済み）の中の文字ノードを、上と同じ規則で描き直す。
+  // 開幕画面のように esc() で組み立てた HTML に後から掛けるための口。属性値（送信する問い
+  // など）は触らない。KaTeX 描画済みの中には入らない（二重に描かない）。
+  function typesetRichText(rootEl) {
+    if (!rootEl || !document.createTreeWalker) return;
+    var walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        if (!node.nodeValue || !RICH_TEXT_PATTERN.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+        for (var el = node.parentNode; el && el !== rootEl.parentNode; el = el.parentNode) {
+          if (el.nodeType !== 1) continue;
+          if (RICH_TEXT_SKIP_TAGS[String(el.tagName || "").toUpperCase()]) return NodeFilter.FILTER_REJECT;
+          if (el.classList && (el.classList.contains("katex") || el.classList.contains("rich-inline"))) {
+            return NodeFilter.FILTER_REJECT;
+          }
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    var targets = [];
+    while (walker.nextNode()) targets.push(walker.currentNode);
+    targets.forEach(function (node) {
+      var html = renderInlineRich(node.nodeValue);
+      if (html === escHtml(node.nodeValue)) return;
+      var span = document.createElement("span");
+      span.className = "rich-inline";
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    });
+  }
+
+  window.LearnRender = {
+    renderAiContent: function (text, msg) { return renderAiContent(text, msg); },
+    renderInline: renderInlineRich,
+    typeset: typesetRichText,
+  };
 
   // [出典N] → クリック可能な出典チップ（対応する根拠が無ければそのまま素通し）。
   function linkifyCitations(html, msg) {
@@ -9563,9 +9613,9 @@
     var formula = normalizeKatexFormula(expr, display);
     if (!formula) return "";
     var cls = display ? "lecture-formula-block visible" : "lecture-formula visible";
-    if (window.katex) {
+    if (window.katex && window.EGMath) {
       try {
-        return '<span class="' + cls + '">' + window.katex.renderToString(formula, {
+        return '<span class="' + cls + '">' + window.EGMath.renderToString(formula, {
           displayMode: !!display,
           throwOnError: false,
           strict: "ignore",

@@ -36,7 +36,19 @@
 
   const API = "/api";
 
-  const CONCEPT_OFFSET = [16, -14];
+  // 地図の組み直し（IK-1256）。骨格の座標は領域の箱が小さく、6 概念の領域でラベルが
+  // 重なって読めなかった（「統計推論 シミュレーション装置・検出器」が一続きに見えた）。
+  // 海は自前の描画なので、領域の並び（列と上下）は骨格のまま保ち、領域の中の概念だけを
+  // ラベル幅から決めた格子に並べ直し、足りない領域は下へ伸ばす（コースの地図は変えない = CR2）。
+  // 単位は SVG（font-size 10）。描画の都合の定数で、件数・量の表現ではない。
+  const LABEL_CJK_W = 10;
+  const LABEL_ASCII_W = 6;
+  const LABEL_LINE_H = 12;
+  const LABEL_FIRST_DY = 22;
+  const MAX_LABEL_LINES = 2;
+  const MAX_NODE_COLS = 3;
+  const REGION_HEAD_H = 28;
+  const NODE_ROW_PAD = 18;
 
   // 情報密度の段階表現（案A）。地図に出すのは「厚み」の**段階**だけで、件数も、
   // 件数に比例する連続量も描かない（CR3。オーナー裁定: 段階ビンは可、連続比例と
@@ -85,6 +97,9 @@
     // 一覧に出ない閲覧可能な論文についてのサーバの事実文（IK-0414・optional）。
     documentFacts: [],
     selectedDocumentId: "",
+    // 取得に失敗した区画（IK-1256）。失敗を「無い」と言い換えないための区別で、
+    // 「この分野で閲覧できる論文はまだありません」は documents が空で取れたときだけ出す。
+    loadFailed: { skeleton: false, documents: false },
     // 地図のアンカー円を押したときの論文リスト絞り込み。null で全件。
     // 押しても地図の見え方は変わらない（右のリストの範囲が変わるだけ）。
     anchorFilter: null,
@@ -92,6 +107,8 @@
     // 端への関心（Phase D）。この画面で押した分の trace_id を持つだけで、
     // 押した結果によって地図・論文リスト・端の文言は一切変わらない（CR5）。
     interest: {},
+    // 押した直後のサーバの事実文（何が起きたか。IK-1258）。キーは interestKey。
+    interestFact: {},
     discuss: {
       documentId: "",
       title: "",
@@ -133,6 +150,36 @@
     } catch (e) {
       return null;
     }
+  }
+
+  // 取得の結果を「取れた / 無い（404）/ 失敗」に分ける（IK-1256）。
+  async function fetchJsonResult(path) {
+    try {
+      const res = await apiFetch(path);
+      if (res.status === 404) return { status: "missing", data: null };
+      if (!res.ok) return { status: "failed", data: null };
+      return { status: "ok", data: await res.json() };
+    } catch (e) {
+      return { status: "failed", data: null };
+    }
+  }
+
+  const LOAD_FAILED_TEXT = "読み込めませんでした。";
+  const DOMAIN_HINT_TEXT = "分野を選ぶと、その分野の地図と、閲覧できる論文の一覧が出ます。";
+  const DOMAINS_FAILED_TEXT = "論文の海を読み込めませんでした。閉じて、もう一度開いてください。";
+
+  function loadFailedHtml() {
+    return '<div class="corpus-sea-load-failed" role="note">' + esc(LOAD_FAILED_TEXT) +
+      ' <button type="button" class="corpus-sea-reload" data-corpus-reload="1">もう一度読み込む</button></div>';
+  }
+
+  function bindReload(box) {
+    if (!box) return;
+    box.querySelectorAll("[data-corpus-reload]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        if (state.domainKey) selectDomain(state.domainKey);
+      });
+    });
   }
 
   function esc(s) {
@@ -222,10 +269,10 @@
     const data = await getJson("/learning/corpus/domains");
     if (!data) {
       // fail-closed: 取得できなかったことを「無い」と言い換えない（CR4）。
-      // 何も出さず、次に開いたときに取り直せるよう未取得のままにする。
+      // 失敗した事実だけを言い、次に開いたときに取り直せるよう未取得のままにする（IK-1256）。
       state.domains = [];
       state.domainsLoaded = false;
-      renderNote("");
+      renderNote(DOMAINS_FAILED_TEXT);
       renderDomains();
       return;
     }
@@ -237,7 +284,9 @@
       renderDomains();
       return;
     }
-    renderNote("");
+    // 開いた直後に空白だけが見える状態にしない（IK-1256）: 何を押せばよいかを一文で言う。
+    // 自動では選ばない（どの分野を見るかは学習者が選ぶ — CR5）。
+    renderNote(state.domainKey ? "" : DOMAIN_HINT_TEXT);
     renderDomains();
     // 1件だけなら選ぶ手間を置かない（画面を1操作分短くするだけで、内容は変わらない）。
     if (list.length === 1) await selectDomain(domainKeyOf(list[0]));
@@ -303,7 +352,9 @@
     state.skeleton = null;
     state.documents = [];
     state.documentFacts = [];
+    state.loadFailed = { skeleton: false, documents: false };
     state.loading = true;
+    renderNote("");
     renderDomains();
     renderMap();
     renderPapers();
@@ -311,14 +362,21 @@
     renderEdges();
 
     const q = "?domain_key=" + encodeURIComponent(domainKey);
-    const [landscape, skeleton, documents] = await Promise.all([
+    const [landscape, skeletonResult, documentsResult] = await Promise.all([
       getJson("/learning/corpus/landscape" + q),
       // 骨格そのものは既存の atlas API から明示カートリッジで取る（座標の二重管理をしない）。
-      getJson("/atlas?cartridge=" + encodeURIComponent(domainKey)),
-      getJson("/learning/corpus/documents" + q),
+      fetchJsonResult("/atlas?cartridge=" + encodeURIComponent(domainKey)),
+      fetchJsonResult("/learning/corpus/documents" + q),
     ]);
     if (state.domainKey !== domainKey) return; // 遅延応答ガード（別分野へ切替済み）
+    const skeleton = skeletonResult.data;
+    const documents = documentsResult.data;
     state.loading = false;
+    // 404（骨格なし）は「無い」、それ以外の失敗は「読み込めなかった」（IK-1256）。
+    state.loadFailed = {
+      skeleton: skeletonResult.status === "failed",
+      documents: documentsResult.status !== "ok",
+    };
     state.landscape = landscape;
     state.skeleton = skeleton;
     state.documents = (documents && Array.isArray(documents.documents)) ? documents.documents : [];
@@ -345,11 +403,14 @@
   // 概念ノードはノード脇、領域は箱の右上寄り）。描かれていない位置は null で省く。
   // 概念ノードが L1 に描かれていない（骨格側で霧の領域の概念は出ない）配置は、
   // 配置の region_id（landscape 応答）の箱の中に並べる（IK-0847。slot は領域内の順番）。
+  // 組み直した地図（layoutLevel）では、L1 に無い概念も anchorRegion の箱の中に場所を
+  // 持つので、ふつうは posById で引ける。円は概念の点そのものに重ねる（どのラベルの円かを
+  // 位置で読めるように — IK-1256）。
   function anchorPoint(nodeId, posById, regionById, density) {
     const node = posById[nodeId];
-    if (node) return [node.x + CONCEPT_OFFSET[0], node.y + CONCEPT_OFFSET[1]];
+    if (node) return [node.x, node.y];
     const region = regionById[nodeId];
-    if (region) return [region.x + region.w - 20, region.y + 22];
+    if (region) return [region.x + region.w - 16, region.y + 13];
     const home = density && density.anchorRegion ? density.anchorRegion[nodeId] : "";
     const box = home ? regionById[home] : null;
     if (box) {
@@ -359,6 +420,113 @@
       return [box.x + 20 + (slot - row * perRow) * 28, box.y + 40 + row * 28];
     }
     return null;
+  }
+
+  function labelWidth(text) {
+    let w = 0;
+    String(text || "").split("").forEach(function (ch) {
+      w += ch.charCodeAt(0) < 0x100 ? LABEL_ASCII_W : LABEL_CJK_W;
+    });
+    return w;
+  }
+
+  // ラベルを幅 maxW に収まる行へ割る（中黒の直後を優先して割る）。
+  function wrapLabel(text, maxW) {
+    const chars = String(text || "").split("");
+    const lines = [];
+    let cur = "";
+    let w = 0;
+    chars.forEach(function (ch) {
+      const cw = ch.charCodeAt(0) < 0x100 ? LABEL_ASCII_W : LABEL_CJK_W;
+      if (cur && w + cw > maxW) {
+        const cut = cur.lastIndexOf("・");
+        if (cut > 0 && cut < cur.length - 1) {
+          lines.push(cur.slice(0, cut + 1));
+          cur = cur.slice(cut + 1);
+          w = labelWidth(cur);
+        } else {
+          lines.push(cur);
+          cur = "";
+          w = 0;
+        }
+      }
+      cur += ch;
+      w += cw;
+    });
+    if (cur) lines.push(cur);
+    return lines.length ? lines : [""];
+  }
+
+  // 領域の並びは骨格のまま、領域の中の概念を格子に並べ直す（IK-1256）。
+  // 戻り値: { regions: [{id,label,x,y,w,h}], nodes: [{id,region,label,lines,x,y}], viewBox }
+  function layoutLevel(lvl, density) {
+    const meta = (state.skeleton && state.skeleton.nodes) || {};
+    const regions = (lvl.regions || []).map(function (r) { return Object.assign({}, r); });
+    const byRegion = {};
+    (lvl.nodes || []).forEach(function (n) {
+      const key = n.region || "";
+      (byRegion[key] = byRegion[key] || []).push({
+        id: n.id, label: n.label || (meta[n.id] || {}).label || n.id, x: n.x, y: n.y,
+      });
+    });
+    // L1 に描かれていない概念（骨格側で霧の領域）に置かれた論文も、その領域の箱の中に点を置く。
+    Object.keys((density && density.anchorRegion) || {}).forEach(function (id) {
+      const key = density.anchorRegion[id];
+      (byRegion[key] = byRegion[key] || []).push({
+        id: id, label: (meta[id] || {}).label || id, x: 1e9, y: 1e9 + (density.anchorSlot[id] || 0),
+      });
+    });
+    const placers = {};
+    regions.forEach(function (r) {
+      const list = (byRegion[r.id] || []).slice().sort(function (a, b) {
+        return (a.y - b.y) || (a.x - b.x);
+      });
+      const inner = Math.max(40, r.w - 16);
+      let cols = Math.min(MAX_NODE_COLS, Math.max(1, list.length));
+      let wrapped = [];
+      for (; cols >= 1; cols--) {
+        const cw = inner / cols;
+        wrapped = list.map(function (n) { return wrapLabel(n.label, cw - 6); });
+        if (cols === 1 || wrapped.every(function (l) { return l.length <= MAX_LABEL_LINES; })) break;
+      }
+      cols = Math.max(1, cols);
+      const cellW = inner / cols;
+      let maxLines = 1;
+      wrapped.forEach(function (l) { if (l.length > maxLines) maxLines = l.length; });
+      const rowH = LABEL_FIRST_DY + (maxLines - 1) * LABEL_LINE_H + NODE_ROW_PAD;
+      const rows = Math.ceil(list.length / cols);
+      r.needH = list.length ? REGION_HEAD_H + rows * rowH : 0;
+      placers[r.id] = function (top) {
+        return list.map(function (n, i) {
+          return {
+            id: n.id, region: r.id, label: n.label, lines: wrapped[i] || [n.label],
+            x: r.x + 8 + cellW * (i - Math.floor(i / cols) * cols + 0.5),
+            y: top + REGION_HEAD_H + Math.floor(i / cols) * rowH + 2,
+          };
+        });
+      };
+    });
+    // 縦の伸びは「同じ高さで始まる領域の帯」ごとに最大の伸びを取り、下の帯をその分ずらす
+    // （列をまたいで上下の並びを保ち、領域どうしを重ねない）。
+    const bandGrowth = {};
+    regions.forEach(function (r) {
+      const g = Math.max(0, (r.needH || 0) - r.h);
+      bandGrowth[r.y] = Math.max(bandGrowth[r.y] || 0, g);
+    });
+    const bands = Object.keys(bandGrowth).map(Number).sort(function (a, b) { return a - b; });
+    const nodes = [];
+    let maxBottom = 0;
+    regions.forEach(function (r) {
+      let shift = 0;
+      bands.forEach(function (b) { if (b < r.y) shift += bandGrowth[b]; });
+      const origY = r.y;
+      r.y = origY + shift;
+      r.h = r.h + bandGrowth[origY];
+      placers[r.id](r.y).forEach(function (n) { nodes.push(n); });
+      if (r.y + r.h > maxBottom) maxBottom = r.y + r.h;
+    });
+    const vb = Array.isArray(lvl.viewBox) ? lvl.viewBox : [680, 370];
+    return { regions: regions, nodes: nodes, viewBox: [vb[0], Math.max(vb[1], maxBottom + 12)] };
   }
 
   function placements() {
@@ -467,24 +635,31 @@
     const lvl = level1();
     if (!lvl) {
       // fail-closed: 骨格が無い / 取得に失敗したら地図領域ごと出さない。
+      // 取得に失敗したときは、無いと言い換えず事実を言う（IK-1256）。
       box.innerHTML = state.loading
         ? '<div class="corpus-sea-loading">読み込み中…</div>'
-        : "";
+        : (state.loadFailed.skeleton ? loadFailedHtml() : "");
+      bindReload(box);
       return;
     }
-    const vb = Array.isArray(lvl.viewBox) ? lvl.viewBox : [680, 370];
+    const rawPos = {};
+    (lvl.nodes || []).forEach(function (n) { rawPos[n.id] = n; });
+    const rawRegion = {};
+    (lvl.regions || []).forEach(function (r) { rawRegion[r.id] = r; });
+    const density = densityIndex(rawPos, rawRegion);
+    const laid = layoutLevel(lvl, density);
+    const vb = laid.viewBox;
     const posById = {};
-    (lvl.nodes || []).forEach(function (n) { posById[n.id] = n; });
+    laid.nodes.forEach(function (n) { posById[n.id] = n; });
     const regionById = {};
-    (lvl.regions || []).forEach(function (r) { regionById[r.id] = r; });
-
-    const density = densityIndex(posById, regionById);
+    laid.regions.forEach(function (r) { regionById[r.id] = r; });
+    const selectedAnchor = state.anchorFilter ? state.anchorFilter.anchorId : "";
 
     let svg = '<svg viewBox="0 0 ' + vb[0] + " " + vb[1] + '" class="corpus-sea-svg" role="img" ' +
       'aria-label="この分野の地図と、閲覧できる論文の位置">';
     // 領域（塗りは「厚み」の段階）。霧は「この海で閲覧できる論文の配置が無い領域」で、
     // 骨格側の被覆（r.kind）では決めない（IK-0847）。
-    (lvl.regions || []).forEach(function (r) {
+    laid.regions.forEach(function (r) {
       const level = regionDensityLevel(countOf(density.regions, r.id));
       const fog = level === 0;
       const cls = fog
@@ -496,22 +671,27 @@
       svg += '<text x="' + (r.x + 10) + '" y="' + (r.y + 16) + '">' + svgEsc(r.label || r.id) + "</text>";
       svg += "</g>";
     });
-    // 概念ノード
-    (lvl.nodes || []).forEach(function (n) {
-      const meta = (state.skeleton.nodes || {})[n.id] || {};
+    // 概念ノード（ラベルは幅に合わせて最大 2 行に折る — 重ねない）
+    laid.nodes.forEach(function (n) {
       svg += '<g class="corpus-sea-node">';
-      svg += '<circle cx="' + n.x + '" cy="' + n.y + '" r="6"></circle>';
-      svg += '<text x="' + n.x + '" y="' + (n.y + 18) + '" text-anchor="middle">' +
-        svgEsc(n.label || meta.label || n.id) + "</text>";
-      svg += "</g>";
+      svg += '<circle cx="' + n.x + '" cy="' + n.y + '" r="5"></circle>';
+      svg += '<text x="' + n.x + '" y="' + (n.y + LABEL_FIRST_DY) + '" text-anchor="middle">';
+      n.lines.forEach(function (line, i) {
+        svg += '<tspan x="' + n.x + '" dy="' + (i === 0 ? 0 : LABEL_LINE_H) + '">' + svgEsc(line) + "</tspan>";
+      });
+      svg += "</text></g>";
     });
     // アンカーごとに円1つ。半径は段階ビン（羅列も「…」も持たない＝数を数えさせない）。
+    // 円は概念の点の上に重ね、ホバーで名前が出る（title）。
     Object.keys(density.anchors).forEach(function (anchorId) {
       const point = anchorPoint(anchorId, posById, regionById, density);
       if (!point) return;
       const label = anchorLabel(anchorId, posById, regionById);
-      svg += '<g class="corpus-sea-anchor-dot" data-corpus-anchor="' + esc(anchorId) +
-        '" tabindex="0" role="button" aria-label="' + esc(label + " に置かれている論文を見る") + '">' +
+      const sel = anchorId === selectedAnchor ? " selected" : "";
+      svg += '<g class="corpus-sea-anchor-dot' + sel + '" data-corpus-anchor="' + esc(anchorId) +
+        '" tabindex="0" role="button" aria-pressed="' + (sel ? "true" : "false") +
+        '" aria-label="' + esc(label + " に置かれている論文を見る") + '">' +
+        "<title>" + svgEsc(label) + "</title>" +
         '<circle cx="' + point[0] + '" cy="' + point[1] + '" r="' +
         anchorRadius(countOf(density.anchors, anchorId)) + '"></circle></g>';
     });
@@ -547,12 +727,26 @@
       label: anchorLabel(anchorId, posById, regionById),
       docIds: docIds,
     };
+    markSelectedAnchor();
     renderPapers();
   }
 
   function clearAnchorFilter() {
     state.anchorFilter = null;
+    markSelectedAnchor();
     renderPapers();
+  }
+
+  // 押した円に印を付けるだけ（地図を描き直さない — 見え方は変えず、どれを選んだかだけを示す。IK-1256）。
+  function markSelectedAnchor() {
+    const box = el("corpus-sea-map");
+    if (!box) return;
+    const selected = state.anchorFilter ? state.anchorFilter.anchorId : "";
+    box.querySelectorAll("[data-corpus-anchor]").forEach(function (g) {
+      const on = g.getAttribute("data-corpus-anchor") === selected;
+      g.classList.toggle("selected", on);
+      g.setAttribute("aria-pressed", on ? "true" : "false");
+    });
   }
 
   // -------------------------------------------------------------------
@@ -578,6 +772,13 @@
     }
     if (!state.domainKey) {
       box.innerHTML = "";
+      return;
+    }
+    if (state.loadFailed && state.loadFailed.documents) {
+      // 取得に失敗したときは「論文が無い」と言わない（IK-1256。サーバが落ちた日に
+      // 「この分野は空」と読まれた）。
+      box.innerHTML = loadFailedHtml();
+      bindReload(box);
       return;
     }
     if (!state.documents.length) {
@@ -695,9 +896,11 @@
     const key = interestKey(ring, regionId);
     const traceId = state.interest[key] || "";
     const label = traceId ? "気になるに追加済み（取り消す）" : "この先を知りたい";
+    const fact = traceId ? (state.interestFact[key] || "") : "";
     return '<button type="button" class="corpus-sea-frontier-btn' + (traceId ? " on" : "") +
       '" data-corpus-ring="' + esc(ring) + '" data-corpus-region="' + esc(regionId || "") + '">' +
-      esc(label) + "</button>";
+      esc(label) + "</button>" +
+      (fact ? '<div class="corpus-sea-frontier-fact" role="note">' + esc(fact) + "</div>" : "");
   }
 
   function renderEdges() {
@@ -715,6 +918,10 @@
       return;
     }
     let html = "";
+    // どこに「この先を知りたい」が出るか（サーバの事実文を素通し — IK-1258 / CR4）。
+    if (typeof l.frontier_note === "string" && l.frontier_note) {
+      html += '<div class="corpus-sea-frontier-note">' + esc(l.frontier_note) + "</div>";
+    }
     fringe.forEach(function (f) {
       html += '<div class="corpus-sea-edge fringe">';
       if (f.region_label || f.region_id) {
@@ -759,7 +966,10 @@
           "/learning/corpus/frontier-interest/" + encodeURIComponent(traceId) + "/withdraw",
           { method: "POST" }
         );
-        if (res.ok) delete state.interest[key];
+        if (res.ok) {
+          delete state.interest[key];
+          delete state.interestFact[key];
+        }
       } else {
         const body = { domain_key: state.domainKey, ring: ring };
         if (regionId) body.region_id = regionId;
@@ -769,6 +979,7 @@
         if (res.ok) {
           const data = await res.json();
           if (data && data.trace_id) state.interest[key] = data.trace_id;
+          if (data && typeof data.fact === "string") state.interestFact[key] = data.fact;
         }
       }
     } catch (e) {
@@ -849,7 +1060,7 @@
         const target = openingEl;
         window.Discuss.renderOpening(target, {
           documentId: docId,
-          onAsk: function (text) { sendDiscussMessage(text); },
+          onAsk: function (text, anchor) { sendDiscussMessage(text, anchor); },
           onSeed: function (text) { postSeedPrompt(text); },
         }).then(function () {
           if (target.querySelector(".discuss-opening")) return;
@@ -899,10 +1110,30 @@
     return '<span class="tier-badge ' + m.cls + '">' + esc(m.label) + "</span>";
   }
 
-  // 本文は素通し（改行のみ <br>）。教材本文の埋め込み記法・数式解決はコース教材の
-  // 文脈でしか成立しないため、ここでは行わない（縮退を正直に受ける）。
+  // 学習者自身の発話は素通し（改行のみ <br>）。
   function bodyHtml(text) {
     return esc(text).replace(/\n/g, "<br>");
+  }
+
+  // アシスタントの応答は、学習チャットと同じレンダラ（app.js の window.LearnRender =
+  // renderAiContent。数式・強調・見出し・問い返しの段落）を通す（IK-1255。ここで別の
+  // 描き方を持つと、生の LaTeX / Markdown が残る）。出典チップ・分岐チップはコースの
+  // 会話欄の配線なので渡さない（surface="document"・sources は持たせない）。
+  // レンダラが無い（読み込み失敗）ときだけ素通しに縮退する。
+  function answerHtml(msg) {
+    const R = window.LearnRender;
+    if (R && typeof R.renderAiContent === "function") {
+      try {
+        return R.renderAiContent(msg.content || "", {
+          surface: "document",
+          shape: msg.shape || null,
+          discuss_prompt: !!msg.discuss_prompt,
+        });
+      } catch (e) {
+        /* 素通しへ縮退 */
+      }
+    }
+    return bodyHtml(msg.content);
   }
 
   function renderChat() {
@@ -925,7 +1156,7 @@
         return;
       }
       const seedCls = msg.discuss_prompt ? " discuss-prompt" : "";
-      html += '<div class="mg ai' + seedCls + '"' + idAttr + ">" + bodyHtml(msg.content);
+      html += '<div class="mg ai' + seedCls + '"' + idAttr + ">" + answerHtml(msg);
       if (msg.discuss_prompt) {
         html += '<div class="discuss-prompt-hint">この問いに、あなたの考えを書いてください。</div>';
       }
@@ -1010,7 +1241,9 @@
     sendDiscussMessage(text);
   }
 
-  async function sendDiscussMessage(text) {
+  // anchor（任意）は開幕画面の式チップから押したときの明示アンカー
+  // （element_id / element_type / element_label）。問いが押した式に結びつく（IK-1257）。
+  async function sendDiscussMessage(text, anchor) {
     if (!text || state.discuss.sending || !state.discuss.documentId) return;
     const replaceId = state.discuss.editingMessageId || "";
     state.discuss.editingMessageId = "";
@@ -1030,6 +1263,11 @@
       discuss_scope: state.discuss.scope || "course_sources",
     };
     if (replaceId) body.replace_message_id = replaceId;
+    if (anchor && anchor.element_id) {
+      body.element_id = anchor.element_id;
+      body.element_type = anchor.element_type || "concept";
+      body.element_label = anchor.element_label || anchor.element_id;
+    }
     try {
       const res = await apiFetch(docPath("/discuss/chat"), {
         method: "POST", body: JSON.stringify(body),
@@ -1043,6 +1281,7 @@
           id: genMsgId(),
           overall_tier: data.overall_tier || null,
           content_grounding: data.content_grounding || null,
+          shape: data.shape || null,
         });
       } else {
         state.discuss.messages.push({
@@ -1097,7 +1336,9 @@
     state.documents = [];
     state.selectedDocumentId = "";
     state.anchorFilter = null;
+    state.loadFailed = { skeleton: false, documents: false };
     state.interest = {};
+    state.interestFact = {};
     state.discuss = {
       documentId: "", title: "", scope: "course_sources",
       messages: [], sending: false, editingMessageId: "", historyLoaded: false,

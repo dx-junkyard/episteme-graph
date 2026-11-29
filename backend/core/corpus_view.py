@@ -50,6 +50,8 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "FACT_FRINGE",
+    "FACT_FRONTIER_RECORDED",
+    "FACT_FRONTIER_WHERE",
     "RING_FRINGE",
     "RING_OUTER",
     "RINGS",
@@ -74,6 +76,20 @@ RINGS = (RING_FRINGE, RING_OUTER)
 #: 縁（取り込み済みだが地図に置けなかった主題）の固定事実文（§6.1）。
 #: 分野全体について断定していると読める形にしない（CR4）。
 FACT_FRINGE = "この領域の先に、まだ地図に置かれていない主題を扱う論文があります。"
+
+#: 「この先を知りたい」がどこに出るかの事実文（IK-1258）。縁・外のどちらかがあるときだけ
+#: 端の区画の先頭に置く（出ない領域について学習者が「なぜここには無いか」を読めるように）。
+FACT_FRONTIER_WHERE = (
+    "「この先を知りたい」は、この地図に置ききれなかった主題を扱う論文がある領域と、"
+    "教員の検索でまだ取り込まれていない論文が見つかったときにだけ出ます。"
+)
+
+#: 「この先を知りたい」を押した直後に返す事実文（IK-1258。CR6 / CR10 / k-匿名の集約）。
+#: 押した結果で地図・論文リストは変わらない（CR5）— 何が起きたかだけを言う。
+FACT_FRONTIER_RECORDED = (
+    "気になる方向として記録しました。あなたの名前は出さず、ほかの学習者の関心とまとめた形で"
+    "だけ教員に届きます。論文を取り込むかどうかは教員が決めます。取り消すと記録から外れます。"
+)
 
 #: 外（教員の検索条件に一致する未取り込み論文の存在）の事実文テンプレート（§6.2）。
 #: 「この検索条件では」の限定と時点を落とさない（CR4）。
@@ -547,6 +563,14 @@ def build_corpus_landscape(
             }
         )
 
+    fringe = _build_fringe(
+        _visible_gap_signals(session, key, doc_ids),
+        regions,
+        representatives=representatives,
+        rep_titles=rep_titles,
+        resolved_labels=gap_store.resolved_label_set(skeleton),
+    )
+    outer = _build_outer(session, key)
     return {
         "domain_key": key,
         "skeleton_version": skeleton_version,
@@ -554,14 +578,10 @@ def build_corpus_landscape(
         # 版が空なら空文字（版を捏造しない）。正本は label_vocab.atlas_version_label。
         "skeleton_version_label": label_vocab.atlas_version_label(skeleton_version),
         "placements": placements,
-        "fringe": _build_fringe(
-            _visible_gap_signals(session, key, doc_ids),
-            regions,
-            representatives=representatives,
-            rep_titles=rep_titles,
-            resolved_labels=gap_store.resolved_label_set(skeleton),
-        ),
-        "outer": _build_outer(session, key),
+        "fringe": fringe,
+        "outer": outer,
+        # 端（縁・外）があるときだけ、「この先を知りたい」がどこに出るかを言う（IK-1258）。
+        "frontier_note": FACT_FRONTIER_WHERE if (fringe or outer) else "",
         # 読み替えできなかった配置の事実文（縁の事実文と同じ作法で1行ずつ・件数なし）。
         "facts": [
             atlas_correspondence.unmapped_placement_fact(old, skeleton_version)

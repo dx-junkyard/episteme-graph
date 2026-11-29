@@ -216,14 +216,12 @@ def _equation_label(record: dict[str, Any] | None) -> str:
     """
     if not isinstance(record, dict):
         return ""
-    src = record.get("source_extraction") if isinstance(record.get("source_extraction"), dict) else {}
-    rec = record.get("reconstruction") if isinstance(record.get("reconstruction"), dict) else {}
-    text = (
-        rec.get("plain_text") or rec.get("latex")
-        or src.get("plain_text") or src.get("latex")
-        or record.get("label") or record.get("equation_id") or ""
-    )
-    return str(text)[:80]
+    # 式の表示ラベルは論文層の正本（印字番号 → ``$…$`` で区切った式の先頭 → 定義する記号）
+    # を通す。以前は生の LaTeX を 80 字で切っていて、区切りの無い途中切れの TeX が開幕の
+    # チップに出ていた（IK-1255。数式として描けない）。
+    from core.graph_paper_layer.schema import equation_display_label
+
+    return equation_display_label(record)
 
 
 def _equation_ref_item(equation_id: str, equations_by_id: dict[str, dict]) -> dict[str, str]:
@@ -892,7 +890,7 @@ def _load_graph_nodes(document_id: str) -> list[dict[str, Any]]:
         row = session.execute(
             sa_text(
                 """
-                SELECT graph_json FROM theory_component_graphs
+                SELECT graph_json - 'edges' AS graph_json FROM theory_component_graphs
                 WHERE document_id = CAST(NULLIF(:doc, '') AS uuid) ORDER BY updated_at DESC LIMIT 1
                 """
             ),

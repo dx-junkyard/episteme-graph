@@ -1204,22 +1204,29 @@
         } else {
           sendDiscussMetric("opening_starter_clicked", {});
         }
-        // コーパス回遊層 Phase B: document 直付け議論では、コース会話ではなく
-        // 呼び出し側（corpus-sea.js）の会話欄へ送る。構造帰属（経路A）はコースの
-        // 痕跡機構に載る仕組みなので、document 直付けでは添えない（§5.4 の縮退）。
-        if (ctx.kind === "document" && ctx.onAsk) { if (text) ctx.onAsk(text); return; }
-        if (!text || !window.sendPrompt) return;
         // 構造帰属（経路A・明示アンカー, DM3 / 設計 §3.4）: 元要素の id があれば
         // 既存の element_id / element_type / element_label で添える。これで
         // attribution_source='learner_selected' として同期確定し、開幕チップ起点の
         // 問いも「どこへの問いか」が残る（doubt_type は unclassified のまま）。
         var elId = this.getAttribute("data-discuss-el-id") || "";
-        if (!elId) { window.sendPrompt(text); return; }
-        window.sendPrompt(text, {
+        var anchorExtra = elId ? {
           element_id: elId,
           element_type: this.getAttribute("data-discuss-el-type") || "concept",
           element_label: this.getAttribute("data-discuss-el-label") || elId,
-        });
+        } : null;
+        // コーパス回遊層 Phase B: document 直付け議論では、コース会話ではなく
+        // 呼び出し側（corpus-sea.js）の会話欄へ送る。経路A の明示アンカーは本人の明示操作で
+        // 同期確定する（digest・confirm を要しない）のでコース外でも式には添える（IK-1257。
+        // これが無いとコース外の問いは「論文との議論」1点に縮退し、わたしの地図で辿れない）。
+        // 主張は元要素の id の形がグラフの参照と揃っていないため添えない（範囲表示のまま）。
+        if (ctx.kind === "document" && ctx.onAsk) {
+          var docExtra = (anchorExtra && anchorExtra.element_type === "formula") ? anchorExtra : null;
+          if (text) ctx.onAsk(text, docExtra);
+          return;
+        }
+        if (!text || !window.sendPrompt) return;
+        if (!elId) { window.sendPrompt(text); return; }
+        window.sendPrompt(text, anchorExtra);
       });
     });
     // 「議論のきっかけ」（§7）は立場を求める問い。学習者の発話として送らず、
@@ -1326,6 +1333,15 @@
   // 教材区画（#material-body）を開幕画面へ置き換える。取得できない/該当なしのときは
   // 何もしない（呼び出し側 app.js が既に描画済みの Phase 1 プレースホルダのまま
   // fail-closed に縮退する）。
+  // 開幕画面の主張・式・事実文に含まれる $…$ と **強調** を、学習チャットと同じ
+  // レンダラ（app.js の window.LearnRender — 正本）で描く（IK-1255。esc() で組んだ
+  // HTML の文字ノードだけを描き直す。送信する問いの属性値は変えない）。
+  function typesetOpening(containerEl) {
+    if (window.LearnRender && typeof window.LearnRender.typeset === "function") {
+      try { window.LearnRender.typeset(containerEl); } catch (e) { /* 描けなければ素の文字のまま */ }
+    }
+  }
+
   async function renderOpening(containerEl, courseId) {
     if (!containerEl) return;
     // 第2引数はコース文脈では courseId 文字列（従来どおり）、コーパス回遊層の
@@ -1348,6 +1364,7 @@
       var cachedHtml = buildOpeningHtml(openingCache.data);
       if (cachedHtml && stillInOpeningContext(containerEl)) {
         containerEl.innerHTML = cachedHtml;
+        typesetOpening(containerEl);
         bindOpeningEvents(containerEl);
         notifyOpeningShown(courseId);
       }
@@ -1366,6 +1383,7 @@
       openingCache = { courseId: courseId, data: data };
       if (stillInOpeningContext(containerEl)) {
         containerEl.innerHTML = html;
+        typesetOpening(containerEl);
         bindOpeningEvents(containerEl);
         notifyOpeningShown(courseId);
       }
@@ -2060,6 +2078,7 @@
     if (root.hidden) return; // その間にスキップ/閉じられていた
     if (contentEl) {
       contentEl.innerHTML = buildLandingBodyHtml(tensionDigest.items, anchorDigest.items, reconItem);
+      typesetOpening(contentEl); // 着地画面も同じレンダラで（IK-1255）
       bindLandingContentEvents(root, reconItem);
     }
   }

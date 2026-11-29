@@ -248,3 +248,21 @@ pre-mortem: `scope-widened-silently`（相対比較が汎用段落を通す）�
 | 画面の申告が送信のたびに残り続けないか | `stale-derivative-served` | app.js は `getScreenContext` で 1 回使ったら落とす・トピック移動で落とす |
 
 当たらない族: 確定の担当（確定する操作は無い）。
+
+## 追補（2026-11-27・goal_loop 第 2 周）学習者が範囲を明示的に広げた往復は焦点で狭めない（FD-note 5・IK-1285）
+
+- **事実**: コース外の議論（1471ff7f）で「閲覧できる周辺資料まで」（`discuss_scope="all_visible"`）を選んで「別の論文では
+  どうしているか」と聞くと、出典がすべて開いた論文だった。FD-note 1 で①段（明示）からは外していたが、③段（直前の引用 =
+  discuss だけ）が開いた論文を焦点に戻し、FD3 の除外（焦点の外は焦点内の最良より厳密に高いものだけ）が他の論文の行を落とした。
+- **是正（`core/focus_document.py` の 1 箇所）**: `resolve_focus_document(..., learner_widened_scope=True)` は焦点を決めたうえで
+  `FocusDocument.widened` を立てる（版・地図の場所の合成でも保つ）。`prefer_focus` は `widened` のとき焦点を先に並べず除外も
+  しない。採用できる行を類似度順に並べ、切り詰めで焦点の外の採用できる行が 1 件も残らないときだけ最良の 1 件を最後の枠に
+  入れる。route は `_is_discuss and _discuss_scope == "all_visible"` を渡すだけ（独自の比較は書かない）。
+- **DM1 は不変**: 範囲を広げるのは本人の明示のときだけで、スコープ（`allowed_document_ids`）は変えない。要素解決・痕跡の焦点は従来どおり。
+- **データの事実（是正対象外）**: 学習者の旅で渡れる共通部品は 11-27 時点で宇宙論の式（[T1] の 5 件）だけで、統計の道具の
+  部品（事前分布・ラプラス近似・Fisher 行列）はライブラリに無い。部品の名前の「[T1] 」は教員役の運用の印。
+- ガードレール: `backend/tests/test_focus_document_widened.py`。
+
+### 設計時の検査（pre-mortem）
+
+- 当たる型: `scope-widened-silently` の逆（本人が明示した広い範囲を、別の段が黙って狭める）。範囲を広げるのは本人の明示のときだけに限った。

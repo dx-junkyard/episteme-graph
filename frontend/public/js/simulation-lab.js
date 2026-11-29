@@ -110,9 +110,10 @@
     const text = str(s);
     if (!text) return "";
     const k = window.katex;
-    if (k && typeof k.renderToString === "function") {
+    const m = window.EGMath; // 数式描画の共有の口（math-macros.js・IK-1220）
+    if (k && m && typeof k.renderToString === "function") {
       try {
-        return '<span class="sim-lab-sym">' + k.renderToString(text, { throwOnError: false }) + "</span>";
+        return '<span class="sim-lab-sym">' + m.renderToString(text, { throwOnError: false }) + "</span>";
       } catch (_) { /* 下の <code> に縮退 */ }
     }
     return "<code>" + esc(text) + "</code>";
@@ -121,10 +122,11 @@
   function mathText(s) {
     const text = str(s);
     const k = window.katex;
-    if (!text || text.indexOf("$") < 0 || !k || typeof k.renderToString !== "function") return esc(text);
+    const m = window.EGMath;
+    if (!text || text.indexOf("$") < 0 || !k || !m || typeof k.renderToString !== "function") return esc(text);
     return text.split(/(\$[^$]+\$)/).map((part) => {
       if (part.length > 2 && part.charAt(0) === "$" && part.charAt(part.length - 1) === "$") {
-        try { return k.renderToString(part.slice(1, -1), { throwOnError: false }); } catch (_) { return esc(part); }
+        try { return m.renderToString(part.slice(1, -1), { throwOnError: false }); } catch (_) { return esc(part); }
       }
       return esc(part);
     }).join("");
