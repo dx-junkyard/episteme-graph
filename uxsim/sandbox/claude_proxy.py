@@ -57,6 +57,38 @@ def _schema_note(response_format) -> str:
     return ""
 
 
+# 応答の再利用（2026-11-27）: api-server が落ちて解析を再開すると、段の頭から同じ要求が出直す。同じ messages +
+# response_format の要求には、以前の頭脳の応答をそのまま返す（頭脳の使用量を二重に使わない）。環境変数
+# UXSIM_PROXY_CACHE_AFTER=<seq>（その seq より後の req/res だけを材料にする。未設定なら無効）。
+_CACHE: dict = {}
+
+
+def _cache_key(messages, response_format) -> str:
+    import hashlib
+    return hashlib.sha256(json.dumps([messages, response_format], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _cache_load() -> None:
+    import os
+    after = os.environ.get("UXSIM_PROXY_CACHE_AFTER")
+    if not after:
+        return
+    for req in sorted(BOX.root.glob("req-*.json")):
+        try:
+            seq = int(req.stem.split("-")[1])
+            if seq <= int(after):
+                continue
+            res = BOX.root / f"res-{seq:05d}.json"
+            if not res.is_file():
+                continue
+            d = json.loads(req.read_text(encoding="utf-8")); r = json.loads(res.read_text(encoding="utf-8"))
+            if d.get("kind") != "product" or not isinstance(r, dict) or r.get("error") or "content" not in r:
+                continue
+            _CACHE[_cache_key(d.get("messages") or [], d.get("response_format"))] = r["content"]
+        except Exception:
+            continue
+
+
 async def _ask_async(request: Request, kind: str, payload: dict):
     """Mailbox.ask の非同期版（スレッド不使用）。切断を検知したら res に error を置き None を返す。"""
     import asyncio
@@ -101,6 +133,19 @@ async def chat_completions(request: Request):
         return JSONResponse(status_code=400, content={"error": {"message": "streaming is not supported by the uxsim claude proxy (v1)", "type": "invalid_request_error"}})
     STATS["chat"] += 1
     note = _schema_note(body.get("response_format"))
+    import os as _os
+    _key = _cache_key(messages, body.get("response_format")) if _os.environ.get("UXSIM_PROXY_CACHE_AFTER") else None
+    if _key and not _CACHE.get("__loaded__"):
+        _cache_load(); _CACHE["__loaded__"] = True
+    if _key and _key in _CACHE:
+        STATS["cache_hit"] = STATS.get("cache_hit", 0) + 1
+        _c = _CACHE[_key]
+        return {
+            "id": f"chatcmpl-uxsim-{uuid.uuid4().hex[:12]}", "object": "chat.completion", "created": int(time.time()),
+            "model": str(body.get("model") or "claude-code-brain"),
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": _c if isinstance(_c, str) else json.dumps(_c, ensure_ascii=False), "refusal": None}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        }
     try:
         # 第 24 周（2026-10-16）: スレッドに逃がすと既定の executor（十数本）が、応答の来ない要求
         # （再作成された api-server の置き土産）に 45 分ずつ塞がれ、新しい要求が proxy の中で十数分待たされた
@@ -115,6 +160,8 @@ async def chat_completions(request: Request):
         STATS["errors"] += 1
         return JSONResponse(status_code=502, content={"error": {"message": f"uxsim brain: {exc}", "type": "server_error"}})
     content = data.get("content")
+    if _key and content is not None:
+        _CACHE[_key] = content
     if not isinstance(content, str):
         content = json.dumps(content, ensure_ascii=False)
     return {
