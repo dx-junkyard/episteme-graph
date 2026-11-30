@@ -564,6 +564,8 @@ AUDIT_ENTITY_SIMULATION = "simulation"
 AUDIT_ENTITY_WORKBENCH = "workbench"
 #: 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）。生成・確定・見送り・直し・手で付けた操作の記帳。
 AUDIT_ENTITY_THEORY_PART_NAME = "theory_part_name"
+#: 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.4）。読み取りの操作・確定・見送り・手での付与の記帳。
+AUDIT_ENTITY_METHOD_STEP_KIND = "method_step_kind"
 
 # カタログ本体（新規 entity_type はここへの追記が必須。ガードレールテスト対象）。
 AUDIT_ENTITY_TYPES = (
@@ -617,6 +619,7 @@ AUDIT_ENTITY_TYPES = (
     AUDIT_ENTITY_SIMULATION,
     AUDIT_ENTITY_WORKBENCH,
     AUDIT_ENTITY_THEORY_PART_NAME,
+    AUDIT_ENTITY_METHOD_STEP_KIND,
 )
 
 

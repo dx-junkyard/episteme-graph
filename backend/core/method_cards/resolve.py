@@ -70,6 +70,64 @@ def card_ref_for_operation(operation: Any, family: Any) -> dict | None:
     return card_ref_for_family(fam)
 
 
+def reading_kind_key(reading: Mapping[str, Any] | None) -> str:
+    """読み取りの型のキー（語彙にあり、読み取りの族に属するときだけ。外れていれば ``""``）。
+
+    語彙から外した型の行は残すが、行き先には使わない（族のカードへ落とす = MC11）。
+    """
+    if not isinstance(reading, Mapping):
+        return ""
+    row = vocab.kind_row(reading.get("kind_key"))
+    if row is None or row[1] != str(reading.get("family") or "").strip():
+        return ""
+    return row[0]
+
+
+def reading_family(reading: Mapping[str, Any] | None) -> str:
+    """読み取りの族（語彙の族・``other`` 以外のときだけ。外れていれば ``""``）。"""
+    if not isinstance(reading, Mapping):
+        return ""
+    fam = str(reading.get("family") or "").strip()
+    return fam if fam in _family_keys() else ""
+
+
+def card_ref_for_step(
+    operation: Any,
+    family: Any,
+    reading: Mapping[str, Any] | None = None,
+    *,
+    include_candidate: bool = True,
+) -> dict | None:
+    """手順 1 つ（操作の語 + 解析の族 + 型の読み取り）からカードの参照（§4.1 / §21.3）。
+
+    **順はここにだけ書く**: 確定の読み取り → 語 → 型（結び付け・Phase 3）→ 候補の読み取り（教員の画面だけ・
+    ``include_candidate``）→ 族。戻り値の参照に ``reading``（``confirmed`` / ``candidate`` / ``None``）を足す。
+
+    - 確定の読み取りは族の読み直しも含めて行き先を変える（型が無ければ読み取った族のカード）。
+    - 候補の読み取りは型があるときだけ行き先にする（族だけの候補は族を変えない — 解析の族のカードへ）。
+    - ``family`` は解析の族。``other`` で読み取りも無ければ ``None``（MC11）。
+    """
+    status = str((reading or {}).get("status") or "").strip() if isinstance(reading, Mapping) else ""
+    if status == "confirmed" and reading_family(reading):
+        kind = reading_kind_key(reading)
+        ref = card_ref_for_kind(kind) if kind else card_ref_for_family(reading_family(reading))
+        if ref is not None:
+            return {**ref, "reading": "confirmed"}
+    base = card_ref_for_operation(operation, family)
+    if base is not None and base.get("level") == vocab.LEVEL_KIND:
+        return {**base, "reading": None}
+    # §4.1 の 3（名前のある手法・型への同一性リンク）は Phase 3。
+    if include_candidate and status == "candidate" and reading_family(reading):
+        kind = reading_kind_key(reading)
+        if kind:
+            ref = card_ref_for_kind(kind)
+            if ref is not None:
+                return {**ref, "reading": "candidate"}
+    if base is None:
+        return None
+    return {**base, "reading": None}
+
+
 def card_refs_for_members(members: Iterable[Mapping[str, Any]]) -> list[dict | None]:
     """手順の列（``{operation, family}`` の dict）→ 参照の列（同じ順・同じ長さ。N+1 にしない一括版）。"""
     return [
@@ -82,5 +140,8 @@ __all__ = [
     "card_ref_for_family",
     "card_ref_for_kind",
     "card_ref_for_operation",
+    "card_ref_for_step",
     "card_refs_for_members",
+    "reading_family",
+    "reading_kind_key",
 ]

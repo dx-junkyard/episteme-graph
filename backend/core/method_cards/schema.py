@@ -286,7 +286,107 @@ def status_label_for(review_status: Any) -> str:
     return STATUS_LABELS.get(str(review_status or "").strip(), STATUS_LABEL_CANDIDATE)
 
 
+# ---------------------------------------------------------------------------
+# 型の読み取り（Phase 2・§21・migration 105 ``method_step_kinds``）
+# ---------------------------------------------------------------------------
+
+#: 読み取りの状態（DDL の CHECK と一致させる — テストで固定）。
+READING_CANDIDATE = "candidate"
+READING_CONFIRMED = "confirmed"
+READING_DISMISSED = "dismissed"
+READING_SUPERSEDED = "superseded"
+READING_STATUSES: tuple[str, ...] = (
+    READING_CANDIDATE, READING_CONFIRMED, READING_DISMISSED, READING_SUPERSEDED,
+)
+#: 生きている行（手順 1 つにつき 1 つ・部分一意索引）。
+READING_LIVE_STATUSES: tuple[str, ...] = (READING_CANDIDATE, READING_CONFIRMED)
+#: 行のある手順は再提案しない（候補・確定・見送り。superseded は教員の付け替えの旧行）。
+READING_BLOCKING_STATUSES: tuple[str, ...] = (READING_CANDIDATE, READING_CONFIRMED, READING_DISMISSED)
+
+READING_ORIGIN_AI = "ai"
+READING_ORIGIN_TEACHER = "teacher"
+READING_ORIGINS: tuple[str, ...] = (READING_ORIGIN_AI, READING_ORIGIN_TEACHER)
+
+#: PATCH の操作。
+READING_ACTION_APPROVE = "approve"
+READING_ACTION_DISMISS = "dismiss"
+READING_ACTIONS: tuple[str, ...] = (READING_ACTION_APPROVE, READING_ACTION_DISMISS)
+
+#: 型を決めなかった（族の読み直しだけ）を表す AI の出力の語。保存では ``kind_key=""``。
+KIND_UNSPECIFIED = "unspecified"
+
+#: 読み取りの出所・状態のラベル（MC5。未確認を確定に見せない）。
+READING_STATUS_LABEL_CANDIDATE = "AI の読み取り（未確認）"
+READING_STATUS_LABEL_CONFIRMED = "教員が確定"
+READING_STATUS_LABELS: dict[str, str] = {
+    READING_CANDIDATE: READING_STATUS_LABEL_CANDIDATE,
+    READING_CONFIRMED: READING_STATUS_LABEL_CONFIRMED,
+}
+READING_ORIGIN_LABELS: dict[str, str] = {
+    READING_ORIGIN_AI: "AI の読み取り",
+    READING_ORIGIN_TEACHER: "教員が選んだ型",
+}
+
+#: 読み取りの事実文（画面にそのまま出す。件数を書かない = MC7）。
+FACT_KINDS_SAVED = "手順の型の読み取りを保存しました。確定するまで構成図の族は変わりません。"
+FACT_KINDS_NOTHING_NEW = "新しく保存した読み取りはありません。"
+FACT_KINDS_NO_TARGET = "型を読み取る対象の手順がありません（語だけで型が決まる手順と、読み取り済みの手順は対象にしません）。"
+FACT_KINDS_LLM_FAILED = "型の読み取りに失敗しました。何も保存していません。時間をおいて再度お試しください。"
+FACT_KINDS_SAVE_FAILED = "読み取りの保存に失敗しました。何も保存していません。"
+FACT_KINDS_ALL_DROPPED = "読み取りの結果がすべて検査で落ちたため、何も保存していません。"
+FACT_KINDS_TRUNCATED = "手順が多いため、一部の手順は今回読み取っていません。もう一度実行すると続きを読み取ります。"
+FACT_KINDS_UNSPECIFIED = "一部の手順は型を決められませんでした。族のカードへ送ります。"
+FACT_READING_CANDIDATE = "この型は AI の読み取りで、まだ確認されていません。"
+#: ``{label}`` = 解析が付けた族の日本語名。
+FACT_READING_FAMILY_DIFFERS = "解析ではこの手順を「{label}」の操作として扱っています。"
+
+#: 1 コールに入れる手順の束の大きさと、1 操作のコールの上限（§21.3）。
+KIND_BUNDLE_SIZE = 20
+KIND_MAX_CALLS_PER_OPERATION = 4
+#: 材料の上限（1 手順あたり）。
+KIND_EVIDENCE_MAX = 3
+KIND_EVIDENCE_CHARS = 400
+KIND_SUMMARY_CHARS = 400
+KIND_ASSUMPTIONS_MAX = 3
+KIND_LATEX_CHARS = 300
+#: 逐語の根拠の最短の字数（空白を詰めた後）。
+KIND_QUOTE_MIN_CHARS = 4
+
+#: 取りこぼしの理由コード（``coverage_report`` の ``reasons``）。
+KIND_REASON_CALL_LIMIT = "operation_call_limit"
+KIND_REASON_VALIDATION = "validation_dropped"
+KIND_REASON_UNSPECIFIED = "kind_unspecified"
+KIND_REASON_NOT_RETURNED = "not_returned"
+
+
+def reading_status_label(status: Any) -> str:
+    return READING_STATUS_LABELS.get(str(status or "").strip(), READING_STATUS_LABEL_CANDIDATE)
+
+
+def reading_origin_label(origin: Any) -> str:
+    return READING_ORIGIN_LABELS.get(str(origin or "").strip(), READING_ORIGIN_LABELS[READING_ORIGIN_AI])
+
+
 __all__ = [
+    "FACT_KINDS_ALL_DROPPED",
+    "FACT_KINDS_LLM_FAILED",
+    "FACT_KINDS_NOTHING_NEW",
+    "FACT_KINDS_NO_TARGET",
+    "FACT_KINDS_SAVED",
+    "FACT_KINDS_SAVE_FAILED",
+    "FACT_KINDS_TRUNCATED",
+    "FACT_KINDS_UNSPECIFIED",
+    "FACT_READING_CANDIDATE",
+    "FACT_READING_FAMILY_DIFFERS",
+    "KIND_BUNDLE_SIZE",
+    "KIND_MAX_CALLS_PER_OPERATION",
+    "KIND_UNSPECIFIED",
+    "READING_ACTIONS",
+    "READING_LIVE_STATUSES",
+    "READING_ORIGINS",
+    "READING_STATUSES",
+    "reading_origin_label",
+    "reading_status_label",
     "CardFields",
     "FACT_CARD_KEY_UNKNOWN",
     "FACT_CARD_UNAVAILABLE",

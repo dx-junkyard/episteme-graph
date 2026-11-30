@@ -742,6 +742,8 @@ class TestPurityAndDisplay:
         assert set(result) == {
             "document_id", "available", "facts", "rule_version", "modules", "edges",
             "sinks", "foundations", "claim_sequence_node_ids", "icon_families", "icon_groups", "stage_hints",
+            # 手法のカード Phase 2（§21.4）: この図に現れている型の参照の列（additive）。
+            "kind_legend",
         }
         assert result["rule_version"] == RULE_VERSION
         module_keys = {
@@ -750,6 +752,8 @@ class TestPurityAndDisplay:
             "required_claims", "assumption_ids", "assumptions", "subtitle", "visual_subtitle", "members", "components_for_comparison", "isolated_reason",
             "member_equations", "to_sink", "input_symbols", "output_symbols",
             "process_icons", "primary_family", "visual_theory_object", "headline", "headline_source",
+            # 手法のカード Phase 2（§21.4）: 主役の族の型の印（additive・無ければ None）。
+            "primary_mark",
         }
         for module in result["modules"]:
             assert set(module) == module_keys

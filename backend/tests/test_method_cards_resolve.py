@@ -112,9 +112,10 @@ class TestTheoryModuleDto:
                     assert family_ref is None
                     continue
                 seen += 1
-                assert set(ref) == REF_KEYS
+                # Phase 2（§21.4）: 成員の参照には読み取りの出所 ``reading`` が足される（読み取りが無ければ None）。
+                assert set(ref) == REF_KEYS | {"reading"} and ref["reading"] is None
                 if ref["level"] == "family":
-                    assert ref == family_ref
+                    assert {k: v for k, v in ref.items() if k != "reading"} == family_ref
                 else:
                     row = vocab.kind_row(vocab.parse_card_key(ref["card_key"])[1])
                     assert row is not None and row[1] == member["family"]

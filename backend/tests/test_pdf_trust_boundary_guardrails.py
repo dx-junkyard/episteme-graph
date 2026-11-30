@@ -53,6 +53,8 @@ NOTICE_APPLIED_PATHS: list[tuple[Path, str]] = [
     (CORE_DIR / "simulation_bridge" / "codegen.py", "build_codegen_prompt"),
     # 作業台の反例役・対立する枠（論文の題・中心の問い・中心命題 = 論文由来）。
     (CORE_DIR / "workbench" / "prompt.py", "COUNTEREXAMPLE_INSTRUCTIONS"),
+    # 手法のカード: 式の手順の型の読み取り（解析の要約・前提の文・式・原文の根拠 = 論文由来）。
+    (CORE_DIR / "method_cards" / "kind_prompt.py", "build_reading_prompt"),
 ]
 
 #: 資料本文（PDF 由来）を運ぶ変数・属性の名前。SQL の f-string に載っていたら違反。

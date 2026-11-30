@@ -64,6 +64,8 @@ SCENE_VISUAL_EXPLAINER = "visual_explainer"
 SCENE_THEORY_PART_NAMES = "theory_part_names"
 #: 作業台（docs/features/workbench_design.md §7）。反例役・対立する枠。
 SCENE_WORKBENCH = "workbench"
+#: 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.3）。
+SCENE_METHOD_CARDS = "method_cards"
 
 _SCENE_LABELS: dict[str, str] = {
     SCENE_PIPELINE: "教材の解析",
@@ -83,6 +85,7 @@ _SCENE_LABELS: dict[str, str] = {
     SCENE_VISUAL_EXPLAINER: "論文の図解",
     SCENE_THEORY_PART_NAMES: "理論モジュールの部品の名前",
     SCENE_WORKBENCH: "作業台の反例役・対立する枠",
+    SCENE_METHOD_CARDS: "手法の型の読み取り",
 }
 
 
@@ -199,6 +202,9 @@ def scene_for_feature(feature: str) -> str | None:
     if feature == "admin:theory_part_names":
         # 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）。text・vision 不要。
         return SCENE_THEORY_PART_NAMES
+    if feature == "admin:method_kinds":
+        # 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.3）。text・vision 不要。
+        return SCENE_METHOD_CARDS
     if feature.startswith("workbench:"):
         # 作業台（workbench_design.md §7）。反例役と対立する枠は利用者から見て同じ場面。
         return SCENE_WORKBENCH
@@ -308,6 +314,7 @@ _SCENE_REPRESENTATIVE_FEATURE: dict[str, str] = {
     SCENE_VISUAL_EXPLAINER: "admin:visual_explainer",
     SCENE_THEORY_PART_NAMES: "admin:theory_part_names",
     SCENE_WORKBENCH: "workbench:counterexample",
+    SCENE_METHOD_CARDS: "admin:method_kinds",
 }
 
 
@@ -450,6 +457,8 @@ _FEATURE_ENV_SETTINGS: dict[str, tuple[str, str]] = {
     "admin:visual_explainer_direction": ("visual_explainer_llm_model", "analysis"),
     # 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）（空は fast tier）。
     "admin:theory_part_names": ("theory_part_names_llm_model", "fast"),
+    # 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.3）（空は fast tier）。
+    "admin:method_kinds": ("method_kind_llm_model", "fast"),
     # 作業台（workbench_design.md §7）: 反例役と対立する枠で同一の設定キーを共有する（空は fast tier）。
     "workbench:counterexample": ("workbench_llm_model", "fast"),
     "workbench:rival_frame": ("workbench_llm_model", "fast"),

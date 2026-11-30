@@ -219,7 +219,9 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | 103 | `103_theory_part_names` | **理論モジュールの部品の短い名前** — 新表 `theory_part_names`（候補 → 教員の確定。`part_key` は式由来で再解析後は古い名前が付かなくなる・`created_by` / `decided_by` は TEXT で users への FK なし・live は (document_id, part_key) で 1 つ・シードなし・DELETE なし）。正本は `docs/features/theory_architecture_diagram_design.md` §12 |
 | 104 | `104_workbench_placement_axis` | **作業台の置き方を論文 × 軸で 1 行に** — `workbench_frame_placements.axis_key`（軸ノードの id・軸の外は既定値の全 0 UUID・FK なし）と一意制約 `(frame_id, document_id, axis_key)` への張り替え。行は消さない。正本は `docs/features/workbench_design.md` §11.10 |
 
-次の空き番号は **105**（E層など新規レイヤーはここから採番する）。
+| 105 | `105_method_step_kinds` | **手法のカード: 式の手順の型の読み取り** — 新表 `method_step_kinds`（手順 1 つに族と型の読み取り・候補 → 教員の確定・`step_id` は `knowledge_derivation_steps.id` で FK なし・live（candidate / confirmed）は手順ごとに 1 つ・族と型の語彙は CHECK ではなくコードで検査・`created_by` / `decided_by` は TEXT で users への FK なし・シードなし・DELETE なし）。正本は `docs/features/method_cards_design.md` §21 |
+
+次の空き番号は **106**（E層など新規レイヤーはここから採番する）。
 番号の手書き案内は陳腐化しやすいため、採番前に必ず `ls backend/db/` で確認すること
 （機械固定の提案は [機能整備提案](feature_consolidation_proposals_2026-08-13.md) §3）。
 
@@ -252,6 +254,7 @@ PROV-O の 2 語で宣言する。**コード変更はゼロ**（宣言だけ）
 | `atlas_anchor_aliases` | **alternate** | 骨格 node の教員確定別名（版非依存） | `atlas_vector_anchoring_design.md`（VA6） |
 | `workbench_frames.revision`（+ `workbench_frame_placements.frame_revision` / `workbench_frame_fits.frame_revision`） | revision | 作業台の枠の改訂（ノード・範囲を変えるたびに +1）。置き方と当てはまりの記録はどの版で計算したかを刻み、古い版の記録は「いまの枠より前」と示す。記録は追記のみ | `workbench_design.md` §4・§9 |
 | `workbench_parts.shared_entry_id`（→ `library_entries` の candidate） | **alternate** | 本人の部品と、共通ライブラリに出した候補エントリ。部品は作業台に残り、エントリは教員の弁に従う（統合・書き換えなし） | `workbench_design.md`（WB2） |
+| `method_step_kinds`（`status` superseded） | revision | 式の手順の型の読み取り。教員が手で付け直すと前の生きている行を superseded にして新行（行は残す）。再解析で手順が置き換わった行は live の手順に結べず表示に出ない（付け替えない） | `method_cards_design.md` §21 |
 | `help_kb` の draft / freeze（`manual_sections` の凍結版） | revision | マニュアル KB の配信版 | `manual_help_kb_design.md` |
 
 注記: `revision` の構造は「旧版を残す」ことが規約（行削除なし）。`alternate` の構造は「どちらも正」であることが規約

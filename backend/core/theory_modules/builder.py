@@ -29,7 +29,7 @@ from typing import Any, Iterable, Mapping
 from core.element_vocab import THEORY_STAGE_LABELS as _ELEMENT_STAGE_LABELS
 from core.element_vocab import operation_label as _vocab_operation_label
 
-from core.method_cards.resolve import card_ref_for_family, card_ref_for_operation
+from core.method_cards.resolve import card_ref_for_family, card_ref_for_operation, card_ref_for_step
 from core.text_hygiene import strip_control_sequences
 from core.theory_modules.schema import (
     canvas_math,
@@ -160,6 +160,100 @@ def _classify_operation(operation: str) -> tuple[str, bool]:
 def _step_family(step) -> str:
     """手順の族（構成図のアイコン）。A層が読めない環境は ``other``。"""
     return icon_family_for_edge_type(getattr(step, "edge_type", "") or "")
+
+
+def analysis_family_for_operation(operation: str) -> str:
+    """操作の語 → 解析上の族（構成図のアイコンと同じ導出。手法の型の読み取りの材料が使う公開口）。
+
+    ``_classify_operation`` → ``icon_family_for_edge_type`` の順で、``_collect_steps`` の手順の族と
+    必ず一致する。A層が読めない環境は ``other``。
+    """
+    return icon_family_for_edge_type(_classify_operation(str(operation or "").strip())[0])
+
+
+def _reading_for_step(step, step_readings: Mapping[str, Mapping] | None) -> Mapping | None:
+    """成員の手順（重複除去済み）の読み取り。出現のどれかに確定があれば確定、無ければ最初の候補。"""
+    if not step_readings:
+        return None
+    found: list[Mapping] = []
+    for derivation_id, step_id in getattr(step, "occurrences", []) or []:
+        # 合成 ID だけで引く（裸の step_id はチェーンごとに振り直されるので照合に使わない）。
+        reading = step_readings.get(_step_ref(derivation_id, step_id))
+        if isinstance(reading, Mapping) and reading not in found:
+            found.append(reading)
+    for reading in found:
+        if str(reading.get("status") or "") == "confirmed":
+            return reading
+    return found[0] if found else None
+
+
+def _effective_family(step, reading: Mapping | None) -> str:
+    """手順の族の実効値（**この関数だけ**が決める）。確定した読み取りだけが族を変える。"""
+    from core.method_cards.resolve import reading_family
+
+    if isinstance(reading, Mapping) and str(reading.get("status") or "") == "confirmed":
+        family = reading_family(reading)
+        if family:
+            return family
+    return _step_family(step)
+
+
+def _kind_reading_dto(reading: Mapping | None, analysis_family: str) -> dict | None:
+    from core.method_cards.projection import kind_reading_dto
+
+    return kind_reading_dto(reading, analysis_family)
+
+
+def _primary_mark(member_rows: list[dict], primary_family: str) -> dict | None:
+    """主役の族の手順がすべて同じ型のときだけ ``{mark, name, reading}``（候補が混じれば ``candidate``）。"""
+    refs = [row.get("method_card") for row in member_rows if row.get("family") == primary_family]
+    if not refs or any(not isinstance(ref, dict) or ref.get("level") != "kind" for ref in refs):
+        return None
+    if len({ref.get("card_key") for ref in refs}) != 1:
+        return None
+    # 候補が別の族の型を指しているとき（族の読み直しが未確定）は、主役のバッジの絵柄と印の族が食い違うので付けない。
+    if not str(refs[0].get("card_key") or "").startswith("kind:" + primary_family + "."):
+        return None
+    statuses = [ref.get("reading") for ref in refs]
+    if "candidate" in statuses:
+        reading = "candidate"
+    elif "confirmed" in statuses:
+        reading = "confirmed"
+    else:
+        reading = None
+    return {"mark": refs[0].get("mark"), "name": refs[0].get("name"), "reading": reading}
+
+
+def _kind_legend(modules: list[dict]) -> list[dict]:
+    """この図に現れている型の参照の列（語彙の順・件数なし）。候補だけで現れる型は ``reading: candidate``。"""
+    from core.method_cards import vocab as mc_vocab
+
+    seen: dict[str, dict] = {}
+    statuses: dict[str, set] = {}
+    for module in modules:
+        for member in module.get("members") or []:
+            ref = member.get("method_card")
+            if not isinstance(ref, dict) or ref.get("level") != "kind":
+                continue
+            key = str(ref.get("card_key") or "")
+            seen.setdefault(key, ref)
+            statuses.setdefault(key, set()).add(ref.get("reading"))
+    order = {mc_vocab.card_key_for_kind(row[0]): index for index, row in enumerate(mc_vocab.METHOD_KINDS)}
+    legend: list[dict] = []
+    for key in sorted(seen, key=lambda k: (order.get(k, len(order)), k)):
+        ref = seen[key]
+        found = statuses[key]
+        if found <= {"candidate"}:
+            reading = "candidate"
+        elif "confirmed" in found:
+            reading = "confirmed"
+        else:
+            reading = None
+        legend.append({
+            "card_key": key, "level": ref.get("level"), "name": ref.get("name"), "mark": ref.get("mark"),
+            "reading": reading,
+        })
+    return legend
 
 
 def _stage_order() -> list[str]:
@@ -995,9 +1089,14 @@ def _module_dto(
     parent_key: str | None,
     isolated_reason: str | None,
     stage_order: list[str],
+    step_readings: Mapping[str, Mapping] | None = None,
 ) -> dict:
     ordered = [flow.steps[index] for index in sorted(members)]
     inputs, outputs, to_sink = flow.interface(members)
+    # 手法の型の読み取り（§21.3）。**族の実効値はここだけ**で決める: 確定した読み取りだけが族を変える
+    # （候補は変えない）。保存行（_module_record）・指紋は step.edge_type を読むので影響しない（TM11 / TM12）。
+    readings_of = [_reading_for_step(step, step_readings) for step in ordered]
+    families_of = [_effective_family(step, reading) for step, reading in zip(ordered, readings_of)]
     used_foundation = [eq for eq in flow.consumed(members) if eq in flow.foundation]
     representative = outputs or to_sink or [eq for eq in flow.produced(members) if eq not in flow.foundation] \
         or flow.produced(members)
@@ -1031,18 +1130,24 @@ def _module_dto(
     assumptions = _dedup(a for step in ordered for a in step.assumptions)
 
     member_rows = []
-    for step in ordered:
-        member_rows.append({
+    for step, reading, family in zip(ordered, readings_of, families_of):
+        analysis_family = _step_family(step)
+        row = {
             "step_refs": [_step_ref(did, sid) for did, sid in step.occurrences],
             "node_ids": list(step.node_ids),
             "operation_label": _operation_label(step.operation),
-            "family": _step_family(step),
+            "family": family,
             # 手法のカードへの参照（説明文は載せない = MC3。解決は core/method_cards/resolve.py だけ）。
-            "method_card": card_ref_for_operation(step.operation, _step_family(step)),
+            "method_card": card_ref_for_step(step.operation, analysis_family, reading),
+            # 型の読み取り（候補・確定）。無ければ None。
+            "kind_reading": _kind_reading_dto(reading, analysis_family),
             "stage_key": step.stage,
             "input_labels": [labels.equation_label(eq) for eq in step.inputs],
             "output_labels": [labels.equation_label(eq) for eq in step.outputs],
-        })
+        }
+        if family != analysis_family:
+            row["analysis_family"] = analysis_family  # 確定で族が変わったときだけ
+        member_rows.append(row)
 
     subtitle = _module_subtitle(labels, outputs or representative)
     headline, headline_source = "", ""
@@ -1059,10 +1164,12 @@ def _module_dto(
         "process_verbs": verbs,
         "process_icons": [
             {"family": fam, "label": icon_family_label(fam), "method_card": card_ref_for_family(fam)}
-            for fam in _dedup(_step_family(step) for step in ordered)
+            for fam in _dedup(families_of)
         ],
         # 構成図の主役のバッジ（設計書 §13 IC1）: 成員の手順で最も多い族（同数は成員の順で早い方）。
-        "primary_family": primary_family_of([_step_family(step) for step in ordered]),
+        "primary_family": primary_family_of(families_of),
+        # 主役の族の手順がすべて同じ型のときだけ、その型の印（§21.4）。
+        "primary_mark": _primary_mark(member_rows, primary_family_of(families_of)),
         "theory_object": theory_object,
         "visual_theory_object": canvas_math(theory_object),
         # 札の 3 行目（代表の式の解析による要約。無ければ空。切り詰めは描画側）。
@@ -1385,8 +1492,13 @@ def build_theory_modules(
     graph_json: dict,
     equation_stable_keys: Mapping[str, str] | None = None,
     equation_explanations: Mapping[str, Mapping] | None = None,
+    step_readings: Mapping[str, Mapping] | None = None,
 ) -> dict:
     """理論モジュール DTO（設計書 §8.1）を組み立てる。入力は一切 mutate しない。
+
+    ``step_readings``（手順の参照キー ``{derivation_id}:{step_id}`` → 型の読み取り。手法のカード §21.3）は
+    **表示の DTO だけ**に反映する（確定した読み取りだけが族を変える）。保存用出力
+    （:func:`build_theory_module_records`）・stable_key・構造の指紋には渡さない（TM11 / TM12）。
 
     ``equation_stable_keys``（agent equation ID → equation stable_key。§13.3）は
     ``module_key`` の材料にだけ使う。呼び出し側は ``persistence.equation_stable_key_map`` で
@@ -1397,7 +1509,7 @@ def build_theory_modules(
     try:
         dto, _records = _build(
             doc_id, _mapping(artifacts), _mapping(graph_json), _key_map(equation_stable_keys),
-            equation_explanations,
+            equation_explanations, step_readings,
         )
         return dto
     except Exception:  # noqa: BLE001 — 読み時射影の失敗で画面を壊さない
@@ -1501,6 +1613,7 @@ def _build(
     graph_json: dict,
     equation_stable_keys: Mapping[str, str],
     equation_explanations: Mapping[str, Mapping] | None = None,
+    step_readings: Mapping[str, Mapping] | None = None,
 ) -> tuple[dict, dict]:
     """(DTO, 保存用出力) を組み立てる。両者は同じ内部結果から作り、``module_key`` が一致する。"""
     facts: list[str] = []
@@ -1605,6 +1718,7 @@ def _build(
         outer_dto = _module_dto(
             flow=flow, labels=labels, members=members, level=LEVEL_OUTER, key=key,
             parent_key=None, isolated_reason=reason, stage_order=stage_order,
+            step_readings=step_readings,
         )
         modules.append(outer_dto)
         records.append(_module_record(
@@ -1629,6 +1743,7 @@ def _build(
                     inner_members, INNER_INTERFACE_LIMIT, _inner_width(inner_handoffs, {index}),
                 ),
                 stage_order=stage_order,
+                step_readings=step_readings,
             )
             modules.append(inner_dto)
             records.append(_module_record(
@@ -1741,6 +1856,8 @@ def _build(
         "foundations": foundation_rows,
         "icon_families": icon_family_catalog(),
         "icon_groups": icon_group_catalog(),
+        # この図に現れている型（手法のカード §21.4・件数なし）。
+        "kind_legend": _kind_legend(modules),
         "stage_hints": dict(STAGE_HINTS),
         "claim_sequence_node_ids": claim_sequence,
     }

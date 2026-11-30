@@ -244,6 +244,59 @@ def build_step_context(material: Mapping[str, Any] | None) -> dict:
     }
 
 
+def kind_reading_dto(reading: Mapping[str, Any] | None, analysis_family: Any) -> dict | None:
+    """型の読み取り（候補・確定）の DTO（§21.4）。生きていない・語彙外の族は ``None``。
+
+    ``{id, status, status_label, family_label, name, mark, quote, family_differs, analysis_family_label,
+    origin_label}``。確信度・件数は載せない（MC7）。
+    """
+    from core.text_excerpt import excerpt
+    from core.text_hygiene import strip_control_sequences
+
+    if not isinstance(reading, Mapping):
+        return None
+    status = str(reading.get("status") or "").strip()
+    if status not in schema.READING_LIVE_STATUSES:
+        return None
+    family = resolve.reading_family(reading)
+    if not family:
+        return None
+    kind = resolve.reading_kind_key(reading)
+    row = vocab.kind_row(kind) if kind else None
+    analysis = str(analysis_family or "").strip()
+    quote = strip_control_sequences(str(reading.get("evidence_quote") or "")).strip()
+    return {
+        "id": str(reading.get("id") or ""),
+        "status": status,
+        "status_label": schema.reading_status_label(status),
+        "family_label": _family_label(family),
+        "name": row[2] if row else _family_label(family),
+        "mark": row[3] if row else None,
+        "quote": excerpt(quote, schema.STEP_EVIDENCE_CHARS) if quote else "",
+        "family_differs": bool(analysis) and family != analysis,
+        "analysis_family_label": _family_label(analysis) if analysis else "",
+        "origin_label": schema.reading_origin_label(reading.get("origin")),
+    }
+
+
+def reading_context_dto(reading: Mapping[str, Any] | None, analysis_family: Any) -> dict | None:
+    """カードの ``context.reading``（§21.4）: ``{status_label, name, quote, facts}``。読み取りが無ければ ``None``。"""
+    dto = kind_reading_dto(reading, analysis_family)
+    if dto is None:
+        return None
+    facts: list[str] = []
+    if dto["status"] == schema.READING_CANDIDATE:
+        facts.append(schema.FACT_READING_CANDIDATE)
+    if dto["family_differs"] and dto["analysis_family_label"]:
+        facts.append(schema.FACT_READING_FAMILY_DIFFERS.format(label=dto["analysis_family_label"]))
+    return {
+        "status_label": dto["status_label"],
+        "name": dto["name"],
+        "quote": dto["quote"],
+        "facts": facts,
+    }
+
+
 def build_catalog(cards: Mapping[str, dict]) -> dict:
     """系統 → 族 → 型の一望。``available`` はそのカードが取り込まれているか（件数は出さない）。"""
     from core.theory_modules.schema import ICON_GROUPS
@@ -273,6 +326,8 @@ __all__ = [
     "build_card_dto",
     "build_catalog",
     "build_step_context",
+    "kind_reading_dto",
+    "reading_context_dto",
     "sketch_for_dto",
     "unavailable_dto",
 ]

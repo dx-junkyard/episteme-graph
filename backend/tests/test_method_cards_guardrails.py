@@ -23,11 +23,19 @@ CORE = BACKEND / "core" / "method_cards"
 ROUTE = BACKEND / "api" / "routes" / "method_cards.py"
 BUILDER = BACKEND / "core" / "theory_modules" / "builder.py"
 TM_SCHEMA = BACKEND / "core" / "theory_modules" / "schema.py"
-RESOLVER_FUNCTIONS = {"card_ref_for_family", "card_ref_for_operation", "card_ref_for_kind"}
+RESOLVER_FUNCTIONS = {"card_ref_for_family", "card_ref_for_operation", "card_ref_for_kind", "card_ref_for_step"}
+#: Phase 2（§21.3）: LLM を呼ぶのは型の読み取りの唯一の入口だけ。
+LLM_ENTRY = "kind_builder.py"
 
 
 def test_core_does_not_import_fastapi_or_llm():
-    assert_module_tree_does_not_import(CORE, ["fastapi", "starlette", "openai", "core.llm", "core.llm_worker"])
+    assert_module_tree_does_not_import(CORE, ["fastapi", "starlette", "openai"])
+    for path in CORE.glob("*.py"):
+        if path.name == LLM_ENTRY:
+            continue
+        assert_source_does_not_import(
+            path.read_text(encoding="utf-8"), ["core.llm", "core.llm_worker"], context=path.name,
+        )
 
 
 def test_resolver_vocab_schema_projection_do_not_touch_the_db():
@@ -37,27 +45,34 @@ def test_resolver_vocab_schema_projection_do_not_touch_the_db():
 
 
 def test_no_writes_anywhere():
-    # MC9: 行を消さない。Phase 1 は書き込みも無い（カードの確定・凍結は既存のライブラリ API）。
-    assert_module_tree_forbids(CORE, ["DELETE FROM", "delete from", "INSERT INTO", "UPDATE library_entries"])
+    # MC9: 行を消さない。カードの確定・凍結は既存のライブラリ API（library_entries を書かない）。
+    # Phase 2 の書き込みは型の読み取りの表（method_step_kinds）だけで、readings.py に閉じる。
+    assert_module_tree_forbids(CORE, ["DELETE FROM", "delete from", "UPDATE library_entries", "INSERT INTO library_entries"])
+    for path in CORE.glob("*.py"):
+        if path.name == "readings.py":
+            continue
+        assert_source_forbids(
+            path.read_text(encoding="utf-8"),
+            ["INSERT INTO method_step_kinds", "UPDATE method_step_kinds"],
+            context=path.name,
+        )
     route_src = ROUTE.read_text(encoding="utf-8")
-    assert_source_forbids(
-        route_src,
-        ["@router.post", "@router.put", "@router.patch", "@router.delete", "DELETE FROM"],
-        context=str(ROUTE),
-    )
+    assert_source_forbids(route_src, ["@router.put", "@router.delete", "DELETE FROM"], context=str(ROUTE))
 
 
-def test_route_does_not_call_the_llm():
+def test_route_does_not_call_the_llm_directly():
     src = ROUTE.read_text(encoding="utf-8")
-    assert_source_does_not_import(src, ["core.llm", "core.llm_worker", "openai"], context=str(ROUTE))
-    assert "consume_daily_quota" not in src
+    assert_source_forbids(src, ["from core.llm import", "import core.llm\n", "openai"], context=str(ROUTE))
+    assert "generate_text" not in src
+    assert "kind_builder.build_and_store_readings" in src  # 唯一の入口を通す
 
 
 def test_route_uses_teacher_gate_and_display_route():
     src = ROUTE.read_text(encoding="utf-8")
     assert "route_class=TeacherDisplayRoute" in src
-    assert src.count("Depends(_require_teacher)") == 2
+    assert src.count("Depends(_require_teacher)") == 5
     assert "_ensure_document_viewable" in src
+    assert src.count("_ensure_document_editable(") >= 3  # 書き込み 3 本は編集権限
 
 
 def test_intent_is_listed_as_hidden():
@@ -104,10 +119,13 @@ def test_a_layer_is_untouched():
     assert_module_tree_forbids(ROOT / "src" / "episteme_graph", ["method_card", "method_cards"])
 
 
-def test_no_migration_in_phase_1():
-    # §20: Phase 1 は migration なし（同一性リンクの要素型・requires は Phase 2 / 4）。
-    for path in (BACKEND / "db").glob("*.sql"):
-        assert "method_card" not in path.read_text(encoding="utf-8"), path.name
+def test_only_migration_105_belongs_to_method_cards():
+    # §20 / §21: Phase 1 は migration なし、Phase 2 は 105（method_step_kinds）だけ。
+    owners = sorted(
+        path.name for path in (BACKEND / "db").glob("*.sql")
+        if "method_card" in path.read_text(encoding="utf-8") or "method_step_kinds" in path.read_text(encoding="utf-8")
+    )
+    assert owners == ["105_method_step_kinds.sql"]
 
 
 def test_learner_api_is_not_built_yet():

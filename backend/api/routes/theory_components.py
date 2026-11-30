@@ -4083,6 +4083,7 @@ def _build_theory_modules_payload(
     graph_json: dict,
     equation_stable_keys: dict | None = None,
     equation_explanations: dict | None = None,
+    step_readings: dict | None = None,
 ) -> dict:
     """core の純関数 ``build_theory_modules`` への薄い間接層（論文層と同じ作法）。
 
@@ -4098,7 +4099,28 @@ def _build_theory_modules_payload(
         graph_json=graph_json,
         equation_stable_keys=equation_stable_keys,
         equation_explanations=equation_explanations,
+        step_readings=step_readings,
     )
+
+
+def _step_readings_for_modules(document_id: str) -> dict:
+    """手法の型の読み取り（migration 105・手法のカード §21.3）を読む。失敗・不在は空（fail-soft）。
+
+    表示の DTO にだけ渡す（保存行・指紋には渡さない = TM11 / TM12）。教員向けの GET だけが読む
+    （学習者の経路・パイプラインのステージは読み取りを渡さない）。
+    """
+    try:
+        from core.method_cards import readings as mc_readings
+        from core.postgres import get_session
+
+        session = get_session()
+        try:
+            return mc_readings.load_step_readings(session, document_id) or {}
+        finally:
+            session.close()
+    except Exception:  # noqa: BLE001 — 読み取りが引けなくても構成図は止めない
+        logger.debug("theory_modules: step readings unavailable for %s", document_id, exc_info=True)
+        return {}
 
 
 def _theory_modules_unavailable(document_id: str) -> dict:
@@ -4133,7 +4155,7 @@ def get_document_theory_modules(
     """
     _ensure_document_viewable(document_id, current_user)  # TM9
     sink: dict = {}
-    dto = build_theory_modules_for_document(document_id, artifacts_sink=sink)
+    dto = build_theory_modules_for_document(document_id, artifacts_sink=sink, include_step_readings=True)
     dto = _merge_part_names(document_id, dto)
     return project_teacher_dto(document_id, dto, artifacts=sink.get("artifacts") or {})
 
@@ -4183,7 +4205,9 @@ def _merge_part_names(document_id: str, dto: dict) -> dict:
     return dto
 
 
-def build_theory_modules_for_document(document_id: str, *, artifacts_sink: dict | None = None) -> dict:
+def build_theory_modules_for_document(
+    document_id: str, *, artifacts_sink: dict | None = None, include_step_readings: bool = False,
+) -> dict:
     """理論モジュール DTO を組み立てる（**権限ゲートは呼び出し側の責務**）。
 
     ``GET .../theory-modules`` の本体。画面文脈アダプター等から使うときも、呼び出す前に
@@ -4225,7 +4249,14 @@ def build_theory_modules_for_document(document_id: str, *, artifacts_sink: dict 
     except Exception:
         logger.debug("theory_modules: equation stable keys unavailable for document %s", document_id, exc_info=True)
         equation_keys = {}
+    # 手法の型の読み取り（手法のカード §21.3）は教員向けの GET だけが渡す（include_step_readings）。
+    step_readings = _step_readings_for_modules(document_id) if include_step_readings else {}
     try:
+        if step_readings:
+            return _build_theory_modules_payload(
+                document_id, artifacts or {}, graph, equation_keys, _equation_explanations_for_modules(document_id),
+                step_readings=step_readings,
+            )
         return _build_theory_modules_payload(
             document_id, artifacts or {}, graph, equation_keys, _equation_explanations_for_modules(document_id)
         )

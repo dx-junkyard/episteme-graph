@@ -855,6 +855,11 @@ _SPECS: tuple[DisclosureSpec, ...] = (
                 sends="部品の説明の最初の 1 文・工程の言葉・記号・論文の中心の問いと結論の文",
                 feature="admin:theory_part_names",
             ),
+            AiTouchpoint(
+                operation="式の手順の手法の型の読み取り",
+                sends="手順の操作の語・解析による要約・前提の文・入力と出力の式・原文の根拠の抜粋",
+                feature="admin:method_kinds",
+            ),
         ),
         without_ai=(
             "開示範囲の変更・承認・却下・版の発行は、外部の AI を通りません。",

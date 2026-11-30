@@ -620,6 +620,18 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("THEORY_PART_NAMES_MAX_CALLS_PER_DAY"),
     )
 
+    # --- 手法のカード: 式の手順の型の読み取り（docs/features/method_cards_design.md §21） ---
+    # 型を読み取るモデル（空 = fast tier。M層の scene method_cards で上書き可）
+    method_kind_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("METHOD_KIND_LLM_MODEL"),
+    )
+    # 1 日あたりの「手法の型を読み取る」操作の上限（1 回の操作 = 束ごとに 1 コール・最大 4 コール）
+    method_kind_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("METHOD_KIND_MAX_CALLS_PER_DAY"),
+    )
+
     # --- 作業台（docs/features/workbench_design.md） ---
     # 作業台からの論文の取り込み（全ロール・本人のみ閲覧）の 1 日あたり上限（本人キー）
     workbench_upload_max_per_day: int = Field(

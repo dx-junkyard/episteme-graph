@@ -120,6 +120,9 @@ KNOWN_FEATURES = (
     # --- 理論モジュールの部品の短い名前（docs/features/theory_architecture_diagram_design.md §12）。
     # 教員の明示操作 1 回 = 生成 1 コール（+ 検査で全滅したときの作り直し 1 コール）。---
     "admin:theory_part_names",
+    # --- 手法のカード: 式の手順の型の読み取り（docs/features/method_cards_design.md §21.3）。
+    # 教員の明示操作 1 回 = 手順の束ごとに 1 コール（最大 4 コール）。---
+    "admin:method_kinds",
     # --- D層（Doubt Layer） ---
     "doubt:scope_candidates",
     "doubt:assumption_normalize",
