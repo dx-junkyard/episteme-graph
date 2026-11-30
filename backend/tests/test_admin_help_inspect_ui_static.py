@@ -221,6 +221,9 @@ _ADMIN_FRONTEND_SOURCES = [
     # ナレッジライブラリの補助（goal_loop r1・IK-1210〜1213）。確定のダイアログ・所在の入口のアンカー担体を持つ。
     ROOT / "frontend" / "public" / "js" / "admin-library-tools.js",
     ROOT / "frontend" / "public" / "js" / "admin-graph-review.js",
+    # 手法のカード（method_cards_design.md §20.4）。モーダル本体とアンカー担体を持つ。凡例の担体は theory-architecture.js。
+    ROOT / "frontend" / "public" / "js" / "method-card.js",
+    ROOT / "frontend" / "public" / "js" / "theory-architecture.js",
     # 検証シミュレーション層（simulation_bridge_design.md §7）。モーダル本体とアンカー担体を持つ。
     ROOT / "frontend" / "public" / "js" / "admin-simulation-bridge.js",
     # 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）。モーダル本体とアンカー担体を持つ。

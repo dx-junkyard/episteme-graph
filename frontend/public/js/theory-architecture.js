@@ -1526,6 +1526,14 @@
     for (i = 0; i < families.length; i++) {
       var entry = families[i];
       if (!entry || !entry.family || !present[str(entry.family)] || !plain(entry.label)) continue;
+      var cardRef = entry.method_card;
+      if (cardRef && str(cardRef.card_key)) {
+        // 手法のカードへの入口（method_cards_design.md §20.4）。開く処理は admin-graph-review.js が委譲で持つ。
+        shown.push('<button type="button" class="theory-arch-legend-item mc-legend-open" data-method-card-key="' +
+          escAttr(cardRef.card_key) + '" data-ui-anchor="graph-review.method-card" title="手法のカードを開く">' +
+          iconSvg(entry.family, 16) + "<span>" + escAttr(plain(entry.label)) + "</span></button>");
+        continue;
+      }
       shown.push('<span class="theory-arch-legend-item">' + iconSvg(entry.family, 16) +
         "<span>" + escAttr(plain(entry.label)) + "</span></span>");
     }
@@ -1586,6 +1594,9 @@
     GLYPHS: GLYPHS,
     familyKeys: familyKeys,
     iconSvg: iconSvg,
+    // 系統の色と外形（手法のカードのバッジが使う。表を複製しない）。
+    groupStyle: groupStyleOf,
+    shapeSvg: shapeSvg,
     legendHtml: legendHtml,
     busFoundations: busFoundations,
     buildModel: buildModel,

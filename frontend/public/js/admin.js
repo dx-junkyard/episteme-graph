@@ -14191,6 +14191,10 @@
       if (window.GraphReview) {
         window.GraphReview.init({ apiFetch: apiFetch, escHtml: escHtml, getToken: getAuthToken });
       }
+      // 手法のカード（method_cards_design.md §20.4）— グラフレビューの理論モジュール層から開く。
+      if (window.MethodCard) {
+        window.MethodCard.init({ apiFetch: apiFetch });
+      }
       // 検証シミュレーション（simulation_bridge_design.md §7）— 教材行の ⋯ メニューから開く。
       if (window.SimulationBridge) {
         window.SimulationBridge.init({ apiFetch: apiFetch, escHtml: escHtml, getToken: getAuthToken });

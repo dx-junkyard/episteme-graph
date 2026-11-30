@@ -333,6 +333,7 @@
   var MODULE_LOCATION_NONE_TEXT = "この部品の式は、論文の章との対応が取れていません。";
   var MODULE_LOCATION_LOADING_TEXT = "論文層を読み込んでいます。読み込み後に該当箇所を表示します。";
   var MODULE_LOCATION_OPEN_LABEL = "論文の順で開く";
+  var METHOD_CARD_BUTTON_LABEL = "手法";
   var MODULE_LOCATION_QUOTE_MAX = 2;
   var MODULE_BUS_HEADING_PREFIX = "共通に使う式";
   var MODULE_CANVAS_LABEL_MAX_CHARS = 48;
@@ -2332,6 +2333,7 @@
     // 各札の確認状況（図の mount と同じ stateSummary で判定する。全部同じなら 1 文、混在のときだけ角の印）。
     var marks = outerModules().map(function (module, index) { return moduleNodeStyle(module, index).mark || ""; });
     el.innerHTML = arch.legendHtml(theoryModulesData(), { marks: marks });
+    wireMethodCardButtons(el);
     el.hidden = false;
     renderArchSamples(true);
   }
@@ -2786,6 +2788,37 @@
     return arch.iconSvg(String(family), sizePx);
   }
 
+  // --- 手法のカード（method_cards_design.md §20.4）。カードの描画は method-card.js が正本 ---------
+
+  // 開くボタン。参照（method_card）が無い・MethodCard が読み込まれていないときは何も出さない（MC11）。
+  // context は {document_id, step}（任意。手順の行だけが渡す）。
+  function methodCardButtonHtml(ref, step) {
+    if (!ref || !String(ref.card_key || "") || !window.MethodCard) return "";
+    return '<button type="button" class="mc-open-btn" data-method-card-key="' + esc(String(ref.card_key)) + '"' +
+      (step ? ' data-method-card-step="' + esc(String(step)) + '"' : "") +
+      ' data-ui-anchor="graph-review.method-card" title="手法のカードを開く">' + esc(METHOD_CARD_BUTTON_LABEL) + "</button>";
+  }
+
+  // 手順の行にだけ出す型の印（DTO の mark をそのまま。印の表をこの JS に持たない）。
+  function methodCardMarkHtml(ref) {
+    var mark = ref && String(ref.mark || "").trim();
+    return mark ? '<span class="mc-step-mark">' + esc(mark) + "</span>" : "";
+  }
+
+  function wireMethodCardButtons(container) {
+    if (!container || !window.MethodCard) return;
+    var buttons = container.querySelectorAll("[data-method-card-key]");
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].addEventListener("click", function (e) {
+        e.stopPropagation();
+        var key = this.getAttribute("data-method-card-key");
+        var step = this.getAttribute("data-method-card-step") || "";
+        var context = step && state.documentId ? { document_id: state.documentId, step: step } : null;
+        window.MethodCard.open({ card_key: key }, context);
+      });
+    }
+  }
+
   // 工程: 絵柄 + ラベル（ラベルはサーバの process_icons。無ければ従来の動詞の列）。
   function processStepsHtml(icons, verbs) {
     var list = (icons || []).filter(function (item) {
@@ -2795,7 +2828,7 @@
       return '<div class="graph-review-arch-steps">' + list.map(function (item) {
         var hit = state.selectedModuleFamily && String(item.family) === state.selectedModuleFamily ? " is-family-hit" : "";
         return '<span class="graph-review-arch-step' + hit + '">' + stepIconHtml(item.family, 18) +
-          "<span>" + esc(String(item.label)) + "</span></span>";
+          "<span>" + esc(String(item.label)) + "</span>" + methodCardButtonHtml(item.method_card) + "</span>";
       }).join('<span class="graph-review-arch-step-sep">→</span>') + "</div>";
     }
     var plainVerbs = (verbs || []).filter(function (verb) { return String(verb || "").trim(); });
@@ -2942,12 +2975,17 @@
       var familyHit = state.selectedModuleFamily && String(member.family || "") === state.selectedModuleFamily
         ? " is-family-hit" : "";
       var icon = stepIconHtml(member.family, 16);
+      var cardRef = member.method_card || null;
+      var mark = methodCardMarkHtml(cardRef);
+      var stepRef = String(((member.step_refs || [])[0]) || "");
+      var cardBtn = methodCardButtonHtml(cardRef, stepRef.indexOf(":") > 0 ? stepRef : "");
       if (!nodeIds.length) {
-        return '<li><span class="graph-review-paper-chip is-static' + familyHit + '">' + icon + richText(text) + "</span></li>";
+        return '<li><span class="graph-review-paper-chip is-static' + familyHit + '">' + icon + mark + richText(text) +
+          "</span>" + cardBtn + "</li>";
       }
       return '<li><button type="button" class="graph-review-paper-chip graph-review-module-member' + familyHit + '" ' +
         'data-graph-review-module-member="' + esc(String(nodeIds[0])) + '" ' +
-        'data-ui-anchor="graph-review.module-member">' + icon + richText(text) + "</button></li>";
+        'data-ui-anchor="graph-review.module-member">' + icon + mark + richText(text) + "</button>" + cardBtn + "</li>";
     }).join("");
     return rows ? '<ul class="graph-review-module-members">' + rows + "</ul>" : "";
   }
@@ -3195,7 +3233,8 @@
     html += paperFactLine("論文全体の結果をまとめる手順です。まとまりの境目を広げないよう、モジュールの中には入れていません。");
     html += sinkThesisHtml();
     if (sink && sink.family) {
-      html += moduleBlock("工程", processStepsHtml([{ family: sink.family, label: sink.operation_label }], []));
+      html += moduleBlock("工程", processStepsHtml([{ family: sink.family, label: sink.operation_label,
+        method_card: sink.method_card || null }], []));
     }
     var inputChips = paperStaticChips(((sink && sink.input_labels) || []).map(function (label) {
       return { display_label: label };
@@ -3483,6 +3522,7 @@
     }
     container.innerHTML = body + notesHtml;
     wireNameControls(container);
+    wireMethodCardButtons(container);
     container.querySelectorAll("[data-graph-review-module-member]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         focusModuleMemberStep(this.getAttribute("data-graph-review-module-member"));
