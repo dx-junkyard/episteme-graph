@@ -3627,6 +3627,36 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
 - **非スコープ（v1）**: 部品の呼び名を AI が付ける / 内側のまとまりのキャンバス上での入れ子展開 / 学習者向け表示・作業台や
   図解への組み込み / 原本 PDF の頁へのリンク / 辺・部品の承認。
 
+### 手法のカード（Method Cards — アイコンの族の下に型を置き、説明の行き先を 1 枚にする, migration 105, 2026-11-30）
+
+構成図のアイコン（工程の族 12）に畳まれた手法の違いを、**型（閉じた語彙 33）**に分け、説明を「手法のカード」1 か所へ送る層。
+正本は `docs/features/method_cards_design.md`（MC1〜MC11・§20 = Phase 1・§21 = Phase 2 の契約と実装記録）。Phase 1（語彙・同梱カード・
+解決器・カード部品）と Phase 2（型の読み取り・確定・印）を実装済みで、どちらも教員向けのグラフレビューの中だけ。名前のある手法
+（Phase 3）と学習者側（Phase 4）は未着手。
+
+- **語彙の正本は `core/method_cards/vocab.py`**（`METHOD_KINDS` = キー・族・日本語名・印）。JS に型の日本語名も印の表も持たない
+  （DTO の `name` / `mark` を描くだけ）。分野の語を語彙・プロンプトに入れない（MC1）。
+- **カードの置き場は共通ライブラリ**（`library_entries`・`entry_type='method'`・`body.method_card`・`candidate_key = mc|family|… / mc|kind|…`）。
+  同梱 45 枚（`backend/library_common/method_cards.json`・生成は `backend/scripts/build_method_card_seed.py`）は AI の原案なので
+  **候補で取り込み、凍結しない**。カードのキーは `family:{族}` / `kind:{族}.{型}`。
+- **手順からカードへの解決は `core/method_cards/resolve.py` の 1 箇所**（確定の読み取り → 語だけで決まる型 → 候補の読み取り（教員の画面だけ）
+  → 族。`other` は参照なし）。各面の DTO は参照 `{card_key, level, name, mark, reading}` を足すだけで、説明文を載せない（MC3）。
+  画面は `window.MethodCard.open({card_key}, {document_id, step})`（`method-card.js`・下絵は `method-card-sketch.js`）。
+- **型の読み取り（Phase 2）**: 教員の明示操作「手法の型を読み取る」だけが入口（`core/method_cards/kind_builder.py::build_and_store_readings`。
+  束 20 件ごとに 1 コール・1 操作 4 コールまで・`METHOD_KIND_MAX_CALLS_PER_DAY`・scene `method_cards`・feature `admin:method_kinds`）。
+  AI は族と型を語彙から選び、逐語の根拠を添える。検査は項目単位（語彙外・逐語でない引用は落とす）。保存は専用の表
+  `method_step_kinds`（migration 105・`candidate / confirmed / dismissed / superseded`・DELETE なし・手順の UUID に結ぶ）。
+  **同一性リンクには乗せない**（型は閉じた語彙で共通部品ではない。理由は設計書 §21.1）。行のある手順は読み直さない
+  （確定・見送りを AI が上書き・再提案しない）。
+- **族を変えるのは確定した読み取りだけ**。候補は輪郭の印と「未確認」の文で示す。族の実効値は理論モジュールの builder の 1 箇所で、
+  `step_readings` を渡すのは `GET .../theory-modules` だけ。**保存行・stable_key・構造の指紋・学習者向けの面には渡さない**。
+  A層の操作の語は書き換えない（MC10。解析の語は 15% が中身と合わない — IK-1300）。
+- API: `GET /api/admin/method-cards[/{card_key}]` / `POST /api/admin/documents/{id}/method-kinds/propose` /
+  `POST /api/admin/documents/{id}/method-kinds`（教員が手で付ける）/ `PATCH /api/admin/method-step-kinds/{id}`。書き込みは教材の編集権限。
+  監査 `AUDIT_ENTITY_METHOD_STEP_KIND`。
+- オーナー判断 MC-O1（未確定のカードを学習者に見せるか・推奨「見せない」）/ MC-O2（「まだ分からない」の k-匿名集約・推奨「見せる」）は裁定待ち。
+- ガードレール: `test_method_cards_*.py` / `test_method_kinds_*.py`。
+
 ### 検証シミュレーション層（Simulation Bridge, SB層 — 理論⇔シミュレーション⇔実験の翻訳層, migration 088, 2026-10-02）
 
 理論モジュール（式の部分系）を**数値で走らせ、実験機のモデルを通し、論文が言う観測量が見えるか**を

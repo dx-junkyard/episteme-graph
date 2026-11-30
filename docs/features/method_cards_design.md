@@ -651,3 +651,143 @@ migration・A層・frontend は変えていない。
 
 **確かめていない範囲**: 型のカードが手順に当たる場面（この教材の手順は族までの解決だった）。吸い込み口のボタン。狭い画面幅。
 PDF 経路の教材（理論モジュールが導出できないのでボタン自体が出ない想定）。人の専門家によるカードの確認。
+
+## 21. Phase 2 の実装の契約（2026-11-30）
+
+Phase 2 は「型の読み取り（§4.3）・候補の確定・未確認の印」。教員向けのグラフレビューの中だけで、学習者側は変えない。
+**migration 1 本（105）・LLM は教員の明示操作 1 つだけ。**
+
+### 21.1 §4.2 から変えた点 — 読み取りの置き場は専用の表
+
+§4.2 は型の結び付けを同一性リンク（`element_identity_links`）に相乗りさせる設計だった。実装前に読み手を数えて、専用の表に改めた。
+
+- 型は閉じた語彙のキーで、共通部品（開いた集合）ではない。同一性リンクは「論文の要素 ↔ 共通部品が同じもの」の記録で、
+  読み手（ナレッジライブラリの同一性の候補・共通部品ごとのリンク一覧・所在の一覧・学習者の旅の相手の列挙・判断の文面の組み立て）が
+  要素型ごとの分岐を持つ。手順 1 つにつき 1 行（教材 1 本で数十行）を足すと、これらの面すべてに「手順」の型の扱いを足す必要がある。
+- 読み取りは「型」と「族の読み直し」の 2 つを 1 行に持つ。同一性リンクの「先のエントリ 1 つ」では族だけの読み直しを表しにくい。
+- 部品の短い名前（`theory_part_names`・migration 103）が同じ形（教員の明示操作で AI が候補を作る・確定は人・消さない）で専用の表を
+  使っており、それに揃える。
+- **名前のある手法（Phase 3）は §4.2 のまま同一性リンクを使う**（先が共通ライブラリのエントリで、同一性リンクの意味に合う）。
+  `instance_element_type` の `derivation_step` はそのときに足す。
+
+### 21.2 保存（migration 105 `method_step_kinds`）
+
+| 列 | 中身 |
+|---|---|
+| `id` | UUID |
+| `document_id` | UUID・`documents(id)` へ FK CASCADE |
+| `step_id` | UUID・`knowledge_derivation_steps.id`（FK なし。再解析で手順が置き換わった行は live の手順に結べず、表示に出ない） |
+| `family` | 読んだ族（`ICON_FAMILIES` のキー・`other` を除く） |
+| `kind_key` | 読んだ型（`vocab.METHOD_KINDS` のキー）。型なし（族の読み直しだけ）は空文字 |
+| `analysis_family` | 読み取り時点の解析の族（読み直しかどうかの判定用） |
+| `evidence_quote` | 逐語の根拠（教員が手で付けた行は空） |
+| `origin` | `ai` / `teacher` |
+| `status` | `candidate` / `confirmed` / `dismissed` / `superseded` |
+| `basis` | JSONB（モデル名など。画面に出さない） |
+| `created_by` / `decided_by` | TEXT（users への FK なし） |
+| `decided_at` / `created_at` / `updated_at` | |
+
+- 手順 1 つにつき生きている行（`candidate` / `confirmed`）は 1 つ（部分一意索引）。
+- DELETE なし（MC9）。語彙は CHECK ではなくコードで検査する（語彙から外した型の行を残すため。§5.3）。
+- 版の語彙は `docs/architecture/layer_registry.md` §4 に 1 行足す。
+
+### 21.3 core（`backend/core/method_cards/`）
+
+| ファイル | 中身 |
+|---|---|
+| `readings.py` | 読み取りの store。`load_step_readings(session, document_id)` → `{agent_step_id: reading}`（live の手順に結べる `candidate` / `confirmed` だけ）/ `steps_with_any_reading`（候補・確定・見送りのある手順 = 再提案しない）/ `insert_candidates` / `decide(id, action)` / `set_by_teacher`（確定で入れ、前の生きている行を `superseded` に）。SELECT / INSERT / UPDATE のみ |
+| `kind_material.py` | 読み取りの材料（非 LLM）。対象 = live の手順のうち `chain_type ∈ {equation_chain, mixed_chain}`・語だけで型が決まらない・読み取りの行がまだ無いもの。手順ごとに 操作の語 / 解析の要約（`agent_payload.reason`。「解析による要約」と示す）/ 前提の文 / 入力と出力の式の LaTeX / 逐語根拠。材料の同じ手順は 1 つにまとめる |
+| `kind_prompt.py` | プロンプトと structured output の形（持ち手 `S1…`・族のキー・型のキーか `unspecified`・`evidence_quote`）。資料由来の文は untrusted 区画 + `UNTRUSTED_SOURCE_NOTICE`。族と型の一覧は `vocab` から組む（分野の語を書かない） |
+| `kind_validator.py` | 項目単位の検査: 持ち手が実在 / 族が語彙にある / 型がその族の語彙にあるか `unspecified` / `evidence_quote` が渡した材料の逐語（空白を正規化した部分文字列）。満たさない項目だけ落とす |
+| `kind_builder.py` | **読み取りの唯一の入口** `build_and_store_readings(session, document_id, *, user_id, model, before_llm)`。材料 → 0 件なら AI を呼ばず `skipped` → 束（20 件）ごとに 1 コール・1 操作 4 コールまで → 検査 → 保存。型が `unspecified` で族も解析と同じ項目は保存しない。取りこぼしは `coverage_report` の形（母集合 = 対象の手順 / 処理 = 読み取りを保存した手順）で返す。LLM の例外は外に出さず `failed` + 事実文（何も保存しない） |
+| `resolve.py`（追加） | `card_ref_for_step(operation, family, reading)` — §4.1 の順（確定の読み取り → 語 → 型 → 候補の読み取り（教員の画面だけ）→ 族）。参照に `reading`（`confirmed` / `candidate` / なし）を足す。**順はここにだけ書く** |
+
+- 族の実効値: **確定した読み取りだけ**が手順の族（アイコン・工程の並び）を変える。候補は変えない（印と文で示すだけ）。
+- 理論モジュールの builder は `step_readings`（任意引数）を受け、表示の DTO だけに反映する。**保存行・stable_key・構造の指紋には渡さない**
+  （TM11 / TM12。パイプラインのステージは読み取りを渡さない）。
+- 上限 `METHOD_KIND_MAX_CALLS_PER_DAY`（操作の回数）・モデル `METHOD_KIND_LLM_MODEL`（空 = fast）・scene `method_cards`・
+  feature `admin:method_kinds`（`KNOWN_FEATURES` / `llm_policy.scene_for_feature` / `_FEATURE_ENV_SETTINGS` の 3 点・可視性 6 軸の AI 通過点）。
+
+### 21.4 API（`backend/api/routes/method_cards.py` に追加）
+
+| メソッド | パス | 権限 | 中身 |
+|---|---|---|---|
+| POST | `/api/admin/documents/{id}/method-kinds/propose` | 教員 + 編集 | 型の読み取り。順は 権限 → モデル検証 → 材料 → 日次上限（AI を呼ぶ直前）→ 生成 → 保存 → 監査。上限超過は 429、LLM 失敗は 200 + 事実文 |
+| POST | `/api/admin/documents/{id}/method-kinds` | 教員 + 編集 | 教員が手で付ける `{step, card_key}`（`family:…` か `kind:…`）。確定で入る |
+| PATCH | `/api/admin/method-step-kinds/{reading_id}` | 教員 + 編集 | `{action: approve \| dismiss}`。不在・権限なしは同じ 404 |
+
+- 理論モジュール DTO への追加（additive）: `members[].method_card.reading` / `members[].kind_reading`
+  （`{id, status, status_label, family_label, name, mark, quote, family_differs, origin_label}` か null）/ `members[].analysis_family`
+  （確定で族が変わったときだけ）/ `modules[].primary_mark`（主役の族の手順がすべて同じ型のときだけ `{mark, name, reading}`）/
+  トップ `kind_legend`（この図に現れている型の参照の列・件数なし）。
+- カードの DTO（手順つき）の `context.reading`: `{status_label, name, quote, facts}`（読み取りがある手順だけ）。
+- 監査 `AUDIT_ENTITY_METHOD_STEP_KIND`（読み取りの操作 1 行・確定・見送り・手での付与）。DELETE なし。
+
+### 21.5 画面（第 2 波）
+
+- グラフレビューの「理論モジュール」: 「手法の型を読み取る」ボタン（結果は事実文。件数を出さない）。
+- 詳細ペインの手順の行: 型の印（確定 = 塗り / 候補 = 輪郭だけ）・「AI の読み取り（未確認）: 族 › 型」・根拠の引用・[確定] [見送り]・
+  「型を選ぶ」（族 → 型の一覧から。手で付けると確定）。族の読み直しがあるときは「解析では◯◯の操作」と事実で添える。
+- 構成図の札の主役のバッジの角に印（`primary_mark`。候補は輪郭）。図の下の凡例に「この図に現れている型」（印 + 名前）と、
+  輪郭の印の意味の 1 文。
+- カード（`method-card.js`）: 「この論文での使われ方」に読み取りの出所と根拠。
+- アンカー・マニュアル（`teacher/26-admin-graph-review.md`）・`?v=`。文言はサーバが解決した日本語を素通し。
+
+### 21.6 設計時の検査（pre-mortem・Phase 2 の分）
+
+| 変更の性質 | 型 | 本書での扱い |
+|---|---|---|
+| 読み取りを再実行する | `reexecution-overwrites-human-decision` | 行のある手順（候補・確定・見送り）は対象から外す。確定・見送りを AI が上書き・再提案しない |
+| 再解析で手順が置き換わる | `id-not-stable-across-versions` / `stale-derivative-served` | 読み取りは live の手順に結べる行だけを読む。結べない行は表示に出ない（消さない） |
+| 読み取りを表示の族に反映する | `duplicate-canonical-sources` | 族の実効値は builder の 1 箇所。保存行・指紋には渡さない（テストで固定） |
+| 候補を確定に見せる | `completion-defined-by-proxy` | 族を変えるのは確定だけ。候補は輪郭の印と「未確認」の文 |
+| 取りこぼし（束の上限・検査落ち・`unspecified`） | `information-dropped-as-unrepresentable` | `coverage_report` の形で返し、画面には事実文で出す |
+| LLM の失敗 | `failure-reported-as-success` | `failed` + 事実文・何も保存しない |
+| 作ったのに届かない | `available-but-unwired` / `last-mile-missing` | 実機で 読み取り → 行の印 → 確定 → 札の印と行き先のカード を通しで歩く |
+| 読み取りの入口の権限 | `condition-not-propagated` | 書き込み 3 本は document の編集権限。読み取りの行から document を引いてゲートする |
+| 資料由来の文をプロンプトへ | （信頼境界 TB1〜TB4） | untrusted 区画 + 固定の注意文。`test_pdf_trust_boundary_guardrails.py` の対象に足す |
+
+読んだ解決原理: `sync-by-stable-key-and-protect-human-decisions`（手順の UUID は stable_key で保たれる。読み取りはそこに結ぶ）/
+`route-all-surfaces-through-one-point`（解決の順は `resolve.py`、読み取りの入口は `kind_builder.py` の 1 つずつ）。
+
+### 21.7 非スコープ（Phase 2）
+
+まとめて確定する操作 / 式の詳細層のノードへの印 / 名前のある手法（Phase 3）/ 学習者側（Phase 4）/ A層の操作の語の是正（IK-1300）。
+
+### 21.8 実装記録と実機の確認（2026-11-30）
+
+作ったもの: migration `105_method_step_kinds.sql` / `core/method_cards/{readings,kind_material,kind_prompt,kind_validator,kind_builder}.py` /
+`resolve.card_ref_for_step` / `routes/method_cards.py` の POST 2 本・PATCH 1 本 / 理論モジュールの builder の `step_readings`（表示の DTO だけ）/
+画面（`admin-graph-review.js`・`theory-architecture.js`・`method-card.js`）/ アンカー 3 件（`graph-review.method-kinds-propose` /
+`method-kind-decide` / `method-kind-pick`）とマニュアルの節 / テスト `test_method_kinds_*.py`。
+
+**契約と変えた点・決めた点**
+
+- 読み取りの対象は、入力の式と出力の式を両方持つ手順（理論モジュールの成員になる手順と同じ）。材料の同じ手順は
+  （操作の語・入力の式・出力の式）で 1 つにまとめる。
+- 候補は、型つきのときだけ手順の行き先を型のカードに変える（`reading: "candidate"`）。族だけの候補は解析の族のカードのまま。
+  確定は、型なしなら読み直した族のカードへ送る。語彙から外れた型の行は族のカードに落とす。
+- 見送りは候補からも確定からも受ける（教員が自分の判断を取り下げる）。確定は候補からだけ。判断済みの行への操作は 409。
+- `members[].kind_reading` に `analysis_family_label` を足した（候補でも「解析では◯◯の操作」と言えるように）。
+- 読み取りを渡すのは `GET .../theory-modules` だけ。学習者向けの面・検証シミュレーション・部品の名前・パイプラインには渡らない。
+- 型の凡例は折りたたみ（既定は閉じる）。並べると凡例が 4 行増え、図の領域が凡例にかぶさってボタンが押せなかった（IK-1303）。
+- 札の印は、型が主役の族のものであるときだけ付ける。族の読み直しが未確定の候補では絵柄と印が食い違った（IK-1304）。
+- 「型を選ぶ」は族ごとにまとめた一覧で、各族の先頭に「型は指定しない」（族だけを付ける）を置く。
+
+**実機で確かめたこと**（開発スタック・TeX 経路の教材 1 本・テスト用の教員）
+
+- migration 105 が起動時に入る。
+- 読み取りの対象は 29 手順（材料をまとめて 24 件・束 2 つ）。AI の役は定額枠の Opus に代行させ（プロンプトを書き出し、応答を
+  検査と保存に通した。従量の API は呼んでいない）、24 件すべてが検査を通って 29 手順に候補が入った。うち 12 手順は族の読み直し
+  （例: 解析では「正規化」→「定義 › 形を仮定して置く」/ 解析では「近似」→「導出 › 計算を進めて求める」）。
+- グラフレビュー → 理論モジュール: 札のバッジの角に印（候補は輪郭）。凡例の「この図に現れている型」を開くと 14 の型が並び、
+  押すと型のカードが開く。部品を選ぶと手順の行に「AI の読み取り（未確認）: 定義 › 積分・変換で定める」と根拠の引用、
+  [確定] [見送り] [型を選ぶ] が出る。手順の行から開いたカードは型のカードで、「この論文での使われ方」に読み取りの出所と根拠が出る。
+- [確定] で行が「教員が確定」に変わり、札の印が塗りになる。族の読み直しを確定すると、手順の族・工程の並び・主役の族が
+  読み直した族に変わる（保存行と構造の指紋は変わらない）。確定済みへの再確定は 409、確定の見送りで読み取りは表示から外れる。
+- 読み取り済みの教材でもう一度「手法の型を読み取る」を押すと、AI を呼ばずに「対象の手順がありません」の事実文が出る。
+- 監査に 読み取り・確定・見送り が記帳される。
+
+**確かめていない範囲**: 従量の API での実際の応答（形の崩れ・逐語でない引用が落ちる割合）。束の上限（20 件 × 4 コール）を超える教材。
+手で型を付ける操作の送信（一覧が出るところまで）。狭い画面幅。札の印の見分けやすさ（実寸では小さい）。
+読み取った型と族の読み直しの妥当性を人の専門家が見ること。再解析の後に読み取りが手順へ結び直ること。
