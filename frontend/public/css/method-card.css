@@ -75,7 +75,12 @@
   cursor: pointer; color: #334155; white-space: nowrap; vertical-align: middle; }
 .mc-open-btn:hover, .mc-open-btn:focus { background: #eef2ff; border-color: #6366f1; }
 .mc-step-mark { display: inline-block; min-width: 18px; padding: 0 3px; margin-left: 4px; border: 1.5px solid #94a3b8; border-radius: 9px;
-  font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; color: #334155; vertical-align: middle; white-space: nowrap; }
+  font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; color: #fff; background: #334155; border-color: #334155;
+  vertical-align: middle; white-space: nowrap; }
+/* AI の読み取りでまだ確認されていない型（候補）の印は輪郭だけ（§7・MC5） */
+.mc-step-mark.is-candidate { background: #fff; color: #334155; border-color: #64748b; border-style: dashed; }
+.mc-reading { font-size: 13px; color: #334e68; margin: 2px 0 4px; }
+.mc-kind-legend-note { font-size: 12px; color: #52606d; }
 button.theory-arch-legend-item.mc-legend-open { border: 1px dashed transparent; background: none; font: inherit; color: inherit; cursor: pointer;
   padding: 0 2px; border-radius: 4px; }
 button.theory-arch-legend-item.mc-legend-open:hover, button.theory-arch-legend-item.mc-legend-open:focus { border-color: #6366f1; background: #eef2ff; }
@@ -83,3 +88,6 @@ button.theory-arch-legend-item.mc-legend-open:hover, button.theory-arch-legend-i
   .mc-two { grid-template-columns: 1fr; }
   .mc-sib { grid-template-columns: 1fr; }
 }
+
+.mc-kind-legend > summary { cursor: pointer; display: inline-block; }
+.mc-kind-legend[open] > summary { margin-bottom: 4px; }

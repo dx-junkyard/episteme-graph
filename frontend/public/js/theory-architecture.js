@@ -602,6 +602,34 @@
     ctx.restore();
   }
 
+  // 主役のバッジの角に重ねる手法の型の印（method_cards_design.md §7 / §21.5）。印の文字は DTO の
+  // primary_mark.mark をそのまま描く（型 → 印の表をこの JS に持たない）。確定・語で決まった型 = 塗り、
+  // AI の候補（reading === "candidate"）= 輪郭だけ。
+  function drawKindMark(ctx, primaryMark, badge) {
+    var text = primaryMark ? plain(primaryMark.mark) : "";
+    if (!text || !badge) return;
+    var candidate = str(primaryMark.reading) === "candidate";
+    ctx.save();
+    var size = Math.max(14, Math.round(badge.size * 0.42));
+    ctx.font = "bold " + Math.round(size * 0.66) + "px " + FONT_FACE;
+    var w = Math.max(size, ctx.measureText(text).width + 8);
+    var right = badge.left + badge.size + Math.round(size * 0.35);
+    var top = badge.top - Math.round(size * 0.35);
+    roundRectPath(ctx, right - w, top, w, size, size / 2);
+    ctx.fillStyle = candidate ? "#ffffff" : COLOR_TEXT;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = candidate ? COLOR_MARK_NEUTRAL : "#ffffff";
+    if (candidate && ctx.setLineDash) ctx.setLineDash([3, 2]);
+    ctx.stroke();
+    if (ctx.setLineDash) ctx.setLineDash([]);
+    ctx.fillStyle = candidate ? COLOR_TEXT : "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, right - w / 2, top + size / 2 + 1);
+    ctx.restore();
+  }
+
   // Corner mark for the confirmation state: "？" = unconfirmed, "△" = partly confirmed.
   function drawStateMark(ctx, mark, right, top) {
     if (!mark) return;
@@ -865,6 +893,7 @@
         }
       } else {
         drawBadge(ctx, lay.badge);
+        if (node.kind === "module") drawKindMark(ctx, (node.data || {}).primary_mark, lay.badge);
         var y = HEAD_TOP;
         var name = nameTextOf(node);
         var reserve = (node.hasInner ? 22 : 0) + (node.drawMark ? 26 : 0);
@@ -1538,6 +1567,8 @@
         "<span>" + escAttr(plain(entry.label)) + "</span></span>");
     }
     if (shown.length) parts.push('<div class="theory-arch-legend-row">' + shown.join("") + "</div>");
+    var kindRow = kindLegendHtml(data.kind_legend);
+    if (kindRow) parts.push(kindRow);
     var marks = [];
     function sample(cls, text) {
       marks.push('<span class="theory-arch-legend-mark"><span class="theory-arch-sample ' + cls + '"></span>' +
@@ -1566,6 +1597,37 @@
     }
     if (marks.length) parts.push('<div class="theory-arch-legend-row">' + marks.join("") + "</div>");
     return '<div class="theory-arch-legend">' + parts.join("") + "</div>";
+  }
+
+  // 「この図に現れている型」（DTO の kind_legend。印 + 名前・件数なし）。押すと型のカードが開く
+  // （data-method-card-key の委譲は admin-graph-review.js の wireMethodCardButtons）。空なら区画ごと出さない。
+  var KIND_LEGEND_HEADING = "この図に現れている型";
+  var KIND_LEGEND_CANDIDATE_NOTE = "輪郭だけの印は、AI の読み取りでまだ確認されていない型です。";
+  function kindLegendHtml(list) {
+    var items = [];
+    var anyCandidate = false;
+    var rows = list || [];
+    for (var i = 0; i < rows.length; i++) {
+      var ref = rows[i];
+      if (!ref || !str(ref.card_key) || !plain(ref.name)) continue;
+      var candidate = str(ref.reading) === "candidate";
+      if (candidate) anyCandidate = true;
+      var mark = plain(ref.mark);
+      items.push('<button type="button" class="theory-arch-legend-item mc-legend-open mc-kind-legend-open" data-method-card-key="' +
+        escAttr(ref.card_key) + '" data-ui-anchor="graph-review.method-card" title="手法のカードを開く">' +
+        (mark ? '<span class="mc-step-mark' + (candidate ? " is-candidate" : "") + '">' + escAttr(mark) + "</span>" : "") +
+        "<span>" + escAttr(plain(ref.name)) + "</span></button>");
+    }
+    if (!items.length) return "";
+    // 型は種類が多いので、凡例の行を増やさないよう折りたたみにする（図の領域を狭めない）。
+    var html = '<details class="mc-kind-legend"><summary class="theory-arch-legend-mark">' +
+      escAttr(KIND_LEGEND_HEADING) + '</summary><div class="theory-arch-legend-row">' + items.join("") + "</div>";
+    if (anyCandidate) {
+      html += '<div class="theory-arch-legend-row"><span class="theory-arch-legend-mark mc-kind-legend-note">' +
+        escAttr(KIND_LEGEND_CANDIDATE_NOTE) + "</span></div>";
+    }
+    html += "</details>";
+    return html;
   }
 
   // 「読む順: ① … → ② … → 結果のまとめ」。区画の番号は描画（drawZones）と同じ model.zones の並び。

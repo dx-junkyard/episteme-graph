@@ -271,9 +271,22 @@
     return any;
   }
 
+  // この手順の型の読み取り（method_cards_design.md §21.4 の context.reading）。文はすべて DTO の文字列。
+  function readingHtml(parent, reading) {
+    if (!reading) return;
+    var label = str(reading.status_label).trim();
+    var name = str(reading.name).trim();
+    var line = label && name ? label + ": " + name : (label || name);
+    if (line) parent.appendChild(el("p", "mc-reading", line));
+    var quote = str(reading.quote).trim();
+    if (quote) rich(parent.appendChild(el("p", "mc-ex-quote")), "“" + quote + "”");
+    factLines(parent, reading.facts);
+  }
+
   function contextHtml(root, ctx) {
     if (!ctx) return;
     var s = sec(LABELS.context, "mc-context");
+    readingHtml(s, ctx.reading);
     if (ctx.available !== false) {
       var formulas = ctx.step_formulas || {};
       var hasIn = equationRows(s, LABELS.inputs, formulas.inputs);

@@ -178,6 +178,10 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "graph-review.layer",
         # 手法のカード（method_cards_design.md §20.4）: 凡例・工程・手順の行からカードを開く。
         "graph-review.method-card",
+        # 手法の型の読み取り（method_cards_design.md §21.5）: 読み取る・確定/見送り・型を選ぶ。
+        "graph-review.method-kinds-propose",
+        "graph-review.method-kind-decide",
+        "graph-review.method-kind-pick",
         "graph-review.link-shared-part",
         "graph-review.link-shared-part-confirm",
         "graph-review.link-shared-part-dialog",
@@ -808,6 +812,9 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "graph-review.layer": "teacher/26-admin-graph-review.md#layer-toggle",
     "graph-review.method-card": "teacher/26-admin-graph-review.md#method-cards",
     "method-card.modal": "teacher/26-admin-graph-review.md#method-cards",
+    "graph-review.method-kinds-propose": "teacher/26-admin-graph-review.md#method-kinds-propose",
+    "graph-review.method-kind-decide": "teacher/26-admin-graph-review.md#method-kind-decide",
+    "graph-review.method-kind-pick": "teacher/26-admin-graph-review.md#method-kind-pick",
     "graph-review.modal": "teacher/26-admin-graph-review.md#graph-review-modal",
     "graph-review.module-member": "teacher/26-admin-graph-review.md#theory-module-member",
     "graph-review.module-name-edit": "teacher/26-admin-graph-review.md#theory-module-names",

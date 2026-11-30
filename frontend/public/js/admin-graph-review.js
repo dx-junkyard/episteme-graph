@@ -53,6 +53,8 @@
     selectedModuleFamily: "", // 構成図で押した絵柄の族（詳細の手順の行を強調する。空 = なし）
     paperHighlight: null,     // 「論文で開く」で強調する {sectionId, equationIds}（表示のみ・保存しない）
     namesBusy: false,         // 名前の生成・確定の操作中（二重送信しない）
+    kindsBusy: false,         // 手法の型の読み取り・確定の操作中（二重送信しない）
+    methodCatalog: null,      // 「型を選ぶ」の選択肢（GET /admin/method-cards。開いた時に 1 回だけ取る）
     archView: null,           // 構成図の mount 結果（setSelected を持つ。箱の図・他の層では null）
     paperLocations: [],       // 詳細ペインの「論文での該当箇所」の行（ボタンは添字だけを持つ）
     theoryModules: null,      // theory-modules DTO（読み時導出。取得前は null）
@@ -334,6 +336,20 @@
   var MODULE_LOCATION_LOADING_TEXT = "論文層を読み込んでいます。読み込み後に該当箇所を表示します。";
   var MODULE_LOCATION_OPEN_LABEL = "論文の順で開く";
   var METHOD_CARD_BUTTON_LABEL = "手法";
+  // 手法の型の読み取り（method_cards_design.md §21.5）。族・型の名前は DTO の文字列を描く（この JS に表を持たない）。
+  var METHOD_KINDS_PROPOSE_CONFIRM = "この論文の式の導出の手順（操作の語・解析の要約・式・根拠の文）を外部の AI に送り、" +
+    "手順ごとの手法の型を読み取ります。確定・見送り済みの手順は読み直しません。";
+  var METHOD_KINDS_PROPOSING_TEXT = "手法の型を読み取っています…";
+  var METHOD_KINDS_DONE_TEXT = "手法の型の読み取りを終えました。";
+  var METHOD_KINDS_FAILED_TEXT = "手法の型を読み取れませんでした。";
+  var METHOD_KIND_DECIDE_FAILED_TEXT = "操作できませんでした。";
+  var METHOD_KIND_FORBIDDEN_TEXT = "この教材を編集できる教員だけが実行できます。";
+  var METHOD_KIND_ANALYSIS_PREFIX = "解析では「";
+  var METHOD_KIND_ANALYSIS_SUFFIX = "」の操作";
+  var METHOD_KIND_PICK_LABEL = "型を選ぶ";
+  var METHOD_KIND_PICK_PLACEHOLDER = "型を選んでください";
+  var METHOD_KIND_PICK_FAMILY_ONLY = "（型は指定しない）";
+  var METHOD_KIND_CATALOG_FAILED_TEXT = "型の一覧を取得できませんでした。";
   var MODULE_LOCATION_QUOTE_MAX = 2;
   var MODULE_BUS_HEADING_PREFIX = "共通に使う式";
   var MODULE_CANVAS_LABEL_MAX_CHARS = 48;
@@ -473,6 +489,7 @@
             '<span id="graph-review-unreviewed-count" class="graph-review-count"></span>' +
             '<button type="button" id="graph-review-next-unreviewed" class="admin-action-btn" data-ui-anchor="graph-review.next-unreviewed">次の未レビューへ</button>' +
             '<button type="button" id="graph-review-module-names-propose" class="admin-action-btn" hidden data-ui-anchor="graph-review.module-names-propose">名前の候補を作る</button>' +
+            '<button type="button" id="graph-review-method-kinds-propose" class="admin-action-btn" hidden data-ui-anchor="graph-review.method-kinds-propose">手法の型を読み取る</button>' +
             '<button type="button" id="graph-review-reset-layout" class="admin-action-btn" data-ui-anchor="graph-review.reset-layout">配置を元に戻す</button>' +
             '<span class="graph-review-layout-hint">ノードはドラッグで動かせます（位置はこの端末に保存されます）</span>' +
             '<button type="button" id="graph-review-close" class="admin-action-btn">閉じる</button>' +
@@ -542,6 +559,7 @@
     });
     modal.querySelector("#graph-review-reset-layout").addEventListener("click", resetNodePositions);
     modal.querySelector("#graph-review-module-names-propose").addEventListener("click", proposePartNames);
+    modal.querySelector("#graph-review-method-kinds-propose").addEventListener("click", proposeMethodKinds);
     modal.querySelector("#graph-review-unreviewed-toggle").addEventListener("change", function () {
       state.unreviewedOnly = !!this.checked;
       // 強調の切替は見ている範囲を変えない（ズーム・パンを保つ）。
@@ -2800,9 +2818,51 @@
   }
 
   // 手順の行にだけ出す型の印（DTO の mark をそのまま。印の表をこの JS に持たない）。
+  // 確定・語で決まった型 = 塗り / AI の候補（reading === "candidate"）= 輪郭だけ（§7・MC5）。
   function methodCardMarkHtml(ref) {
     var mark = ref && String(ref.mark || "").trim();
-    return mark ? '<span class="mc-step-mark">' + esc(mark) + "</span>" : "";
+    if (!mark) return "";
+    var candidate = String(ref.reading || "") === "candidate";
+    return '<span class="mc-step-mark' + (candidate ? " is-candidate" : "") + '">' + esc(mark) + "</span>";
+  }
+
+  // 手順の行の下に付く型の読み取り（§21.5）。文はすべて DTO の文字列。
+  function methodKindReadingHtml(member, stepRef) {
+    var reading = member && member.kind_reading;
+    var parts = [];
+    if (reading && String(reading.id || "")) {
+      var familyLabel = String(reading.family_label || "").trim();
+      var name = String(reading.name || "").trim();
+      var what = familyLabel && name && name !== familyLabel ? familyLabel + " › " + name : (familyLabel || name);
+      var statusLabel = String(reading.status_label || "").trim();
+      var candidate = String(reading.status || "") === "candidate";
+      var line = statusLabel && what ? statusLabel + ": " + what : (statusLabel || what);
+      if (line) parts.push('<div class="graph-review-kind-line">' + esc(line) + "</div>");
+      var quote = String(reading.quote || "").trim();
+      if (quote) parts.push('<div class="graph-review-kind-quote">' + richText("“" + quote + "”") + "</div>");
+      var analysisLabel = String(reading.analysis_family_label || "").trim();
+      if (reading.family_differs && analysisLabel) {
+        parts.push('<div class="graph-review-paper-note">' +
+          esc(METHOD_KIND_ANALYSIS_PREFIX + analysisLabel + METHOD_KIND_ANALYSIS_SUFFIX) + "</div>");
+      }
+      var rid = esc(String(reading.id));
+      var buttons = "";
+      if (candidate) {
+        buttons += '<button type="button" class="admin-action-btn graph-review-kind-decide" data-graph-review-kind-decide="approve" ' +
+          'data-graph-review-kind-reading="' + rid + '" data-ui-anchor="graph-review.method-kind-decide">確定</button>';
+      }
+      buttons += '<button type="button" class="admin-action-btn graph-review-kind-decide" data-graph-review-kind-decide="dismiss" ' +
+        'data-graph-review-kind-reading="' + rid + '" data-ui-anchor="graph-review.method-kind-decide">見送り</button>';
+      parts.push(buttons);
+    }
+    if (stepRef) {
+      parts.push('<button type="button" class="admin-action-btn graph-review-kind-pick" data-graph-review-kind-pick="' +
+        esc(stepRef) + '" data-ui-anchor="graph-review.method-kind-pick">' + esc(METHOD_KIND_PICK_LABEL) + "</button>" +
+        '<span class="graph-review-kind-pick-slot"></span>');
+    }
+    if (!parts.length) return "";
+    return '<div class="graph-review-kind-reading">' + parts.join("") +
+      '<div class="graph-review-kind-status" role="status"></div></div>';
   }
 
   function wireMethodCardButtons(container) {
@@ -2978,14 +3038,16 @@
       var cardRef = member.method_card || null;
       var mark = methodCardMarkHtml(cardRef);
       var stepRef = String(((member.step_refs || [])[0]) || "");
-      var cardBtn = methodCardButtonHtml(cardRef, stepRef.indexOf(":") > 0 ? stepRef : "");
+      var validStep = stepRef.indexOf(":") > 0 ? stepRef : "";
+      var cardBtn = methodCardButtonHtml(cardRef, validStep);
+      var kindHtml = methodKindReadingHtml(member, validStep);
       if (!nodeIds.length) {
         return '<li><span class="graph-review-paper-chip is-static' + familyHit + '">' + icon + mark + richText(text) +
-          "</span>" + cardBtn + "</li>";
+          "</span>" + cardBtn + kindHtml + "</li>";
       }
       return '<li><button type="button" class="graph-review-paper-chip graph-review-module-member' + familyHit + '" ' +
         'data-graph-review-module-member="' + esc(String(nodeIds[0])) + '" ' +
-        'data-ui-anchor="graph-review.module-member">' + icon + mark + richText(text) + "</button>" + cardBtn + "</li>";
+        'data-ui-anchor="graph-review.module-member">' + icon + mark + richText(text) + "</button>" + cardBtn + kindHtml + "</li>";
     }).join("");
     return rows ? '<ul class="graph-review-module-members">' + rows + "</ul>" : "";
   }
@@ -3440,6 +3502,166 @@
     if (!btn) return;
     btn.hidden = !(state.moduleView && state.view === "graph" && moduleMapAvailable());
     btn.disabled = !!state.namesBusy;
+    renderMethodKindsButton();
+  }
+
+  // 「手法の型を読み取る」は「名前の候補を作る」と同じ条件で出す（理論モジュール図を見ているときだけ）。
+  function renderMethodKindsButton() {
+    var btn = document.getElementById("graph-review-method-kinds-propose");
+    if (!btn) return;
+    btn.hidden = !(state.moduleView && state.view === "graph" && moduleMapAvailable());
+    btn.disabled = !!state.kindsBusy;
+  }
+
+  // 結果は応答の facts（事実文）だけを出す。件数・coverage の数値は画面に出さない（MC7）。
+  function proposeMethodKinds() {
+    if (state.kindsBusy || !state.documentId) return;
+    if (!window.confirm(METHOD_KINDS_PROPOSE_CONFIRM)) return;
+    var documentId = state.documentId;
+    state.kindsBusy = true;
+    renderMethodKindsButton();
+    setStatus("graph-review-graph-status", METHOD_KINDS_PROPOSING_TEXT, "info");
+    deps.apiFetch("/admin/documents/" + encodeURIComponent(documentId) + "/method-kinds/propose", {
+      method: "POST", body: "{}"
+    }).then(function (res) {
+      if (res.ok) {
+        return res.json().then(function (body) {
+          var facts = ((body && body.facts) || []).filter(function (fact) { return String(fact || "").trim(); });
+          var status = String((body && body.status) || "");
+          var kind = status === "failed" ? "error" : (status === "skipped" ? "info" : "success");
+          var message = facts.length ? facts.join(" ") : (status === "failed" ? METHOD_KINDS_FAILED_TEXT : METHOD_KINDS_DONE_TEXT);
+          return reloadTheoryModulesKeepingView().then(function () {
+            setStatus("graph-review-graph-status", message, kind);
+          });
+        });
+      }
+      if (res.status === 403 || res.status === 404) throw new Error(METHOD_KIND_FORBIDDEN_TEXT);
+      return errorDetailText(res, METHOD_KINDS_FAILED_TEXT).then(function (message) { throw new Error(message); });
+    }).then(function () {
+      state.kindsBusy = false;
+      renderMethodKindsButton();
+    }).catch(function (err) {
+      state.kindsBusy = false;
+      renderMethodKindsButton();
+      setStatus("graph-review-graph-status", (err && err.message) || METHOD_KINDS_FAILED_TEXT, "error");
+    });
+  }
+
+  function kindStatus(block, message, kind) {
+    var el = block && block.querySelector(".graph-review-kind-status");
+    if (!el) return;
+    el.textContent = message || "";
+    el.className = "graph-review-kind-status" + (kind ? " is-" + kind : "");
+  }
+
+  // 確定・見送り・手で付ける の共通の後始末: 成功なら DTO を取り直し、失敗は detail の事実文を行の下に出す。
+  function submitMethodKind(block, request) {
+    if (state.kindsBusy) return;
+    state.kindsBusy = true;
+    renderMethodKindsButton();
+    kindStatus(block, "送信中…", "info");
+    request.then(function (res) {
+      if (res.ok) return reloadTheoryModulesKeepingView();
+      if (res.status === 403) throw new Error(METHOD_KIND_FORBIDDEN_TEXT);
+      return errorDetailText(res, METHOD_KIND_DECIDE_FAILED_TEXT).then(function (message) { throw new Error(message); });
+    }).then(function () {
+      state.kindsBusy = false;
+      renderMethodKindsButton();
+    }).catch(function (err) {
+      state.kindsBusy = false;
+      renderMethodKindsButton();
+      kindStatus(block, (err && err.message) || METHOD_KIND_DECIDE_FAILED_TEXT, "error");
+    });
+  }
+
+  function decideMethodKind(block, readingId, action) {
+    if (!readingId) return;
+    submitMethodKind(block, deps.apiFetch("/admin/method-step-kinds/" + encodeURIComponent(readingId), {
+      method: "PATCH", body: JSON.stringify({ action: action })
+    }));
+  }
+
+  function pickMethodKind(block, stepRef, cardKey) {
+    if (!stepRef || !cardKey || !state.documentId) return;
+    submitMethodKind(block, deps.apiFetch("/admin/documents/" + encodeURIComponent(state.documentId) + "/method-kinds", {
+      method: "POST", body: JSON.stringify({ step: stepRef, card_key: cardKey })
+    }));
+  }
+
+  function loadMethodCatalog() {
+    if (state.methodCatalog) return Promise.resolve(state.methodCatalog);
+    return deps.apiFetch("/admin/method-cards").then(function (res) {
+      if (!res.ok) throw new Error(METHOD_KIND_CATALOG_FAILED_TEXT);
+      return res.json();
+    }).then(function (data) {
+      state.methodCatalog = data || {};
+      return state.methodCatalog;
+    });
+  }
+
+  // 族 → 型の select（optgroup = 族。先頭は族だけで付ける項目）。名前・印は一望の DTO の文字列。
+  function methodKindSelect(catalog) {
+    var select = document.createElement("select");
+    select.className = "graph-review-kind-select";
+    select.setAttribute("data-ui-anchor", "graph-review.method-kind-pick");
+    var placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = METHOD_KIND_PICK_PLACEHOLDER;
+    select.appendChild(placeholder);
+    ((catalog && catalog.groups) || []).forEach(function (group) {
+      ((group && group.families) || []).forEach(function (family) {
+        var ref = family && family.card_ref;
+        if (!ref || !String(ref.card_key || "")) return;
+        var optgroup = document.createElement("optgroup");
+        optgroup.label = String(ref.name || "");
+        var familyOption = document.createElement("option");
+        familyOption.value = String(ref.card_key);
+        familyOption.textContent = String(ref.name || "") + " " + METHOD_KIND_PICK_FAMILY_ONLY;
+        optgroup.appendChild(familyOption);
+        ((family && family.kinds) || []).forEach(function (kind) {
+          if (!kind || !String(kind.card_key || "")) return;
+          var option = document.createElement("option");
+          option.value = String(kind.card_key);
+          var mark = String(kind.mark || "").trim();
+          option.textContent = (mark ? mark + " " : "") + String(kind.name || "");
+          optgroup.appendChild(option);
+        });
+        select.appendChild(optgroup);
+      });
+    });
+    return select;
+  }
+
+  function wireMethodKindControls(container) {
+    container.querySelectorAll("[data-graph-review-kind-decide]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        decideMethodKind(this.closest(".graph-review-kind-reading"),
+          this.getAttribute("data-graph-review-kind-reading"), this.getAttribute("data-graph-review-kind-decide"));
+      });
+    });
+    container.querySelectorAll("[data-graph-review-kind-pick]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var block = this.closest(".graph-review-kind-reading");
+        var slot = block && block.querySelector(".graph-review-kind-pick-slot");
+        var stepRef = this.getAttribute("data-graph-review-kind-pick");
+        if (!slot) return;
+        if (slot.firstChild) { slot.innerHTML = ""; return; } // 2 度押すと閉じる
+        kindStatus(block, "", "");
+        loadMethodCatalog().then(function (catalog) {
+          var select = methodKindSelect(catalog);
+          select.addEventListener("change", function () {
+            if (this.value) pickMethodKind(block, stepRef, this.value);
+          });
+          slot.innerHTML = "";
+          slot.appendChild(select);
+          try { select.focus(); } catch (e2) { /* noop */ }
+        }).catch(function (err) {
+          kindStatus(block, (err && err.message) || METHOD_KIND_CATALOG_FAILED_TEXT, "error");
+        });
+      });
+    });
   }
 
   function proposePartNames() {
@@ -3523,6 +3745,7 @@
     container.innerHTML = body + notesHtml;
     wireNameControls(container);
     wireMethodCardButtons(container);
+    wireMethodKindControls(container);
     container.querySelectorAll("[data-graph-review-module-member]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         focusModuleMemberStep(this.getAttribute("data-graph-review-module-member"));

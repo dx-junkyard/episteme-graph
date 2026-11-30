@@ -12101,7 +12101,7 @@ button.element-card-item:focus-visible .element-card-item-label {
 .graph-review-module-member { text-align: left; cursor: pointer; }
 /* 理論の構成図（theory_architecture_diagram_design.md §5 / §6）。凡例・工程の絵柄・該当箇所。
    警告色は使わない（事実の表示）。強調は class を足すだけで、DOM に内部 ID を持たない。 */
-.graph-review-arch-legend { flex: 0 0 auto; padding: 6px 10px; border-top: 1px solid var(--color-border, #e2e8f0); }
+.graph-review-arch-legend { flex: 0 0 auto; padding: 6px 10px; border-top: 1px solid var(--color-border, #e2e8f0); position: relative; z-index: 1; background: var(--color-surface, #fff); max-height: 40%; overflow-y: auto; }
 .graph-review-arch-legend[hidden] { display: none !important; }
 .theory-arch-legend { display: flex; flex-direction: column; align-items: flex-start; gap: 4px 16px; font-size: 13.5px; color: var(--color-text-secondary, #475569); }
 .theory-arch-legend-group { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
@@ -12315,7 +12315,7 @@ button.element-card-item:focus-visible .element-card-item-label {
 /* --- 論文層（graph_paper_layer_design.md §4.1）------------------------------
    左ペインの「論文の順」アウトラインと、右ペイン詳細の「論文での対応」区画。
    被覆（掛かっていない要素）は失敗ではなく信号なので警告色を使わない（PL4）。 */
-.graph-review-network-wrap { flex: 1 1 auto; display: flex; min-height: 0; }
+.graph-review-network-wrap { flex: 1 1 auto; display: flex; min-height: 0; overflow: hidden; }
 .graph-review-network-wrap[hidden] { display: none !important; }
 .graph-review-paper {
   flex: 1 1 auto;
@@ -13099,6 +13099,19 @@ details.ve-section > summary.ve-section-title, details.ve-dismissed > summary.ve
 .graph-review-name-input { flex: 1 1 12em; min-width: 8em; padding: 3px 6px; border: 1px solid var(--color-border, #cbd5e1); border-radius: 6px; }
 .graph-review-name-status { margin-top: 4px; font-size: 12px; color: var(--color-text-secondary, #64748b); }
 .graph-review-name-status.is-error { color: var(--color-text-danger, #b91c1c); }
+/* 手順の行の型の読み取り（method_cards_design.md §21.5） */
+.graph-review-kind-reading { margin: 2px 0 6px 22px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.graph-review-kind-reading .graph-review-kind-line,
+.graph-review-kind-reading .graph-review-kind-quote,
+.graph-review-kind-reading .graph-review-paper-note,
+.graph-review-kind-reading .graph-review-kind-status { flex-basis: 100%; }
+.graph-review-kind-line { color: var(--color-text-secondary, #475569); }
+.graph-review-kind-quote { color: var(--color-text-secondary, #52606d); border-left: 2px solid var(--color-border-tertiary, #d9e2ec); padding-left: 6px; }
+.graph-review-kind-reading .admin-action-btn { font-size: 11px; padding: 1px 8px; }
+.graph-review-kind-select { font-size: 12px; max-width: 100%; }
+.graph-review-kind-status { font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.graph-review-kind-status:empty { display: none; }
+.graph-review-kind-status.is-error { color: var(--color-text-danger, #b91c1c); }
 /* 図の上の見本の帯と、畳んだ「論文の順」の章（改善ループ 第 6 周）。 */
 .graph-review-arch-samples { flex: 0 0 auto; padding: 4px 12px; border-bottom: 1px solid var(--color-border, #e2e8f0); font-size: 13px; color: var(--color-text-secondary, #475569); }
 .graph-review-arch-samples[hidden] { display: none !important; }
