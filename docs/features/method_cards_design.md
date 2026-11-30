@@ -1,6 +1,6 @@
 # 手法のカード（Method Cards — アイコンの中の違いを型で分け、説明の行き先を 1 枚にする）
 
-> **状態: 設計中**（2026-11-29 起票。実装は未着手。migration は次の空き番号を実装時に採番する。
+> **状態: Phase 1 第 1 波 実装済み**（2026-11-30。backend のみ・画面は第 2 波。記録は §20.6）／設計は 2026-11-29 起票（migration は次の空き番号を実装時に採番する。
 > オーナー判断 MC-O1 / MC-O2 は §15。型の語彙（§5）は Phase 0 の実測（2026-11-30・取り込み済み 32 本・§19）で確定した。
 > カードの原案 105 枚と見本ページ・読み合わせの道具は `docs/features/samples/method_cards/`。教師役・学生役の読み合わせは 7 周で全カード合格）
 
@@ -513,3 +513,141 @@ TeX 経路の取り込み済み論文（分野の違うものを含める）の�
 - **見本のカードはどれも AI が書いた原案**で、人の専門家は確かめていない。族と型のカードも同じ（見本では「同梱予定の原案（未確認）」と
   表示している）。同梱する前に人が読むこと。
 
+
+## 20. Phase 1 の実装の契約（2026-11-30）
+
+Phase 1 は教員向けのグラフレビューまで。**migration なし・LLM 0 回**。§16 の表から変えた点: 同一性リンクの要素型と関係の語 `requires` は
+Phase 2 / Phase 4 で使うので、migration はそのときに足す。名前のある手法 60 枚は見本フォルダに置いたままにする（§12.2・O-6 従属）。
+
+### 20.1 同梱カード
+
+- `backend/library_common/method_cards.json`: 族 12 + 型 33 の 45 件。見本フォルダの `cards_src/family.json`・`kinds_*.json` から作る
+  （`backend/scripts/build_method_card_seed.py` が変換。手で二重管理しない）。1 件の形:
+  `{"seed_key": "mc|family|approximates" | "mc|kind|approximates.truncate_order", "review_status": "candidate", "entry_type": "method",
+  "name", "summary"(= one_line), "body": {"method_card": {"key", "level", "family", "parent", "card"{§6.1 の欄 + sketch / picture},
+  "glossary", "requires", "intent"}}}`。`examples` は入れない（論文での使われ方は §6.4 の読み時の組み立て）。
+- **同梱カードは候補（`review_status='candidate'`）で取り込み、凍結しない**。AI の原案を人が確かめる前に確定済みとして置かないため（§19.6）。
+  教員がライブラリの既存の確定操作（entry の review → 凍結）を行うと「教員が確認」になる。
+- シード取込（`core/library/seed.py`）の追加: `seed_key` があれば `candidate_key` に書き、既存行の判定を `candidate_key` で行う。
+  `review_status` が `candidate` の件は初版凍結をしない。`seed_key` の無い既存の同梱部品の挙動は変えない。
+
+### 20.2 core（`backend/core/method_cards/`・FastAPI / LLM 非 import）
+
+| ファイル | 中身 |
+|---|---|
+| `vocab.py` | `METHOD_KINDS`（33・`(kind_key, family, label, mark)`）/ `OPERATION_TO_KIND`（語 → 型。Phase 1 は `apply_definition` だけ）/ `card_key_for_family` / `card_key_for_kind` / `seed_key_for(card_key)` |
+| `schema.py` | カードの欄の Pydantic モデル（字数の上限は見本の `tools/build.py` と同じ）・出所ラベル（`candidate` →「同梱予定の原案（未確認）」/ `confirmed` →「教員が確認」） |
+| `resolve.py` | `card_ref_for_family(family)` / `card_ref_for_operation(operation, family)` / `card_refs_for_members(members)`。戻り値 `{card_key, level, name, mark}`。DB を読まない（語彙だけ）。`other` と語彙に無い族は `None` |
+| `store.py` | `load_cards(session)` — `library_entries` の `candidate_key LIKE 'mc|%'` かつ `status='active'` の行（候補を含む）を読み、`{card_key: row}` を返す。SELECT のみ |
+| `projection.py` | `build_card_dto(cards, card_key)` — 欄・兄弟（同じ親・同じ段。`contrast_line` を並べる）・出所ラベル・`glossary`・`requires`。`build_step_context(...)` — §6.4 のうち 入力の式 → 出力の式 と逐語根拠 2 件まで（材料が無ければ事実文）。`intent` は DTO に出さない |
+
+### 20.3 API（`backend/api/routes/method_cards.py`・main.py 直接登録・`TeacherDisplayRoute`・`_require_teacher`・GET のみ）
+
+- `GET /api/admin/method-cards` — `{groups: [{group, label, families: [{card_ref, kinds: [card_ref…]}]}]}`。
+- `GET /api/admin/method-cards/{card_key}` — カードの DTO。`document_id` と `step`（`{derivation_id}:{step_id}`）を付けると `context` つき
+  （`_ensure_document_viewable`。不可視と不在は同じ 404）。カードが無い（未取込）ときは 404 ではなく `available:false` + 事実文。
+- 理論モジュール DTO（`GET .../theory-modules`）に additive: `icon_families[].method_card` / `modules[].process_icons[].method_card` /
+  `modules[].members[].method_card` / `sinks[].method_card`（参照だけ。説明文は載せない = MC3）。
+- 式・下絵の仕様のキーは `display_projection.VERBATIM_KEYS` に登録する。
+
+### 20.4 画面（第 2 波）
+
+- `frontend/public/js/method-card.js`（ES5・`window.MethodCard.open(ref, context)`・モーダル 1 つ・文字は textContent・数式は `EGMath`）と
+  `method-card-sketch.js`（見本の `mc-sketch.js` を移す。絵の部品は `PaperPlates.renderPicture`）・`css/method-card.css`。
+- グラフレビュー（`admin-graph-review.js` / `theory-architecture.js`）: 凡例の絵柄・詳細ペインの「工程」の行・成員の手順の行から開く。
+  印（型の印）は詳細ペインの手順の行にだけ出す（札には Phase 2 で）。カードが引けない参照はボタンにしない（MC11）。
+- アンカー `graph-review.method-card`（開く）/ `method-card.modal` + `ADMIN_UI_ANCHORS` + `docs/manual/teacher/26-admin-graph-review.md`。
+  JS を足したら `admin.html` の `?v=` を上げる。
+
+### 20.5 ガードレール
+
+`test_method_cards_{vocab,seed,resolve,projection,api,guardrails,ui_static}.py`: 語彙 ⇄ 同梱 JSON ⇄ 印の表（JS）のキー一致 / core の非 FastAPI・非 LLM・
+`DELETE FROM` 不在 / `intent` が DTO に出ない / 理論モジュール DTO の参照が全部 `resolve.py` を通る / 同梱カードが候補で入り凍結されない /
+`seed_key` の無い既存部品の取込が変わらない / 権限と 404。
+
+### 20.6 実装記録（第 1 波・2026-11-30）
+
+作ったもの: `backend/scripts/build_method_card_seed.py`（見本の `cards_src/family.json`・`kinds_*.json` → 同梱 JSON・`--check` で差分検査）/
+`backend/library_common/method_cards.json`（45 件・候補）/ `backend/core/method_cards/`（`vocab` / `schema` / `resolve` / `store` / `projection`）/
+`backend/api/routes/method_cards.py`（GET 2 本・`TeacherDisplayRoute`・`_require_teacher`）/ テスト `test_method_cards_{vocab,seed,resolve,projection,api,guardrails}.py`。
+変えた既存: `core/library/seed.py`（`seed_key` → `candidate_key` 判定・`review_status: "candidate"` は凍結しない）/ `core/theory_modules/builder.py`・`schema.py`
+（`method_card` 参照）/ `core/display_projection.py`（`VERBATIM_KEYS`）/ `api/main.py`（登録）/ `docs/backend/api.md` / `docs/architecture/layer_registry.md` / `tests/test_indicator_catalog_guardrails.py`（新しい GET 2 本を「集約ではない」に分類 — IG4）。
+migration・A層・frontend は変えていない。
+
+**契約と変えた点**
+
+- **カードのキー**は見本と同じ `family:{family}` / `kind:{family}.{型}`（`card_key`）。`seed_key`（= `candidate_key`）は `mc|family|…` / `mc|kind|…` で、
+  相互の変換は `vocab.seed_key_for` / `card_key_for_seed_key` の 1 箇所。
+- **下絵の文字の欄**は DTO では `sketch.labels = [{slot, value}]` の列にした（保存の形 `{slot: value}` は変えない）。下絵の欄の名前 `limit`
+  （`limit_arrow`）が教員向けの表示投影の禁止キーに当たり、値ごと落ちたため（`projection.sketch_for_dto`）。第 2 波の描画は列から欄を組み直す。
+- **シードのバックフィル凍結**（版ゼロの同梱行を起動時に凍結する P0-7）から、`candidate_key` を持つ行を外した。教員が候補を確定した後、
+  次の起動で教員の操作なしに凍結されるのを防ぐため（`seed_key` の無い既存部品は従来どおり）。
+- 同梱カードの `mapping_justification` は `create_entry` の既定（`manual_curation`）のまま。同梱を表す語彙が無く、足すには migration が要るため。
+- `requires` は見本どおり**名前の列**（同梱の中の文字列）で、ライブラリの関係（`requires`）は Phase 4。
+- 理論モジュール DTO の参照は builder（`members[]` / `process_icons[]` / `sinks[]`）と `schema.icon_family_catalog()`（`icon_families[]`）で付ける。
+  `members[]` は操作の語（`apply_definition` → 型）を使うため、route の後付けではなく builder で解決器を呼ぶ。参照の形は `{card_key, level, name, mark}`
+  （`other` の族は `null`）。一望（`GET /api/admin/method-cards`）の参照にだけ `available`（取り込まれているか）を足した。
+- `GET /api/admin/method-cards/{card_key}` は、語彙に無いキーも 404 にせず `available:false` + 事実文で返す（MC11）。`document_id` と `step` は
+  両方そろえて渡す（片方だけは 422）。`step` の形が違うときは閲覧ゲートの後で 422。
+
+**第 2 波が使う形**
+
+- カードの DTO: `available` / `card_key` / `card_ref` / `entry_id` / `level` / `family` / `family_label` / `group` / `group_label` / `path_label` / `name` / `mark` /
+  `status_label` / `frozen` / `one_line` / `contrast_line` / `keeps` / `loses` / `use_when` / `breaks_when` / `general_form` / `sketch` / `picture` / `glossary` /
+  `requires` / `siblings`（参照 + `contrast_line` + `is_self`）/ `parent_ref` / `children` / `facts` /（`step` 指定時）`context` =
+  `{available, step_formulas: {inputs, outputs: [{label, latex, reconstructed_mark?}]}, evidence: [{quote}], facts}`。`intent` は出さない。
+
+**確かめた範囲**: 単体・ルート関数の直接呼び出し・TestClient の権限（学生 403）・教員向け表示投影を通した後の LaTeX と下絵の素通し・
+見本からの同梱 JSON の再生成一致・シード取込の分岐（実 DB 不使用・store をモック）。
+
+**確かめていない範囲**: 実 DB での起動時取込（45 件が候補で入り凍結されないこと・2 回目の起動で増えないこと）と、`load_cards` /
+`load_step_material` の SQL の実行（`knowledge_derivation_steps` の `agent_step_id` の照合を含む）。docker を起動していない。画面（第 2 波）。
+
+### 20.7 実装記録（第 2 波・2026-11-30）
+
+作ったもの: `frontend/public/js/method-card.js`（ES5・`window.MethodCard = {init, open(ref, context), close}`・モーダル 1 つ）/
+`frontend/public/js/method-card-sketch.js`（見本の `mc-sketch.js` をそのまま移した。`window.MCSketch`）/ `frontend/public/css/method-card.css`（接頭辞 `mc-`）/
+テスト `backend/tests/test_method_cards_ui_static.py`。
+変えた既存: `theory-architecture.js`（`groupStyle` / `shapeSvg` を公開・凡例の族の絵柄を `method_card` があるときだけボタンにする）/
+`admin-graph-review.js`（工程の行・中の手順の行・吸い込み口の工程に「手法」ボタン、中の手順の行にだけ型の印。凡例と詳細ペインのボタンを委譲で配線）/
+`admin.js`（`MethodCard.init({apiFetch})`）/ `admin.html`（CSS とスクリプト 2 本・`?v=`）/ `core/help_kb/admin_ui_anchors.py`（`graph-review.method-card` / `method-card.modal`）/
+`docs/manual/teacher/26-admin-graph-review.md`（`{#method-cards}`）/ アンカー件数のテスト（455 → 457）/ `_ADMIN_FRONTEND_SOURCES`（`method-card.js`・`theory-architecture.js`）。
+
+**契約と変えた点**
+
+- **型の印の表を JS に持たない**。§7 は `theory-architecture.js` の `KIND_MARKS` を想定していたが、印は理論モジュール DTO とカード DTO の `mark`
+  （正本 `core/method_cards/vocab.py`）をそのまま描く。表を二重に持たないため。ガードレールは「JS に印の文字列が表の数だけ並ばない」で見る。
+- **見出しの順**は §20.4 の指示どおり、一言 → このカードの言葉 → 下絵（無ければ絵の部品）+ 模式図の注記 → 一般の形 → 同じ系統との違い →
+  変わらない・失われる → 使う場面・効かなくなる → この論文での使われ方（context があるときだけ）→ 先に知っておくこと。
+- `init(deps)` を足した（admin の `apiFetch` を注入。未注入のときは `/api` + `eg_token` の素の fetch に落ちる — 学習画面で使うときの備え）。
+- 兄弟の名前はボタンにし、押すとそのカードに切り替わる（同じ context を引き継ぐ）。兄弟のボタンにも `graph-review.method-card` を付けた。
+- 中の手順の行の context の `step` は member の `step_refs[0]`（`{derivation_id}:{step_id}`）。無ければ context なしで開く。
+
+**確かめた範囲**: 静的テスト（ES5・公開・EGMath 経由・下絵の型 = 契約・印の表の不在・読み込み順・アンカー）。API なしの単体ページ
+（`build_card_dto` → `project_for_teacher` で作った固定 DTO を返す差し替えの `apiFetch`）を描画用コンテナの Chromium で撮影:
+族 3 枚（下絵・絵の部品・図なし + 言葉）・下絵の型 3 枚・絵の部品の型 1 枚・`available:false`・取得失敗・context つき 2 枚（式と根拠あり /
+材料なしの事実文）。式の崩れ（`katex-error`）・はみ出しは 0。長い式は枠に収まるまで縮む。兄弟の切り替え・Esc・背景クリック・開く前の
+フォーカスへの復帰を操作で確認。凡例の HTML からボタンが出てカードが開くことを確認。
+
+**確かめていない範囲**: 実データのグラフレビュー画面での表示（開発スタック未起動。工程・中の手順・吸い込み口のボタンの並びと、
+`step_refs` から組んだ step で第 1 波の `load_step_material` が実際に手順を引けるか）。狭い画面幅。学習画面からの利用（Phase 2）。
+
+### 20.8 実機の確認（2026-11-30）
+
+開発スタックを作り直して起動し、描画用コンテナの Chromium でテスト用の教員アカウントとして歩いた（教材は TeX 経路の 1 本）。
+
+**確かめたこと**
+- 起動時に同梱カード 45 枚が `library_entries` に入る（`review_status='candidate'`・凍結版なし）。3 回起動しても 45 枚のまま増えない。
+- グラフレビュー → 「理論モジュール」で、図の下の凡例の族 7 つに「手法」ボタンが出る。押すと族のカードが開く。
+- 図の部品を選ぶと、詳細の「工程」と中の手順の行に「手法」ボタンが出る。手順の行から開くと、`step_refs` から組んだ step で
+  `load_step_material` が手順を引け、「この論文での使われ方」に入力の式 → 出力の式が描かれる。式の崩れ・ページのエラー・4xx / 5xx は 0。
+- カードには「同梱予定の原案（未確認）」の札が出る。
+- 型のカード 3 枚（次数で打ち切る・組み合わせて打ち消す・変数を取り替える）を実機の API から開き、型の印・下絵・一般の形・兄弟との違いの表が描かれる。
+
+**見つけて直したこと（`core/method_cards/projection.py`）**
+- 根拠の欄に式の逐語（生の TeX）がそのまま出ていた。上に描いた式と同じ内容なので、根拠の欄には散文だけを出す
+  （式だけが根拠のときは「根拠が見つかりません」とも言わない）。
+- 式の上に「番号なし: 式の先頭…」の見出しが付いていた。式そのものを下に描くので、番号の無い式には見出しを付けない。
+
+**確かめていない範囲**: 型のカードが手順に当たる場面（この教材の手順は族までの解決だった）。吸い込み口のボタン。狭い画面幅。
+PDF 経路の教材（理論モジュールが導出できないのでボタン自体が出ない想定）。人の専門家によるカードの確認。
