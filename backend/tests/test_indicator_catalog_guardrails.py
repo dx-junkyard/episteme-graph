@@ -270,6 +270,9 @@ _NON_INDICATOR_ROUTES: dict[str, str] = {
     "/api/admin/documents/{document_id}/theory-modules/related": _R_OBJECT,
     # 2 本の論文を並べて比べる（paper_pair_compare_design.md）: 2 つの対象の部品の読み時比較（集約ではない）。
     "/api/admin/documents/{document_a}/compare/{document_b}": _R_OBJECT,
+    # 手法のカード（method_cards_design.md §20.3）: 型の語彙の一望と、カード 1 枚の取得（集約ではない・件数なし）。
+    "/api/admin/method-cards": _R_SETTING,
+    "/api/admin/method-cards/{card_key}": _R_OBJECT,
     "/api/admin/documents/{document_id}/revisions/{revision_id}": _R_OBJECT,
     "/api/admin/documents/{document_id}/revisions/{revision_id}/report": _R_OBJECT,
     "/api/admin/documents/{document_id}/revisions/{revision_id}/run-status": _R_STATE,

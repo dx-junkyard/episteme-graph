@@ -73,7 +73,7 @@ purge も同スイーパに相乗り、migration 068/069）→ ⑧論文ディ�
   （/cartridges 配下）/ `atlas_vectors`（/cartridges 配下）/ `atlas_edges`（/cartridges 配下）/
   `doubt.admin_router`（/doubt）/ `admin_assistant.admin_router`（/assistant）/
   `reconstruction.admin_router` / `seminar_brief.admin_router`（/documents 配下）/
-  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `theory_part_names.router`（自前の `/api/admin` プレフィックス）/ `paper_compare.router`（自前の `/api/admin` プレフィックス）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
+  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `theory_part_names.router`（自前の `/api/admin` プレフィックス）/ `method_cards.router`（自前の `/api/admin` プレフィックス）/ `paper_compare.router`（自前の `/api/admin` プレフィックス）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
   `cartridge_shape`（/cartridges/{id}/fit。cartridge の形の宣言に対する適合事実の読み取り専用1本）/ `reference_health`（/documents/{id}/reference-health。DB live 行の参照整合の読み取り専用1本）/ `versioning` / `status`
   （/status）/ `notifications`（/notifications）/ `deliberation`（/deliberation）/ `teaching_figures` /
   `landscape.router`（/landscape）/ `admin_assistant.help_kb_router`（/help-kb）
@@ -716,6 +716,8 @@ TEACHER で、**書き込み系はコース所有者 / SYSTEM_ADMIN のみ**（`
 | GET | `/api/admin/documents/{a}/compare/{b}` | TEACHER + 両 document 閲覧可（不可視と不在は同じ 404） | 2 本の論文の式の形・記号・手続きを「両方にある / A だけ / B だけ」に分ける読み時導出（`routes/paper_compare.py`・保存なし・LLM 0 回）。正本は [2 本の論文を並べて比べる](../features/paper_pair_compare_design.md) |
 | POST | `/api/admin/documents/{id}/theory-modules/names` | TEACHER + document 編集権 | 教員が白紙から名前を付ける（body `{part_key, name}` → 201・origin=teacher・approved） |
 | PATCH | `/api/admin/theory-part-names/{name_id}` | TEACHER + 行の document の編集権（不在・権限なしは 404） | body `{action: approve\|dismiss\|rename, name?}`。rename は新しい行（teacher・approved）を作り旧行を superseded に。DELETE は無い |
+| GET | `/api/admin/method-cards` | TEACHER | 手法のカードの一望（系統 → 族 → 型。`routes/method_cards.py`・読み取り専用・LLM 0 回）。応答 `{groups: [{group, label, families: [{card_ref, kinds: [card_ref…]}]}]}`（参照は `{card_key, level, name, mark, available}`・件数なし）。正本は [手法のカード](../features/method_cards_design.md) §20.3 |
+| GET | `/api/admin/method-cards/{card_key}` | TEACHER（`document_id` + `step` を付けるときは document 閲覧権・不可視と不在は同じ 404） | カードの DTO（欄・兄弟の `contrast_line`・出所ラベル・`glossary`・`requires`。`intent` は返さない）。`step` = `{derivation_id}:{step_id}` で §6.4 の `context`（入力の式 → 出力の式・逐語根拠 2 件まで・事実文）を足す。未取込・語彙に無いキーは 404 ではなく `available:false` + 事実文。書き込み API・DELETE は無い（カードの確定・凍結は既存のライブラリ API） |
 | PATCH | `/api/admin/claims/{claim_id}` | TEACHER + document 編集権 | claim の全項目更新（review_status 遷移は監査、rejected は伝播、承認時は R層 item オーサリングを非同期起動） |
 | POST | `/api/admin/claims/{claim_id}/review` | TEACHER + document 編集権 | **遷移専用**（本文フィールドを一切変更しない）。グラフ対話レビュー画面の claim 承認の実体で、フル upsert の PATCH を画面から使うと同時編集を巻き戻すため分離した。`review_status` は許可4語彙のみ（語彙外 422）、非 UUID の claim_id は 404。副作用（監査 / 却下伝播 / 承認時の R層オーサリング起動）は PATCH と共通 |
 

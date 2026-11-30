@@ -715,7 +715,16 @@ SINK_HEADING = "論文全体の結果をまとめる"
 
 
 def icon_family_catalog() -> list[dict]:
-    """``[{family, label}]``（表の順 + 末尾に other）。件数は載せない。"""
-    rows = [{"family": fam, "label": icon_family_label(fam)} for fam, _verb in ICON_FAMILIES]
-    rows.append({"family": ICON_FAMILY_OTHER, "label": ICON_FAMILY_OTHER_LABEL})
+    """``[{family, label, method_card}]``（表の順 + 末尾に other）。件数は載せない。
+
+    ``method_card`` は手法のカードへの参照（``core/method_cards/resolve.py`` が唯一の解決器・
+    ``other`` は ``None``）。説明文は載せない（MC3）。循環を避けて関数の中で import する。
+    """
+    from core.method_cards.resolve import card_ref_for_family
+
+    rows = [
+        {"family": fam, "label": icon_family_label(fam), "method_card": card_ref_for_family(fam)}
+        for fam, _verb in ICON_FAMILIES
+    ]
+    rows.append({"family": ICON_FAMILY_OTHER, "label": ICON_FAMILY_OTHER_LABEL, "method_card": None})
     return rows

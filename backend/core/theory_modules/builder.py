@@ -29,6 +29,7 @@ from typing import Any, Iterable, Mapping
 from core.element_vocab import THEORY_STAGE_LABELS as _ELEMENT_STAGE_LABELS
 from core.element_vocab import operation_label as _vocab_operation_label
 
+from core.method_cards.resolve import card_ref_for_family, card_ref_for_operation
 from core.text_hygiene import strip_control_sequences
 from core.theory_modules.schema import (
     canvas_math,
@@ -1036,6 +1037,8 @@ def _module_dto(
             "node_ids": list(step.node_ids),
             "operation_label": _operation_label(step.operation),
             "family": _step_family(step),
+            # 手法のカードへの参照（説明文は載せない = MC3。解決は core/method_cards/resolve.py だけ）。
+            "method_card": card_ref_for_operation(step.operation, _step_family(step)),
             "stage_key": step.stage,
             "input_labels": [labels.equation_label(eq) for eq in step.inputs],
             "output_labels": [labels.equation_label(eq) for eq in step.outputs],
@@ -1055,7 +1058,7 @@ def _module_dto(
         "visual_label": visual_label,
         "process_verbs": verbs,
         "process_icons": [
-            {"family": fam, "label": icon_family_label(fam)}
+            {"family": fam, "label": icon_family_label(fam), "method_card": card_ref_for_family(fam)}
             for fam in _dedup(_step_family(step) for step in ordered)
         ],
         # 構成図の主役のバッジ（設計書 §13 IC1）: 成員の手順で最も多い族（同数は成員の順で早い方）。
@@ -1681,6 +1684,9 @@ def _build(
             "headline_source": sink_headline_source,
             "family": icon_family_for_edge_type(_classify_operation(sink.operation)[0]),
             "primary_family": icon_family_for_edge_type(_classify_operation(sink.operation)[0]),
+            "method_card": card_ref_for_operation(
+                sink.operation, icon_family_for_edge_type(_classify_operation(sink.operation)[0])
+            ),
             "heading": SINK_HEADING,
             "output_equations": [labels.equation_item(eq) for eq in result_equations],
             # 結果の式をどこから選んだか（thesis = 論文層の「導いたこと」に結ばれた式 / step = 手順の出力）。

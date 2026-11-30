@@ -242,7 +242,13 @@ ID_KEY_RE = re.compile(
 #: 1 回通す（validator V8）。仕様のキー名に禁止キーを使わないことは schema のテストが固定する。
 #: ``overlay`` は同じ図に重ねる札（v4。``core/visual_explainer/schema.py::OVERLAY_KEY``）。ラベルに ``$…$`` の
 #: 数式が入るので ``plate_spec`` と同じ扱いにする（保存の前に同じ語彙の検査を validator が通す）。
-VERBATIM_KEYS: frozenset[str] = frozenset({"source_code", "plate_spec", "overlay"})
+#: ``general_form`` / ``sketch`` / ``picture`` / ``step_formulas`` は手法のカード（``method_cards_design.md`` §6.2〜6.4・
+#: §20.3）の一般の形（LaTeX）・下絵の文字の欄（``$…$`` を含む）・絵の部品の仕様・この論文の式（LaTeX）。添字が内部 ID の
+#: 語彙に当たって壊れないよう素通しにする（内部 ID の語彙の検査は同梱 JSON を作る前に ``core.method_cards.schema`` が通す）。
+VERBATIM_KEYS: frozenset[str] = frozenset({
+    "source_code", "plate_spec", "overlay",
+    "general_form", "sketch", "picture", "step_formulas",
+})
 
 #: 値そのものが番地である文字列（API のパス・外部 URL）。キーを問わず遮断しない。
 ADDRESS_VALUE_RE = re.compile(r"^(?:/api/|https?://)", re.IGNORECASE)

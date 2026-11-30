@@ -7,6 +7,14 @@
 取り込む（冪等）。ファイルが無ければ何もしない。DB 接続不可時も起動を止めない
 （例外を握って warning ログ + エラー情報を戻り値に含める）。
 
+**``seed_key`` と ``review_status``（手法のカード・``method_cards_design.md`` §10.2 / §20.1）**:
+同梱 JSON の 1 件が ``seed_key`` を持つときは、それを ``library_entries.candidate_key`` に書き、既存行の判定を
+``candidate_key`` の一致で行う（教員がカードの名前を直しても次の起動で二重にならない）。
+``review_status: "candidate"`` の件は**候補で作り、初版凍結をしない**（AI の原案を人が確かめる前に確定済みと
+して置かない。候補は ``store.freeze_entry`` も 409 で拒む）。``seed_key`` を持つ行は版ゼロのバックフィル凍結の
+対象からも外す（教員が候補を確定しても、凍結は教員の操作で行う）。**``seed_key`` の無い既存の同梱部品
+（実験機部品・cartridge のライブラリ）の挙動は変えない**（名前・分野・種別の一致で判定し、初版を凍結する）。
+
 P0-7 / K-4: 取り込んだ draft はそのまま**初版を凍結**する。L層設計 §6 のとおり
 パイプラインの retrieval（``search_frozen_entries``）は ``library_entry_versions``
 だけを引くため、凍結しない限り同梱ライブラリはパイプラインから構造的に不可視で、
@@ -99,6 +107,8 @@ def _unfrozen_seed_entries(exclude_ids: set[str]) -> list[dict]:
         e
         for e in entries
         if str(e.get("created_by") or "") == SEED_CREATED_BY
+        # seed_key（= candidate_key）で入れた同梱カードは教員の操作で凍結する（§20.1）。
+        and not str(e.get("candidate_key") or "")
         and int(e.get("latest_version_no") or 0) == 0
         and str(e.get("status") or "") == schema.STATUS_ACTIVE
         and str(e.get("id") or "") not in exclude_ids
@@ -200,11 +210,35 @@ def import_bundled_library() -> dict:
                     )
                     skipped += 1
                     continue
+                seed_key = str(entry.get("seed_key") or "").strip()
+                review_status = str(entry.get("review_status") or "").strip()
+                if review_status and not schema.is_valid_review_status(review_status):
+                    logger.warning(
+                        "skipping bundled library entry with invalid review_status=%r domain=%s",
+                        review_status,
+                        domain_key,
+                    )
+                    skipped += 1
+                    continue
                 candidates.append(
-                    {"domain_key": domain_key, "entry_type": entry_type, "name": name, "entry": entry}
+                    {
+                        "domain_key": domain_key,
+                        "entry_type": entry_type,
+                        "name": name,
+                        "entry": entry,
+                        "seed_key": seed_key,
+                        "review_status": review_status,
+                    }
                 )
 
         def _exists(candidate: dict) -> bool:
+            if candidate.get("seed_key"):
+                # seed_key のある件は candidate_key の一致だけで見分ける（名前を直されても二重にしない）。
+                keyed = session.execute(
+                    sa_text("SELECT 1 FROM library_entries WHERE candidate_key = :candidate_key LIMIT 1"),
+                    {"candidate_key": candidate["seed_key"]},
+                ).fetchone()
+                return keyed is not None
             row = session.execute(
                 sa_text(
                     """
@@ -223,6 +257,12 @@ def import_bundled_library() -> dict:
 
         def _create(candidate: dict) -> None:
             entry = candidate["entry"]
+            # seed_key / review_status を持つ件だけ追加の引数を渡す（持たない既存部品の呼び出しは不変）。
+            extra: dict = {}
+            if candidate.get("seed_key"):
+                extra["candidate_key"] = candidate["seed_key"]
+            if candidate.get("review_status"):
+                extra["review_status"] = candidate["review_status"]
             created = store.create_entry(
                 domain_key=candidate["domain_key"],
                 entry_type=candidate["entry_type"],
@@ -233,7 +273,11 @@ def import_bundled_library() -> dict:
                 source_component_ids=entry.get("source_component_ids") or [],
                 source_document_ids=entry.get("source_document_ids") or [],
                 created_by=SEED_CREATED_BY,
+                **extra,
             )
+            if candidate.get("review_status") == schema.REVIEW_STATUS_CANDIDATE:
+                # 候補は凍結しない（人が確かめる前に確定済みとして置かない — §20.1）。
+                return
             # P0-7: draft のままだと retrieval（凍結版のみ）から見えないので初版を凍結する。
             # 凍結の失敗はここで握る — idempotent_seed_import に伝播させると、draft は
             # 作られているのに imported に数えられない（skipped 扱いになる）ため。
