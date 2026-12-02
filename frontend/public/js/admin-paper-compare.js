@@ -17,6 +17,7 @@
   var state = { a: "", b: "", titleA: "", titleB: "", data: null, loading: false, error: "", notices: {} };
 
   var SECTION_TITLES = { equations: "式の形", symbols: "記号", procedures: "手続き（理論モジュール）" };
+  var ATTACKS_TITLE = "攻略";
   var PROPOSE_DONE = "共通ライブラリに下書きのエントリを作り、2 つの式からの同一性リンクを候補として付けました。" +
     "確定はナレッジライブラリで行います（この画面からは確定しません）。";
 
@@ -269,7 +270,55 @@
     html += renderSection("equations", data.equations || {}, renderEquationBoth, renderEquationOne);
     html += renderSection("symbols", data.symbols || {}, renderSymbolBoth, renderSymbolOne);
     html += renderSection("procedures", data.procedures || {}, renderProcedureBoth, renderProcedureOne);
+    html += renderAttacks(data.attacks);
     body.innerHTML = html;
+  }
+
+  // 攻略（attack_pattern_library_design.md §10）: 確定した攻略の読み取りだけを妨げの型で 3 分け。
+  // attacks が無ければ区画を出さない。妨げ・攻略の型・手放すものの名前と事実文は DTO の文字列を描く。
+  function renderAttacks(attacks) {
+    if (!attacks) return "";
+    var both = attacks.both || [];
+    var label = String(attacks.label || "").trim();
+    var html = '<section class="pc-section pc-section-attacks" data-ui-anchor="paper-compare.attacks">' +
+      "<h3>" + esc(ATTACKS_TITLE) + "</h3>" +
+      (label ? '<p class="pc-note">' + esc(label) + "</p>" : "") + facts(attacks.facts) +
+      '<div class="pc-columns">' +
+        '<div class="pc-col pc-col-a">' + oneColumn("A だけ", attacks.a_only || [], renderAttackOne, "a") + "</div>" +
+        '<div class="pc-col pc-col-both"><div class="pc-col-title">両方にある</div>';
+    if (!both.length) html += '<p class="pc-empty">（なし）</p>';
+    for (var i = 0; i < both.length; i++) html += renderAttackBoth(both[i]);
+    html += "</div>" +
+        '<div class="pc-col pc-col-b">' + oneColumn("B だけ", attacks.b_only || [], renderAttackOne, "b") + "</div>" +
+      "</div></section>";
+    return html;
+  }
+
+  function attackStrategiesHtml(list) {
+    var items = (list || []).filter(function (s) { return s && String(s.card_key || "") && String(s.name || "").trim(); });
+    if (!items.length) return "";
+    return items.map(function (s) {
+      var concession = String(s.concession_name || "").trim();
+      var name = window.MethodCard
+        ? '<button type="button" class="pc-link-btn" data-pc-action="open-strategy" data-card-key="' +
+          esc(String(s.card_key)) + '" data-ui-anchor="method-card.strategy-open">' + esc(s.name) + "</button>"
+        : esc(s.name);
+      return '<span class="pc-attack-strategy">' + name +
+        (concession ? '<span class="pc-chip pc-chip-soft">' + esc(concession) + "</span>" : "") + "</span>";
+    }).join("");
+  }
+
+  function renderAttackBoth(item) {
+    return '<div class="pc-item pc-attack-pair"><div class="pc-attack-obstacle">' + esc(item.obstacle_name || "") + "</div>" +
+      '<div class="pc-pair">' +
+        '<div class="pc-pair-side"><span class="pc-side-tag">A</span>' + attackStrategiesHtml(item.a_strategies) + "</div>" +
+        '<div class="pc-pair-side"><span class="pc-side-tag">B</span>' + attackStrategiesHtml(item.b_strategies) + "</div>" +
+      "</div></div>";
+  }
+
+  function renderAttackOne(item, side) {
+    return '<div class="pc-item pc-one-item"><div class="pc-attack-obstacle">' + esc(item.obstacle_name || "") + "</div>" +
+      attackStrategiesHtml(side === "b" ? item.b_strategies : item.a_strategies) + "</div>";
   }
 
   function renderLibrary(lib) {
@@ -484,6 +533,9 @@
           sectionId: btn.getAttribute("data-sec") || ""
         });
       }
+    } else if (action === "open-strategy") {
+      var key = btn.getAttribute("data-card-key") || "";
+      if (key && window.MethodCard && window.MethodCard.open) window.MethodCard.open({ card_key: key }, null);
     } else if (action === "propose") {
       propose(parseInt(btn.getAttribute("data-index"), 10), parseInt(btn.getAttribute("data-partner"), 10), btn);
     }

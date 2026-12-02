@@ -4572,6 +4572,9 @@ def get_interest_traces(user_id: str, course_id: str, topic_id: str | None = Non
                   -- 検証シミュレーション層 v1.1（SB15）: verification_attempt は「動かして確かめた」
                   -- 試行の記録であって発話ではない。「問いの軌跡」には出さない（台帳には出る）
                   AND kind <> 'verification_attempt'
+                  -- 手法のカード Phase 4（§9.1）: card_unclear は「まだ分からない」の1タップであって
+                  -- 発話ではない。「問いの軌跡」には出さない（台帳には出る）
+                  AND kind <> 'card_unclear'
                 ORDER BY
                     CASE status WHEN 'revisited' THEN 0 WHEN 'open' THEN 1 ELSE 2 END,
                     created_at DESC
@@ -4609,9 +4612,11 @@ def aggregate_interest_dashboard(course_id: str, topic_title_map: dict | None = 
     # 混ぜない（センチネル course_id のため実際には一致しないが、除外を明示する）。
     # verification_attempt（検証シミュレーション層 v1.1 SB12/SB15）は本人の試行の記録で、
     # 教員向け集約を作らない（作るなら k-匿名 + 指標カタログ）。
+    # card_unclear（手法のカード Phase 4）は専用のカード × 版の k-匿名集約
+    # （core/method_cards/unclear.py::aggregate_unclear）だけが読む — コース単位の本集計には混ぜない。
     _dashboard_excluded_kinds = (
         "('help_usage', 'intention', 'anchor_mark', 'backstage_question', "
-        "'frontier_interest', 'verification_attempt')"
+        "'frontier_interest', 'verification_attempt', 'card_unclear')"
     )
     session = _pg_session()
     try:

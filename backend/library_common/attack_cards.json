@@ -1,0 +1,734 @@
+[
+ {
+  "seed_key": "ak|truncate-expansion",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "小さい量のべきで展開して止める",
+  "summary": "小さい量のべきで式を並べ、決めた次数で止める。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:truncate-expansion",
+    "obstacles": [
+     "small_ratio"
+    ],
+    "concession": "detail",
+    "concession_varies": false,
+    "move_line": "小さい量のべきで式を並べ、決めた次数で止める。",
+    "pays_line": "止めた次数より上の寄与。落ちた分は次の次数の大きさで見積もることが多いが、係数が大きく育つ展開ではその見積もりが当てにならない。",
+    "tell_line": "「〜の次数まで」「最低次では」のように、何の次数で止めたかが明示されている。",
+    "fails_when": "展開に使った量が小さくない範囲に入ると、止めた先の項が効いてくる。次数を上げても結果が落ち着かないときが目印になる。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "小さい量を 1 つ決め、その次数で系統立てて並べてから止める",
+      "落としたものの大きさは次の次数で見積もれる"
+     ],
+     "not": [
+      "個々の項を見て小さそうなものを外すこと（隣の型）と同じだという誤解",
+      "止めた次数で結果が厳密になるという誤解"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|drop-small-terms",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "小さいと見た項を落とす",
+  "summary": "式の中で他より小さいと判断した項だけを外し、残りで解く。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:drop-small-terms",
+    "obstacles": [
+     "small_ratio"
+    ],
+    "concession": "detail",
+    "concession_varies": false,
+    "move_line": "式の中で他より小さいと判断した項だけを外し、残りで解く。",
+    "pays_line": "外した項の寄与。次数の並びに乗せていないので、残る誤差の大きさは別に確かめる必要がある。",
+    "tell_line": "「〜は無視できる」「〜の寄与は小さいので落とす」「〜近似で」と項を名指しして外している。",
+    "fails_when": "外した項が他の項との比で小さくなくなる範囲では誤差が育つ。どの比で小さいと判断したかが書かれていないと、効き始める境が読めない。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "展開の並びを作らず、特定の項を名指しして外す",
+      "外した項がどの比で小さいかが判断の根拠になる"
+     ],
+     "not": [
+      "次数で止める展開（隣の型）と同じく誤差が順に見積もれるという誤解",
+      "外した項は結果に全く効かないという誤解"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|absorb-into-coefficients",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "分からない分を係数に押し込む",
+  "summary": "理論から決まらない部分を、形だけ決めた自由な係数として式に入れ、値は測定に合わせて決める。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:absorb-into-coefficients",
+    "obstacles": [
+     "unknown_part"
+    ],
+    "concession": "determination",
+    "concession_varies": false,
+    "move_line": "理論から決まらない部分を、形だけ決めた自由な係数として式に入れ、値は測定に合わせて決める。",
+    "pays_line": "係数の値を理論から決める権利。値は測定や当てはめで決まり、係数の数だけ予言が弱くなる。",
+    "tell_line": "「自由な係数として残す」「〜項に押し込む」「値は当てはめで決める」と係数の扱いを宣言している。",
+    "fails_when": "押し込んだ形が分からない部分の実際の振る舞いを表せないと、係数をどう選んでも合わない。係数が多すぎると他の量と区別がつかなくなる。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "分からない部分の形は決め、値だけを外に委ねる",
+      "係数は結果として値が報告されうる"
+     ],
+     "not": [
+      "分からない部分が理論から消えたという誤解",
+      "係数を積分して消す周辺化（隣の型）と同じだという誤解"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|marginalize",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "分からない量を周辺化して消す",
+  "summary": "分からない量を自由にしたまま、取りうる値に事前に置いた重みを付けて積分し、結果から消す。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:marginalize",
+    "obstacles": [
+     "unknown_part"
+    ],
+    "concession": "determination",
+    "concession_varies": false,
+    "move_line": "分からない量を自由にしたまま、取りうる値に事前に置いた重みを付けて積分し、結果から消す。",
+    "pays_line": "その量の値を決める権利。値は報告せず、その不確かさは残した量の誤差の幅に上乗せされる。",
+    "tell_line": "「〜について周辺化する」「〜について積分して消す」と、値を報告しない量が挙げられている。",
+    "fails_when": "消した量の取りうる範囲の置き方が結果を動かすときは、範囲の仮定が結論に入り込む。残した量と強く絡んでいると、誤差の幅が大きく広がる。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "分からない量の値は決めず、平均して結果から見えなくする",
+      "その分、知りたい量の誤差の幅が広がる"
+     ],
+     "not": [
+      "消した量が結果に影響しないという誤解",
+      "係数に押し込んで値を当てはめる型（隣の型）や外の値で固定する型と同じだという誤解"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|combine-to-cancel",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "組み合わせて打ち消す",
+  "summary": "分からない部分が同じ形で入る量を比や差に組み、その部分を打ち消す。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:combine-to-cancel",
+    "obstacles": [
+     "unknown_part"
+    ],
+    "concession": "nothing",
+    "concession_varies": true,
+    "move_line": "分からない部分が同じ形で入る量を比や差に組み、その部分を打ち消す。",
+    "pays_line": "打ち消しが厳密なら何も手放さない。前提のもとでだけ打ち消せる場合は打ち消し残りが誤差として残り、論文によっては成り立つ範囲に主張を限る。",
+    "tell_line": "「〜の比をとる」「〜に依らない組み合わせ」「差し引くと〜が消える」と打ち消しを狙った量を作っている。",
+    "fails_when": "分からない部分が組んだ量の間で同じ形で入るという前提が崩れると、打ち消しが残る。打ち消した部分そのものは、組んだ量からは読めない。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "分からない部分を推定せず、組み合わせで式から消す",
+      "打ち消しが厳密か、仮定のもとだけかで払うものが変わる"
+     ],
+     "not": [
+      "分からない部分の値が分かったという誤解",
+      "自由度を独立な部分に分けること（隣の型）と同じだという誤解"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|separate-independent-parts",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "独立な部分に分けて扱う",
+  "summary": "絡み合った自由度を、互いに独立とみなせる部分に分け、別々に扱う。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:separate-independent-parts",
+    "obstacles": [
+     "coupled_degrees"
+    ],
+    "concession": "detail",
+    "concession_varies": true,
+    "move_line": "絡み合った自由度を、互いに独立とみなせる部分に分け、別々に扱う。",
+    "pays_line": "部分どうしの相関を落とし、それが誤差として残る。論文によっては厳密に分けられて、何も払わない。",
+    "tell_line": "「〜とは独立とみなす」「〜の相関は無視する」「〜と〜に分けて扱う」と分割の線を引いている。",
+    "fails_when": "落とした相関が他の誤差より大きいと、分けた結果を足しても全体に戻らない。分けた部分が後で同じ量に効く場面で差が出る。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "絡みを解くために分割の線を引き、部分ごとに解く",
+      "分割が厳密か、相関を落とした近似かを確かめる"
+     ],
+     "not": [
+      "分けた部分の和が常に元の全体に一致するという誤解",
+      "組み合わせて打ち消す型（隣の型）と同じだという誤解"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|rechoose-representation",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "取り方を選び直す",
+  "summary": "変数・座標・基底・単位・計算の処方など、式を書く取り方を選び直して同じ問題を書き直す。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:rechoose-representation",
+    "obstacles": [],
+    "concession": "nothing",
+    "concession_varies": false,
+    "move_line": "変数・座標・基底・単位・計算の処方など、式を書く取り方を選び直して同じ問題を書き直す。",
+    "pays_line": "何も手放さない（書き換えが全体で等価である限り）。代わりに元の量へ戻す手間と、新しい取り方が問題のどこまでを覆うかを確かめる手間が掛かる。",
+    "tell_line": "「〜に変数を取り直す」「〜の基底で展開する」「〜として書き直す」と、等価な書き換えが宣言されている。",
+    "fails_when": "新しい取り方が問題の一部しか覆わないと、覆われない部分では何も言えない。書き換えの途中に近似が紛れ込むと、等価ではなくなる。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "問題の中身は変えず、解きやすい書き方に移す",
+      "書き換えが本当に等価か、覆う範囲はどこまでかを確かめる"
+     ],
+     "not": [
+      "取り方を変えると答えそのものが変わるという誤解",
+      "再利用のために形を整える型（隣の型）と同じだという誤解"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|simple-configuration",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "簡単な配置に置き換える",
+  "summary": "対象を、対称性の高い形・単独の対象・単純な初期条件など、解ける配置に置き換えて解く。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:simple-configuration",
+    "obstacles": [],
+    "concession": "scope",
+    "concession_varies": false,
+    "move_line": "対象を、対称性の高い形・単独の対象・単純な初期条件など、解ける配置に置き換えて解く。",
+    "pays_line": "置き換えた配置の外への適用範囲。結果はその配置について言えることで、元の対象への当てはまりは別に確かめる。",
+    "tell_line": "「簡単のため〜とする」「〜対称な場合を考える」「〜の極限の場合に置く」と配置そのものを取り替えている。",
+    "fails_when": "元の対象が置き換えた配置から大きく外れていると、結果の傾向まで変わりうる。置き換えで消した性質が答えを決めている問題では使えない。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "元の対象とは別の、解ける配置で結果を出す",
+      "結果はその配置についての言明で、元の対象には目安として持ち込む"
+     ],
+     "not": [
+      "元の設定のまま言える範囲を狭める型（隣の型）と同じだという誤解",
+      "簡単な配置の結果がそのまま元の対象に当てはまるという誤解"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|project-to-few",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "少数の成分に絞る",
+  "summary": "多くの出力や自由度を、情報の大半を担うとみなした少数の成分や要約の量にまとめて扱う。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:project-to-few",
+    "obstacles": [
+     "too_many_options",
+     "too_costly"
+    ],
+    "concession": "detail",
+    "concession_varies": false,
+    "move_line": "多くの出力や自由度を、情報の大半を担うとみなした少数の成分や要約の量にまとめて扱う。",
+    "pays_line": "絞った成分の外にある情報を捨てる。依存の細かな形や個々の項の区別は結果に表れない。",
+    "tell_line": "「主成分だけを残す」「一つの振幅にまとめる」のように、元の量を少数の要約に置き換える記述がある。",
+    "fails_when": "捨てた成分に、知りたい効果の印が載っている場合。少数の要約どうしが似た値になり、違う原因を区別できなくなる場合。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "元の計算や模型はそのままで、扱う量の数を減らす攻略であること",
+      "捨てた成分の情報は戻らず、結論はその要約の中でしか言えないこと"
+     ],
+     "not": [
+      "高価な計算を安い模型で置き換えることと同じだと思うこと",
+      "絞った成分が常に情報のほぼ全部を持つと思うこと"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|model-the-measurement",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "測り方を理論の側に掛ける",
+  "summary": "測定が量に加える操作を予言の側にも同じように施し、測った形のまま比べる。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:model-the-measurement",
+    "obstacles": [
+     "observation_geometry"
+    ],
+    "concession": "detail",
+    "concession_varies": false,
+    "move_line": "測定が量に加える操作を予言の側にも同じように施し、測った形のまま比べる。",
+    "pays_line": "測定の操作を予言の側に書き写すときの近似が誤差として残る。区切って数えたものを連続の量として扱う、補正の一部を省く、など。",
+    "tell_line": "「予言を測定と同じ操作に通す」「測定と同じ手続きを模型の側にも掛ける」といった記述がある。",
+    "fails_when": "測定の操作を正しく書けていない場合。操作が場所や条件で変わるのに、一つの形で代表させた場合。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "測定を補正して理論量に戻すのではなく、予言を測定の形に寄せて比べること",
+      "比べる場所が測定の側に移るので、操作の書き方の誤りがそのまま結果に入ること"
+     ],
+     "not": [
+      "測定の歪みが消えて真の量が得られると思うこと",
+      "操作を掛ければ比較が近似なしで済むと思うこと"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|surrogate-model",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "代わりの模型で置き換える",
+  "summary": "重い計算をいくつかの点だけで行い、その結果に合わせて作った軽い近似の関数で、点の間を補う。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:surrogate-model",
+    "obstacles": [
+     "too_costly",
+     "finite_data"
+    ],
+    "concession": "assurance",
+    "concession_varies": true,
+    "move_line": "重い計算をいくつかの点だけで行い、その結果に合わせて作った軽い近似の関数で、点の間を補う。",
+    "pays_line": "軽い関数が元の計算を再現する保証を手放す。論文によっては、作った範囲の外を言わないことや、補間の誤差を残すことで払う。",
+    "tell_line": "「計算した点の範囲の中で補間する」「当てはめた関数で近似する」「計算をまねる模型を作る」といった記述がある。",
+    "fails_when": "作った点の範囲の外や点のまばらな所で使う場合。元の計算に、点の間で急に変わる振る舞いがある場合。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "元の計算の出力を学ばせた別の模型を使うので、結果は代わりの模型の精度に縛られること",
+      "使える範囲は作るときに選んだ点の範囲で決まること"
+     ],
+     "not": [
+      "出力の成分を減らすことと同じだと思うこと",
+      "代わりの模型が元の計算と同じ答えを常に返すと思うこと"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|reusable-form",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "使い回せる形に書き換える",
+  "summary": "計算の中身は変えず、条件に依らない部分を一度だけ計算して保存し、条件で変わる部分だけを毎回計算する。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:reusable-form",
+    "obstacles": [
+     "too_costly"
+    ],
+    "concession": "detail",
+    "concession_varies": true,
+    "move_line": "計算の中身は変えず、条件に依らない部分を一度だけ計算して保存し、条件で変わる部分だけを毎回計算する。",
+    "pays_line": "保存した部分の刻みや範囲の粗さが、再現の誤差として残る。論文によっては厳密な書き換えで、何も払わない。",
+    "tell_line": "「事前に計算して保存する」「条件に依らない行列にまとめる」「分けて掛け合わせる形にする」といった記述がある。",
+    "fails_when": "前計算の刻みや範囲が、必要な条件の幅を覆っていない場合。分けた形が成り立つ前提が崩れる場合。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "目的は計算の重さを減らすことで、式としては元の量を表したまま形を変えること",
+      "前計算の刻みや範囲の選び方が誤差の大きさを決めること"
+     ],
+     "not": [
+      "問題を解ける形にするための書き換えと同じだと思うこと",
+      "点から学んだ近似模型で置き換えることだと思うこと"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|assume-distribution",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "分布の形を仮定して推定する",
+  "summary": "揺らぎの分布の形を決め打ちし、不確かさを標本の数え上げではなく式から出す。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:assume-distribution",
+    "obstacles": [
+     "finite_data"
+    ],
+    "concession": "assurance",
+    "concession_varies": false,
+    "move_line": "揺らぎの分布の形を決め打ちし、不確かさを標本の数え上げではなく式から出す。",
+    "pays_line": "仮定した形が正しい保証を手放す。形から外れる成分は結果に入らず、得られる誤差は仮定した形が合っている限りでの値になる。",
+    "tell_line": "「揺らぎは正規分布に従うと仮定する」「不確かさを式で与える」「理想化した見積もり」といった記述がある。",
+    "fails_when": "実際の分布に裾の重さや偏りがあり、仮定した形から外れる場合。無視した成分どうしの相関が大きい場合。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "少ない標本を数で補うのではなく、分布の形という仮定で補うこと",
+      "結論の確かさは、形の仮定がどれだけ当たっているかに依ること"
+     ],
+     "not": [
+      "多数の模擬から実際にばらつきを測ることと同じだと思うこと",
+      "仮定した形のもとで出た誤差を、確かな誤差だと思うこと"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|mock-realizations",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "模擬データで見積もる",
+  "summary": "同じ条件の模擬データや分割した標本を多数作り、その散らばりで不確かさを測る。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:mock-realizations",
+    "obstacles": [
+     "finite_data"
+    ],
+    "concession": "nothing",
+    "concession_varies": true,
+    "move_line": "同じ条件の模擬データや分割した標本を多数作り、その散らばりで不確かさを測る。",
+    "pays_line": "分布の形を仮定せずに済み、その点では何も手放さない。有限個の模擬から出した散らばりには揺れが残り、論文によっては主張を模擬の設定の範囲に限る。",
+    "tell_line": "「多数の独立な模擬データで平均する」「標本を分割して誤差を見積もる」「乱数を変えて繰り返す」といった記述がある。",
+    "fails_when": "模擬データが実際の測定にある効果を含まない場合。模擬の数が少なく、散らばりそのものの見積もりが揺れる場合。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "分布の形を仮定せず、作った実現の散らばりから直接見積もること",
+      "見積もりが言えるのは、模擬を作った設定に含まれる効果までであること"
+     ],
+     "not": [
+      "分布の形を決め打ちして誤差を出すことと同じだと思うこと",
+      "模擬を増やせば実際の測定の偏りまで消えると思うこと"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|restrict-scope",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "範囲を限る",
+  "summary": "問題はそのままに、道具の都合で扱う範囲（条件・場合・結果の読み方）を限り、その中でだけ結論を言う。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:restrict-scope",
+    "obstacles": [],
+    "concession": "scope",
+    "concession_varies": false,
+    "move_line": "問題はそのままに、道具の都合で扱う範囲（条件・場合・結果の読み方）を限り、その中でだけ結論を言う。",
+    "pays_line": "範囲の外については何も言わない。切った領域の情報も使わず、外で同じことが成り立つかは開いたままになる。",
+    "tell_line": "「この範囲より外のデータは使わない」「この値までに限る」「〜を満たす測定だけを使う」と、元の問題の一部を切り出している。",
+    "fails_when": "範囲の境目の選び方で結論が変わる場合。知りたい効果が、切った範囲の外に主に表れる場合。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "問題を簡単な配置に置き換えるのではなく、元の問題の一部分だけで主張すること",
+      "範囲の外は否定されたのではなく、言われていないだけであること"
+     ],
+     "not": [
+      "範囲の中の結論が外にもそのまま広がると思うこと",
+      "簡単な配置に置き換えて解くことと同じだと思うこと"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|solve-numerically",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "数値で直接解く",
+  "summary": "式を解析的に解くのをやめ、格子や数値積分、模擬計算で全体をそのまま計算する。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:solve-numerically",
+    "obstacles": [],
+    "concession": "detail",
+    "concession_varies": true,
+    "move_line": "式を解析的に解くのをやめ、格子や数値積分、模擬計算で全体をそのまま計算する。",
+    "pays_line": "刻みより細かい所と計算した領域の外の振る舞いを落とす。論文によっては、走らせた条件の範囲に主張を限ることで払う。",
+    "tell_line": "「数値的に積分する」「格子の上で計算する」「直接の模擬計算で追う」といった記述がある。",
+    "fails_when": "知りたい振る舞いが刻みの細かさや計算した領域の大きさの限界に掛かる場合。走らせた条件が少なく、一般の場合を代表しない場合。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "解析の道具が効かない所を、近似の式ではなく計算そのもので越えること",
+      "結果は計算の設定（解像度・大きさ・走らせた条件）に縛られ、一般の式は得られないこと"
+     ],
+     "not": [
+      "数値計算なら近似が無く正確だと思うこと",
+      "効かない部分だけを別扱いにすることと同じだと思うこと"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|borrow-external",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "外の値を借りる",
+  "summary": "決まらない量に、別の測定や先行研究・別の計算が出した値を当てて進む。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:borrow-external",
+    "obstacles": [
+     "unknown_part"
+    ],
+    "concession": "determination",
+    "concession_varies": true,
+    "move_line": "決まらない量に、別の測定や先行研究・別の計算が出した値を当てて進む。",
+    "pays_line": "その量を自分で決める権利を外に渡す。論文によっては、外の値が自分の条件に当てはまる保証も持たないまま進む。",
+    "tell_line": "「既存の推定値に固定する」「別の測定から得た制限を課す」と書かれ、値の出所が別の文献や測定になっている。",
+    "fails_when": "借りた値が別の条件や仮定のもとで得られていると、結論がその仮定を引き継ぐ。外の値どうしが食い違うと、結果の向きまで変わりうる。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "値の出所が自分の解析の外にある",
+      "結論が借りた値の前提に依存する"
+     ],
+     "not": [
+      "外の値を使えば不確かさが消える",
+      "自分の標本で係数を当てはめる進み方と同じ"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|vary-one-condition",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "1 つだけ変えて切り分ける",
+  "summary": "ほかの条件を固定し、1 つの選択だけを替えて結果を並べ、差の出所を見る。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:vary-one-condition",
+    "obstacles": [
+     "validity_unknown",
+     "procedure_artifact"
+    ],
+    "concession": "nothing",
+    "concession_varies": true,
+    "move_line": "ほかの条件を固定し、1 つの選択だけを替えて結果を並べ、差の出所を見る。",
+    "pays_line": "何も手放さない。代わりに同じ計算を設定ごとに繰り返す手間が掛かり、論文によっては試した設定の外を言わない。",
+    "tell_line": "「…だけを変えて」「…を固定して比べる」と書かれ、同じ解析を複数の設定で繰り返している。",
+    "fails_when": "替えた選択がほかの選択と絡み合っていると、効き方を取り違える。差が無いことは結果がその選択に鈍いことを示すだけで、正しいことは示さない。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "結果の差が何から来るかを見る進み方",
+      "ほかの条件を固定することが要"
+     ],
+     "not": [
+      "差が無ければ正しさが証明された",
+      "独立な基準と照らす進み方と同じ"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|check-against-reference",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "基準と突き合わせる",
+  "summary": "答えの分かっている場合や独立な計算・既存の結果と照らし、手法が同じ答えを返すか確かめる。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:check-against-reference",
+    "obstacles": [
+     "validity_unknown"
+    ],
+    "concession": "nothing",
+    "concession_varies": true,
+    "move_line": "答えの分かっている場合や独立な計算・既存の結果と照らし、手法が同じ答えを返すか確かめる。",
+    "pays_line": "何も手放さない。代わりに基準を用意する手間が掛かり、論文によっては基準のある範囲に主張を限るか、残るずれを目安として扱う。",
+    "tell_line": "「既知の結果を再現する」「極限で一致を確かめる」と書かれ、照合先が独立な計算や答えの分かった模擬データになっている。",
+    "fails_when": "基準と同じ近似や仮定を共有していると、一致しても共通の誤りは見えない。基準の届かない範囲は、確かめていないまま残る。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "照合先は自分の解析と独立なもの",
+      "一致が示すのは基準のある範囲での確かさ"
+     ],
+     "not": [
+      "一致すればどの範囲でも正しい",
+      "自分の設定を替えて比べる進み方と同じ"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|widen-framework",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "枠を広げる",
+  "summary": "いまの模型の前提そのものを外し、元の模型を特別な場合として含む、より一般の枠に書き直す。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:widen-framework",
+    "obstacles": [
+     "tool_too_narrow"
+    ],
+    "concession": "scope",
+    "concession_varies": false,
+    "move_line": "いまの模型の前提そのものを外し、元の模型を特別な場合として含む、より一般の枠に書き直す。",
+    "pays_line": "新たに入る自由度のぶん、予言の鋭さを手放す。具体的に計算するのが枠の中の一部の場合に限られることも多く、それ以外は言わない。",
+    "tell_line": "「…へ一般化する」「…を含む枠に拡張する」と書かれ、従来の前提が特別な場合として含まれている。",
+    "fails_when": "広げた枠で新たに入った自由度が多いと、具体例の外では予言が弱まる。具体的に計算した場合が特殊だと、一般の枠の結論として読めない。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "前提を外して扱える対象を増やす",
+      "実際に計算して確かめた範囲は枠より狭い"
+     ],
+     "not": [
+      "広げた枠の全体で結果が確かめられている",
+      "形を決めずに標本から引き出す進み方と同じ"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|impose-conditions",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "条件を課して絞る",
+  "summary": "対称性や安定性など、理論が満たすべき条件を根拠にして、候補や自由な係数を許されるものだけに減らす。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:impose-conditions",
+    "obstacles": [
+     "too_many_options"
+    ],
+    "concession": "scope",
+    "concession_varies": true,
+    "move_line": "対称性や安定性など、理論が満たすべき条件を根拠にして、候補や自由な係数を許されるものだけに減らす。",
+    "pays_line": "条件を満たさない候補については何も言わなくなる。論文によっては、外した項の寄与が細部として残る。",
+    "tell_line": "「…を要請する」「…を満たすものに限る」と書かれ、条件を足すごとに候補が減っていく手順がある。",
+    "fails_when": "課した条件が確かめられていない仮定だと、外した候補の中の正しいものを見落とす。条件が強いと、残った候補の性質を全体の性質と取り違える。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "減らす根拠は満たすべき条件にある",
+      "外した候補には結論が及ばない"
+     ],
+     "not": [
+      "条件を満たさない候補が否定された",
+      "根拠なく範囲を切ることと同じ"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|reconstruct-without-form",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "形を仮定せずに再構成する",
+  "summary": "関数の形を決めず、いくつかの点での値とその間の補間や式の探索で、標本から形そのものを引き出す。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:reconstruct-without-form",
+    "obstacles": [
+     "too_many_options",
+     "tool_too_narrow"
+    ],
+    "concession": "determination",
+    "concession_varies": true,
+    "move_line": "関数の形を決めず、いくつかの点での値とその間の補間や式の探索で、標本から形そのものを引き出す。",
+    "pays_line": "形を理論から決める権利を標本に渡す。論文によっては、点の間の細部や、探索が最も良い形に届く保証も手放す。",
+    "tell_line": "「特定の形を仮定せず」「いくつかの点での値で表す」と書かれ、形の決め方を標本に委ねている。",
+    "fails_when": "標本が少ない区間では、形が補間の選び方や点の置き方に引きずられる。形に持たせた自由の大きさを考えずに比べると、当てはまりの良さを大きく読む。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "形そのものを標本から引き出す",
+      "結果は補間の方法と節点の置き方に依存する"
+     ],
+     "not": [
+      "何の仮定も置いていない",
+      "決まった形の係数を当てはめる進み方と同じ"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "seed_key": "ak|treat-part-separately",
+  "review_status": "candidate",
+  "entry_type": "strategy",
+  "name": "効かない部分だけ別扱いにする",
+  "summary": "解析の道具が効かない部分だけを切り出して数値や別の近似で扱い、残りは解析のまま進める。",
+  "body": {
+   "attack_card": {
+    "key": "strategy:treat-part-separately",
+    "obstacles": [
+     "no_closed_form"
+    ],
+    "concession": "detail",
+    "concession_varies": false,
+    "move_line": "解析の道具が効かない部分だけを切り出して数値や別の近似で扱い、残りは解析のまま進める。",
+    "pays_line": "切り出した部分と残りの継ぎ目に誤差が残り、別扱いの側で落とした高次や近似の分も細部として残る。",
+    "tell_line": "「…の部分だけを」「残りは解析的に」と書かれ、同じ量の中で扱いが二通りに分かれている。",
+    "fails_when": "切り分けの境目が実際の振る舞いと合わないと、継ぎ目の誤差が主な誤差になる。別扱いの部分が大きくなる範囲では、解析で扱う側の利点が消える。",
+    "origin": "bundled",
+    "intent": {
+     "must": [
+      "分けるのは効かない部分だけで、残りは解析のまま",
+      "継ぎ目に誤差が残る"
+     ],
+     "not": [
+      "問題全体を数値で解く進み方と同じ",
+      "別扱いにした部分には誤差が無い"
+     ]
+    }
+   }
+  }
+ }
+]

@@ -631,6 +631,29 @@ class Settings(BaseSettings):
         default=20,
         validation_alias=AliasChoices("METHOD_KIND_MAX_CALLS_PER_DAY"),
     )
+    # --- 手法のカード: 名前のある手法の原案（docs/features/method_cards_design.md §22.4） ---
+    # 原案を作るモデル（空 = fast tier。M層の scene method_cards で上書き可）
+    method_name_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("METHOD_NAME_LLM_MODEL"),
+    )
+    # 1 日あたりの「名前の原案を作る」操作の上限（1 回の操作 = 手順 1 つ = 1 コール）
+    method_name_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("METHOD_NAME_MAX_CALLS_PER_DAY"),
+    )
+
+    # --- 攻略の型のライブラリ: 論文の攻略の読み取り（docs/features/attack_pattern_library_design.md §7.4） ---
+    # 攻略を読み取るモデル（空 = fast tier。M層の scene attack_patterns で上書き可）
+    attack_reading_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("ATTACK_READING_LLM_MODEL"),
+    )
+    # 1 日あたりの「攻略を読み取る」操作の上限（1 回の操作 = 1 コール + 修復 1 回まで）
+    attack_reading_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("ATTACK_READING_MAX_CALLS_PER_DAY"),
+    )
 
     # --- 作業台（docs/features/workbench_design.md） ---
     # 作業台からの論文の取り込み（全ロール・本人のみ閲覧）の 1 日あたり上限（本人キー）

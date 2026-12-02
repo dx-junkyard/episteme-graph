@@ -566,6 +566,9 @@ AUDIT_ENTITY_WORKBENCH = "workbench"
 AUDIT_ENTITY_THEORY_PART_NAME = "theory_part_name"
 #: 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.4）。読み取りの操作・確定・見送り・手での付与の記帳。
 AUDIT_ENTITY_METHOD_STEP_KIND = "method_step_kind"
+#: 攻略の型のライブラリ: 論文の攻略の読み取り（attack_pattern_library_design.md §7・§9）。読み取りの操作・確定・
+#: 見送り・付け替え・手での作成の記帳（手法の型の読み取りとは対象が違うので定数を分ける）。
+AUDIT_ENTITY_ATTACK_READING = "attack_reading"
 
 # カタログ本体（新規 entity_type はここへの追記が必須。ガードレールテスト対象）。
 AUDIT_ENTITY_TYPES = (
@@ -620,6 +623,7 @@ AUDIT_ENTITY_TYPES = (
     AUDIT_ENTITY_WORKBENCH,
     AUDIT_ENTITY_THEORY_PART_NAME,
     AUDIT_ENTITY_METHOD_STEP_KIND,
+    AUDIT_ENTITY_ATTACK_READING,
 )
 
 
@@ -751,6 +755,8 @@ LIBRARY_ENTRY_TYPES: tuple[str, ...] = (
     "instrument_model", "noise_source", "signal_processing",
     # 共通ライブラリの「式」の層（shared_library_vision_design.md §4.3・migration 101）。
     "equation",
+    # 攻略の型のライブラリ（attack_pattern_library_design.md §5.1・migration 107）。画面の名前は「攻略の型」。
+    "strategy",
 )
 
 #: library_entry_labels.kind（SKOS の prefLabel / altLabel / hiddenLabel）。
@@ -762,6 +768,9 @@ CONCEPT_LABEL_KINDS: tuple[str, ...] = ("preferred", "alternate", "hidden")
 #: コード側（core/library/registry.py）が強制する。
 CONCEPT_RELATION_KINDS: tuple[str, ...] = (
     "broader", "related", "exact_match", "close_match",
+    # 手法のカード Phase 4（method_cards_design.md §9.2・migration 109）: 有向の「先に知っておくこと」
+    # （subject = カード / object = 前提）。broader と同じく端点を並べ替えない。
+    "requires",
 )
 
 #: 「なぜ同じと言えたか」の語彙（KR4）。候補・確定の書き込みは必ずこれを伴う。

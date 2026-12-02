@@ -33,6 +33,7 @@ from core.schema import AUDIT_ENTITY_LIBRARY_ENTRY
 from core.deliberation import identity_links as _identity_links
 from core.deliberation.schema import ELEMENT_THEORY_COMPONENT as _ELEMENT_THEORY_COMPONENT
 from core.deliberation.schema import ELEMENT_THEORY_MODULE as _ELEMENT_THEORY_MODULE
+from core.deliberation.schema import ELEMENT_DERIVATION_STEP as _ELEMENT_DERIVATION_STEP
 from core import atlas_correspondence
 from core import atlas_store
 from core.library import atlas_links as library_atlas_links
@@ -1073,6 +1074,7 @@ def confirm_entry_with_links(
     links_for_live = {entry_id: [by_id[i] for i in requested]}
     live_components = _live_component_ids(links_for_live)
     live_modules = _live_module_ids(links_for_live)
+    live_steps = _live_step_ids(links_for_live)
     edit_cache: dict[str, bool] = {}
 
     def _can_edit(document_id: Any) -> bool:
@@ -1091,7 +1093,7 @@ def confirm_entry_with_links(
         if str(link.get("status") or "") != "candidate":
             continue
         if not _can_edit(link.get("instance_document_id")) or not _link_resolves_to_live_component(
-            link, live_components, live_modules
+            link, live_components, live_modules, live_steps
         ):
             skipped.append(link)
             continue
@@ -2184,10 +2186,46 @@ def _live_module_ids(links_by_entry: dict[str, list[dict]]) -> set[str]:
     return {str(row[0]) for row in rows}
 
 
+def _live_step_ids(links_by_entry: dict[str, list[dict]]) -> set[str]:
+    """候補リンクが指す式の手順のうち、いま live（``superseded_at IS NULL``）な行の id。
+
+    手法のカード Phase 3（method_cards_design.md §22.2）。再解析で置き換わった手順へのリンクは
+    判断の対象にしない（理論モジュールと同じ規律）。判定できない（DB 不達）ときは全部あるものとして
+    扱う（fail-open — :func:`_live_module_ids` と同じ）。
+    """
+    ids = {
+        str(link.get("instance_element_id") or "")
+        for links in links_by_entry.values()
+        for link in links
+        if str(link.get("instance_element_type") or "") == _ELEMENT_DERIVATION_STEP
+        and str(link.get("instance_element_id") or "")
+    }
+    if not ids:
+        return set()
+    session = get_session()
+    try:
+        rows = session.execute(
+            sa_text(
+                "SELECT id::text FROM knowledge_derivation_steps "
+                "WHERE id = ANY(CAST(:ids AS uuid[])) AND superseded_at IS NULL"
+            ),
+            {"ids": sorted(ids)},
+        ).fetchall()
+    except Exception:  # noqa: BLE001 — 判定できないときは落とさない（fail-open）
+        logger.debug("live derivation step lookup failed", exc_info=True)
+        return ids
+    finally:
+        session.close()
+    return {str(row[0]) for row in rows}
+
+
 def _link_resolves_to_live_component(
-    link: dict, live_component_ids: set[str], live_module_ids: set[str] | None = None
+    link: dict,
+    live_component_ids: set[str],
+    live_module_ids: set[str] | None = None,
+    live_step_ids: set[str] | None = None,
 ) -> bool:
-    """component / 理論モジュールへのリンクを live 実在で絞る（他の要素型はそのまま通す）。
+    """component / 理論モジュール / 式の手順へのリンクを live 実在で絞る（他の要素型はそのまま通す）。
 
     IK-1076: 判定の正本は ``identity_links.instance_is_live``（詳細の判断可否と同じ述語）。
     """
@@ -2196,6 +2234,7 @@ def _link_resolves_to_live_component(
         link.get("instance_element_id"),
         live_component_ids,
         live_module_ids,
+        live_step_ids,
     )
 
 
@@ -2739,6 +2778,7 @@ def list_identity_candidates(
     links_by_entry = {e["id"]: candidate_links_by_entry.get(e["id"], []) for e in entries}
     live_components = _live_component_ids(links_by_entry)
     live_modules = _live_module_ids(links_by_entry)
+    live_steps = _live_step_ids(links_by_entry)
 
     candidates: list[dict] = []
     hidden_unresolved_any = False
@@ -2798,7 +2838,7 @@ def list_identity_candidates(
             if not _can_view(document_id):
                 hidden += 1
                 continue
-            if not _link_resolves_to_live_component(link, live_components, live_modules):
+            if not _link_resolves_to_live_component(link, live_components, live_modules, live_steps):
                 # P3-R9: live に解決できない component へのリンクは教員が判断できない
                 # （消えた要素の名前だけが残る）。落として事実文で報告する。
                 hidden_unresolved = True

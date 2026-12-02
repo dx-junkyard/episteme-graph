@@ -4084,6 +4084,7 @@ def _build_theory_modules_payload(
     equation_stable_keys: dict | None = None,
     equation_explanations: dict | None = None,
     step_readings: dict | None = None,
+    step_links: dict | None = None,
 ) -> dict:
     """core の純関数 ``build_theory_modules`` への薄い間接層（論文層と同じ作法）。
 
@@ -4100,7 +4101,27 @@ def _build_theory_modules_payload(
         equation_stable_keys=equation_stable_keys,
         equation_explanations=equation_explanations,
         step_readings=step_readings,
+        step_links=step_links,
     )
+
+
+def _step_links_for_modules(document_id: str) -> dict:
+    """名前のある手法の結び付け（同一性リンク・migration 106・手法のカード §22.3）を読む。失敗・不在は空（fail-soft）。
+
+    表示の DTO にだけ渡す（保存行・指紋・学習者の経路には渡さない）。教員向けの GET だけが読む。
+    """
+    try:
+        from core.method_cards import named_links as mc_named_links
+        from core.postgres import get_session
+
+        session = get_session()
+        try:
+            return mc_named_links.load_step_links(session, document_id) or {}
+        finally:
+            session.close()
+    except Exception:  # noqa: BLE001 — 結び付けが引けなくても構成図は止めない
+        logger.debug("theory_modules: step links unavailable for %s", document_id, exc_info=True)
+        return {}
 
 
 def _step_readings_for_modules(document_id: str) -> dict:
@@ -4251,7 +4272,14 @@ def build_theory_modules_for_document(
         equation_keys = {}
     # 手法の型の読み取り（手法のカード §21.3）は教員向けの GET だけが渡す（include_step_readings）。
     step_readings = _step_readings_for_modules(document_id) if include_step_readings else {}
+    # 名前のある手法の結び付け（手法のカード §22.3）も同じ経路でだけ渡す。
+    step_links = _step_links_for_modules(document_id) if include_step_readings else {}
     try:
+        if step_links:
+            return _build_theory_modules_payload(
+                document_id, artifacts or {}, graph, equation_keys, _equation_explanations_for_modules(document_id),
+                step_readings=step_readings, step_links=step_links,
+            )
         if step_readings:
             return _build_theory_modules_payload(
                 document_id, artifacts or {}, graph, equation_keys, _equation_explanations_for_modules(document_id),

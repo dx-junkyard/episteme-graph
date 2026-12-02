@@ -7,6 +7,8 @@ DDL の正本は ``backend/db/102_workbench.sql``（CHECK の語彙とここが�
 
 from __future__ import annotations
 
+from typing import Any, Mapping
+
 # ---------------------------------------------------------------------------
 # 枠
 # ---------------------------------------------------------------------------
@@ -122,6 +124,13 @@ PART_LAYERS: tuple[str, ...] = (
     PART_LAYER_ASSUMPTION,
     PART_LAYER_VERIFICATION,
 )
+
+#: 攻略の読み（攻略の型のライブラリ Phase 3・attack_pattern_library_design.md §11・migration 110）。
+#: 本人が論文を選び、妨げの型・攻略の型・手放したものを自分で置く。共通ライブラリの部品ではないので
+#: ``PART_LAYER_TO_ENTRY_TYPE`` に載せない（共有の対象外）。``PART_LAYERS`` は共通ライブラリの層の 5 語のまま。
+PART_LAYER_ATTACK_READING = "attack_reading"
+#: 部品として保存できる種別のすべて（DB の CHECK の正本・migration 102 + 110）。
+PART_LAYERS_ALL: tuple[str, ...] = PART_LAYERS + (PART_LAYER_ATTACK_READING,)
 
 PART_STATUS_DRAFT = "draft"
 PART_STATUS_ACTIVE = "active"
@@ -244,6 +253,7 @@ WORKBENCH_PART_LAYER_LABELS: dict[str, str] = {
     PART_LAYER_PROCEDURE: "手続き",
     PART_LAYER_ASSUMPTION: "前提",
     PART_LAYER_VERIFICATION: "確かめ方",
+    PART_LAYER_ATTACK_READING: "攻略の読み",
 }
 
 WORKBENCH_CHALLENGE_STATUS_LABELS: dict[str, str] = {
@@ -364,5 +374,54 @@ FACT_RIVAL_READ_ONLY = (
     "これは AI が作った対立する枠です。ノードや置き方は変えられません（しまうことはできます）。"
     "取り入れたい切り方は、あなたの枠に自分で書いてください。"
 )
+# --- 攻略の読み（attack_pattern_library_design.md §11）---
+FACT_ATTACK_READING_DOCUMENT = "攻略の読みには、あなたが読める論文を 1 本選んでください。"
+FACT_ATTACK_READING_LAYER_FIXED = "攻略の読みと、ほかの種別の部品とのあいだで種別は変えられません。"
+FACT_ATTACK_READING_NOT_SHAREABLE = "攻略の読みは共通ライブラリの部品ではないため、候補には出せません。"
+FACT_ATTACK_READING_NOT_ATTACK = "この部品は攻略の読みではありません。"
+FACT_ATTACK_READING_TEACHER_HIDDEN = "この論文は、いまは読めないため、教員が確認した読み取りと並べられません。"
+FACT_ATTACK_NO_FROZEN_STRATEGIES = (
+    "選べる攻略の型のカードは、教員が確認したものだけです。まだありません。攻略の型の名前は自由に書けます。"
+)
+ATTACK_COMPARE_LABEL = "あなたの読みと、教員が確認した読み取りを並べています。採点はしません。"
+MAX_ATTACK_NOTE_CHARS = 2000
+
+
+def normalize_attack_reading(value: Any) -> dict[str, str]:
+    """攻略の読みの本文を揃える（語彙外の妨げは ``other``・語彙外の手放すものは空・上限で切る）。
+
+    ``strategy_key`` は攻略の型のカードのキーの形のときだけ残し、それ以外の文字列は自由記述の名前
+    （``strategy_name``）に回す。``document_id`` は UUID の形のときだけ（読めるかの検査は store）。
+    """
+    import uuid as _uuid
+
+    from core.attack_patterns import vocab as attack_vocab
+
+    data = value if isinstance(value, Mapping) else {}
+    try:
+        document_id = str(_uuid.UUID(str(data.get("document_id") or "").strip()))
+    except (ValueError, AttributeError, TypeError):
+        document_id = ""
+    obstacle = str(data.get("obstacle_kind") or "").strip()
+    if attack_vocab.obstacle_row(obstacle) is None:
+        obstacle = attack_vocab.OTHER
+    concession = str(data.get("concession_kind") or "").strip()
+    if attack_vocab.concession_row(concession) is None:
+        concession = ""
+    raw_key = str(data.get("strategy_key") or "").strip()
+    strategy_key = raw_key if attack_vocab.is_strategy_key(raw_key) else ""
+    strategy_name = str(data.get("strategy_name") or "").strip()
+    if not strategy_name and raw_key and not strategy_key:
+        strategy_name = raw_key
+    return {
+        "document_id": document_id,
+        "obstacle_kind": obstacle,
+        "strategy_key": strategy_key,
+        "strategy_name": strategy_name[:MAX_LABEL_CHARS],
+        "concession_kind": concession,
+        "note": str(data.get("note") or "").strip()[:MAX_ATTACK_NOTE_CHARS],
+    }
+
+
 #: 対立する枠の question に、AI の説明（どこで切り方が違うか）を添えるときの区切り。
 RIVAL_RATIONALE_SEPARATOR = "\n\n（AI による切り方の違いの説明）"

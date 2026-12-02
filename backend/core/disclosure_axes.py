@@ -553,6 +553,8 @@ _SPECS: tuple[DisclosureSpec, ...] = (
             "「地図に反映しない」で地図から外せ、進捗タブの「問いの軌跡」の"
             "「地図に戻す」で戻せます。AI の候補は「違う」で見送れますが、見送った候補を"
             "戻す操作はありません。どちらも記録を消すのではなく状態を変える扱いです。"
+            # 手法のカード Phase 4（method_cards_design.md §9.1）: 「まだ分からない」の取り消し（dismissed 遷移）。
+            "手法のカードの「まだ分からない」は、押したあとで取り消せます（取り消した分は集計に数えません）。"
         ),
         retention=(
             "行を削除せず、状態を変えて残します。アカウントが削除されるときは"
@@ -569,6 +571,7 @@ _SPECS: tuple[DisclosureSpec, ...] = (
             "backend/core/trace_registry.py",
             "backend/core/privacy.py::K_ANONYMITY",
             "backend/api/services.py::aggregate_interest_dashboard",
+            "backend/core/method_cards/unclear.py::aggregate_unclear",
             "backend/core/tension/input_builder.py",
             "backend/core/account_lifecycle.py::PURGE_TABLES",
         ),
@@ -607,7 +610,7 @@ _SPECS: tuple[DisclosureSpec, ...] = (
         label="作業台の枠と部品",
         what=(
             "作業台で立てた枠（問い・軸・領域・概念）、論文の置き方と当てはまりの記録、"
-            "自分の部品とその現れ方です。"
+            "自分の部品とその現れ方、自分で置いた論文の攻略の読みです。"
         ),
         note=(
             "当てはまりを計算するとき、枠のノードの名前と説明が外部の AI プロバイダ（{provider}）に"
@@ -618,6 +621,7 @@ _SPECS: tuple[DisclosureSpec, ...] = (
             "あなただけが読めます。担当教員にも、ほかの利用者にも表示されません。"
             "部品を「共通ライブラリの候補に出す」を押したときだけ、その部品の名前・説明・"
             "入出力の欄が、あなたが出したことと一緒に教員の確認待ちの候補になります。"
+            "攻略の読みは候補に出せず、教員が確認した読み取りと並べて見るのもあなたの画面の中だけです。"
         ),
         name_disclosure=(
             "作業台の中のものに名前は出ません。共通ライブラリの候補に出した部品には、"
@@ -859,6 +863,16 @@ _SPECS: tuple[DisclosureSpec, ...] = (
                 operation="式の手順の手法の型の読み取り",
                 sends="手順の操作の語・解析による要約・前提の文・入力と出力の式・原文の根拠の抜粋",
                 feature="admin:method_kinds",
+            ),
+            AiTouchpoint(
+                operation="式の手順の名前のある手法の原案",
+                sends="手順の操作の語・解析による要約・前提の文・入力と出力の式・原文の根拠の抜粋・名前のある手法の一覧",
+                feature="admin:method_names",
+            ),
+            AiTouchpoint(
+                operation="論文の攻略の読み取り",
+                sends="論文の主張の文（問題・動機・限界・不確かさ・近似・仮定）・式の手順の操作の語と解析による要約・攻略の型の一覧",
+                feature="admin:attack_readings",
             ),
         ),
         without_ai=(

@@ -97,7 +97,7 @@ def _anchor_equations(session: Any, links: list[dict]) -> dict[str, tuple[str, s
     """リンク ID → 所在の手がかりにする式 ``(document_id, agent_equation_id)``。
 
     式はそのもの / 記号は定義する式の先頭 / 部品は結ばれた式の先頭 / 理論モジュールは
-    生む式（外へ出す式 → 生む式）の先頭。主張は式を持たないので、ここでは扱わない。
+    生む式（外へ出す式 → 生む式）の先頭 / 式の手順は出力の式 → 入力の式の先頭。主張は式を持たないので、ここでは扱わない。
     """
     anchors: dict[str, tuple[str, str]] = {}
     by_type: dict[str, list[dict]] = {}
@@ -120,6 +120,10 @@ def _anchor_equations(session: Any, links: list[dict]) -> dict[str, tuple[str, s
                              "FROM theory_components_live WHERE id = ANY(CAST(:ids AS uuid[]))"),
         ("theory_module", "SELECT document_id::text, id::text, output_equation_ids, produced_equation_ids "
                           "FROM knowledge_theory_modules_live WHERE id = ANY(CAST(:ids AS uuid[]))"),
+        # 手法のカード Phase 3（§22.2）: 式の手順は出力の式 → 入力の式の先頭。live の手順だけ。
+        ("derivation_step", "SELECT document_id::text, id::text, output_equation_ids, input_equation_ids "
+                            "FROM knowledge_derivation_steps "
+                            "WHERE id = ANY(CAST(:ids AS uuid[])) AND superseded_at IS NULL"),
     )
     for element_type, sql in specs:
         group = by_type.get(element_type) or []

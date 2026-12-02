@@ -55,6 +55,9 @@ NOTICE_APPLIED_PATHS: list[tuple[Path, str]] = [
     (CORE_DIR / "workbench" / "prompt.py", "COUNTEREXAMPLE_INSTRUCTIONS"),
     # 手法のカード: 式の手順の型の読み取り（解析の要約・前提の文・式・原文の根拠 = 論文由来）。
     (CORE_DIR / "method_cards" / "kind_prompt.py", "build_reading_prompt"),
+    (CORE_DIR / "method_cards" / "name_prompt.py", "build_draft_prompt"),
+    # 攻略の型のライブラリ: 攻略の読み取り（主張の文・手順の解析の要約 = 論文由来）。
+    (CORE_DIR / "attack_patterns" / "prompt.py", "build_reading_prompt"),
 ]
 
 #: 資料本文（PDF 由来）を運ぶ変数・属性の名前。SQL の f-string に載っていたら違反。

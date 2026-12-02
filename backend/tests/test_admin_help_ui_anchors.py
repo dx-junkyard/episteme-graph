@@ -287,7 +287,13 @@ class TestAdminUiAnchorsModule:
         #   paper-compare.{modal,partner-select,open-graph,library-propose}。
         # 構成図の短い名前（2026-11-23・§12.6）: +2 = graph-review.module-names-propose（ツールバー）/
         #   graph-review.module-name-edit（詳細ペインの名前の操作）。
-        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 460
+        # 名前のある手法（2026-12-01・method_cards_design.md §22.6）: +4 = graph-review.method-name-{pick,draft,decide}
+        #   / graph-review.method-catalog（手法の一覧）。
+        # 手法のカード Phase 4（2026-12-02・§9.1）: +1 = graph-review.method-unclear-insights（一覧の集約の区画）。
+        # 攻略の型のライブラリ Phase 2（2026-12-03・attack_pattern_library_design.md §10）: +10 =
+        #   graph-review.attack-{section,propose,row,decide,reassign,reverse,manual,manual-submit} /
+        #   method-card.attack-compare / paper-compare.attacks。
+        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 477
 
     def test_resolve_against_real_docs_has_no_broken_mapping_for_system_admin(self):
         """docs/manual/{teacher,system_admin}/ の実データに対し、マップした全アンカーが解決できる。"""

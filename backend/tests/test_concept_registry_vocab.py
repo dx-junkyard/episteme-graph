@@ -33,11 +33,15 @@ MIGRATION = BACKEND / "db" / "082_concept_registry.sql"
 #: 088 = 検証シミュレーション層の実験機部品 3 種（simulation_bridge_design.md §4.1）。
 #: 101 = 共通ライブラリの「式」の層の ``equation`` / ``skeleton_match``
 #: （shared_library_vision_design.md §4.3）。
+#: 107 = 攻略の型のライブラリの種別 ``strategy``（attack_pattern_library_design.md §5.1）。
+#: 109 = 手法のカード Phase 4 の関係の語 ``requires``（method_cards_design.md §9.2）。
 SEED_MIGRATIONS = (
     MIGRATION,
     BACKEND / "db" / "086_theory_modules.sql",
     BACKEND / "db" / "088_simulation_bridge.sql",
     BACKEND / "db" / "101_library_equation_skeleton.sql",
+    BACKEND / "db" / "107_attack_strategy_entry_type.sql",
+    BACKEND / "db" / "109_relation_kind_requires.sql",
 )
 
 _PAIR_RE = re.compile(r"\('([^']+)',\s*'([^']*)'\)")

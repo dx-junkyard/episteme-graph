@@ -13106,12 +13106,23 @@ details.ve-section > summary.ve-section-title, details.ve-dismissed > summary.ve
 .graph-review-kind-reading .graph-review-paper-note,
 .graph-review-kind-reading .graph-review-kind-status { flex-basis: 100%; }
 .graph-review-kind-line { color: var(--color-text-secondary, #475569); }
-.graph-review-kind-quote { color: var(--color-text-secondary, #52606d); border-left: 2px solid var(--color-border-tertiary, #d9e2ec); padding-left: 6px; }
+.graph-review-kind-quote { color: var(--color-text-secondary, #52606d); border-left: 2px solid var(--color-border-tertiary, #d9e2ec); padding-left: 6px; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
 .graph-review-kind-reading .admin-action-btn { font-size: 11px; padding: 1px 8px; }
 .graph-review-kind-select { font-size: 12px; max-width: 100%; }
 .graph-review-kind-status { font-size: 12px; color: var(--color-text-secondary, #64748b); }
 .graph-review-kind-status:empty { display: none; }
 .graph-review-kind-status.is-error { color: var(--color-text-danger, #b91c1c); }
+/* 名前のある手法の結び付け（method_cards_design.md §22.6）。手順の行の型の読み取りのすぐ下に並べる。 */
+.graph-review-name-link { margin: 2px 0 6px 22px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.graph-review-name-link .graph-review-name-line,
+.graph-review-name-link .graph-review-kind-quote,
+.graph-review-name-link .graph-review-name-status { flex-basis: 100%; }
+.graph-review-name-line { color: var(--color-text-secondary, #475569); }
+.graph-review-name-link .admin-action-btn { font-size: 11px; padding: 1px 8px; }
+.graph-review-name-select { font-size: 12px; max-width: 100%; }
+.graph-review-name-status { font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.graph-review-name-status:empty { display: none; }
+.graph-review-name-status.is-error { color: var(--color-text-danger, #b91c1c); }
 /* 図の上の見本の帯と、畳んだ「論文の順」の章（改善ループ 第 6 周）。 */
 .graph-review-arch-samples { flex: 0 0 auto; padding: 4px 12px; border-bottom: 1px solid var(--color-border, #e2e8f0); font-size: 13px; color: var(--color-text-secondary, #475569); }
 .graph-review-arch-samples[hidden] { display: none !important; }
@@ -13172,3 +13183,61 @@ details.ve-section > summary.ve-section-title, details.ve-dismissed > summary.ve
 .graph-review-link-actions { display: flex; gap: 8px; margin-top: 10px; }
 .graph-review-link-btn { font-size: 11.5px; padding: 1px 8px; margin-top: 4px; }
 .graph-review-paper-chip[data-graph-review-link-eq] { cursor: pointer; }
+/* この論文の攻略（attack_pattern_library_design.md §10）。要点の帯の下・既定は折りたたみ。色は var(--名前, #hex) で書く。 */
+.graph-review-attack { flex: 0 1 auto; min-height: 2.2em; max-height: 40vh; overflow-y: auto; padding: 4px 12px; border-bottom: 1px solid var(--color-border, #e2e8f0); font-size: 13px; line-height: 1.55; }
+/* 区画を開いても構成図を残す: 区画のほうが縮み（中でスクロール）、構成図の枠は高さを保つ。 */
+.graph-review-attack[open] ~ .graph-review-network-wrap { min-height: 260px; }
+.graph-review-graph-pane:has(.graph-review-attack[open]) .graph-review-paper-summary { flex-shrink: 1; min-height: 3.2em; }
+.graph-review-attack > summary { cursor: pointer; font-weight: 700; color: var(--color-text-secondary, #475569); padding: 2px 0; }
+.graph-review-attack h4 { margin: 8px 0 4px; font-size: 12.5px; color: var(--color-text-secondary, #475569); }
+.graph-review-attack-list { margin: 0; padding-left: 1.3em; }
+.graph-review-attack-row { margin: 4px 0; padding: 4px 6px; border-radius: 6px; }
+.graph-review-attack-row[role="button"], .graph-review-attack-pick[role="button"] { cursor: pointer; }
+.graph-review-attack-row[role="button"]:hover, .graph-review-attack-pick[role="button"]:hover { background: var(--color-background-secondary, #f8fafc); }
+.graph-review-attack-row.is-unordered { border-left: 2px dashed var(--color-border-secondary, #94a3b8); }
+.graph-review-attack-row.is-candidate { border: 1px dashed var(--color-border-secondary, #94a3b8); }
+.graph-review-attack-part { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 1px 0; }
+.graph-review-attack-part-label { font-size: 11.5px; font-weight: 700; color: var(--color-text-tertiary, #6b7280); min-width: 6em; }
+.graph-review-attack-kind { font-size: 11.5px; font-weight: 700; padding: 0 6px; border-radius: 6px; background: var(--color-background-secondary, #f1f5f9); }
+.graph-review-attack-quote { font-size: 12.5px; color: var(--color-text-primary, #1f2937); }
+.graph-review-attack-step { display: inline-flex; gap: 4px; align-items: baseline; font-size: 12px; }
+.graph-review-attack-stage, .graph-review-attack-stage-head { font-size: 11px; color: var(--color-text-tertiary, #6b7280); }
+.graph-review-attack-card-btn { background: none; border: none; padding: 0; color: var(--color-link, #1d4ed8); cursor: pointer; font: inherit; font-size: 12.5px; text-decoration: underline; }
+.graph-review-attack-facts { margin: 2px 0; padding-left: 1.1em; font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.graph-review-attack-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.graph-review-attack-status { font-size: 11px; padding: 0 6px; border-radius: 6px; border: 1px dashed var(--color-border-secondary, #94a3b8); color: var(--color-text-secondary, #475569); }
+.graph-review-attack-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.graph-review-attack-reassign { font-size: 12px; }
+.graph-review-attack-dismiss { display: flex; gap: 6px; margin-top: 4px; }
+.graph-review-attack-dismiss[hidden] { display: none !important; }
+.graph-review-attack-dismiss-reason { flex: 1 1 auto; min-width: 12em; }
+.graph-review-attack-source { font-size: 11.5px; color: var(--color-text-tertiary, #6b7280); margin: 0 0 2px; }
+.graph-review-attack-via { display: inline-flex; gap: 6px; margin-left: 6px; }
+.graph-review-attack-none { font-size: 12px; color: var(--color-text-secondary, #64748b); margin: 4px 0; }
+.graph-review-attack-manual { margin-top: 8px; }
+.graph-review-attack-manual > summary { cursor: pointer; font-size: 12.5px; }
+.graph-review-attack-field { display: block; margin: 6px 0; font-size: 12.5px; border: none; padding: 0; }
+.graph-review-attack-choices { list-style: none; margin: 2px 0; padding: 0; max-height: 10em; overflow-y: auto; }
+.graph-review-attack-status-line, .graph-review-attack-manual-status, .graph-review-attack-highlight-status, .graph-review-attack-notice { font-size: 12px; }
+.graph-review-attack-status-line.is-error, .graph-review-attack-manual-status.is-error, .graph-review-attack-notice.is-error { color: var(--color-danger, #b91c1c); }
+.pc-attack-obstacle { font-weight: 700; font-size: 12.5px; margin-bottom: 2px; }
+.pc-attack-strategy { display: inline-flex; gap: 4px; align-items: center; margin-right: 8px; }
+
+/* ── この論文の攻め方（攻略の型のライブラリ Phase 3・discuss の開幕）─────────────── */
+.discuss-section-attack .discuss-attack-body { padding: 4px 0 2px; }
+.discuss-attack-rows { margin: 6px 0 0; padding-left: 20px; }
+.discuss-attack-row { margin: 0 0 12px; }
+.discuss-attack-stage { font-size: 11.5px; color: var(--text-muted, #64748b); margin-bottom: 2px; }
+.discuss-attack-part { margin: 3px 0; line-height: 1.6; }
+.discuss-attack-lab { display: inline-block; min-width: 5.5em; font-size: 12px; font-weight: 700; color: var(--text-muted, #64748b); }
+.discuss-attack-kind { font-weight: 700; font-size: 14px; }
+.discuss-attack-quote { margin: 4px 0 4px 1em; padding: 2px 8px; border-left: 3px solid var(--border, #cbd5e1); font-size: 13px; }
+.discuss-attack-card, .discuss-attack-predict-btn {
+  font: inherit; font-size: 13px; padding: 2px 8px; margin: 2px 4px 2px 0; border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1); background: transparent; color: inherit; cursor: pointer;
+}
+.discuss-attack-card { text-decoration: underline; }
+.discuss-attack-facts { margin: 4px 0; padding-left: 18px; font-size: 12.5px; color: var(--text-muted, #64748b); }
+.discuss-attack-predict { margin: 6px 0; padding: 6px 8px; border: 1px dashed var(--border, #cbd5e1); border-radius: 8px; }
+.discuss-attack-predict-q { font-size: 13px; margin-bottom: 4px; }
+.discuss-attack-side { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0; font-size: 13px; }

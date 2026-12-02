@@ -14,6 +14,8 @@ FastAPI / sqlalchemy / LLM を import しない純データ。
 
 from __future__ import annotations
 
+import hashlib
+import re
 from typing import Any
 
 #: 順序つき ``(kind_key, family, label, mark)``。kind_key は ``{family}.{型}``。
@@ -70,13 +72,24 @@ OPERATION_TO_KIND: dict[str, str] = {
 #: カードのキーの接頭辞（同梱 JSON の ``body.method_card.key`` と同じ形）。
 CARD_KEY_FAMILY_PREFIX = "family:"
 CARD_KEY_KIND_PREFIX = "kind:"
+#: 名前のある手法（Phase 3・§22.1）。開いた集合で、キーは ``named:{slug}``。
+CARD_KEY_NAMED_PREFIX = "named:"
 
 #: 同梱カードの ``seed_key``（= ``library_entries.candidate_key``）の接頭辞。
 SEED_KEY_PREFIX = "mc|"
 
 LEVEL_FAMILY = "family"
 LEVEL_KIND = "kind"
+LEVEL_NAMED = "named"
+#: 閉じた語彙の段（族・型。同梱 45 枚の段）。
 LEVELS: tuple[str, ...] = (LEVEL_FAMILY, LEVEL_KIND)
+#: カードのキーが取りうる段（族・型・名前のある手法）。
+CARD_LEVELS: tuple[str, ...] = (LEVEL_FAMILY, LEVEL_KIND, LEVEL_NAMED)
+
+#: 名前のある手法の slug（英小文字・数字・ハイフン。AI の原案は ``d-{16 桁の 16 進}``）。
+NAMED_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+#: AI の原案の slug の接頭辞（``draft_slug_for_name``）。
+DRAFT_SLUG_PREFIX = "d-"
 
 _KIND_BY_KEY: dict[str, tuple[str, str, str, str]] = {row[0]: row for row in METHOD_KINDS}
 
@@ -105,17 +118,44 @@ def card_key_for_kind(kind_key: Any) -> str:
     return CARD_KEY_KIND_PREFIX + str(kind_key or "").strip()
 
 
+def card_key_for_named(slug: Any) -> str:
+    return CARD_KEY_NAMED_PREFIX + str(slug or "").strip()
+
+
+def is_named_slug(slug: Any) -> bool:
+    return bool(NAMED_SLUG_RE.match(str(slug or "").strip()))
+
+
 def parse_card_key(card_key: Any) -> tuple[str, str] | None:
-    """``family:x`` → ``("family", "x")`` / ``kind:a.b`` → ``("kind", "a.b")``。形が違えば ``None``。"""
+    """``family:x`` → ``("family", "x")`` / ``kind:a.b`` → ``("kind", "a.b")`` / ``named:s`` → ``("named", "s")``。
+
+    形が違えば ``None``（名前のある手法は slug の形も見る）。
+    """
     text = str(card_key or "").strip()
-    for level, prefix in ((LEVEL_FAMILY, CARD_KEY_FAMILY_PREFIX), (LEVEL_KIND, CARD_KEY_KIND_PREFIX)):
+    for level, prefix in (
+        (LEVEL_FAMILY, CARD_KEY_FAMILY_PREFIX),
+        (LEVEL_KIND, CARD_KEY_KIND_PREFIX),
+        (LEVEL_NAMED, CARD_KEY_NAMED_PREFIX),
+    ):
         if text.startswith(prefix) and len(text) > len(prefix):
-            return level, text[len(prefix):]
+            rest = text[len(prefix):]
+            if level == LEVEL_NAMED and not is_named_slug(rest):
+                return None
+            return level, rest
     return None
 
 
+def draft_slug_for_name(name: Any) -> str:
+    """AI の原案の slug（``d-`` + 名前の正規化の sha256 の先頭 16 桁）。正規化は概念レジストリの正本。"""
+    from core.library.schema import normalize_label
+
+    normalized = normalize_label(str(name or ""))
+    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+    return DRAFT_SLUG_PREFIX + digest
+
+
 def seed_key_for(card_key: Any) -> str:
-    """カードのキー → 同梱カードの ``seed_key``（``mc|family|x`` / ``mc|kind|a.b``）。形が違えば ``""``。"""
+    """カードのキー → 同梱カードの ``seed_key``（``mc|family|x`` / ``mc|kind|a.b`` / ``mc|named|s``）。形が違えば ``""``。"""
     parsed = parse_card_key(card_key)
     if not parsed:
         return ""
@@ -129,7 +169,9 @@ def card_key_for_seed_key(seed_key: Any) -> str:
     if not text.startswith(SEED_KEY_PREFIX):
         return ""
     level, _, rest = text[len(SEED_KEY_PREFIX):].partition("|")
-    if level not in LEVELS or not rest:
+    if level not in CARD_LEVELS or not rest:
+        return ""
+    if level == LEVEL_NAMED and not is_named_slug(rest):
         return ""
     return f"{level}:{rest}"
 
@@ -137,14 +179,22 @@ def card_key_for_seed_key(seed_key: Any) -> str:
 __all__ = [
     "CARD_KEY_FAMILY_PREFIX",
     "CARD_KEY_KIND_PREFIX",
+    "CARD_KEY_NAMED_PREFIX",
+    "CARD_LEVELS",
+    "DRAFT_SLUG_PREFIX",
     "LEVELS",
     "LEVEL_FAMILY",
     "LEVEL_KIND",
+    "LEVEL_NAMED",
+    "NAMED_SLUG_RE",
     "METHOD_KINDS",
     "OPERATION_TO_KIND",
     "SEED_KEY_PREFIX",
     "card_key_for_family",
     "card_key_for_kind",
+    "card_key_for_named",
+    "draft_slug_for_name",
+    "is_named_slug",
     "card_key_for_seed_key",
     "kind_keys",
     "kind_row",

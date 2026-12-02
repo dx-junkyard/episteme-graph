@@ -264,7 +264,8 @@ class TestNormalize:
 
 class TestRegistry:
     def test_graph_review_resolvers_are_registered_on_import(self):
-        assert registered_kinds("graph_review") == ("graph_node", "document_graph", "view")
+        # 手法のカード Phase 4（method_cards_design.md §8.2）で ``method_card`` を末尾に足した。
+        assert registered_kinds("graph_review") == ("graph_node", "document_graph", "view", "method_card")
 
     def test_resolvers_apply_in_registration_order(self):
         screen = "test_screen_order"

@@ -273,6 +273,13 @@ _NON_INDICATOR_ROUTES: dict[str, str] = {
     # 手法のカード（method_cards_design.md §20.3）: 型の語彙の一望と、カード 1 枚の取得（集約ではない・件数なし）。
     "/api/admin/method-cards": _R_SETTING,
     "/api/admin/method-cards/{card_key}": _R_OBJECT,
+    # 攻略の型のライブラリ（attack_pattern_library_design.md §9）: 攻略の表（語彙と妨げごとのカードの列・件数なし）・
+    # カード 1 枚・教材の攻略（Phase 1 は手法からの逆引き）。集約値ではない。
+    "/api/admin/attack-patterns": _R_SETTING,
+    "/api/admin/attack-patterns/{strategy_key}": _R_OBJECT,
+    # 同じ対象についての確定した読み取りを攻略の型ごとに並べる（題の列挙のみ・件数を返さない）。
+    "/api/admin/attack-patterns/compare": _R_OBJECT,
+    "/api/admin/documents/{document_id}/attack-readings": _R_OBJECT,
     "/api/admin/documents/{document_id}/revisions/{revision_id}": _R_OBJECT,
     "/api/admin/documents/{document_id}/revisions/{revision_id}/report": _R_OBJECT,
     "/api/admin/documents/{document_id}/revisions/{revision_id}/run-status": _R_STATE,
@@ -497,6 +504,8 @@ _TEACHER_EXPOSED_CONSUMERS = {
     "stumble": "claims-stumble-summary",
     "bridges": "bridge-insights",
     "frontier_interest_aggregate": "frontier-interest",
+    # 手法のカード Phase 4（method_cards_design.md §9.1・MC-O2）
+    "method_card_unclear_aggregate": "method-card-unclear",
 }
 
 

@@ -198,6 +198,35 @@ class Intent(BaseModel):
     not_: list[str] = Field(default_factory=list, alias="not")
 
 
+#: 仕える攻略の型の上限（§6 の ``serves``・攻略の型のライブラリ ``attack_pattern_library_design.md``）。
+SERVES_MAX_ITEMS = 2
+
+
+def _check_attack_fields(concession: str | None, serves: list[str] | None, *, level: str) -> tuple[str | None, list[str] | None]:
+    """手法のカードの欄 ``concession`` / ``serves``（攻略の型のライブラリ §6）の検査。
+
+    ``concession`` は手放すものの型のキー（任意）。``serves`` は ``strategy:{slug}`` の列（0〜2・族のカードには付けない）。
+    空の ``serves`` は ``None`` に倒す（同梱 JSON に空の欄を書かない）。語彙の正本は ``core.attack_patterns.vocab``。
+    """
+    from core.attack_patterns import vocab as ak_vocab
+
+    value = str(concession or "").strip() or None
+    if value is not None and ak_vocab.concession_row(value) is None:
+        raise ValueError(f"concession が語彙に無い: {value}")
+    items: list[str] = []
+    for raw in serves or []:
+        key = str(raw or "").strip()
+        if not ak_vocab.is_strategy_key(key):
+            raise ValueError(f"serves は strategy:{{slug}} の形にしてください: {key}")
+        if key not in items:
+            items.append(key)
+    if len(items) > SERVES_MAX_ITEMS:
+        raise ValueError("serves は 2 つまでです")
+    if items and level == vocab.LEVEL_FAMILY:
+        raise ValueError("族のカードには serves を付けません")
+    return value, (items or None)
+
+
 class MethodCardBody(BaseModel):
     """``library_entries.body.method_card`` の形（§20.1）。"""
 
@@ -210,6 +239,9 @@ class MethodCardBody(BaseModel):
     card: CardFields
     glossary: list[GlossaryItem] = Field(default_factory=list)
     requires: list[str] = Field(default_factory=list)
+    #: 手放すものの型・仕える攻略の型（攻略の型のライブラリ §6。どちらも任意）。
+    concession: str | None = None
+    serves: list[str] | None = None
     intent: Intent | None = None
 
     @model_validator(mode="after")
@@ -240,7 +272,135 @@ class MethodCardBody(BaseModel):
         self.requires = [
             _check_text(item, field="requires", limit=REQUIRES_ITEM_MAX) for item in self.requires
         ]
+        self.concession, self.serves = _check_attack_fields(self.concession, self.serves, level=self.level)
         return self
+
+
+# ---------------------------------------------------------------------------
+# 名前のある手法（Phase 3・§22.1）
+# ---------------------------------------------------------------------------
+
+#: 別名の上限（``library_entries.aliases`` に入れる。body には入れない）。
+ALIASES_MAX_ITEMS = 5
+ALIAS_MAX = 60
+#: 比較の相手の上限と、1 行の上限の字数（``contrast_line`` と同じ）。
+COMPARE_WITH_MAX_ITEMS = 3
+COMPARE_LINE_MAX = TEXT_LIMITS["contrast_line"]
+
+
+class NamedPicture(Picture):
+    """名前のある手法の絵（族・型と違い、対象を選ぶ絵の型も使ってよい — 名前のある手法は分野の語を持てる）。"""
+
+    @model_validator(mode="after")
+    def _validate_with_visual_explainer(self) -> "NamedPicture":  # type: ignore[override]
+        from core.visual_explainer import schema as ve
+
+        if not ve.is_picture_type(self.plate_type):
+            raise ValueError(f"絵の型ではない: {self.plate_type}")
+        spec = ve.normalize_spec(self.plate_type, self.spec)
+        ve.validate_spec(self.plate_type, spec)
+        self.spec = spec
+        return self
+
+
+class NamedCardFields(CardFields):
+    picture: NamedPicture | None = None  # type: ignore[assignment]
+
+
+class CompareWith(BaseModel):
+    """比較の相手（カードのキーと、任意の 1 行）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    line: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> "CompareWith":
+        if vocab.parse_card_key(self.key) is None:
+            raise ValueError(f"compare_with の key の形が違います: {self.key}")
+        self.line = _check_text(self.line, field="compare_with.line", limit=COMPARE_LINE_MAX, required=False)
+        return self
+
+
+class NamedMethodCardBody(BaseModel):
+    """名前のある手法の ``library_entries.body.method_card`` の形（§22.1）。
+
+    親は同じ族の型（``kind:{族}.{型}``）。型を置かない族（構成・診断など）と、どの型にも入らない手法は
+    族のカード（``family:{族}``）を親にする（§22.9 実装記録 — 同梱の原案 4 枚がこの形）。
+    ``origin`` は AI の原案だけが持つ（``ai_draft``。同梱の原案は持たない）。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    level: str
+    family: str
+    parent: str
+    card: NamedCardFields
+    glossary: list[GlossaryItem] = Field(default_factory=list)
+    requires: list[str] = Field(default_factory=list)
+    compare_with: list[CompareWith] = Field(default_factory=list)
+    origin: str | None = None
+    #: 手放すものの型・仕える攻略の型（攻略の型のライブラリ §6。無い ``serves`` は親の型から読み時に引き継ぐ）。
+    concession: str | None = None
+    serves: list[str] | None = None
+    intent: Intent | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "NamedMethodCardBody":
+        from core.theory_modules.schema import ICON_FAMILIES
+
+        families = {fam for fam, _verb in ICON_FAMILIES}
+        parsed = vocab.parse_card_key(self.key)
+        if parsed is None or parsed[0] != vocab.LEVEL_NAMED or self.level != vocab.LEVEL_NAMED:
+            raise ValueError(f"key と level が合いません: {self.key}")
+        if self.family not in families:
+            raise ValueError(f"family が語彙に無い: {self.family}")
+        if not named_parent_is_valid(self.parent, self.family):
+            raise ValueError(f"parent は同じ族の型か族のカードにしてください: {self.parent}")
+        if self.origin is not None and self.origin not in ORIGINS:
+            raise ValueError(f"origin が語彙に無い: {self.origin}")
+        if len(self.glossary) > GLOSSARY_MAX_ITEMS:
+            raise ValueError("glossary は 3 つまでです")
+        if len(self.requires) > REQUIRES_MAX_ITEMS:
+            raise ValueError("requires が多すぎます")
+        if len(self.compare_with) > COMPARE_WITH_MAX_ITEMS:
+            raise ValueError("compare_with が多すぎます")
+        if any(item.key == self.key for item in self.compare_with):
+            raise ValueError("compare_with に自分自身があります")
+        self.requires = [
+            _check_text(item, field="requires", limit=REQUIRES_ITEM_MAX) for item in self.requires
+        ]
+        self.concession, self.serves = _check_attack_fields(self.concession, self.serves, level=self.level)
+        return self
+
+
+def named_parent_is_valid(parent: Any, family: Any) -> bool:
+    """名前のある手法の親が「同じ族の型」か「同じ族のカード」か。"""
+    parsed = vocab.parse_card_key(parent)
+    fam = str(family or "").strip()
+    if parsed is None:
+        return False
+    level, rest = parsed
+    if level == vocab.LEVEL_KIND:
+        row = vocab.kind_row(rest)
+        return row is not None and row[1] == fam
+    if level == vocab.LEVEL_FAMILY:
+        return rest == fam
+    return False
+
+
+def validate_aliases(aliases: Any) -> list[str]:
+    """別名の検査（5 つまで・空白と重複は落とす・長すぎる・内部 ID の形は ``ValueError``）。"""
+    out: list[str] = []
+    for raw in aliases if isinstance(aliases, list) else []:
+        text = _check_text(str(raw or ""), field="aliases", limit=ALIAS_MAX, required=False)
+        if text and text not in out:
+            out.append(text)
+    if len(out) > ALIASES_MAX_ITEMS:
+        raise ValueError("aliases は 5 つまでです")
+    return out
 
 
 def validate_card_name(level: str, name: str) -> str:
@@ -252,8 +412,13 @@ def validate_card_name(level: str, name: str) -> str:
 
 
 def validate_method_card_body(body: Any) -> dict:
-    """``body.method_card`` を検査して正規化した dict を返す（例外は ``ValueError``）。"""
-    model = MethodCardBody.model_validate(body)
+    """``body.method_card`` を検査して正規化した dict を返す（例外は ``ValueError``）。
+
+    段が ``named`` なら名前のある手法の形（§22.1）、それ以外は族・型の形（§20.1）で検査する。
+    """
+    level = str((body or {}).get("level") or "") if isinstance(body, dict) else ""
+    model_cls = NamedMethodCardBody if level == vocab.LEVEL_NAMED else MethodCardBody
+    model = model_cls.model_validate(body)
     return model.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
@@ -268,6 +433,8 @@ STATUS_LABELS: dict[str, str] = {
     "candidate": STATUS_LABEL_CANDIDATE,
     "confirmed": STATUS_LABEL_CONFIRMED,
 }
+#: AI の原案（名前のある手法・``body.method_card.origin = "ai_draft"``）の候補の出所ラベル（§22.1）。
+STATUS_LABEL_AI_DRAFT = "AI の原案（未確認）"
 
 FACT_CARD_UNAVAILABLE = "このカードはまだ取り込まれていません。"
 FACT_CARD_KEY_UNKNOWN = "この種類の手法のカードはありません。"
@@ -282,8 +449,47 @@ STEP_EVIDENCE_MAX = 2
 STEP_EVIDENCE_CHARS = 400
 
 
-def status_label_for(review_status: Any) -> str:
-    return STATUS_LABELS.get(str(review_status or "").strip(), STATUS_LABEL_CANDIDATE)
+def status_label_for(review_status: Any, origin: Any = None) -> str:
+    """出所ラベル。候補かつ AI の原案（``origin='ai_draft'``）は「AI の原案（未確認）」（§22.1）。"""
+    status = str(review_status or "").strip()
+    if status != "confirmed" and str(origin or "").strip() == ORIGIN_AI_DRAFT:
+        return STATUS_LABEL_AI_DRAFT
+    return STATUS_LABELS.get(status, STATUS_LABEL_CANDIDATE)
+
+
+# ---------------------------------------------------------------------------
+# 名前のある手法の結び付け（Phase 3・§22.2 / §22.4）
+# ---------------------------------------------------------------------------
+
+#: 結び付け（同一性リンク）の状態のラベル（MC5）。
+LINK_STATUS_LABEL_CANDIDATE = "名前の結び付け（未確認）"
+LINK_STATUS_LABEL_CONFIRMED = "教員が確定"
+LINK_STATUS_LABELS: dict[str, str] = {
+    "candidate": LINK_STATUS_LABEL_CANDIDATE,
+    "confirmed": LINK_STATUS_LABEL_CONFIRMED,
+}
+#: 結び付けの出所（``mapping_justification``）のラベル。
+LINK_ORIGIN_LABELS: dict[str, str] = {
+    "manual_curation": "教員が結んだ",
+    "llm_candidate": "AI の原案",
+}
+
+FACT_NAMED_LINK_CANDIDATE = "この名前の結び付けは AI の原案で、まだ確認されていません。"
+FACT_NAMES_DRAFT_EXISTING = "この手順を既存の名前のある手法に結ぶ候補を作りました。確定するまで学生には出ません。"
+FACT_NAMES_DRAFT_NEW = "名前のある手法のカードの原案と、この手順への結び付けの候補を作りました。確定するまで学生には出ません。"
+FACT_NAMES_DRAFT_NONE = "この手順は名前のある手法ではない、と AI は読みました。何も保存していません。"
+FACT_NAMES_ALREADY_LINKED = "この手順にはすでに名前のある手法が結ばれています（候補か確定）。AI は呼んでいません。"
+FACT_NAMES_LINK_DISMISSED = "この手順とこの手法の組は以前に見送られています。作り直していません。"
+FACT_NAMES_LLM_FAILED = "名前のある手法の原案の作成に失敗しました。何も保存していません。時間をおいて再度お試しください。"
+FACT_NAMES_DROPPED = "AI の出力が検査を通らなかったため、何も保存していません。"
+FACT_NAMES_SAVE_FAILED = "原案の保存に失敗しました。何も保存していません。"
+FACT_NAMES_FIELDS_DROPPED = "原案の一部の欄が検査を通らなかったため、空にして保存しました。"
+FACT_NAMES_ENTRY_DISMISSED = "同じ名前の手法のカードは以前に見送られています。作り直していません。"
+FACT_NAMES_STEP_NOT_TARGET = "この手順は名前のある手法の原案の対象ではありません（入力と出力の式を両方持つ式の手順だけが対象です）。"
+FACT_NAMED_NO_APPEARANCES = "この手法が確定して結ばれている論文はまだありません。"
+
+#: 名前のある手法の原案の材料の上限（その族の一覧）。
+NAMED_CATALOG_MAX = 80
 
 
 # ---------------------------------------------------------------------------
@@ -368,6 +574,15 @@ def reading_origin_label(origin: Any) -> str:
 
 
 __all__ = [
+    "SERVES_MAX_ITEMS",
+    "ALIASES_MAX_ITEMS",
+    "COMPARE_WITH_MAX_ITEMS",
+    "LINK_ORIGIN_LABELS",
+    "LINK_STATUS_LABELS",
+    "NamedMethodCardBody",
+    "STATUS_LABEL_AI_DRAFT",
+    "named_parent_is_valid",
+    "validate_aliases",
     "FACT_KINDS_ALL_DROPPED",
     "FACT_KINDS_LLM_FAILED",
     "FACT_KINDS_NOTHING_NEW",

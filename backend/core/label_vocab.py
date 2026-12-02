@@ -1460,6 +1460,8 @@ TRACE_STATUS_LABELS_BY_KIND = MappingProxyType({
     "raw": MappingProxyType({"open": "記録済み"}),
     # 検証シミュレーション層 v1.1（SB15）: 動かして確かめた試行。「未解決」と読ませない。
     "verification_attempt": MappingProxyType({"open": "動かして確かめた"}),
+    # 手法のカード Phase 4（§9.1）: 「まだ分からない」の1タップ。「未解決」と読ませない。
+    "card_unclear": MappingProxyType({"open": "記録済み", "dismissed": "取り消し済み"}),
 })
 
 #: 学習の意図（``interest_traces.kind='intention'``）の役割ラベル。役割語彙の正本は

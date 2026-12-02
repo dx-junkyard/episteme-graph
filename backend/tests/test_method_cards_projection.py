@@ -81,7 +81,9 @@ class TestStoreRows:
         assert len(cards) == 45
         assert captured["params"] == {"prefix": "mc|%"}
         assert "status = 'active'" in captured["sql"]
-        assert "review_status" not in captured["sql"].split("WHERE", 1)[1]  # 候補も読む
+        where = captured["sql"].split("WHERE", 1)[1]
+        assert "review_status <> 'dismissed'" in where  # 候補も読む・見送りだけ除く（§22）
+        assert "review_status = " not in where
 
     def test_load_step_material_matches_the_composite_step_id_and_live_rows(self):
         calls: list[tuple[str, dict]] = []
@@ -184,7 +186,7 @@ class TestCardDto:
         assert dto["facts"] == [schema.FACT_CARD_UNAVAILABLE]
         assert dto["card_ref"]["card_key"] == "family:defines"
 
-    @pytest.mark.parametrize("key", ["family:other", "kind:nope.nope", "named:x", ""])
+    @pytest.mark.parametrize("key", ["family:other", "kind:nope.nope", "named:Bad Slug", ""])
     def test_unknown_key_is_unavailable(self, key):
         dto = projection.build_card_dto(_cards(), key)
         assert dto["available"] is False

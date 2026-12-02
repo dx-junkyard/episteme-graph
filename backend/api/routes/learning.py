@@ -217,6 +217,7 @@ from core.assistant_context.schema import (
     LEARNING_VERIFICATION_OUTPUT_CONSTRAINT,
     MAX_LEARNING_RETRIEVED_CLAIMS_PER_SOURCE,
     selected_simulation_run_id,
+    selected_method_card_key,
 )
 # 画面文脈 4-e（assistant_screen_adapter_design.md §11.17）: 学習者が開いている自分の
 # 検証シミュレーションの実行記録。読みは store の 1 関数だけ・本人所有の判定も store。
@@ -4658,6 +4659,30 @@ def _add_source_card_ledgers(sources: dict, ctx, *, wanted, grounding_document_i
         sources["source_card_ledgers"] = lines
 
 
+def _screen_method_card(ctx) -> dict:
+    """``selection.method_card_key`` が指す**凍結版の**手法のカードの学習者向け DTO（無ければ ``{}``）。
+
+    手法のカード Phase 4（method_cards_design.md §8.2・MC-O1）。凍結版の無いカード・形の違うキー・
+    DB に届かない場合は黙って空（SA2）。AI を呼ばない。
+    """
+    key = selected_method_card_key(getattr(ctx, "selection", None))
+    if not key:
+        return {}
+    from core.method_cards import learner as method_card_learner
+    from core.method_cards import store as method_card_store
+
+    session = _pg_session()
+    try:
+        cards = method_card_store.load_frozen_cards(session)
+    except Exception:  # noqa: BLE001 - 読めないなら載せないだけ（SA2）
+        logger.debug("screen_context: method card lookup failed", exc_info=True)
+        return {}
+    finally:
+        session.close()
+    dto = method_card_learner.build_learner_card_dto(cards, key)
+    return dto if dto.get("available") else {}
+
+
 def _learning_screen_sources(
     ctx,
     *,
@@ -4683,11 +4708,15 @@ def _learning_screen_sources(
         return {}
     wanted = None if kinds is None else set(kinds)
     if wanted is not None and not wanted & {
-        "element", "verification", "placement", "simulation"
+        "element", "verification", "placement", "simulation", "method_card"
     }:
         return {}
 
     sources: dict = {}
+    if wanted is None or "method_card" in wanted:
+        method_card = _screen_method_card(ctx)
+        if method_card:
+            sources["method_card"] = method_card
     if wanted is None or "simulation" in wanted:
         simulation_run = _screen_simulation_run(
             ctx, user_id=user_id, grounding_document_ids=grounding_document_ids
@@ -9104,7 +9133,35 @@ def get_discussion_opening(
         result["intention"] = build_intention_dto(carryover, bool(intentions))
     except Exception:
         logger.warning("Failed to build cycle intention for discuss opening", exc_info=True)
+    _attach_attack_storyline_flags(result, document_ids)
     return result
+
+
+def _attach_attack_storyline_flags(result: dict, allowed_document_ids) -> None:
+    """攻略の型のライブラリ Phase 3（attack_pattern_library_design.md §11・AK-O1）: 開幕の ``documents[]`` のうち、
+    教員が確定した攻略の読み取りを持つ論文にだけ ``attack_storyline_available: True`` を足す。
+
+    本体（筋）は ``GET .../attack-storyline`` で遅延取得する。確定ゼロの論文にはキー自体を足さない
+    （既存の DTO と完全一致）。読めなければ何も足さない（fail-soft）。LLM 0 回のまま。
+    """
+    try:
+        documents = [d for d in (result or {}).get("documents") or [] if isinstance(d, dict)]
+        allowed = {str(d) for d in allowed_document_ids or () if d}
+        wanted = [str(d.get("document_id") or "") for d in documents if str(d.get("document_id") or "") in allowed]
+        if not wanted:
+            return
+        from core.attack_patterns import learner as attack_learner
+
+        session = _pg_session()
+        try:
+            found = set(attack_learner.documents_with_storyline(session, document_ids=wanted)) & set(wanted)
+        finally:
+            session.close()
+        for document in documents:
+            if str(document.get("document_id") or "") in found:
+                document["attack_storyline_available"] = True
+    except Exception:  # noqa: BLE001
+        logger.warning("discuss opening: attack storyline flag lookup failed", exc_info=True)
 
 
 class DiscussReflectionRequest(BaseModel):
@@ -9235,6 +9292,7 @@ def get_document_discussion_opening(
         "topic_id": DISCUSSION_TOPIC_ID,
         "label": DOCUMENT_DISCUSSION_TOPIC_LABEL,
     }
+    _attach_attack_storyline_flags(result, {document_id})
     _record_document_discuss_event("document_discuss_opened", current_user["id"], context_id)
     return result
 

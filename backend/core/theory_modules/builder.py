@@ -187,6 +187,27 @@ def _reading_for_step(step, step_readings: Mapping[str, Mapping] | None) -> Mapp
     return found[0] if found else None
 
 
+def _link_for_step(step, step_links: Mapping[str, Mapping] | None) -> Mapping | None:
+    """成員の手順（重複除去済み）の名前のある手法の結び付け（§22.3）。確定があれば確定、無ければ最初の候補。"""
+    if not step_links:
+        return None
+    found: list[Mapping] = []
+    for derivation_id, step_id in getattr(step, "occurrences", []) or []:
+        link = step_links.get(_step_ref(derivation_id, step_id))
+        if isinstance(link, Mapping) and link not in found:
+            found.append(link)
+    for link in found:
+        if str(link.get("status") or "") == "confirmed":
+            return link
+    return found[0] if found else None
+
+
+def _method_link_dto(link: Mapping | None) -> dict | None:
+    from core.method_cards.projection import method_link_dto
+
+    return method_link_dto(link)
+
+
 def _effective_family(step, reading: Mapping | None) -> str:
     """手順の族の実効値（**この関数だけ**が決める）。確定した読み取りだけが族を変える。"""
     from core.method_cards.resolve import reading_family
@@ -206,7 +227,10 @@ def _kind_reading_dto(reading: Mapping | None, analysis_family: str) -> dict | N
 
 def _primary_mark(member_rows: list[dict], primary_family: str) -> dict | None:
     """主役の族の手順がすべて同じ型のときだけ ``{mark, name, reading}``（候補が混じれば ``candidate``）。"""
-    refs = [row.get("method_card") for row in member_rows if row.get("family") == primary_family]
+    from core.method_cards.resolve import kind_level_ref
+
+    # 名前のある手法の参照は親の型の段に戻して比べる（印は親の型の印 — §22.1）。
+    refs = [kind_level_ref(row.get("method_card")) for row in member_rows if row.get("family") == primary_family]
     if not refs or any(not isinstance(ref, dict) or ref.get("level") != "kind" for ref in refs):
         return None
     if len({ref.get("card_key") for ref in refs}) != 1:
@@ -227,12 +251,13 @@ def _primary_mark(member_rows: list[dict], primary_family: str) -> dict | None:
 def _kind_legend(modules: list[dict]) -> list[dict]:
     """この図に現れている型の参照の列（語彙の順・件数なし）。候補だけで現れる型は ``reading: candidate``。"""
     from core.method_cards import vocab as mc_vocab
+    from core.method_cards.resolve import kind_level_ref
 
     seen: dict[str, dict] = {}
     statuses: dict[str, set] = {}
     for module in modules:
         for member in module.get("members") or []:
-            ref = member.get("method_card")
+            ref = kind_level_ref(member.get("method_card"))
             if not isinstance(ref, dict) or ref.get("level") != "kind":
                 continue
             key = str(ref.get("card_key") or "")
@@ -273,6 +298,11 @@ def _operation_label(operation: str) -> str:
         return label
     head = op.lower().replace("-", "_").split("_", 1)[0]
     return _vocab_operation_label(head)
+
+
+def operation_display_label(operation: str) -> str:
+    """操作の語の日本語名（公開口。同一性リンクの行の表示名などが使う。未知は ""）。"""
+    return _operation_label(operation)
 
 
 # ---------------------------------------------------------------------------
@@ -1090,12 +1120,15 @@ def _module_dto(
     isolated_reason: str | None,
     stage_order: list[str],
     step_readings: Mapping[str, Mapping] | None = None,
+    step_links: Mapping[str, Mapping] | None = None,
 ) -> dict:
     ordered = [flow.steps[index] for index in sorted(members)]
     inputs, outputs, to_sink = flow.interface(members)
     # 手法の型の読み取り（§21.3）。**族の実効値はここだけ**で決める: 確定した読み取りだけが族を変える
     # （候補は変えない）。保存行（_module_record）・指紋は step.edge_type を読むので影響しない（TM11 / TM12）。
     readings_of = [_reading_for_step(step, step_readings) for step in ordered]
+    # 名前のある手法の結び付け（§22.3）は行き先だけを変え、族は変えない。
+    links_of = [_link_for_step(step, step_links) for step in ordered]
     families_of = [_effective_family(step, reading) for step, reading in zip(ordered, readings_of)]
     used_foundation = [eq for eq in flow.consumed(members) if eq in flow.foundation]
     representative = outputs or to_sink or [eq for eq in flow.produced(members) if eq not in flow.foundation] \
@@ -1130,7 +1163,7 @@ def _module_dto(
     assumptions = _dedup(a for step in ordered for a in step.assumptions)
 
     member_rows = []
-    for step, reading, family in zip(ordered, readings_of, families_of):
+    for step, reading, link, family in zip(ordered, readings_of, links_of, families_of):
         analysis_family = _step_family(step)
         row = {
             "step_refs": [_step_ref(did, sid) for did, sid in step.occurrences],
@@ -1138,9 +1171,11 @@ def _module_dto(
             "operation_label": _operation_label(step.operation),
             "family": family,
             # 手法のカードへの参照（説明文は載せない = MC3。解決は core/method_cards/resolve.py だけ）。
-            "method_card": card_ref_for_step(step.operation, analysis_family, reading),
+            "method_card": card_ref_for_step(step.operation, analysis_family, reading, link),
             # 型の読み取り（候補・確定）。無ければ None。
             "kind_reading": _kind_reading_dto(reading, analysis_family),
+            # 名前のある手法の結び付け（候補・確定・§22.5）。無ければ None。
+            "method_link": _method_link_dto(link),
             "stage_key": step.stage,
             "input_labels": [labels.equation_label(eq) for eq in step.inputs],
             "output_labels": [labels.equation_label(eq) for eq in step.outputs],
@@ -1493,12 +1528,15 @@ def build_theory_modules(
     equation_stable_keys: Mapping[str, str] | None = None,
     equation_explanations: Mapping[str, Mapping] | None = None,
     step_readings: Mapping[str, Mapping] | None = None,
+    step_links: Mapping[str, Mapping] | None = None,
 ) -> dict:
     """理論モジュール DTO（設計書 §8.1）を組み立てる。入力は一切 mutate しない。
 
     ``step_readings``（手順の参照キー ``{derivation_id}:{step_id}`` → 型の読み取り。手法のカード §21.3）は
     **表示の DTO だけ**に反映する（確定した読み取りだけが族を変える）。保存用出力
     （:func:`build_theory_module_records`）・stable_key・構造の指紋には渡さない（TM11 / TM12）。
+    ``step_links``（手順の参照キー → 名前のある手法の結び付け。手法のカード §22.3）も同じく表示の DTO だけに
+    反映し、族は変えない。
 
     ``equation_stable_keys``（agent equation ID → equation stable_key。§13.3）は
     ``module_key`` の材料にだけ使う。呼び出し側は ``persistence.equation_stable_key_map`` で
@@ -1509,7 +1547,7 @@ def build_theory_modules(
     try:
         dto, _records = _build(
             doc_id, _mapping(artifacts), _mapping(graph_json), _key_map(equation_stable_keys),
-            equation_explanations, step_readings,
+            equation_explanations, step_readings, step_links,
         )
         return dto
     except Exception:  # noqa: BLE001 — 読み時射影の失敗で画面を壊さない
@@ -1614,6 +1652,7 @@ def _build(
     equation_stable_keys: Mapping[str, str],
     equation_explanations: Mapping[str, Mapping] | None = None,
     step_readings: Mapping[str, Mapping] | None = None,
+    step_links: Mapping[str, Mapping] | None = None,
 ) -> tuple[dict, dict]:
     """(DTO, 保存用出力) を組み立てる。両者は同じ内部結果から作り、``module_key`` が一致する。"""
     facts: list[str] = []
@@ -1718,7 +1757,7 @@ def _build(
         outer_dto = _module_dto(
             flow=flow, labels=labels, members=members, level=LEVEL_OUTER, key=key,
             parent_key=None, isolated_reason=reason, stage_order=stage_order,
-            step_readings=step_readings,
+            step_readings=step_readings, step_links=step_links,
         )
         modules.append(outer_dto)
         records.append(_module_record(
@@ -1743,7 +1782,7 @@ def _build(
                     inner_members, INNER_INTERFACE_LIMIT, _inner_width(inner_handoffs, {index}),
                 ),
                 stage_order=stage_order,
-                step_readings=step_readings,
+                step_readings=step_readings, step_links=step_links,
             )
             modules.append(inner_dto)
             records.append(_module_record(

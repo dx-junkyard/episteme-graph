@@ -23,6 +23,7 @@ from core.element_vocab import theory_stage_display_label
 from core.text_excerpt import excerpt as _excerpt
 
 from ..registry import register
+from .method_card import resolve_method_card
 from ..schema import (
     EQUATION_ROLE_LABELS,
     EXPLANATION_STATUS_APPROVED_LABEL,
@@ -445,3 +446,6 @@ def resolve_view(ctx: ScreenContext, sources: Mapping[str, Any]) -> list[str]:
 register(SCREEN_GRAPH_REVIEW, "graph_node", resolve_graph_node)
 register(SCREEN_GRAPH_REVIEW, "document_graph", resolve_document_graph)
 register(SCREEN_GRAPH_REVIEW, "view", resolve_view)
+# 手法のカード Phase 4（method_cards_design.md §8.2）: 教員がカードを開いたまま尋ねると、カードの一般の説明が
+# 渡る（教員は下書き・候補のカードも可 — route が ``sources["method_card"]`` を組む）。
+register(SCREEN_GRAPH_REVIEW, "method_card", resolve_method_card)

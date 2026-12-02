@@ -59,6 +59,25 @@ def build_paper_comparison(
         ]
         link_rows = loaders.load_link_rows(session, [document_a, document_b])
         labels = loaders.element_labels(session, link_rows, sides)
+        attacks = _attack_section(session, document_a, document_b)
     finally:
         session.close()
-    return compare_sides(sides[0], sides[1], link_rows=link_rows, element_labels=labels, same_paper=same_paper)
+    result = compare_sides(sides[0], sides[1], link_rows=link_rows, element_labels=labels, same_paper=same_paper)
+    if attacks is not None:
+        result["attacks"] = attacks
+    return result
+
+
+def _attack_section(session: Any, document_a: str, document_b: str) -> Optional[dict]:
+    """「攻略」の区画（攻略の型のライブラリ §10・確定した読み取りだけ）。読めなければ ``None``（区画を出さない）。"""
+    try:
+        from core.attack_patterns.derive import compare_attacks_for_documents
+
+        return compare_attacks_for_documents(session, document_a, document_b)
+    except Exception:  # noqa: BLE001 — 比較の本体を止めない（fail-soft）
+        logger.warning("paper_compare: attack section unavailable", exc_info=True)
+        try:
+            session.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return None

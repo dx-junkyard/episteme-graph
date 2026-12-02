@@ -1253,6 +1253,30 @@ class MessageCreateRequest(BaseModel):
     model: str | None = None
 
 
+def _screen_method_card_for_teacher(ctx: Any) -> dict[str, Any]:
+    """``selection.method_card_key`` が指す手法のカードの教員向け DTO（候補を含む・無ければ ``{}``）。"""
+    from core.assistant_context.schema import selected_method_card_key
+
+    key = selected_method_card_key(getattr(ctx, "selection", None))
+    if not key:
+        return {}
+    try:
+        from core.method_cards import projection as method_card_projection
+        from core.method_cards import store as method_card_store
+        from core.postgres import get_session as _get_session
+
+        session = _get_session()
+        try:
+            cards = method_card_store.load_cards(session)
+        finally:
+            session.close()
+        dto = method_card_projection.build_card_dto(cards, key)
+    except Exception:  # noqa: BLE001 - 読めないなら載せないだけ（SA2）
+        logger.debug("screen_context: method card unavailable", exc_info=True)
+        return {}
+    return dto if dto.get("available") else {}
+
+
 def _screen_context_block(body: Any, document_id: str) -> str:
     """``body.screen_context`` を事実文ブロックへ解決する（§4.4・両対話経路の共通経路）。
 
@@ -1286,6 +1310,11 @@ def _screen_context_block(body: Any, document_id: str) -> str:
     except Exception:
         logger.debug("screen_context: paper layer unavailable for %s", doc_id, exc_info=True)
         sources = {}
+    # 手法のカード Phase 4（method_cards_design.md §8.2）: 教員がカードを開いたまま尋ねると、カードの
+    # 一般の説明が渡る（教員は下書き・候補のカードも可）。読めなければ載せないだけ（SA2）。
+    method_card = _screen_method_card_for_teacher(ctx)
+    if method_card:
+        sources["method_card"] = method_card
 
     try:
         return render_block(resolve_screen_context(ctx, sources))

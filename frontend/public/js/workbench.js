@@ -39,6 +39,7 @@
     partsFailed: false,
     hints: null,          // 枠を作る場面の手がかり（名前の列挙）
     summaries: {},        // {document_id: 論文の要約}（AI の指摘の根拠を確かめる入口）
+    attackVocab: null,    // 攻略の読みの選択肢（GET /attack-vocab）
     busy: false,
   };
 
@@ -1638,21 +1639,35 @@
       flash("部品の名前を書いてください。", "error");
       return;
     }
+    const layer = form.elements.layer.value;
+    const json = {
+      layer: layer,
+      name: name,
+      statement: form.elements.statement.value.trim(),
+      interface: interfaceOf(form),
+    };
+    if (layer === LAYER_ATTACK_READING) {
+      const reading = attackReadingOf(form);
+      if (!reading.document_id) {
+        flash("攻略の読みには、論文を 1 本選んでください。", "error");
+        return;
+      }
+      json.attack_reading = reading;
+      json.interface = {};
+    }
     await guarded(async function () {
-      const result = await api("/parts", {
-        method: "POST",
-        json: {
-          layer: form.elements.layer.value,
-          name: name,
-          statement: form.elements.statement.value.trim(),
-          interface: interfaceOf(form),
-        },
-      });
+      const result = await api("/parts", { method: "POST", json: json });
       if (!result.ok) {
         flash(detailText(result.data, result.status), "error");
         return;
       }
       form.reset();
+      onPartLayerChange();
+      if (layer === LAYER_ATTACK_READING) {
+        flash("攻略の読みを作りました。「教員が確定した読み取りと並べる」で、教員が確認した読み取りと並べて見られます。");
+        await loadParts();
+        return;
+      }
       flash("部品を作りました。論文での現れ方を結んでおくと、あとで共通ライブラリの候補に出すときの根拠になります。");
       await loadParts();
       const created = result.data && result.data.part;
@@ -1694,6 +1709,7 @@
   }
 
   function partCard(part) {
+    if (part.layer === LAYER_ATTACK_READING) return attackPartCard(part);
     const retired = part.status === "retired";
     const iface = part.interface || {};
     const card = el("div", { className: "wb-card wb-part" + (retired ? " wb-retired" : "") }, [
@@ -1776,6 +1792,216 @@
         el("button", { type: "button", className: "wb-btn wb-btn-ghost", text: "戻す", onClick: function () { patchPart(part.id, { status: "active" }); } }),
       ]));
     }
+    return card;
+  }
+
+  // -------------------------------------------------------------------------
+  // 攻略の読み（攻略の型のライブラリ §11・本人が書ける対）
+  //   論文を選び、妨げの型・攻略の型（凍結版の選択肢 + 自由記述の名前）・手放すものの型・メモを本人が置く。
+  //   選択肢の名前・見分け方は GET /attack-vocab の値を素通しする（JS に語彙の表を持たない）。
+  //   置いた後に「教員が確定した読み取りと並べる」（GET /parts/{id}/attack-compare）。並置だけで採点しない（UC2）。
+  //   この層は共通ライブラリの部品ではないので、共有のボタンを出さない（サーバも 409 を返す）。
+  // -------------------------------------------------------------------------
+
+  const LAYER_ATTACK_READING = "attack_reading";
+
+  async function ensureAttackVocab() {
+    if (state.attackVocab) return state.attackVocab;
+    const result = await api("/attack-vocab");
+    if (!result.ok) return null;
+    state.attackVocab = result.data || {};
+    return state.attackVocab;
+  }
+
+  function vocabOptions(list, emptyText) {
+    const options = [];
+    if (emptyText) options.push(el("option", { value: "", text: emptyText }));
+    (list || []).forEach(function (item) {
+      if (item && item.key) options.push(el("option", { value: item.key, text: item.name || item.key }));
+    });
+    return options;
+  }
+
+  /** 部品を作るフォームの「攻略の読み」の欄を組む（層を選んだときに 1 回）。 */
+  async function buildAttackFields(box) {
+    if (box.getAttribute("data-wb-built") === "1") return;
+    box.setAttribute("data-wb-built", "1");
+    clear(box);
+    box.appendChild(emptyLine("選択肢を読み込んでいます…"));
+    const vocab = await ensureAttackVocab();
+    const papers = await ensurePapers(false);
+    clear(box);
+    if (!vocab) {
+      box.removeAttribute("data-wb-built");
+      box.appendChild(el("p", { className: "wb-notice", text: "攻略の読みの選択肢を読み込めませんでした。" }));
+      return;
+    }
+    const paperSelect = el("select", { name: "attack_document_id" }, [el("option", { value: "", text: "論文を選ぶ…" })]
+      .concat(papers.map(function (p) { return el("option", { value: p.document_id, text: p.title || "（題なし）" }); })));
+    const obstacleTell = el("div", { className: "wb-hint" });
+    const obstacleSelect = el("select", { name: "attack_obstacle_kind" }, vocabOptions(vocab.obstacle_kinds, "妨げの型を選ぶ…"));
+    obstacleSelect.addEventListener("change", function () {
+      const hit = (vocab.obstacle_kinds || []).filter(function (o) { return o.key === obstacleSelect.value; })[0];
+      obstacleTell.textContent = hit && hit.tell ? hit.tell : "";
+    });
+    const strategySelect = el("select", { name: "attack_strategy_key" }, [el("option", { value: "", text: "一覧から選ばない" })]
+      .concat((vocab.strategies || []).map(function (s) {
+        return el("option", { value: s.card_key, text: s.name + (s.concession_name ? "（" + s.concession_name + "）" : "") });
+      })));
+    const concessionMeaning = el("div", { className: "wb-hint" });
+    const concessionSelect = el("select", { name: "attack_concession_kind" }, vocabOptions(vocab.concession_kinds, "選ばない"));
+    concessionSelect.addEventListener("change", function () {
+      const hit = (vocab.concession_kinds || []).filter(function (c) { return c.key === concessionSelect.value; })[0];
+      concessionMeaning.textContent = hit && hit.meaning ? hit.meaning : "";
+    });
+    box.appendChild(el("label", null, ["論文", paperSelect]));
+    if (!papers.length) box.appendChild(emptyLine("読める論文がありません。"));
+    box.appendChild(el("label", null, ["妨げの型", obstacleSelect]));
+    box.appendChild(obstacleTell);
+    box.appendChild(el("label", null, ["攻略の型（教員が確認した型の一覧）", strategySelect]));
+    const facts = factList(vocab.facts);
+    if (facts) box.appendChild(facts);
+    box.appendChild(el("label", null, ["一覧に無いときの攻略の名前（自分の言葉で）",
+      el("input", { type: "text", name: "attack_strategy_name", maxlength: "200" })]));
+    box.appendChild(el("label", null, ["手放すものの型", concessionSelect]));
+    box.appendChild(concessionMeaning);
+    box.appendChild(el("label", null, ["メモ", el("textarea", { name: "attack_note", rows: "3", maxlength: "2000" })]));
+  }
+
+  function onPartLayerChange() {
+    const form = $("wb-part-create");
+    const attack = form.elements.layer.value === LAYER_ATTACK_READING;
+    const box = $("wb-attack-fields");
+    box.hidden = !attack;
+    $("wb-iface-fields").hidden = attack;
+    $("wb-part-lookup").hidden = attack;  // 共通ライブラリの部品ではない
+    if (attack) guarded(function () { return buildAttackFields(box); });
+  }
+
+  function attackReadingOf(form) {
+    return {
+      document_id: form.elements.attack_document_id ? form.elements.attack_document_id.value : "",
+      obstacle_kind: form.elements.attack_obstacle_kind ? form.elements.attack_obstacle_kind.value : "",
+      strategy_key: form.elements.attack_strategy_key ? form.elements.attack_strategy_key.value : "",
+      strategy_name: form.elements.attack_strategy_name ? form.elements.attack_strategy_name.value.trim() : "",
+      concession_kind: form.elements.attack_concession_kind ? form.elements.attack_concession_kind.value : "",
+      note: form.elements.attack_note ? form.elements.attack_note.value.trim() : "",
+    };
+  }
+
+  /** 攻略の読み 1 件の中身（本人の値 + サーバが付けた語彙の名前）。 */
+  function attackReadingRows(reading) {
+    const r = reading || {};
+    return el("dl", { className: "wb-iface wb-attack-reading" }, [
+      el("dt", { text: "論文" }),
+      el("dd", { text: r.document_title || "（読めない論文）" }),
+      el("dt", { text: "妨げ" }),
+      el("dd", { text: r.obstacle_name || "（選んでいません）" }),
+      el("dt", { text: "攻略" }),
+      el("dd", { text: r.strategy_name || "（選んでいません）" }),
+      el("dt", { text: "手放すもの" }),
+      el("dd", { text: r.concession_name || "（選んでいません）" }),
+      r.note ? el("dt", { text: "メモ" }) : null,
+      r.note ? el("dd", { text: r.note }) : null,
+    ]);
+  }
+
+  /** 教員が確定した読み取り（学習者向けの筋 DTO）の 1 行。文は DTO の値を素通しする。 */
+  function teacherStoryRow(item) {
+    const quotes = function (claims) {
+      return (claims || []).filter(function (c) { return c && c.text; }).map(function (c) {
+        return el("blockquote", { className: "wb-quote" }, richText(c.text));
+      });
+    };
+    return el("li", { className: "wb-attack-teacher-row" }, [
+      item.stage_label ? el("div", { className: "wb-hint", text: item.stage_label }) : null,
+      el("div", null, [el("span", { className: "wb-chip", text: "妨げ" }), el("span", { text: " " + (item.obstacle_name || "") })]),
+    ].concat(quotes(item.obstacle_claims)).concat([
+      item.strategy && item.strategy.name
+        ? el("div", null, [el("span", { className: "wb-chip", text: "攻略" }), el("span", { text: " " + item.strategy.name })])
+        : null,
+      item.concession_name
+        ? el("div", null, [el("span", { className: "wb-chip", text: "手放すもの" }), el("span", { text: " " + item.concession_name })])
+        : null,
+    ]).concat(quotes(item.concession_claims)).concat([factList(item.facts)]));
+  }
+
+  async function showAttackCompare(part, box) {
+    clear(box);
+    box.appendChild(emptyLine("読み込んでいます…"));
+    const result = await api("/parts/" + encodeURIComponent(part.id) + "/attack-compare");
+    clear(box);
+    if (!result.ok) {
+      box.appendChild(el("p", { className: "wb-notice", text: detailText(result.data, result.status) }));
+      return;
+    }
+    const data = result.data || {};
+    if (data.label) box.appendChild(el("p", { className: "wb-hint", text: data.label }));
+    const facts = factList(data.facts);
+    if (facts) box.appendChild(facts);
+    const teacher = data.teacher || {};
+    const teacherCol = el("div", { className: "wb-attack-col" }, [el("h5", { text: "教員が確認した読み取り" })]);
+    if (teacher.available === true) {
+      if (teacher.label) teacherCol.appendChild(el("p", { className: "wb-hint", text: teacher.label }));
+      const tf = factList(teacher.facts);
+      if (tf) teacherCol.appendChild(tf);
+      teacherCol.appendChild(el("ol", { className: "wb-attack-teacher" },
+        (teacher.storyline || []).filter(Boolean).map(teacherStoryRow)));
+    } else {
+      teacherCol.appendChild(factList(teacher.facts) || emptyLine("並べられる読み取りはありません。"));
+    }
+    box.appendChild(el("div", { className: "wb-attack-compare" }, [
+      el("div", { className: "wb-attack-col" }, [el("h5", { text: "あなたの読み" }), attackReadingRows(data.mine)]),
+      teacherCol,
+    ]));
+  }
+
+  function buildAttackEditForm(part) {
+    const form = el("form", { className: "wb-form wb-inline-form", hidden: true }, [
+      el("label", null, ["名前", el("input", { type: "text", name: "name", maxlength: "200", value: part.name || "" })]),
+      el("label", null, ["内容", el("textarea", { name: "statement", rows: "3", maxlength: "4000", text: part.statement || "" })]),
+      el("button", { type: "submit", className: "wb-btn wb-btn-primary", text: "保存する" }),
+    ]);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      patchPart(part.id, { name: form.elements.name.value.trim(), statement: form.elements.statement.value.trim() });
+    });
+    return form;
+  }
+
+  /** 攻略の読みの部品のカード（現れ方・共有・共通ライブラリの照合を出さない）。 */
+  function attackPartCard(part) {
+    const retired = part.status === "retired";
+    const card = el("div", { className: "wb-card wb-part wb-part-attack" + (retired ? " wb-retired" : "") }, [
+      el("div", { className: "wb-node-head" }, [
+        el("span", { className: "wb-chip", text: part.layer_label }),
+        el("span", { className: "wb-node-label", text: part.name || "（名前なし）" }),
+        retired ? el("span", { className: "wb-chip", text: "退いた部品" }) : null,
+        part.status === "draft" ? el("span", { className: "wb-chip", text: "下書き" }) : null,
+      ]),
+      part.statement ? el("p", { className: "wb-part-statement" }, richText(part.statement)) : null,
+      attackReadingRows(part.attack_reading),
+    ]);
+    if (retired) {
+      card.appendChild(el("div", { className: "wb-actions" }, [
+        el("button", { type: "button", className: "wb-btn wb-btn-ghost", text: "戻す", onClick: function () { patchPart(part.id, { status: "active" }); } }),
+      ]));
+      return card;
+    }
+    const compareBox = el("div", { className: "wb-attack-compare-box" });
+    const editForm = buildAttackEditForm(part);
+    card.appendChild(el("div", { className: "wb-actions" }, [
+      el("button", { type: "button", className: "wb-btn wb-btn-ghost", text: "教員が確定した読み取りと並べる", onClick: function () {
+        guarded(function () { return showAttackCompare(part, compareBox); });
+      } }),
+      el("button", { type: "button", className: "wb-btn wb-btn-ghost", text: "直す", onClick: function () { editForm.hidden = !editForm.hidden; } }),
+      el("button", { type: "button", className: "wb-btn wb-btn-ghost", text: "退ける", onClick: function () {
+        if (!window.confirm("この部品を退けます。消えはせず、一覧に「退いた部品」として残ります。")) return;
+        patchPart(part.id, { status: "retired" });
+      } }),
+    ]));
+    card.appendChild(compareBox);
+    card.appendChild(editForm);
     return card;
   }
 
@@ -1993,6 +2219,7 @@
     });
     $("wb-frames-refresh").addEventListener("click", function () { guarded(loadFrames); });
     $("wb-part-create").addEventListener("submit", onCreatePart);
+    $("wb-part-create").elements.layer.addEventListener("change", onPartLayerChange);
     $("wb-part-lookup").addEventListener("click", function () {
       const form = $("wb-part-create");
       const name = form.elements.name.value.trim();

@@ -66,9 +66,9 @@ class TraceKindSpec:
     margin_marks: bool = False
 
 
-# 11 kind の宣言（2026-08-15 時点の実態調査の確定値 + 構造の降下路の
+# 12 kind の宣言（2026-08-15 時点の実態調査の確定値 + 構造の降下路の
 # ``backstage_question`` + コーパス回遊層 Phase D の ``frontier_interest`` +
-# 検証シミュレーション層 v1.1 の ``verification_attempt``。
+# 検証シミュレーション層 v1.1 の ``verification_attempt`` + 手法のカード Phase 4 の ``card_unclear``。
 # 既存 kind の露出の意味論は変えない）。宣言順は台帳
 # 「わたしの記録」の系統表示順の正本でもある（dict の挿入順）。
 TRACE_KINDS: dict[str, TraceKindSpec] = {
@@ -245,6 +245,29 @@ TRACE_KINDS: dict[str, TraceKindSpec] = {
         teacher_dashboard=False,
         personal_map=False,
     ),
+    "card_unclear": TraceKindSpec(
+        kind="card_unclear",
+        label="手法のカードの「まだ分からない」",
+        writers=(
+            "backend/api/routes/method_cards_learning.py の「まだ分からない」1タップ"
+            "（services.record_interest_trace 経由。payload はカードのキー・版・段だけで自由記述なし。"
+            "手法のカード Phase 4 docs/features/method_cards_design.md §9.1）",
+        ),
+        # 取り消しは行削除ではなく 'dismissed' 遷移（MC9）。
+        statuses=frozenset({"open", "dismissed"}),
+        # 発話ではなく1タップの意思表示なので「問いの軌跡」に出さない。コース単位の
+        # dashboard にも、わたしの地図の導出にも使わない（台帳「わたしの記録」には出る）。
+        learner_trajectory=False,
+        teacher_dashboard=False,
+        personal_map=False,
+        # ただしカード × 版の単位で k-匿名集約され教員に届く（MC-O2）。TR5: 台帳が
+        # 「あなた以外には表示されません」と偽らないよう宣言する。
+        teacher_aggregations=(
+            "backend/core/method_cards/unclear.py::aggregate_unclear"
+            "（GET /api/admin/method-cards/unclear-insights と G層 To-Do "
+            "method_card.unclear_pending の k-匿名レンジ集計）",
+        ),
+    ),
 }
 
 
@@ -369,6 +392,14 @@ CONSUMERS: dict[str, dict] = {
         "function": "aggregate_frontier_interest",
         "mode": "allowlist",
         "kinds": frozenset({"frontier_interest"}),
+    },
+    # 手法のカード Phase 4 — 「まだ分からない」のカード × 版の k-匿名集約（本 kind 専用。
+    # 教員向け集約 API と G層 To-Do method_card.unclear_pending がこの関数を共有する）。
+    "method_card_unclear_aggregate": {
+        "module": "backend/core/method_cards/unclear.py",
+        "function": "aggregate_unclear",
+        "mode": "allowlist",
+        "kinds": frozenset({"card_unclear"}),
     },
     # 欄外の印（第 23 波 F1）。母集合は登録簿の margin_marks 宣言（導出 frozenset）で、
     # 読み出し SQL（core/cycle/queries.py::fetch_margin_mark_traces）はこの集合を

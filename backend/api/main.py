@@ -72,6 +72,9 @@ from routes import simulation_lab as simulation_lab_routes
 from routes import visual_explainer as visual_explainer_routes
 from routes import theory_part_names as theory_part_names_routes
 from routes import method_cards as method_cards_routes
+from routes import method_cards_learning as method_cards_learning_routes
+from routes import attack_patterns as attack_patterns_routes
+from routes import attack_patterns_learning as attack_patterns_learning_routes
 from routes import paper_compare as paper_compare_routes
 from routes import visual_explainer_audio as visual_explainer_audio_routes
 from routes import visual_explainer_video as visual_explainer_video_routes
@@ -511,6 +514,14 @@ app.include_router(visual_explainer_routes.router)
 app.include_router(theory_part_names_routes.router)
 # 手法のカード（method_cards_design.md §20.3）。教員向けの読み取り専用（GET のみ・LLM 0 回・migration なし）。
 app.include_router(method_cards_routes.router)
+# 手法のカード Phase 4（method_cards_design.md §11・MC-O1）: 学習者向けは凍結版のカードと
+# 「まだ分からない」の痕跡だけ（/api/learning/...・LearnerDisplayRoute・LLM 0 回）。
+app.include_router(method_cards_learning_routes.learning_router)
+# 攻略の型のライブラリ（attack_pattern_library_design.md §9）。Phase 1 は教員向けの読み取り専用（GET のみ・LLM 0 回）。
+app.include_router(attack_patterns_routes.router)
+# 攻略の型のライブラリ Phase 3（同 §11・AK-O1）: 学習者向けは確定した読み取りの筋と凍結版のカードだけ
+# （/api/learning/...・LearnerDisplayRoute・LLM 0 回・書き込みなし）。
+app.include_router(attack_patterns_learning_routes.learning_router)
 # 2 本の論文の部品を並べて比べる（paper_pair_compare_design.md §6）。読み取り専用・LLM 0 回。
 app.include_router(paper_compare_routes.router)
 app.include_router(visual_explainer_audio_routes.admin_router)

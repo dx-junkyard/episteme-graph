@@ -958,6 +958,270 @@
     });
   }
 
+  // ── この論文の攻め方（攻略の型のライブラリ Phase 3, docs/features/attack_pattern_library_design.md §11）────
+  // documents[].attack_storyline_available が true の論文だけに区画を出す。既定は閉じた <details>（自動で開かない・
+  // 督促しない）。開いたときに筋の GET を 1 回だけ取り（以後はメモリの写しで描き直す）、行ごとに
+  // 「妨げ（型の名前と見分け方）— 論文の文（逐語）→ 攻略の型（strategy があるときだけ）→ 使った手法 → 手放したもの」
+  // を並べる。型の名前・見分け方・出所の文・事実文はすべて DTO の値（label / facts / *_name）を素通しする。
+  // 数・正誤・良し悪しは出さない（AK6 / AK7 / UC2）。
+  // 予測してから見る: 精読モード（app.js が正本・DI の isPrecisionReading で読む）のときだけ、predict_options を持つ行で
+  // 先に妨げの文だけを見せて「どの攻め方で進むと思うか」を選ばせ、選んだ後に行の続きと
+  // 「あなたの予想」「論文の進み方」を並置する。選んだ値はこのページのメモリにだけ置く（保存・送信しない）。
+  var ATTACK_LABELS = {
+    title: "この論文の攻め方",
+    sub: "この論文が、どんな妨げにどう進み、何を手放したかを、教員が確認した読み取りから並べています。",
+    loading: "読み込み中…",
+    failed: "攻め方の読み取りを読み込めませんでした。区画を閉じて開き直してください。",
+    obstacle: "妨げ",
+    strategy: "攻め方",
+    methods: "使った手法",
+    concession: "手放したもの",
+    predict_q: "この妨げに、論文はどの攻め方で進むと思いますか。",
+    predict_skip: "予想せずに見る",
+    predict_mine: "あなたの予想",
+    predict_paper: "論文の進み方",
+    predict_none: "（予想しないで見ました）"
+  };
+  var attackStoryCache = {};   // { key: dto } — 開いた論文の筋（1 回だけ取る）
+  var attackOpenKeys = {};     // 本人が開いた区画（描き直しのあとも開いたままにする）
+  var attackPredictions = {};  // { key|行: card_key | "" } — このページのメモリだけ（保存・送信しない）
+
+  function attackStorylinePath(docId) {
+    if (ctx.kind === "document") {
+      return "/learning/documents/" + encodeURIComponent(ctx.documentId) + "/attack-storyline";
+    }
+    return "/learning/courses/" + encodeURIComponent(ctx.courseId) +
+      "/documents/" + encodeURIComponent(docId) + "/attack-storyline";
+  }
+
+  function renderAttackStorylineSection(doc) {
+    if (!doc || doc.attack_storyline_available !== true || !doc.document_id) return "";
+    var docId = String(doc.document_id);
+    var html = '<details class="discuss-section discuss-section-attack" data-ui-anchor="discuss.attack-storyline"' +
+      ' data-discuss-attack-doc="' + esc(docId) + '">';
+    html += '<summary class="discuss-section-hd">' + esc(ATTACK_LABELS.title) + '</summary>';
+    html += '<div class="discuss-attack-body">';
+    html += '<div class="discuss-section-sub">' + esc(ATTACK_LABELS.sub) + '</div>';
+    html += '<div class="discuss-attack-host" data-discuss-attack-host></div>';
+    html += '</div></details>';
+    return html;
+  }
+
+  // 予想を出すのはコースの精読モードのときだけ（document 直付けの議論には精読モードが無い）。
+  function attackPredictOn() {
+    return ctx.kind === "course" && isPrecisionReadingOn();
+  }
+
+  // カードを開けるのはコース文脈のときだけ（カードの API がコース配下にしか無い）。
+  function attackCardsOpenable() {
+    return ctx.kind === "course" && !!ctx.courseId && !!window.MethodCard &&
+      typeof window.MethodCard.open === "function";
+  }
+
+  function attackQuotesHtml(claims) {
+    var html = "";
+    (claims || []).forEach(function (c) {
+      if (c && String(c.text || "").trim()) {
+        html += '<blockquote class="discuss-attack-quote">' + esc(String(c.text)) + '</blockquote>';
+      }
+    });
+    return html;
+  }
+
+  function attackFactsHtml(facts) {
+    var items = (facts || []).filter(function (f) { return String(f || "").trim(); });
+    if (!items.length) return "";
+    return '<ul class="discuss-attack-facts">' + items.map(function (f) {
+      return '<li>' + esc(String(f)) + '</li>';
+    }).join("") + '</ul>';
+  }
+
+  function attackStrategyHtml(item) {
+    var s = item && item.strategy;
+    // strategy が無い行では名前もボタンも出さない（凍結版の無いカード = AK-O1）。
+    if (!s || !String(s.card_key || "") || !String(s.name || "").trim()) return "";
+    var name = attackCardsOpenable()
+      ? '<button type="button" class="discuss-attack-card" data-ui-anchor="material.method-card"' +
+        ' data-discuss-attack-strategy="' + esc(String(s.card_key)) + '" data-discuss-attack-name="' +
+        esc(String(s.name)) + '">' + esc(String(s.name)) + '</button>'
+      : '<span class="discuss-attack-name">' + esc(String(s.name)) + '</span>';
+    return '<div class="discuss-attack-part"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.strategy) +
+      '</span> ' + name + '</div>';
+  }
+
+  function attackMethodsHtml(item) {
+    var methods = (item && Array.isArray(item.methods) ? item.methods : []).filter(function (m) {
+      return m && String(m.card_key || "") && String(m.name || "").trim();
+    });
+    if (!methods.length) return "";
+    var openable = attackCardsOpenable();
+    var html = '<div class="discuss-attack-part"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.methods) + '</span> ';
+    methods.forEach(function (m) {
+      var label = (m.mark ? String(m.mark) + " " : "") + String(m.name);
+      html += openable
+        ? '<button type="button" class="discuss-attack-card" data-ui-anchor="material.method-card"' +
+          ' data-discuss-attack-method="' + esc(String(m.card_key)) + '" data-discuss-attack-level="' +
+          esc(String(m.level || "")) + '" data-discuss-attack-name="' + esc(String(m.name)) + '" data-discuss-attack-mark="' +
+          esc(String(m.mark || "")) + '">' + esc(label) + '</button> '
+        : '<span class="discuss-attack-name">' + esc(label) + '</span> ';
+    });
+    return html + '</div>';
+  }
+
+  function attackConcessionHtml(item) {
+    var name = String((item && item.concession_name) || "").trim();
+    var quotes = attackQuotesHtml(item && item.concession_claims);
+    if (!name && !quotes) return "";
+    var html = '<div class="discuss-attack-part"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.concession) + '</span> ';
+    if (name) html += '<span class="discuss-attack-kind">' + esc(name) + '</span>';
+    return html + quotes + '</div>';
+  }
+
+  // 行の続き（攻め方 → 使った手法 → 手放したもの → 行の事実文）。
+  function attackRowRestHtml(item) {
+    return attackStrategyHtml(item) + attackMethodsHtml(item) + attackConcessionHtml(item) + attackFactsHtml(item.facts);
+  }
+
+  function attackOptionName(options, cardKey) {
+    for (var i = 0; i < options.length; i++) {
+      if (String(options[i].card_key || "") === cardKey) return String(options[i].name || "");
+    }
+    return "";
+  }
+
+  // 予想と論文の進み方の並置（当否の語を出さない。並べるだけ）。
+  function attackSideBySideHtml(options, chosen, item) {
+    var mine = chosen ? attackOptionName(options, chosen) : "";
+    var paper = item.strategy ? String(item.strategy.name || "") : "";
+    return '<div class="discuss-attack-side">' +
+      '<div class="discuss-attack-side-col"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.predict_mine) +
+      '</span> ' + esc(mine || ATTACK_LABELS.predict_none) + '</div>' +
+      '<div class="discuss-attack-side-col"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.predict_paper) +
+      '</span> ' + esc(paper) + '</div></div>';
+  }
+
+  function attackPredictHtml(options, rowKey) {
+    var html = '<div class="discuss-attack-predict" data-ui-anchor="discuss.attack-predict">';
+    html += '<div class="discuss-attack-predict-q">' + esc(ATTACK_LABELS.predict_q) + '</div>';
+    html += '<div class="discuss-attack-predict-options">';
+    options.forEach(function (o) {
+      html += '<button type="button" class="discuss-attack-predict-btn" data-discuss-attack-predict="' + esc(rowKey) +
+        '" data-discuss-attack-choice="' + esc(String(o.card_key || "")) + '">' + esc(String(o.name || "")) + '</button>';
+    });
+    // 「予想せずに見る」も同じ部品・同じ重さ。
+    html += '<button type="button" class="discuss-attack-predict-btn" data-discuss-attack-predict="' + esc(rowKey) +
+      '" data-discuss-attack-choice="">' + esc(ATTACK_LABELS.predict_skip) + '</button>';
+    return html + '</div></div>';
+  }
+
+  function attackRowHtml(item, rowKey, predictOn) {
+    var html = '<li class="discuss-attack-row">';
+    if (String(item.stage_label || "").trim()) {
+      html += '<div class="discuss-attack-stage">' + esc(String(item.stage_label)) + '</div>';
+    }
+    html += '<div class="discuss-attack-part"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.obstacle) + '</span> ' +
+      '<span class="discuss-attack-kind">' + esc(String(item.obstacle_name || "")) + '</span>';
+    if (String(item.obstacle_tell || "").trim()) {
+      html += '<div class="discuss-section-sub">' + esc(String(item.obstacle_tell)) + '</div>';
+    }
+    html += attackQuotesHtml(item.obstacle_claims) + '</div>';
+    var options = Array.isArray(item.predict_options) ? item.predict_options.filter(function (o) {
+      return o && String(o.card_key || "") && String(o.name || "").trim();
+    }) : [];
+    var canPredict = predictOn && options.length && item.strategy && String(item.strategy.card_key || "");
+    if (canPredict && !Object.prototype.hasOwnProperty.call(attackPredictions, rowKey)) {
+      html += attackPredictHtml(options, rowKey);
+    } else {
+      if (canPredict) html += attackSideBySideHtml(options, attackPredictions[rowKey], item);
+      html += attackRowRestHtml(item);
+    }
+    return html + '</li>';
+  }
+
+  function drawAttackStoryline(det, key, dto) {
+    var host = det.querySelector("[data-discuss-attack-host]");
+    if (!host) return;
+    if (!dto || dto.available !== true) {
+      var facts = (dto && dto.facts) || [];
+      host.innerHTML = '<div class="discuss-muted">' + esc(String(facts[0] || ATTACK_LABELS.failed)) + '</div>';
+      return;
+    }
+    var predictOn = attackPredictOn();
+    var html = "";
+    if (String(dto.label || "").trim()) html += '<div class="discuss-section-sub">' + esc(String(dto.label)) + '</div>';
+    html += attackFactsHtml(dto.facts);
+    html += '<ol class="discuss-attack-rows">';
+    (Array.isArray(dto.storyline) ? dto.storyline : []).forEach(function (item, i) {
+      if (item) html += attackRowHtml(item, key + "|" + i, predictOn);
+    });
+    html += '</ol>';
+    host.innerHTML = html;
+    typesetOpening(host);
+    bindAttackRow(det, key, host);
+  }
+
+  function bindAttackRow(det, key, host) {
+    host.querySelectorAll("[data-discuss-attack-predict]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        attackPredictions[btn.getAttribute("data-discuss-attack-predict") || ""] =
+          btn.getAttribute("data-discuss-attack-choice") || "";
+        drawAttackStoryline(det, key, attackStoryCache[key]);
+      });
+    });
+    host.querySelectorAll("[data-discuss-attack-strategy]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (!attackCardsOpenable()) return;
+        window.MethodCard.open(
+          { card_key: btn.getAttribute("data-discuss-attack-strategy"), name: btn.getAttribute("data-discuss-attack-name") },
+          { mode: "learner", course_id: String(ctx.courseId) }
+        );
+      });
+    });
+    host.querySelectorAll("[data-discuss-attack-method]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (!attackCardsOpenable()) return;
+        window.MethodCard.open(
+          { card_key: btn.getAttribute("data-discuss-attack-method"), level: btn.getAttribute("data-discuss-attack-level"),
+            name: btn.getAttribute("data-discuss-attack-name"), mark: btn.getAttribute("data-discuss-attack-mark") },
+          { mode: "learner", course_id: String(ctx.courseId) }
+        );
+      });
+    });
+  }
+
+  function bindAttackStoryline(containerEl) {
+    var scopeKey = openingCache.courseId || "";
+    containerEl.querySelectorAll("[data-discuss-attack-doc]").forEach(function (det) {
+      var docId = det.getAttribute("data-discuss-attack-doc") || "";
+      var key = scopeKey + "|" + docId;
+      function load() {
+        if (Object.prototype.hasOwnProperty.call(attackStoryCache, key)) {
+          drawAttackStoryline(det, key, attackStoryCache[key]);
+          return;
+        }
+        var host = det.querySelector("[data-discuss-attack-host]");
+        if (host) host.innerHTML = '<div class="discuss-muted">' + esc(ATTACK_LABELS.loading) + '</div>';
+        if (det.getAttribute("data-discuss-attack-loading") === "1") return;
+        det.setAttribute("data-discuss-attack-loading", "1");
+        apiFetch(attackStorylinePath(docId))
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .then(function (dto) {
+            det.removeAttribute("data-discuss-attack-loading");
+            if (dto) attackStoryCache[key] = dto;
+            drawAttackStoryline(det, key, dto);
+          }, function () {
+            det.removeAttribute("data-discuss-attack-loading");
+            drawAttackStoryline(det, key, null);
+          });
+      }
+      det.addEventListener("toggle", function () {
+        if (det.open) { attackOpenKeys[key] = true; load(); }
+        else { delete attackOpenKeys[key]; }
+      });
+      if (attackOpenKeys[key]) { det.open = true; load(); }
+    });
+  }
+
   // 「別の見方（AI の提示）」（主語=AI の推測）。alternative_theses は出典（claim_ids /
   // evidence_block_ids）を持たない artifact なので、サーバが付ける出所ラベル
   // （attribution_label）を必ず添えて出す。無署名で論文の主張として並べない。
@@ -1155,6 +1419,8 @@
       html += renderDiscussionSeedsSection(doc);
       // 教員が承認した図解（論文の図解・§10.2）。きっかけの区画の後・既定は閉じている。
       html += renderVisualPlatesSection(doc);
+      // 教員が確定した攻略の読み取り（攻略の型のライブラリ §11）。印のある論文だけ・既定は閉じている。
+      html += renderAttackStorylineSection(doc);
       // IK-0935: この論文の前提（台帳行の document_id で振り分け）をこの論文の範囲に置く。
       if (doc.document_id) html += renderPaperUnverifiedSection(fragile, "", doc.document_id);
       html += '<details class="discuss-more">';
@@ -1244,6 +1510,7 @@
     });
     bindVisualPlates(containerEl);
     bindVisualVideo(containerEl);
+    bindAttackStoryline(containerEl);
     // 中心命題の本文は既定で3行に抑える（CSS）。全文表示は明示操作のみ。
     containerEl.querySelectorAll("[data-discuss-expand]").forEach(function (btn) {
       btn.addEventListener("click", function () {

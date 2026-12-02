@@ -55,6 +55,8 @@
     namesBusy: false,         // 名前の生成・確定の操作中（二重送信しない）
     kindsBusy: false,         // 手法の型の読み取り・確定の操作中（二重送信しない）
     methodCatalog: null,      // 「型を選ぶ」の選択肢（GET /admin/method-cards。開いた時に 1 回だけ取る）
+    methodNameBusy: false,    // 名前のある手法の結び付け・原案・判断の操作中（二重送信しない）
+    methodNameNotice: null,   // 取り直しの後に手順の行へ戻す事実文 {step, text, kind}
     archView: null,           // 構成図の mount 結果（setSelected を持つ。箱の図・他の層では null）
     paperLocations: [],       // 詳細ペインの「論文での該当箇所」の行（ボタンは添字だけを持つ）
     theoryModules: null,      // theory-modules DTO（読み時導出。取得前は null）
@@ -66,6 +68,14 @@
     relatedModules: null,          // theory-modules/related DTO（取得前・失敗時は null）
     relatedModulesRequested: false, // この教材で取得を始めたか（開くたびに戻す）
     relatedModulesFailed: false,   // 取得失敗（区画ごと出さない fail-soft）
+    // 攻略の読み取り（attack_pattern_library_design.md §7.5 / §10）。区画を初めて開いたときに 1 回取る。
+    attack: null,             // GET /admin/documents/{id}/attack-readings の DTO（取得前・失敗時は null）
+    attackError: "",          // 取得失敗の事実文（区画の中に出す。グラフ・レビュー操作は止めない）
+    attackRequested: false,   // この教材で取得を始めたか（開くたびに戻す）
+    attackOpen: false,        // 区画の開閉（描き直しで閉じない）
+    attackBusy: false,        // 読み取る・確定・見送り・付け替え・手で作る の操作中（二重送信しない）
+    attackForbidden: false,   // 編集権限が無いと分かった（403/404）。以後ボタンを無効にして理由を出す
+    attackNotice: null,       // 取り直しの後に区画の先頭へ戻す事実文 {text, kind}
   };
 
   // -------------------------------------------------------------------------
@@ -350,6 +360,65 @@
   var METHOD_KIND_PICK_PLACEHOLDER = "型を選んでください";
   var METHOD_KIND_PICK_FAMILY_ONLY = "（型は指定しない）";
   var METHOD_KIND_CATALOG_FAILED_TEXT = "型の一覧を取得できませんでした。";
+  // 名前のある手法（method_cards_design.md §22.6）。手法の名前・状態・出所の文言は DTO の文字列を描く。
+  var METHOD_NAME_LINE_PREFIX = "名前のある手法: ";
+  var METHOD_NAME_PICK_LABEL = "名前のある手法を結ぶ";
+  var METHOD_NAME_PICK_PLACEHOLDER = "名前のある手法を選んでください";
+  var METHOD_NAME_PICK_NONE_TEXT = "この手順の族には、取り込まれている名前のある手法がありません。";
+  var METHOD_NAME_DRAFT_LABEL = "名前の原案を作る";
+  var METHOD_NAME_DRAFT_CONFIRM = "この手順の材料（操作の語・解析の要約・式・根拠の文）と、この族の名前のある手法の一覧を" +
+    "外部の AI に送り、名前のある手法の原案を作ります。AI を 1 回呼びます。結果は候補（未確認）として保存され、" +
+    "確定するまで手法のカードには反映されません。よろしいですか？";
+  var METHOD_NAME_DRAFTING_TEXT = "名前のある手法の原案を作っています…";
+  var METHOD_NAME_DRAFT_FAILED_TEXT = "名前のある手法の原案を作れませんでした。";
+  var METHOD_NAME_REJECT_PROMPT = "見送りの理由を入力してください（理由は記録に残ります）。";
+  var METHOD_NAME_REJECT_EMPTY_TEXT = "見送りには理由が必要です。送信していません。";
+  var METHOD_NAME_DECIDE_FAILED_TEXT = "操作できませんでした。";
+  var METHOD_CATALOG_LABEL = "手法の一覧";
+  // この論文の攻略（attack_pattern_library_design.md §7.5 / §10）。妨げ・手放すものの型の名前・状態・出所・事実文は
+  // DTO の文字列を描く（語彙の表をこの JS に持たない）。数（本数・割合・確信度）は描かない（AK7）。
+  var ATTACK_SECTION_TITLE = "この論文の攻略";
+  var ATTACK_PROPOSE_LABEL = "攻略を読み取る";
+  var ATTACK_PROPOSE_CONFIRM = "この論文の主張（妨げ・手放したものの候補の文）と式の導出の手順、攻略の型の一覧を" +
+    "外部の AI に送り、攻略の読み取りの候補を作ります。AI を 1 回呼びます。結果は候補（未確認）として保存され、" +
+    "確定済み・見送り済みの読み取りは変わりません。よろしいですか？";
+  var ATTACK_PROPOSING_TEXT = "攻略を読み取っています…";
+  var ATTACK_PROPOSE_FAILED_TEXT = "攻略を読み取れませんでした。";
+  var ATTACK_FORBIDDEN_TEXT = "この教材を編集できる教員だけが実行できます。";
+  var ATTACK_LOADING_TEXT = "攻略の読み取りを読み込んでいます…";
+  var ATTACK_LOAD_FAILED_TEXT = "攻略の読み取りを読み込めませんでした。区画を閉じて開き直してください。";
+  var ATTACK_DECIDE_FAILED_TEXT = "操作できませんでした。";
+  var ATTACK_STORY_HEADING = "論文の筋";
+  var ATTACK_CANDIDATES_HEADING = "候補";
+  var ATTACK_REVERSE_HEADING = "手法からの逆引き";
+  var ATTACK_MANUAL_HEADING = "手で 1 行作る";
+  var ATTACK_PART_LABELS = {
+    obstacle: "妨げ",
+    strategy: "攻略の型",
+    methods: "使った手法",
+    concession: "手放したもの",
+    steps: "使った手順"
+  };
+  var ATTACK_APPROVE_LABEL = "確定";
+  var ATTACK_DISMISS_LABEL = "見送り";
+  var ATTACK_DISMISS_SEND_LABEL = "見送る";
+  var ATTACK_DISMISS_PLACEHOLDER = "見送りの理由（記録に残ります）";
+  var ATTACK_DISMISS_EMPTY_TEXT = "見送りには理由が必要です。送信していません。";
+  var ATTACK_REASSIGN_LABEL = "攻略の型を付け替える";
+  var ATTACK_REASSIGN_PLACEHOLDER = "付け替える攻略の型を選んでください";
+  var ATTACK_UNDECIDED_OPTION = "（型は未定）";
+  var ATTACK_MANUAL_OBSTACLE_LABEL = "妨げの型";
+  var ATTACK_MANUAL_OBSTACLE_CLAIMS_LABEL = "妨げの文（論文の主張から選ぶ・選ばなくてもよい）";
+  var ATTACK_MANUAL_STRATEGY_LABEL = "攻略の型";
+  var ATTACK_MANUAL_STEPS_LABEL = "使った手順";
+  var ATTACK_MANUAL_CONCESSION_CLAIMS_LABEL = "手放した文（論文の主張から選ぶ）";
+  var ATTACK_MANUAL_SUBMIT_LABEL = "この内容で作る（確定で入ります）";
+  var ATTACK_MANUAL_NONE_TEXT = "（選べる項目がありません）";
+  var ATTACK_MANUAL_DONE_TEXT = "読み取りを 1 行作りました。";
+  var ATTACK_HIGHLIGHT_NO_STEPS_TEXT = "この読み取りには使った手順がありません。構成図では強調できません。";
+  var ATTACK_HIGHLIGHT_NO_MODULE_TEXT = "使った手順は、構成図の部品に含まれていません。";
+  var ATTACK_HIGHLIGHT_NO_MAP_TEXT = "この教材では構成図を描けないため、使った手順の一覧だけを示しています。";
+  var ATTACK_HIGHLIGHT_DONE_TEXT = "使った手順を持つ部品を構成図で強調しました。";
   var MODULE_LOCATION_QUOTE_MAX = 2;
   var MODULE_BUS_HEADING_PREFIX = "共通に使う式";
   var MODULE_CANVAS_LABEL_MAX_CHARS = 48;
@@ -490,6 +559,8 @@
             '<button type="button" id="graph-review-next-unreviewed" class="admin-action-btn" data-ui-anchor="graph-review.next-unreviewed">次の未レビューへ</button>' +
             '<button type="button" id="graph-review-module-names-propose" class="admin-action-btn" hidden data-ui-anchor="graph-review.module-names-propose">名前の候補を作る</button>' +
             '<button type="button" id="graph-review-method-kinds-propose" class="admin-action-btn" hidden data-ui-anchor="graph-review.method-kinds-propose">手法の型を読み取る</button>' +
+            '<button type="button" id="graph-review-method-catalog" class="admin-action-btn" hidden data-ui-anchor="graph-review.method-catalog">' + esc(METHOD_CATALOG_LABEL) + '</button>' +
+            '<button type="button" id="graph-review-attack-propose" class="admin-action-btn" data-ui-anchor="graph-review.attack-propose">' + esc(ATTACK_PROPOSE_LABEL) + '</button>' +
             '<button type="button" id="graph-review-reset-layout" class="admin-action-btn" data-ui-anchor="graph-review.reset-layout">配置を元に戻す</button>' +
             '<span class="graph-review-layout-hint">ノードはドラッグで動かせます（位置はこの端末に保存されます）</span>' +
             '<button type="button" id="graph-review-close" class="admin-action-btn">閉じる</button>' +
@@ -502,6 +573,12 @@
         '<div class="graph-review-body">' +
           '<div class="graph-review-graph-pane">' +
             '<div id="graph-review-paper-summary" class="graph-review-paper-summary" hidden></div>' +
+            // 攻略の区画（attack_pattern_library_design.md §10）。要点の帯の下・既定は折りたたみ・
+            // 理論モジュール図の有無に関わらず出す。中身は開いたときに取る（遅延取得）。
+            '<details id="graph-review-attack" class="graph-review-attack">' +
+              '<summary data-ui-anchor="graph-review.attack-section">' + esc(ATTACK_SECTION_TITLE) + "</summary>" +
+              '<div id="graph-review-attack-body" class="graph-review-attack-body"></div>' +
+            "</details>" +
             '<div id="graph-review-arch-samples" class="graph-review-arch-samples" hidden></div>' +
             '<div id="graph-review-network-wrap" class="graph-review-network-wrap">' +
               '<div id="graph-review-network" class="graph-review-network" tabindex="0"></div>' +
@@ -560,6 +637,12 @@
     modal.querySelector("#graph-review-reset-layout").addEventListener("click", resetNodePositions);
     modal.querySelector("#graph-review-module-names-propose").addEventListener("click", proposePartNames);
     modal.querySelector("#graph-review-method-kinds-propose").addEventListener("click", proposeMethodKinds);
+    modal.querySelector("#graph-review-method-catalog").addEventListener("click", openMethodCatalog);
+    modal.querySelector("#graph-review-attack-propose").addEventListener("click", proposeAttackReadings);
+    modal.querySelector("#graph-review-attack").addEventListener("toggle", function () {
+      state.attackOpen = !!this.open;
+      if (this.open) loadAttackReadings(false);
+    });
     modal.querySelector("#graph-review-unreviewed-toggle").addEventListener("change", function () {
       state.unreviewedOnly = !!this.checked;
       // 強調の切替は見ている範囲を変えない（ズーム・パンを保つ）。
@@ -637,7 +720,15 @@
     state.relatedModules = null;
     state.relatedModulesRequested = false;
     state.relatedModulesFailed = false;
+    state.attack = null;
+    state.attackError = "";
+    state.attackRequested = false;
+    state.attackOpen = false;
+    state.attackBusy = false;
+    state.attackForbidden = false;
+    state.attackNotice = null;
     var modal = ensureModal();
+    resetAttackSection();
     modal.hidden = false;
     stopVoice(); // 前回の音声セッションを持ち越さない
     document.getElementById("graph-review-title-text").textContent = state.title;
@@ -2822,7 +2913,8 @@
   function methodCardMarkHtml(ref) {
     var mark = ref && String(ref.mark || "").trim();
     if (!mark) return "";
-    var candidate = String(ref.reading || "") === "candidate";
+    // 名前のある手法の候補の結び付け（link === "candidate"）も輪郭だけ（§22.6）。
+    var candidate = String(ref.reading || "") === "candidate" || String(ref.link || "") === "candidate";
     return '<span class="mc-step-mark' + (candidate ? " is-candidate" : "") + '">' + esc(mark) + "</span>";
   }
 
@@ -2863,6 +2955,54 @@
     if (!parts.length) return "";
     return '<div class="graph-review-kind-reading">' + parts.join("") +
       '<div class="graph-review-kind-status" role="status"></div></div>';
+  }
+
+  // 手順の行の名前のある手法（§22.6）。文はすべて DTO の文字列（method_link）。結び付けがあれば
+  // 名前・状態・出所・引用と、候補なら [確定] [見送り]。無ければ「結ぶ」と「原案を作る」。
+  function methodNameLinkHtml(member, stepRef) {
+    var link = member && member.method_link;
+    var parts = [];
+    if (link && String(link.id || "")) {
+      var head = METHOD_NAME_LINE_PREFIX + String(link.name || "").trim();
+      var chips = "";
+      var statusLabel = String(link.status_label || "").trim();
+      var originLabel = String(link.origin_label || "").trim();
+      if (statusLabel) chips += ' <span class="graph-review-chip">' + esc(statusLabel) + "</span>";
+      if (originLabel) chips += ' <span class="graph-review-chip">' + esc(originLabel) + "</span>";
+      parts.push('<div class="graph-review-name-line">' + richText(head) + chips + "</div>");
+      var quote = String(link.quote || "").trim();
+      // 引用が式そのもの（\begin で始まる）のときは数式として描く。文の引用はそのまま。
+      if (quote && quote.indexOf("\\begin") === 0 && quote.indexOf("$") < 0) quote = "$" + quote + "$";
+      if (quote) parts.push('<div class="graph-review-kind-quote">' + richText("“" + quote + "”") + "</div>");
+      if (String(link.status || "") === "candidate") {
+        var lid = esc(String(link.id));
+        parts.push(
+          '<button type="button" class="admin-action-btn graph-review-name-decide" data-graph-review-name-decide="confirm" ' +
+            'data-graph-review-name-link="' + lid + '" data-ui-anchor="graph-review.method-name-decide">確定</button>' +
+          '<button type="button" class="admin-action-btn graph-review-name-decide" data-graph-review-name-decide="reject" ' +
+            'data-graph-review-name-link="' + lid + '" data-ui-anchor="graph-review.method-name-decide">見送り</button>');
+      }
+    } else if (stepRef) {
+      var family = esc(String((member && member.family) || ""));
+      parts.push(
+        '<button type="button" class="admin-action-btn graph-review-name-pick" data-graph-review-name-pick="' + esc(stepRef) +
+          '" data-graph-review-name-family="' + family + '" data-ui-anchor="graph-review.method-name-pick">' +
+          esc(METHOD_NAME_PICK_LABEL) + "</button>" +
+        '<button type="button" class="admin-action-btn graph-review-name-draft" data-graph-review-name-draft="' + esc(stepRef) +
+          '" data-ui-anchor="graph-review.method-name-draft">' + esc(METHOD_NAME_DRAFT_LABEL) + "</button>" +
+        '<span class="graph-review-name-pick-slot"></span>');
+    }
+    if (!parts.length) return "";
+    var notice = state.methodNameNotice;
+    var statusHtml = "";
+    if (notice && stepRef && notice.step === stepRef) {
+      statusHtml = '<div class="graph-review-name-status' + (notice.kind ? " is-" + esc(notice.kind) : "") +
+        '" role="status">' + esc(notice.text) + "</div>";
+    } else {
+      statusHtml = '<div class="graph-review-name-status" role="status"></div>';
+    }
+    return '<div class="graph-review-name-link" data-graph-review-name-step="' + esc(stepRef || "") + '">' +
+      parts.join("") + statusHtml + "</div>";
   }
 
   function wireMethodCardButtons(container) {
@@ -3040,7 +3180,7 @@
       var stepRef = String(((member.step_refs || [])[0]) || "");
       var validStep = stepRef.indexOf(":") > 0 ? stepRef : "";
       var cardBtn = methodCardButtonHtml(cardRef, validStep);
-      var kindHtml = methodKindReadingHtml(member, validStep);
+      var kindHtml = methodKindReadingHtml(member, validStep) + methodNameLinkHtml(member, validStep);
       if (!nodeIds.length) {
         return '<li><span class="graph-review-paper-chip is-static' + familyHit + '">' + icon + mark + richText(text) +
           "</span>" + cardBtn + kindHtml + "</li>";
@@ -3511,6 +3651,20 @@
     if (!btn) return;
     btn.hidden = !(state.moduleView && state.view === "graph" && moduleMapAvailable());
     btn.disabled = !!state.kindsBusy;
+    renderMethodCatalogButton();
+  }
+
+  // 「手法の一覧」は「手法の型を読み取る」と同じ条件で出す。MethodCard が無ければ出さない（MC11）。
+  function renderMethodCatalogButton() {
+    var btn = document.getElementById("graph-review-method-catalog");
+    if (!btn) return;
+    btn.hidden = !(state.moduleView && state.view === "graph" && moduleMapAvailable() &&
+      window.MethodCard && window.MethodCard.openCatalog);
+  }
+
+  function openMethodCatalog() {
+    if (!window.MethodCard || !window.MethodCard.openCatalog) return;
+    window.MethodCard.openCatalog();
   }
 
   // 結果は応答の facts（事実文）だけを出す。件数・coverage の数値は画面に出さない（MC7）。
@@ -3664,6 +3818,173 @@
     });
   }
 
+  // --- 名前のある手法（method_cards_design.md §22.6） ------------------------------------
+
+  function nameStatus(block, message, kind) {
+    var el = block && block.querySelector(".graph-review-name-status");
+    if (!el) return;
+    el.textContent = message || "";
+    el.className = "graph-review-name-status" + (kind ? " is-" + kind : "");
+  }
+
+  // 結ぶ・原案・確定・見送り の共通の後始末: 成功なら DTO を取り直して同じ手順の行に事実文を戻し、
+  // 失敗はサーバの detail を素通しで行の下に出す（409・422・429 も同じ）。
+  function submitMethodName(block, stepRef, request, onOk, pendingText) {
+    if (state.methodNameBusy) return;
+    state.methodNameBusy = true;
+    nameStatus(block, pendingText || "送信中…", "info");
+    request.then(function (res) {
+      if (res.ok) {
+        return res.json().then(function (body) { return body; }, function () { return {}; }).then(function (body) {
+          var notice = onOk ? onOk(body || {}) : null;
+          state.methodNameNotice = notice ? { step: stepRef, text: notice.text, kind: notice.kind } : null;
+          return reloadTheoryModulesKeepingView();
+        });
+      }
+      if (res.status === 403) throw new Error(METHOD_KIND_FORBIDDEN_TEXT);
+      return errorDetailText(res, METHOD_NAME_DECIDE_FAILED_TEXT).then(function (message) { throw new Error(message); });
+    }).then(function () {
+      state.methodNameBusy = false;
+      state.methodNameNotice = null;
+    }).catch(function (err) {
+      state.methodNameBusy = false;
+      state.methodNameNotice = null;
+      nameStatus(block, (err && err.message) || METHOD_NAME_DECIDE_FAILED_TEXT, "error");
+    });
+  }
+
+  // 判断は既存の同一性リンクの API（確定 = confirm / 見送り = reject・理由必須）。
+  function decideMethodName(block, linkId, action) {
+    if (!linkId || (action !== "confirm" && action !== "reject")) return;
+    var stepRef = (block && block.getAttribute("data-graph-review-name-step")) || "";
+    var payload = {};
+    if (action === "reject") {
+      var reason = window.prompt(METHOD_NAME_REJECT_PROMPT, "");
+      if (reason === null) return;
+      reason = String(reason || "").trim();
+      if (!reason) { nameStatus(block, METHOD_NAME_REJECT_EMPTY_TEXT, "error"); return; }
+      payload.reason = reason;
+    }
+    submitMethodName(block, stepRef, deps.apiFetch(
+      "/admin/deliberation/identity-links/" + encodeURIComponent(linkId) + "/" + action, {
+        method: "POST", body: JSON.stringify(payload)
+      }), null);
+  }
+
+  // 教員が手で結ぶ（サーバ側で確定で入る）。card_key は named: のカードだけ。
+  function pickMethodName(block, stepRef, cardKey) {
+    if (!stepRef || !cardKey || !state.documentId) return;
+    submitMethodName(block, stepRef, deps.apiFetch(
+      "/admin/documents/" + encodeURIComponent(state.documentId) + "/method-names", {
+        method: "POST", body: JSON.stringify({ step: stepRef, card_key: cardKey })
+      }), null);
+  }
+
+  // AI の原案（手順 1 つ = AI 1 回）。結果は応答の facts（事実文）だけを出す。
+  function draftMethodName(block, stepRef) {
+    if (!stepRef || !state.documentId || state.methodNameBusy) return;
+    if (!window.confirm(METHOD_NAME_DRAFT_CONFIRM)) return;
+    submitMethodName(block, stepRef, deps.apiFetch(
+      "/admin/documents/" + encodeURIComponent(state.documentId) + "/method-names/draft", {
+        method: "POST", body: JSON.stringify({ step: stepRef })
+      }), function (body) {
+        var facts = ((body && body.facts) || []).filter(function (fact) { return String(fact || "").trim(); });
+        var status = String((body && body.status) || "");
+        if (status === "saved") state.methodCatalog = null; // 新しい原案のカードが一望に増える
+        var kind = status === "failed" ? "error" : (status === "saved" ? "success" : "info");
+        var text = facts.length ? facts.join(" ") : (status === "failed" ? METHOD_NAME_DRAFT_FAILED_TEXT : "");
+        return text ? { text: text, kind: kind } : null;
+      }, METHOD_NAME_DRAFTING_TEXT);
+  }
+
+  // その手順の族の名前のある手法を型ごとに並べた select（optgroup = 型、族直下の手法は族の名前の optgroup）。
+  // 名前・印は一望の DTO の文字列。1 つも無ければ null。
+  function methodNameSelect(catalog, family) {
+    var familyKey = "family:" + String(family || "");
+    var famRow = null;
+    ((catalog && catalog.groups) || []).forEach(function (group) {
+      ((group && group.families) || []).forEach(function (row) {
+        if (row && row.card_ref && String(row.card_ref.card_key || "") === familyKey) famRow = row;
+      });
+    });
+    if (!famRow) return null;
+    var select = document.createElement("select");
+    select.className = "graph-review-name-select";
+    select.setAttribute("data-ui-anchor", "graph-review.method-name-pick");
+    var placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = METHOD_NAME_PICK_PLACEHOLDER;
+    select.appendChild(placeholder);
+    var any = false;
+    function addGroup(label, named) {
+      var list = (named || []).filter(function (item) {
+        return item && String(item.card_key || "") && item.available !== false;
+      });
+      if (!list.length) return;
+      var optgroup = document.createElement("optgroup");
+      optgroup.label = label;
+      list.forEach(function (item) {
+        var option = document.createElement("option");
+        option.value = String(item.card_key);
+        var status = String(item.status_label || "").trim();
+        option.textContent = String(item.name || "") + (status ? "（" + status + "）" : "");
+        optgroup.appendChild(option);
+      });
+      select.appendChild(optgroup);
+      any = true;
+    }
+    ((famRow.kinds) || []).forEach(function (kind) {
+      if (!kind) return;
+      var mark = String(kind.mark || "").trim();
+      addGroup((mark ? mark + " " : "") + String(kind.name || ""), kind.named);
+    });
+    addGroup(String(famRow.card_ref.name || ""), famRow.named);
+    return any ? select : null;
+  }
+
+  function wireMethodNameControls(container) {
+    container.querySelectorAll("[data-graph-review-name-decide]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        decideMethodName(this.closest(".graph-review-name-link"),
+          this.getAttribute("data-graph-review-name-link"), this.getAttribute("data-graph-review-name-decide"));
+      });
+    });
+    container.querySelectorAll("[data-graph-review-name-draft]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        draftMethodName(this.closest(".graph-review-name-link"), this.getAttribute("data-graph-review-name-draft"));
+      });
+    });
+    container.querySelectorAll("[data-graph-review-name-pick]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var block = this.closest(".graph-review-name-link");
+        var slot = block && block.querySelector(".graph-review-name-pick-slot");
+        var stepRef = this.getAttribute("data-graph-review-name-pick");
+        var family = this.getAttribute("data-graph-review-name-family");
+        if (!slot) return;
+        if (slot.firstChild) { slot.innerHTML = ""; return; } // 2 度押すと閉じる
+        nameStatus(block, "", "");
+        loadMethodCatalog().then(function (catalog) {
+          var select = methodNameSelect(catalog, family);
+          slot.innerHTML = "";
+          if (!select) {
+            nameStatus(block, METHOD_NAME_PICK_NONE_TEXT, "info");
+            return;
+          }
+          select.addEventListener("change", function () {
+            if (this.value) pickMethodName(block, stepRef, this.value);
+          });
+          slot.appendChild(select);
+          try { select.focus(); } catch (e2) { /* noop */ }
+        }).catch(function (err) {
+          nameStatus(block, (err && err.message) || METHOD_KIND_CATALOG_FAILED_TEXT, "error");
+        });
+      });
+    });
+  }
+
   function proposePartNames() {
     if (state.namesBusy || !state.documentId) return;
     if (!window.confirm(PART_NAMES_PROPOSE_CONFIRM)) return;
@@ -3746,6 +4067,7 @@
     wireNameControls(container);
     wireMethodCardButtons(container);
     wireMethodKindControls(container);
+    wireMethodNameControls(container);
     container.querySelectorAll("[data-graph-review-module-member]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         focusModuleMemberStep(this.getAttribute("data-graph-review-module-member"));
@@ -4403,14 +4725,20 @@
 
   function getScreenContext() {
     var node = state.selectedNodeId ? nodeById(state.selectedNodeId) : null;
+    var selection = {
+      document_id: String(state.documentId || ""),
+      node_id: String(state.selectedNodeId || ""),
+      component_id: node ? (deliberationTargetId(node) || null) : null,
+      graph_layer: node ? String(node.graph_layer || "main") : "",
+    };
+    // 手法のカード Phase 4（method_cards_design.md §8.2）: カードを開いていればそのキー（参照）だけを載せる。
+    // 本文・DTO は送らない（SA1）。
+    var methodCardKey = (window.MethodCard && typeof window.MethodCard.currentCardKey === "function")
+      ? String(window.MethodCard.currentCardKey() || "") : "";
+    if (methodCardKey) selection.method_card_key = methodCardKey.slice(0, 160);
     return {
       screen: SCREEN_CONTEXT_SCREEN,
-      selection: {
-        document_id: String(state.documentId || ""),
-        node_id: String(state.selectedNodeId || ""),
-        component_id: node ? (deliberationTargetId(node) || null) : null,
-        graph_layer: node ? String(node.graph_layer || "main") : "",
-      },
+      selection: selection,
       view: {
         mode: state.view === "paper" ? "paper" : "graph",
         layer: screenContextLayer(),
@@ -4659,6 +4987,522 @@
         }
       })
       .catch(function (err) { finish(err || new Error("音声を再生できませんでした"), false); });
+  }
+
+  // -------------------------------------------------------------------------
+  // この論文の攻略（attack_pattern_library_design.md §7.5 / §8 / §10）
+  //
+  // - 筋（確定した読み取り）・候補（AI の読み取り・未確認）・手法からの逆引き（出所ラベル付き）を
+  //   区画を分けて並べる。逆引きは読み取りの行と混ぜない（completion-defined-by-proxy）。
+  // - 文はすべて DTO の文字列。主張の文は逐語の引用で、数式の混ざる文字列は richText だけを通す。
+  // - 行を押すと、使った手順（step_ref）を成員に持つ外枠モジュールを構成図で強調する。
+  // - ポーリングしない。取り直しは操作の成功後だけ。
+  // -------------------------------------------------------------------------
+
+  function resetAttackSection() {
+    var details = document.getElementById("graph-review-attack");
+    if (details) details.open = false;
+    var body = document.getElementById("graph-review-attack-body");
+    if (body) body.innerHTML = "";
+    renderAttackProposeButton();
+  }
+
+  function attackPath(suffix) {
+    return "/admin/documents/" + encodeURIComponent(state.documentId) + "/attack-readings" + (suffix || "");
+  }
+
+  function loadAttackReadings(force) {
+    var documentId = state.documentId;
+    if (!documentId) return Promise.resolve(null);
+    if (state.attackRequested && !force) return Promise.resolve(state.attack);
+    state.attackRequested = true;
+    if (!state.attack) renderAttackSection();
+    return deps.apiFetch(attackPath("")).then(function (res) {
+      if (!res.ok) throw new Error(ATTACK_LOAD_FAILED_TEXT);
+      return res.json();
+    }).then(function (data) {
+      if (state.documentId !== documentId) return null; // 別教材へ切替済みの遅延応答は破棄
+      state.attack = data || {};
+      state.attackError = "";
+      // 編集権限は DTO の can_edit で先に知る（押してから 403 で知るのではなく、事前に無効にして理由を出す）。
+      if (state.attack.can_edit === false) state.attackForbidden = true;
+      renderAttackSection();
+      return state.attack;
+    }).catch(function () {
+      if (state.documentId !== documentId) return null;
+      state.attackError = ATTACK_LOAD_FAILED_TEXT;
+      state.attackRequested = false; // 開き直したら取り直す
+      renderAttackSection();
+      return null;
+    });
+  }
+
+  // ツールバーの「攻略を読み取る」。編集権限が無いと分かったら無効にして理由を title とラベルに出す。
+  function renderAttackProposeButton() {
+    var btn = document.getElementById("graph-review-attack-propose");
+    if (!btn) return;
+    btn.disabled = !!(state.attackBusy || state.attackForbidden);
+    btn.title = state.attackForbidden ? ATTACK_FORBIDDEN_TEXT : "";
+  }
+
+  function attackFactsHtml(list) {
+    var items = (list || []).filter(function (f) { return String(f || "").trim(); });
+    if (!items.length) return "";
+    return '<ul class="graph-review-attack-facts">' + items.map(function (f) {
+      return "<li>" + esc(f) + "</li>";
+    }).join("") + "</ul>";
+  }
+
+  // 攻略の型のカード・手法のカードを開くボタン（MethodCard へ渡すだけ。カードの描画はここで書かない）。
+  function attackStrategyButtonHtml(cardKey, name) {
+    if (!String(cardKey || "") || !String(name || "").trim()) return "";
+    if (!window.MethodCard) return '<span class="graph-review-attack-name">' + esc(name) + "</span>";
+    return '<button type="button" class="graph-review-attack-card-btn" data-method-card-key="' + esc(String(cardKey)) +
+      '" data-ui-anchor="method-card.strategy-open">' + esc(name) + "</button>";
+  }
+
+  function attackMethodButtonHtml(method, stepRef) {
+    if (!method || !String(method.card_key || "") || !String(method.name || "").trim()) return "";
+    var mark = methodCardMarkHtml(method);
+    if (!window.MethodCard) return '<span class="graph-review-attack-name">' + mark + esc(method.name) + "</span>";
+    return '<button type="button" class="graph-review-attack-card-btn" data-method-card-key="' +
+      esc(String(method.card_key)) + '"' + (stepRef ? ' data-method-card-step="' + esc(String(stepRef)) + '"' : "") +
+      ' data-ui-anchor="graph-review.method-card">' + mark + esc(method.name) + "</button>";
+  }
+
+  function attackQuotesHtml(claims) {
+    var list = (claims || []).filter(function (c) { return c && String(c.text || "").trim(); });
+    if (!list.length) return "";
+    return list.map(function (c) {
+      return '<q class="graph-review-attack-quote">' + richText(c.text) + "</q>";
+    }).join("");
+  }
+
+  function attackPart(label, body) {
+    if (!body) return "";
+    return '<div class="graph-review-attack-part"><span class="graph-review-attack-part-label">' + esc(label) +
+      "</span>" + body + "</div>";
+  }
+
+  // 読み取り 1 行の中身: 妨げ（型の名前）— 論文の文 → 攻略の型 → 使った手法 → 手放したもの（型の名前 + 論文の文）。
+  function attackReadingBodyHtml(reading) {
+    var r = reading || {};
+    var html = "";
+    var obstacle = (String(r.obstacle_name || "").trim()
+      ? '<span class="graph-review-attack-kind">' + esc(r.obstacle_name) + "</span>" : "") +
+      attackQuotesHtml(r.obstacle_claims);
+    html += attackPart(ATTACK_PART_LABELS.obstacle, obstacle);
+    var strategy = r.strategy || null;
+    html += attackPart(ATTACK_PART_LABELS.strategy,
+      strategy ? attackStrategyButtonHtml(strategy.card_key, strategy.name) : "");
+    var steps = r.steps || [];
+    var methods = [];
+    var seen = {};
+    steps.forEach(function (s) {
+      var m = s && s.method;
+      if (!m || !String(m.card_key || "") || seen[m.card_key]) return;
+      seen[m.card_key] = true;
+      methods.push(attackMethodButtonHtml(m, s.step_ref));
+    });
+    html += attackPart(ATTACK_PART_LABELS.methods, methods.join(""));
+    var concession = (String(r.concession_name || "").trim()
+      ? '<span class="graph-review-attack-kind">' + esc(r.concession_name) + "</span>" : "") +
+      attackQuotesHtml(r.concession_claims);
+    html += attackPart(ATTACK_PART_LABELS.concession, concession);
+    var stepLabels = steps.filter(function (s) { return s && String(s.operation_label || "").trim(); })
+      .map(function (s) {
+        var stage = String(s.stage_label || "").trim();
+        return '<span class="graph-review-attack-step">' + esc(s.operation_label) +
+          (stage ? '<span class="graph-review-attack-stage">' + esc(stage) + "</span>" : "") + "</span>";
+      });
+    html += attackPart(ATTACK_PART_LABELS.steps, stepLabels.join(""));
+    return html;
+  }
+
+  function attackReadingById(id) {
+    var data = state.attack || {};
+    var all = (data.readings || []).concat(data.candidates || []);
+    for (var i = 0; i < all.length; i++) {
+      if (all[i] && String(all[i].id || "") === String(id || "")) return all[i];
+    }
+    return null;
+  }
+
+  // 筋（確定した読み取り）。ordered が偽の行は末尾に置き、DTO の事実文（順は決められません）を添える。
+  function attackStorylineHtml(data) {
+    var items = (data.storyline || []).filter(function (item) { return item && String(item.reading_id || ""); });
+    var ordered = items.filter(function (item) { return !!item.ordered; });
+    var unordered = items.filter(function (item) { return !item.ordered; });
+    var rows = ordered.concat(unordered).map(function (item) {
+      var reading = attackReadingById(item.reading_id) || {};
+      var stage = String(item.stage_label || "").trim();
+      var facts = (item.facts || []).concat(reading.facts || []);
+      return '<li class="graph-review-attack-row' + (item.ordered ? "" : " is-unordered") + '" role="button" tabindex="0" ' +
+        'data-graph-review-attack-row="' + esc(String(item.reading_id)) + '" data-ui-anchor="graph-review.attack-row">' +
+        (stage ? '<div class="graph-review-attack-stage-head">' + esc(stage) + "</div>" : "") +
+        attackReadingBodyHtml(reading) + attackFactsHtml(facts) + "</li>";
+    }).join("");
+    return '<section class="graph-review-attack-story"><h4>' + esc(ATTACK_STORY_HEADING) + "</h4>" +
+      (rows ? '<ol class="graph-review-attack-list">' + rows + "</ol>" : "") +
+      attackFactsHtml(data.storyline_facts) + "</section>";
+  }
+
+  function attackStrategyOptionsHtml(data, selectedKey) {
+    var material = data.material || {};
+    var html = '<option value="">' + esc(ATTACK_UNDECIDED_OPTION) + "</option>";
+    (material.strategies || []).forEach(function (s) {
+      if (!s || !String(s.card_key || "") || !String(s.name || "").trim()) return;
+      var concession = String(s.concession_name || "").trim();
+      html += '<option value="' + esc(String(s.card_key)) + '"' + (String(s.card_key) === selectedKey ? " selected" : "") +
+        ">" + esc(s.name) + (concession ? "（" + esc(concession) + "）" : "") + "</option>";
+    });
+    return html;
+  }
+
+  // 候補（AI の読み取り・未確認）。確定 / 見送り（理由必須）/ 攻略の型の付け替え。
+  function attackCandidatesHtml(data) {
+    var list = (data.candidates || []).filter(function (r) { return r && String(r.id || ""); });
+    if (!list.length) return "";
+    var disabled = state.attackBusy || state.attackForbidden ? " disabled" : "";
+    var rows = list.map(function (r) {
+      var id = esc(String(r.id));
+      var labels = [String(r.status_label || "").trim(), String(r.origin_label || "").trim()]
+        .filter(function (t) { return t; });
+      var chips = labels.map(function (t) {
+        return '<span class="graph-review-attack-status">' + esc(t) + "</span>";
+      }).join("");
+      return '<li class="graph-review-attack-row is-candidate" data-graph-review-attack-candidate="' + id + '">' +
+        '<div class="graph-review-attack-chips">' + chips + "</div>" +
+        '<div class="graph-review-attack-pick" role="button" tabindex="0" data-graph-review-attack-row="' + id +
+          '" data-ui-anchor="graph-review.attack-row">' + attackReadingBodyHtml(r) + "</div>" +
+        attackFactsHtml(r.facts) +
+        '<div class="graph-review-attack-actions">' +
+          '<button type="button" class="admin-action-btn" data-graph-review-attack-approve="' + id +
+            '" data-ui-anchor="graph-review.attack-decide"' + disabled + ">" + esc(ATTACK_APPROVE_LABEL) + "</button>" +
+          '<button type="button" class="admin-action-btn" data-graph-review-attack-dismiss-open="' + id +
+            '" data-ui-anchor="graph-review.attack-decide"' + disabled + ">" + esc(ATTACK_DISMISS_LABEL) + "</button>" +
+          '<label class="graph-review-attack-reassign">' + esc(ATTACK_REASSIGN_LABEL) +
+            ' <select data-graph-review-attack-reassign="' + id + '" data-ui-anchor="graph-review.attack-reassign"' +
+            disabled + '><option value="__keep__">' + esc(ATTACK_REASSIGN_PLACEHOLDER) + "</option>" +
+            attackStrategyOptionsHtml(data, "") + "</select></label>" +
+        "</div>" +
+        '<div class="graph-review-attack-dismiss" hidden>' +
+          '<input type="text" class="graph-review-attack-dismiss-reason" maxlength="500" placeholder="' +
+            esc(ATTACK_DISMISS_PLACEHOLDER) + '">' +
+          '<button type="button" class="admin-action-btn" data-graph-review-attack-dismiss="' + id +
+            '" data-ui-anchor="graph-review.attack-decide"' + disabled + ">" + esc(ATTACK_DISMISS_SEND_LABEL) + "</button>" +
+        "</div>" +
+        '<div class="graph-review-attack-status-line"></div>' +
+        "</li>";
+    }).join("");
+    return '<section class="graph-review-attack-candidates"><h4>' + esc(ATTACK_CANDIDATES_HEADING) + "</h4>" +
+      '<ol class="graph-review-attack-list">' + rows + "</ol></section>";
+  }
+
+  // 手法からの逆引き（読み取りの行と区画を分け、出所ラベルを必ず添える）。
+  function attackReverseHtml(data) {
+    var list = (data.reverse_lookup || []).filter(function (g) { return g && g.strategy && String(g.strategy.card_key || ""); });
+    var label = String(data.reverse_lookup_label || "").trim();
+    if (!list.length) return "";
+    var rows = list.map(function (g) {
+      var methods = (g.methods || []).map(function (m) { return attackMethodButtonHtml(m, ""); }).join("");
+      var concession = String(g.strategy.concession_name || "").trim();
+      return "<li>" + attackStrategyButtonHtml(g.strategy.card_key, g.strategy.name) +
+        (concession ? '<span class="graph-review-attack-kind">' + esc(concession) + "</span>" : "") +
+        (methods ? '<span class="graph-review-attack-via">' + methods + "</span>" : "") + "</li>";
+    }).join("");
+    return '<section class="graph-review-attack-reverse" data-ui-anchor="graph-review.attack-reverse"><h4>' +
+      esc(ATTACK_REVERSE_HEADING) + "</h4>" +
+      (label ? '<p class="graph-review-attack-source">' + esc(label) + "</p>" : "") +
+      '<ul class="graph-review-attack-list">' + rows + "</ul></section>";
+  }
+
+  function attackCheckboxesHtml(name, items, render) {
+    var list = (items || []).filter(function (it) { return it && String(it.stable_key || ""); });
+    if (!list.length) return '<p class="graph-review-attack-none">' + esc(ATTACK_MANUAL_NONE_TEXT) + "</p>";
+    return '<ul class="graph-review-attack-choices">' + list.map(function (it) {
+      return '<li><label><input type="checkbox" name="' + name + '" value="' + esc(String(it.stable_key)) + '"> ' +
+        render(it) + "</label></li>";
+    }).join("") + "</ul>";
+  }
+
+  // 「手で 1 行作る」: 新しいモーダルを作らず区画内のフォームにする。その場で確定で入る（§7.5）。
+  function attackManualHtml(data) {
+    var material = data.material || {};
+    var kinds = (material.obstacle_kinds || []).filter(function (k) { return k && String(k.key || "") && String(k.name || "").trim(); });
+    if (!kinds.length) return "";
+    var disabled = state.attackBusy || state.attackForbidden ? " disabled" : "";
+    var kindOptions = kinds.map(function (k) {
+      return '<option value="' + esc(String(k.key)) + '">' + esc(k.name) + "</option>";
+    }).join("");
+    var claimText = function (c) { return richText(c.text || ""); };
+    var stepText = function (s) {
+      var method = String(s.method_name || "").trim();
+      return esc(s.operation_label || "") + (method ? '<span class="graph-review-attack-stage">' + esc(method) + "</span>" : "");
+    };
+    return '<details class="graph-review-attack-manual" data-ui-anchor="graph-review.attack-manual">' +
+      "<summary>" + esc(ATTACK_MANUAL_HEADING) + "</summary>" +
+      '<div class="graph-review-attack-form">' +
+        '<label class="graph-review-attack-field">' + esc(ATTACK_MANUAL_OBSTACLE_LABEL) +
+          ' <select name="attack-obstacle-kind">' + kindOptions + "</select></label>" +
+        '<fieldset class="graph-review-attack-field"><legend>' + esc(ATTACK_MANUAL_OBSTACLE_CLAIMS_LABEL) + "</legend>" +
+          attackCheckboxesHtml("attack-obstacle-claim", material.obstacle_claims, claimText) + "</fieldset>" +
+        '<label class="graph-review-attack-field">' + esc(ATTACK_MANUAL_STRATEGY_LABEL) +
+          ' <select name="attack-strategy">' + attackStrategyOptionsHtml(data, "") + "</select></label>" +
+        '<fieldset class="graph-review-attack-field"><legend>' + esc(ATTACK_MANUAL_STEPS_LABEL) + "</legend>" +
+          attackCheckboxesHtml("attack-step", material.steps, stepText) + "</fieldset>" +
+        '<fieldset class="graph-review-attack-field"><legend>' + esc(ATTACK_MANUAL_CONCESSION_CLAIMS_LABEL) + "</legend>" +
+          attackCheckboxesHtml("attack-concession-claim", material.concession_claims, claimText) + "</fieldset>" +
+        // 材料の切り詰めの事実文はサーバの文（material.facts）を素通しする（JS に文を持たない）。
+        attackFactsHtml(material.facts) +
+        '<button type="button" class="admin-action-btn" id="graph-review-attack-manual-submit" ' +
+          'data-ui-anchor="graph-review.attack-manual-submit"' + disabled + ">" + esc(ATTACK_MANUAL_SUBMIT_LABEL) + "</button>" +
+        '<div class="graph-review-attack-manual-status"></div>' +
+      "</div></details>";
+  }
+
+  function renderAttackSection() {
+    var body = document.getElementById("graph-review-attack-body");
+    if (!body) return;
+    renderAttackProposeButton();
+    // 事実文は描き直しでは消さない（取り直しの途中と後で 2 回描くため）。次の操作の始めに消す。
+    var notice = state.attackNotice;
+    var noticeHtml = notice && notice.text
+      ? '<div class="graph-review-attack-notice is-' + esc(notice.kind || "info") + '">' + esc(notice.text) + "</div>" : "";
+    var forbiddenHtml = state.attackForbidden
+      ? '<p class="graph-review-attack-none">' + esc(ATTACK_FORBIDDEN_TEXT) + "</p>" : "";
+    if (state.attackError) {
+      body.innerHTML = noticeHtml + '<p class="graph-review-attack-none">' + esc(state.attackError) + "</p>";
+      return;
+    }
+    var data = state.attack;
+    if (!data) {
+      body.innerHTML = noticeHtml + '<p class="graph-review-attack-none">' + esc(ATTACK_LOADING_TEXT) + "</p>";
+      return;
+    }
+    var keepManualOpen = !!body.querySelector(".graph-review-attack-manual[open]");
+    body.innerHTML = noticeHtml + forbiddenHtml + attackFactsHtml(data.facts) +
+      attackStorylineHtml(data) + attackCandidatesHtml(data) + attackReverseHtml(data) + attackManualHtml(data) +
+      '<div class="graph-review-attack-highlight-status"></div>';
+    if (keepManualOpen) {
+      var manual = body.querySelector(".graph-review-attack-manual");
+      if (manual) manual.open = true;
+    }
+    wireMethodCardButtons(body);
+    wireAttackControls(body);
+  }
+
+  function attackRowStatus(row, message, kind) {
+    var el = row && row.querySelector(".graph-review-attack-status-line");
+    if (!el) return;
+    el.textContent = message || "";
+    el.className = "graph-review-attack-status-line" + (kind ? " is-" + kind : "");
+  }
+
+  function attackHighlightStatus(message, kind) {
+    var el = document.querySelector("#graph-review-attack-body .graph-review-attack-highlight-status");
+    if (!el) return;
+    el.textContent = message || "";
+    el.className = "graph-review-attack-highlight-status" + (kind ? " is-" + kind : "");
+  }
+
+  function wireAttackControls(body) {
+    body.querySelectorAll("[data-graph-review-attack-row]").forEach(function (row) {
+      var handler = function (e) {
+        if (e.target && e.target.closest && e.target.closest("button, select, input, a")) return;
+        highlightAttackReading(row.getAttribute("data-graph-review-attack-row"));
+      };
+      row.addEventListener("click", handler);
+      row.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handler(e); }
+      });
+    });
+    body.querySelectorAll("[data-graph-review-attack-approve]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var row = this.closest("[data-graph-review-attack-candidate]");
+        patchAttackReading(row, this.getAttribute("data-graph-review-attack-approve"), { action: "approve" });
+      });
+    });
+    body.querySelectorAll("[data-graph-review-attack-dismiss-open]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var row = this.closest("[data-graph-review-attack-candidate]");
+        var box = row && row.querySelector(".graph-review-attack-dismiss");
+        if (!box) return;
+        box.hidden = !box.hidden;
+        var input = box.querySelector("input");
+        if (!box.hidden && input) { try { input.focus(); } catch (e) { /* noop */ } }
+      });
+    });
+    body.querySelectorAll("[data-graph-review-attack-dismiss]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var row = this.closest("[data-graph-review-attack-candidate]");
+        var input = row && row.querySelector(".graph-review-attack-dismiss-reason");
+        var reason = String((input && input.value) || "").trim();
+        if (!reason) { attackRowStatus(row, ATTACK_DISMISS_EMPTY_TEXT, "error"); return; }
+        patchAttackReading(row, this.getAttribute("data-graph-review-attack-dismiss"), { action: "dismiss", reason: reason });
+      });
+    });
+    body.querySelectorAll("[data-graph-review-attack-reassign]").forEach(function (select) {
+      select.addEventListener("change", function () {
+        if (this.value === "__keep__") return;
+        var row = this.closest("[data-graph-review-attack-candidate]");
+        patchAttackReading(row, this.getAttribute("data-graph-review-attack-reassign"),
+          { action: "reassign", strategy_key: this.value });
+      });
+    });
+    var submit = body.querySelector("#graph-review-attack-manual-submit");
+    if (submit) submit.addEventListener("click", function () { createAttackReading(body); });
+  }
+
+  // 409（状態の衝突）・422（入力の不備）はサーバの detail をそのまま行の下に出す。403/404 は権限の事実文。
+  function attackWriteFailure(res, fallback) {
+    if (res.status === 403 || res.status === 404) {
+      state.attackForbidden = true;
+      return Promise.reject(new Error(ATTACK_FORBIDDEN_TEXT));
+    }
+    return errorDetailText(res, fallback).then(function (message) { throw new Error(message); });
+  }
+
+  function patchAttackReading(row, readingId, payload) {
+    if (state.attackBusy || !readingId) return;
+    state.attackNotice = null;
+    state.attackBusy = true;
+    renderAttackProposeButton();
+    attackRowStatus(row, "送信中…", "info");
+    deps.apiFetch("/admin/attack-readings/" + encodeURIComponent(readingId), {
+      method: "PATCH", body: JSON.stringify(payload)
+    }).then(function (res) {
+      if (res.ok) return loadAttackReadings(true);
+      return attackWriteFailure(res, ATTACK_DECIDE_FAILED_TEXT);
+    }).then(function () {
+      state.attackBusy = false;
+      renderAttackSection();
+    }).catch(function (err) {
+      state.attackBusy = false;
+      renderAttackProposeButton();
+      if (state.attackForbidden) renderAttackSection();
+      var again = document.querySelector('[data-graph-review-attack-candidate="' + String(readingId).replace(/"/g, "") + '"]');
+      attackRowStatus(again || row, (err && err.message) || ATTACK_DECIDE_FAILED_TEXT, "error");
+    });
+  }
+
+  function checkedValues(body, name) {
+    var out = [];
+    body.querySelectorAll('input[name="' + name + '"]').forEach(function (input) {
+      if (input.checked) out.push(String(input.value));
+    });
+    return out;
+  }
+
+  function createAttackReading(body) {
+    if (state.attackBusy || !state.documentId) return;
+    state.attackNotice = null;
+    var form = body.querySelector(".graph-review-attack-form");
+    var status = body.querySelector(".graph-review-attack-manual-status");
+    if (!form) return;
+    var kind = form.querySelector('select[name="attack-obstacle-kind"]');
+    var strategy = form.querySelector('select[name="attack-strategy"]');
+    var payload = {
+      obstacle_kind: String((kind && kind.value) || ""),
+      obstacle_claim_keys: checkedValues(form, "attack-obstacle-claim"),
+      strategy_key: String((strategy && strategy.value) || ""),
+      step_keys: checkedValues(form, "attack-step"),
+      concession_claim_keys: checkedValues(form, "attack-concession-claim")
+    };
+    state.attackBusy = true;
+    renderAttackProposeButton();
+    if (status) { status.textContent = "送信中…"; status.className = "graph-review-attack-manual-status is-info"; }
+    deps.apiFetch(attackPath(""), { method: "POST", body: JSON.stringify(payload) }).then(function (res) {
+      if (res.ok) {
+        state.attackNotice = { text: ATTACK_MANUAL_DONE_TEXT, kind: "success" };
+        return loadAttackReadings(true);
+      }
+      return attackWriteFailure(res, ATTACK_DECIDE_FAILED_TEXT);
+    }).then(function () {
+      state.attackBusy = false;
+      renderAttackSection();
+    }).catch(function (err) {
+      state.attackBusy = false;
+      renderAttackProposeButton();
+      var current = document.querySelector("#graph-review-attack-body .graph-review-attack-manual-status") || status;
+      if (current) {
+        current.textContent = (err && err.message) || ATTACK_DECIDE_FAILED_TEXT;
+        current.className = "graph-review-attack-manual-status is-error";
+      }
+    });
+  }
+
+  // ツールバーの「攻略を読み取る」。押す前に事実文で確かめる（AI を 1 回呼ぶ）。結果は応答の facts だけを出す
+  // （件数・coverage の数値は描かない。取りこぼしは facts の事実文で示される）。
+  function proposeAttackReadings() {
+    if (state.attackBusy || state.attackForbidden || !state.documentId) return;
+    if (!window.confirm(ATTACK_PROPOSE_CONFIRM)) return;
+    state.attackNotice = null;
+    var documentId = state.documentId;
+    state.attackBusy = true;
+    renderAttackProposeButton();
+    setStatus("graph-review-graph-status", ATTACK_PROPOSING_TEXT, "info");
+    deps.apiFetch(attackPath("/propose"), { method: "POST", body: "{}" }).then(function (res) {
+      if (res.ok) {
+        return res.json().then(function (data) {
+          var facts = ((data && data.facts) || []).filter(function (f) { return String(f || "").trim(); });
+          var status = String((data && data.status) || "");
+          var kind = status === "failed" ? "error" : (status === "skipped" ? "info" : "success");
+          var message = facts.length ? facts.join(" ") : (status === "failed" ? ATTACK_PROPOSE_FAILED_TEXT : "");
+          if (state.documentId !== documentId) return null;
+          state.attackNotice = message ? { text: message, kind: kind } : null;
+          setStatus("graph-review-graph-status", message, kind);
+          var details = document.getElementById("graph-review-attack");
+          if (details && !details.open) { details.open = true; state.attackOpen = true; }
+          return loadAttackReadings(true);
+        });
+      }
+      return attackWriteFailure(res, ATTACK_PROPOSE_FAILED_TEXT);
+    }).then(function () {
+      state.attackBusy = false;
+      renderAttackSection();
+    }).catch(function (err) {
+      state.attackBusy = false;
+      renderAttackProposeButton();
+      if (state.attackForbidden && state.attack) renderAttackSection();
+      setStatus("graph-review-graph-status", (err && err.message) || ATTACK_PROPOSE_FAILED_TEXT, "error");
+    });
+  }
+
+  // 行を押すと、使った手順（step_ref）を成員に持つ外枠モジュールを構成図で強調する。
+  // 1 つなら既存の selectModule（詳細と結線も出る）、複数なら描画ライブラリの複数選択で強調する。
+  function highlightAttackReading(readingId) {
+    var reading = attackReadingById(readingId);
+    if (!reading) return;
+    var refs = {};
+    var any = false;
+    (reading.steps || []).forEach(function (s) {
+      var ref = String((s && s.step_ref) || "");
+      if (ref) { refs[ref] = true; any = true; }
+    });
+    if (!any) { attackHighlightStatus(ATTACK_HIGHLIGHT_NO_STEPS_TEXT, "info"); return; }
+    if (!moduleMapAvailable()) { attackHighlightStatus(ATTACK_HIGHLIGHT_NO_MAP_TEXT, "info"); return; }
+    var keys = [];
+    outerModules().forEach(function (module) {
+      var hit = (module.members || []).some(function (member) {
+        return (member && member.step_refs || []).some(function (ref) { return !!refs[String(ref || "")]; });
+      });
+      if (hit) keys.push(String(module.module_key));
+    });
+    if (!keys.length) { attackHighlightStatus(ATTACK_HIGHLIGHT_NO_MODULE_TEXT, "info"); return; }
+    if (state.view !== "graph") setView("graph");
+    if (!state.moduleView) enterModuleView();
+    setTimeout(function () {
+      if (keys.length === 1) {
+        selectModule(keys[0]);
+      } else if (state.network) {
+        try {
+          state.network.selectNodes(keys);
+          state.network.fit({ nodes: keys, animation: false });
+        } catch (e) { /* noop */ }
+      }
+      attackHighlightStatus(ATTACK_HIGHLIGHT_DONE_TEXT, "success");
+    }, 0);
   }
 
   // -------------------------------------------------------------------------

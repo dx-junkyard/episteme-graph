@@ -8,8 +8,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Episteme Graph — 作業台</title>
-  <link rel="stylesheet" href="/css/styles.css?v=pv8-library-20261123">
-  <link rel="stylesheet" href="/css/workbench.css?v=workbench-20261127-2">
+  <link rel="stylesheet" href="/css/styles.css?v=pv8-library-20261123-ak3-20261203">
+  <link rel="stylesheet" href="/css/workbench.css?v=workbench-20261127-2-attack-20261203-1">
   <!-- 式（部品の内容・論文の式）を描く。呼び出しは共有の口 math-macros.js（EGMath）を通す。
        読み込めなければ文字のまま出す（workbench.js の mathNode）。 -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
@@ -85,15 +85,20 @@
               <option value="procedure">手続き</option>
               <option value="assumption">前提</option>
               <option value="verification">確かめ方</option>
+              <option value="attack_reading">攻略の読み</option>
             </select>
           </label>
+          <!-- 攻略の読み（攻略の型のライブラリ §11）: 層で「攻略の読み」を選んだときだけ workbench.js が中身を組む。 -->
+          <div class="wb-attack-fields" id="wb-attack-fields" hidden></div>
           <label>名前<input type="text" name="name" maxlength="200" required></label>
           <label>内容<textarea name="statement" rows="3" maxlength="4000"></textarea></label>
+          <div class="wb-iface-fields" id="wb-iface-fields">
           <p class="wb-hint">次の 4 つは、1 行に 1 項目ずつ書きます。</p>
           <label>何に使えるか（受け取るもの）<textarea name="inputs" rows="2"></textarea></label>
           <label>何が成り立つ必要があるか<textarea name="assumptions" rows="2"></textarea></label>
           <label>何が得られるか<textarea name="outputs" rows="2"></textarea></label>
           <label>どこで使えなくなるか<textarea name="not_applicable" rows="2"></textarea></label>
+          </div>
           <div class="wb-actions">
             <button type="button" class="wb-btn wb-btn-ghost" id="wb-part-lookup">共通ライブラリで似た項目を探す</button>
             <button type="submit" class="wb-btn wb-btn-primary">部品を作る</button>
@@ -123,6 +128,6 @@
 
   <script src="/js/math-macros.js?v=math1-20261126"></script>
   <script src="/js/disclosure-note.js?v=disclosure-20260910-1"></script>
-  <script src="/js/workbench.js?v=workbench-20261127-2"></script>
+  <script src="/js/workbench.js?v=workbench-20261127-2-attack-20261203-1"></script>
 </body>
 </html>

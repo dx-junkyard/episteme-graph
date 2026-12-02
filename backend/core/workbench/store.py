@@ -868,7 +868,8 @@ def list_fits(session: Any, *, owner_id: str, frame_id: str, limit: int = 2) -> 
 
 _PART_SELECT = """
     w.id::text AS id, w.owner_id, w.layer, w.name, w.statement, w.interface, w.status,
-    w.shared_entry_id::text AS shared_entry_id, w.shared_at, w.created_at, w.updated_at
+    w.shared_entry_id::text AS shared_entry_id, w.shared_at, w.created_at, w.updated_at,
+    w.attack_reading
 """
 
 
@@ -886,9 +887,21 @@ def normalize_interface(value: Any) -> dict[str, list[str]]:
 
 
 def _part(row: Any) -> dict:
-    data = _normalize(row, json_dict=("interface",))
+    data = _normalize(row, json_dict=("interface", "attack_reading"))
     data["interface"] = normalize_interface(data.get("interface"))
+    if data.get("layer") == schema.PART_LAYER_ATTACK_READING:
+        data["attack_reading"] = schema.normalize_attack_reading(data.get("attack_reading"))
+    else:
+        data["attack_reading"] = {}
     return data
+
+
+def _checked_attack_reading(value: Any, allowed_document_ids: Iterable[Any] | None) -> dict:
+    """攻略の読みの本文を揃え、論文が読める論文の中にあるかを確かめる（WB3）。無ければ 422 用の例外。"""
+    reading = schema.normalize_attack_reading(value)
+    if not reading["document_id"] or reading["document_id"] not in allowed_set(allowed_document_ids):
+        raise WorkbenchStateError(schema.FACT_ATTACK_READING_DOCUMENT)
+    return reading
 
 
 def create_part(
@@ -900,20 +913,29 @@ def create_part(
     statement: str = "",
     interface: Any = None,
     status: str = schema.PART_STATUS_DRAFT,
+    attack_reading: Any = None,
+    allowed_document_ids: Iterable[Any] | None = None,
 ) -> dict:
+    """部品を作る。``layer='attack_reading'`` のときは ``attack_reading`` の論文が
+    ``allowed_document_ids``（読める論文）の中に無ければ例外（WB3）。ほかの種別では ``attack_reading`` を無視する。"""
     owner = _require_owner(owner_id)
-    if layer not in schema.PART_LAYERS:
+    if layer not in schema.PART_LAYERS_ALL:
         raise WorkbenchStateError(f"invalid layer: {layer!r}")
     if status not in schema.PART_STATUSES or status == schema.PART_STATUS_RETIRED:
         raise WorkbenchStateError(f"invalid status: {status!r}")
     text_name = _clip(name, schema.MAX_LABEL_CHARS)
     if not text_name:
         raise WorkbenchStateError("部品の名前を入れてください。")
+    reading = (
+        _checked_attack_reading(attack_reading, allowed_document_ids)
+        if layer == schema.PART_LAYER_ATTACK_READING else {}
+    )
     row = session.execute(
         sa_text(
             f"""
-            INSERT INTO workbench_parts AS w (owner_id, layer, name, statement, interface, status)
-            VALUES (:owner_id, :layer, :name, :statement, CAST(:interface AS jsonb), :status)
+            INSERT INTO workbench_parts AS w (owner_id, layer, name, statement, interface, status, attack_reading)
+            VALUES (:owner_id, :layer, :name, :statement, CAST(:interface AS jsonb), :status,
+                    CAST(:attack_reading AS jsonb))
             RETURNING {_PART_SELECT}
             """
         ),
@@ -924,6 +946,7 @@ def create_part(
             "statement": _clip(statement, schema.MAX_STATEMENT_CHARS),
             "interface": _dumps(normalize_interface(interface)),
             "status": status,
+            "attack_reading": _dumps(reading),
         },
     ).mappings().fetchone()
     return _part(row)
@@ -968,12 +991,20 @@ def update_part(
     statement: str | None = None,
     interface: Any = None,
     status: str | None = None,
+    attack_reading: Any = None,
+    allowed_document_ids: Iterable[Any] | None = None,
 ) -> dict | None:
     current = get_part(session, owner_id=owner_id, part_id=part_id)
     if current is None:
         return None
-    if layer is not None and layer not in schema.PART_LAYERS:
+    if layer is not None and layer not in schema.PART_LAYERS_ALL:
         raise WorkbenchStateError(f"invalid layer: {layer!r}")
+    is_attack = current.get("layer") == schema.PART_LAYER_ATTACK_READING
+    if layer is not None and (layer == schema.PART_LAYER_ATTACK_READING) != is_attack:
+        raise WorkbenchStateError(schema.FACT_ATTACK_READING_LAYER_FIXED)
+    reading = current.get("attack_reading") or {}
+    if is_attack and attack_reading is not None:
+        reading = _checked_attack_reading(attack_reading, allowed_document_ids)
     if status is not None and status not in schema.PART_STATUSES:
         raise WorkbenchStateError(f"invalid status: {status!r}")
     new_name = _clip(name, schema.MAX_LABEL_CHARS) if name is not None else current["name"]
@@ -984,7 +1015,8 @@ def update_part(
             f"""
             UPDATE workbench_parts AS w
                SET layer = :layer, name = :name, statement = :statement,
-                   interface = CAST(:interface AS jsonb), status = :status, updated_at = now()
+                   interface = CAST(:interface AS jsonb), status = :status,
+                   attack_reading = CAST(:attack_reading AS jsonb), updated_at = now()
              WHERE w.id = CAST(:id AS uuid) AND w.owner_id = :owner_id
             RETURNING {_PART_SELECT}
             """
@@ -1001,6 +1033,7 @@ def update_part(
                 normalize_interface(interface) if interface is not None else current["interface"]
             ),
             "status": status if status is not None else current["status"],
+            "attack_reading": _dumps(reading if is_attack else {}),
         },
     ).mappings().fetchone()
     return _part(row) if row else None

@@ -83,7 +83,12 @@ class TestRegistration:
             for method in (route_obj.methods or set())
             if method != "HEAD"
         }
-        assert pairs == {("GET", "/api/admin/method-cards"), ("GET", "/api/admin/method-cards/{card_key}")}
+        assert pairs == {
+            ("GET", "/api/admin/method-cards"),
+            ("GET", "/api/admin/method-cards/{card_key}"),
+            # Phase 4（§9.1・MC-O2）: 「まだ分からない」の k-匿名の集約。
+            ("GET", "/api/admin/method-cards/unclear-insights"),
+        }
 
     def test_router_uses_teacher_display_route(self):
         from display_route import TeacherDisplayRoute

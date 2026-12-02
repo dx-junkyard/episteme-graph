@@ -351,6 +351,9 @@ def _reveal_rung(
     chains: list[dict[str, Any]],
     equation_ids: list[str],
     label_index: dict[str, str],
+    card_ref_for_step: "Any" = None,
+    *,
+    document_id: str = "",
 ) -> dict[str, Any]:
     """出典リビール（rung 4）。当該式が関与する derivation step の逐語 reason。
 
@@ -371,18 +374,22 @@ def _reveal_rung(
                 if not (eq_set & (set(step_inputs) | set(step_outputs))):
                     continue
                 operation = str(step.get("operation") or "").strip()
-                items.append(
-                    {
-                        "operation_label": operation_label(operation) or operation,
-                        "reason": str(step.get("reason") or "").strip(),
-                        "input_labels": [
-                            label_index[e] for e in step_inputs if e in label_index
-                        ],
-                        "output_labels": [
-                            label_index[e] for e in step_outputs if e in label_index
-                        ],
-                    }
+                item: dict[str, Any] = {
+                    "operation_label": operation_label(operation) or operation,
+                    "reason": str(step.get("reason") or "").strip(),
+                    "input_labels": [
+                        label_index[e] for e in step_inputs if e in label_index
+                    ],
+                    "output_labels": [
+                        label_index[e] for e in step_outputs if e in label_index
+                    ],
+                }
+                card = _method_card_ref(
+                    card_ref_for_step, chain, step, operation, document_id=document_id
                 )
+                if card is not None:
+                    item["method_card"] = card
+                items.append(item)
     reveal: dict[str, Any] = {
         "kind": "reveal",
         "items": items,
@@ -391,6 +398,55 @@ def _reveal_rung(
     if not items:
         reveal["reason"] = REVEAL_REASON_NO_STEP if eq_set else REVEAL_REASON_NO_EQUATION_LINK
     return reveal
+
+
+def _method_card_ref(
+    card_ref_for_step: Any,
+    chain: dict[str, Any],
+    step: dict[str, Any],
+    operation: str,
+    *,
+    document_id: str = "",
+) -> dict[str, Any] | None:
+    """出典リビールの手順の手法のカードの参照（手法のカード Phase 4・§8.2）。
+
+    解決は ``core/method_cards/resolve.py`` の学習者向けの 1 箇所（確定の読み取り → 語 → 族・凍結版の
+    あるカードだけ）を ``core/method_cards/learner.py`` 経由で通す。参照 ``{card_key, level, name, mark}``
+    だけを載せ、説明文は載せない（MC3）。解決できなければ ``None``（キーを付けない = MC11）。
+    """
+    if card_ref_for_step is None:
+        return None
+    try:
+        ref = card_ref_for_step(
+            str(chain.get("derivation_id") or ""), str(step.get("step_id") or ""), operation
+        )
+    except Exception:  # noqa: BLE001 — 参照は補助（梯子を止めない）
+        logger.debug("descent: method card ref failed", exc_info=True)
+        return None
+    if not isinstance(ref, dict) or not ref.get("card_key"):
+        return None
+    out = {key: ref.get(key) for key in ("card_key", "level", "name", "mark")}
+    # 「この論文での使われ方」（学習者向けカード API の ``document_id`` / ``step`` 引数）へ渡す番地。
+    # 値は ``{derivation_id}:{step_id}``。キー名を ``step_ref`` にするのは、表示投影の番地キー
+    # （``ID_KEY_RE`` の ``*_ref``）に当てて値を書き換えさせないため（``step`` のままだと ``step_3`` が
+    # 内部 ID の語彙に当たって置き換わる）。画面はこの値をカード API の ``step`` 引数に渡す。
+    derivation_id = str(chain.get("derivation_id") or "").strip()
+    step_id = str(step.get("step_id") or "").strip()
+    if str(document_id or "").strip() and derivation_id and step_id:
+        out["document_id"] = str(document_id)
+        out["step_ref"] = derivation_id + ":" + step_id
+    return out
+
+
+def _learner_card_resolver(document_id: str) -> Any:
+    """凍結版のあるカードへの学習者向けの解決器（読めなければ ``None`` — fail-soft）。"""
+    try:
+        from core.method_cards.learner import step_card_resolver_for_document
+
+        return step_card_resolver_for_document(document_id)
+    except Exception:  # noqa: BLE001
+        logger.debug("descent: method card resolver unavailable", exc_info=True)
+        return None
 
 
 def compose_ladder(
@@ -465,6 +521,8 @@ def build_ladder(
         derivation_records(resolved.document_id, artifacts=artifacts),
         equation_ids,
         _equation_label_index(resolved.document_id, artifacts),
+        _learner_card_resolver(resolved.document_id),
+        document_id=str(resolved.document_id or ""),
     )
     return compose_ladder(
         element_type,

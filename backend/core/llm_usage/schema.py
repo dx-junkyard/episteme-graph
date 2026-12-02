@@ -123,6 +123,12 @@ KNOWN_FEATURES = (
     # --- 手法のカード: 式の手順の型の読み取り（docs/features/method_cards_design.md §21.3）。
     # 教員の明示操作 1 回 = 手順の束ごとに 1 コール（最大 4 コール）。---
     "admin:method_kinds",
+    # --- 手法のカード: 名前のある手法の原案（method_cards_design.md §22.4）。
+    # 教員の明示操作 1 回 = 手順 1 つ = 1 コール。---
+    "admin:method_names",
+    # --- 攻略の型のライブラリ: 論文の攻略の読み取り（attack_pattern_library_design.md §7.4）。
+    # 教員の明示操作 1 回 = 1 コール（応答が読めない・根拠ゼロのときだけ修復 1 コール）。---
+    "admin:attack_readings",
     # --- D層（Doubt Layer） ---
     "doubt:scope_candidates",
     "doubt:assumption_normalize",

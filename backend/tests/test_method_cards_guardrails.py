@@ -24,14 +24,14 @@ ROUTE = BACKEND / "api" / "routes" / "method_cards.py"
 BUILDER = BACKEND / "core" / "theory_modules" / "builder.py"
 TM_SCHEMA = BACKEND / "core" / "theory_modules" / "schema.py"
 RESOLVER_FUNCTIONS = {"card_ref_for_family", "card_ref_for_operation", "card_ref_for_kind", "card_ref_for_step"}
-#: Phase 2（§21.3）: LLM を呼ぶのは型の読み取りの唯一の入口だけ。
-LLM_ENTRY = "kind_builder.py"
+#: Phase 2（§21.3）/ Phase 3（§22.4）: LLM を呼ぶのは型の読み取りと名前のある手法の原案の唯一の入口だけ。
+LLM_ENTRIES = {"kind_builder.py", "name_builder.py"}
 
 
 def test_core_does_not_import_fastapi_or_llm():
     assert_module_tree_does_not_import(CORE, ["fastapi", "starlette", "openai"])
     for path in CORE.glob("*.py"):
-        if path.name == LLM_ENTRY:
+        if path.name in LLM_ENTRIES:
             continue
         assert_source_does_not_import(
             path.read_text(encoding="utf-8"), ["core.llm", "core.llm_worker"], context=path.name,
@@ -70,9 +70,9 @@ def test_route_does_not_call_the_llm_directly():
 def test_route_uses_teacher_gate_and_display_route():
     src = ROUTE.read_text(encoding="utf-8")
     assert "route_class=TeacherDisplayRoute" in src
-    assert src.count("Depends(_require_teacher)") == 5
+    assert src.count("Depends(_require_teacher)") == 8  # Phase 4 で集約（unclear-insights）を 1 本足した
     assert "_ensure_document_viewable" in src
-    assert src.count("_ensure_document_editable(") >= 3  # 書き込み 3 本は編集権限
+    assert src.count("_ensure_document_editable(") >= 5  # 書き込み 5 本は編集権限
 
 
 def test_intent_is_listed_as_hidden():
@@ -120,17 +120,21 @@ def test_a_layer_is_untouched():
 
 
 def test_only_migration_105_belongs_to_method_cards():
-    # §20 / §21: Phase 1 は migration なし、Phase 2 は 105（method_step_kinds）だけ。
+    # §20 / §21 / §22: Phase 1 は migration なし、Phase 2 は 105（method_step_kinds）、Phase 3 は 106（CHECK の張り替え）、
+    # Phase 4 は 109（関係の語 requires のシードだけ）。
     owners = sorted(
         path.name for path in (BACKEND / "db").glob("*.sql")
         if "method_card" in path.read_text(encoding="utf-8") or "method_step_kinds" in path.read_text(encoding="utf-8")
     )
-    assert owners == ["105_method_step_kinds.sql"]
+    assert owners == [
+        "105_method_step_kinds.sql", "106_method_named_links.sql", "109_relation_kind_requires.sql",
+    ]
 
 
-def test_learner_api_is_not_built_yet():
-    # 学習者向けは Phase 4（MC-O1: 学習者に届くのは凍結版だけ）。Phase 1 で学習者の経路を作らない。
+def test_learner_api_lives_only_in_the_learner_router():
+    # Phase 4（MC-O1）: 学習者の経路は routes/method_cards_learning.py だけ（教員向けルーターに学習者の経路を混ぜない）。
     for path in (BACKEND / "api" / "routes").rglob("*.py"):
+        if path.name == "method_cards_learning.py":
+            continue
         src = path.read_text(encoding="utf-8")
-        assert "/api/learning/courses/{course_id}/method-cards" not in src
-        assert "learning/courses/{cid}/method-cards" not in src
+        assert "/courses/{course_id}/method-cards" not in src, path.name

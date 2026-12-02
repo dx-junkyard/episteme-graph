@@ -76,6 +76,9 @@ def share_part(
         return None
     if part.get("status") == schema.PART_STATUS_RETIRED:
         raise WorkbenchShareError("退いた部品は共有できません。")
+    if part.get("layer") == schema.PART_LAYER_ATTACK_READING:
+        # 攻略の読みは本人の読みで、共通ライブラリの部品ではない（attack_pattern_library_design.md §11）。
+        raise WorkbenchShareError(schema.FACT_ATTACK_READING_NOT_SHAREABLE)
 
     key = candidate_key_for_part(part["id"])
     existing = get_entry_by_candidate_key(key)

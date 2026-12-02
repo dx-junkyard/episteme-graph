@@ -79,19 +79,20 @@ def test_operation_to_kind_uses_exact_words_in_the_same_family():
 @pytest.mark.parametrize("card_key, seed_key", [
     ("family:approximates", "mc|family|approximates"),
     ("kind:approximates.truncate_order", "mc|kind|approximates.truncate_order"),
+    ("named:taylor-expansion", "mc|named|taylor-expansion"),
 ])
 def test_card_key_and_seed_key_roundtrip(card_key, seed_key):
     assert vocab.seed_key_for(card_key) == seed_key
     assert vocab.card_key_for_seed_key(seed_key) == card_key
 
 
-@pytest.mark.parametrize("bad", ["", "approximates", "named:x", "family:", "kind:"])
+@pytest.mark.parametrize("bad", ["", "approximates", "named:Bad Slug", "named:", "family:", "kind:"])
 def test_malformed_card_keys_have_no_seed_key(bad):
     assert vocab.parse_card_key(bad) is None
     assert vocab.seed_key_for(bad) == ""
 
 
-@pytest.mark.parametrize("bad", ["", "mc|named|x", "mc|kind|", "family|x", "mc|family"])
+@pytest.mark.parametrize("bad", ["", "mc|named|Bad Slug", "mc|named|", "mc|kind|", "family|x", "mc|family"])
 def test_malformed_seed_keys_have_no_card_key(bad):
     assert vocab.card_key_for_seed_key(bad) == ""
 

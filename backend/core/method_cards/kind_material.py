@@ -101,6 +101,40 @@ def _is_target(row: Mapping[str, Any]) -> bool:
     return not (ref is not None and ref.get("level") == "kind")
 
 
+def step_item(row: Mapping[str, Any], equations: Mapping[str, Mapping[str, Any]]) -> dict:
+    """手順 1 つ分の材料（逐語根拠を除く）。型の読み取りと名前のある手法の原案（§22.4）が共有する。
+
+    ``{operation, analysis_family, summary, assumptions, inputs, outputs, evidence: [], step_ids: []}``。
+    """
+    operation = str(row.get("operation") or "").strip()
+    inputs = _ids(row.get("input_equation_ids"))
+    outputs = _ids(row.get("output_equation_ids"))
+    payload = _as_dict(row.get("agent_payload"))
+    assumptions = _ids(payload.get("assumption_refs")) or _ids(row.get("assumption_ids"))
+    return {
+        "operation": operation,
+        "analysis_family": _analysis_family(operation),
+        "summary": _clean(payload.get("reason"), schema.KIND_SUMMARY_CHARS),
+        "assumptions": [
+            _clean(a, schema.KIND_SUMMARY_CHARS) for a in assumptions[: schema.KIND_ASSUMPTIONS_MAX]
+        ],
+        "inputs": [_clean((equations.get(eq) or {}).get("latex"), schema.KIND_LATEX_CHARS) for eq in inputs],
+        "outputs": [_clean((equations.get(eq) or {}).get("latex"), schema.KIND_LATEX_CHARS) for eq in outputs],
+        "evidence": [],
+        "step_ids": [],
+    }
+
+
+def add_step_evidence(group: dict, row: Mapping[str, Any], evidence: Mapping[str, str]) -> None:
+    """手順の逐語根拠を ``group["evidence"]`` に足す（上限・重複なし）。"""
+    for ev_id in _ids(row.get("source_evidence_ids")):
+        if len(group["evidence"]) >= schema.KIND_EVIDENCE_MAX:
+            break
+        text = _clean(evidence.get(ev_id), schema.KIND_EVIDENCE_CHARS)
+        if text and text not in group["evidence"]:
+            group["evidence"].append(text)
+
+
 def build_material(
     step_rows: Iterable[Mapping[str, Any]],
     equations: Mapping[str, Mapping[str, Any]],
@@ -131,29 +165,11 @@ def build_material(
         key = (operation, frozenset(inputs), frozenset(outputs))
         group = groups.get(key)
         if group is None:
-            payload = _as_dict(row.get("agent_payload"))
-            assumptions = _ids(payload.get("assumption_refs")) or _ids(row.get("assumption_ids"))
-            group = {
-                "operation": operation,
-                "analysis_family": _analysis_family(operation),
-                "summary": _clean(payload.get("reason"), schema.KIND_SUMMARY_CHARS),
-                "assumptions": [
-                    _clean(a, schema.KIND_SUMMARY_CHARS) for a in assumptions[: schema.KIND_ASSUMPTIONS_MAX]
-                ],
-                "inputs": [_clean((equations.get(eq) or {}).get("latex"), schema.KIND_LATEX_CHARS) for eq in inputs],
-                "outputs": [_clean((equations.get(eq) or {}).get("latex"), schema.KIND_LATEX_CHARS) for eq in outputs],
-                "evidence": [],
-                "step_ids": [],
-            }
+            group = step_item(row, equations)
             groups[key] = group
             order.append(key)
         group["step_ids"].append(step_id)
-        for ev_id in _ids(row.get("source_evidence_ids")):
-            if len(group["evidence"]) >= schema.KIND_EVIDENCE_MAX:
-                break
-            text = _clean(evidence.get(ev_id), schema.KIND_EVIDENCE_CHARS)
-            if text and text not in group["evidence"]:
-                group["evidence"].append(text)
+        add_step_evidence(group, row, evidence)
 
     items: list[dict] = []
     handles: dict[str, dict] = {}
@@ -181,11 +197,9 @@ def build_material(
     return {"items": items, "handles": handles, "population": population}
 
 
-def load_material(session: Any, document_id: str) -> dict:
-    """DB から材料を読む（SELECT のみ）。読み取りの行がある手順は除く（MC6）。"""
-    rows = readings.load_live_steps(session, document_id)
-    excluded = readings.steps_with_any_reading(session, document_id)
-    targets = [r for r in rows if _is_target(r) and str(r.get("id") or "") not in excluded]
+def load_texts(session: Any, document_id: str, rows: Iterable[Mapping[str, Any]]) -> tuple[dict, dict]:
+    """手順の行の式の LaTeX と逐語根拠を読む（SELECT のみ）。``(equations, evidence)``。"""
+    targets = list(rows or [])
     eq_ids = sorted({eq for r in targets for eq in _ids(r.get("input_equation_ids")) + _ids(r.get("output_equation_ids"))})
     ev_ids = sorted({ev for r in targets for ev in _ids(r.get("source_evidence_ids"))})
     equations: dict[str, dict] = {}
@@ -202,7 +216,23 @@ def load_material(session: Any, document_id: str) -> dict:
             sa_text(_EVIDENCE_SQL), {"document_id": document_id, "ids": ev_ids}
         ).mappings().fetchall():
             evidence[str(raw.get("agent_evidence_id") or "")] = str(raw.get("evidence_text") or "")
+    return equations, evidence
+
+
+def load_material(session: Any, document_id: str) -> dict:
+    """DB から材料を読む（SELECT のみ）。読み取りの行がある手順は除く（MC6）。"""
+    rows = readings.load_live_steps(session, document_id)
+    excluded = readings.steps_with_any_reading(session, document_id)
+    targets = [r for r in rows if _is_target(r) and str(r.get("id") or "") not in excluded]
+    equations, evidence = load_texts(session, document_id, targets)
     return build_material(targets, equations, evidence, excluded_step_ids=excluded)
 
 
-__all__ = ["TARGET_CHAIN_TYPES", "build_material", "load_material"]
+__all__ = [
+    "TARGET_CHAIN_TYPES",
+    "add_step_evidence",
+    "build_material",
+    "load_material",
+    "load_texts",
+    "step_item",
+]

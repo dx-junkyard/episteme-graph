@@ -66,6 +66,8 @@ SCENE_THEORY_PART_NAMES = "theory_part_names"
 SCENE_WORKBENCH = "workbench"
 #: 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.3）。
 SCENE_METHOD_CARDS = "method_cards"
+#: 攻略の型のライブラリ: 論文の攻略の読み取り（attack_pattern_library_design.md §7.4）。
+SCENE_ATTACK_PATTERNS = "attack_patterns"
 
 _SCENE_LABELS: dict[str, str] = {
     SCENE_PIPELINE: "教材の解析",
@@ -85,7 +87,8 @@ _SCENE_LABELS: dict[str, str] = {
     SCENE_VISUAL_EXPLAINER: "論文の図解",
     SCENE_THEORY_PART_NAMES: "理論モジュールの部品の名前",
     SCENE_WORKBENCH: "作業台の反例役・対立する枠",
-    SCENE_METHOD_CARDS: "手法の型の読み取り",
+    SCENE_METHOD_CARDS: "手法の型の読み取り・名前のある手法の原案",
+    SCENE_ATTACK_PATTERNS: "論文の攻略の読み取り",
 }
 
 
@@ -202,9 +205,12 @@ def scene_for_feature(feature: str) -> str | None:
     if feature == "admin:theory_part_names":
         # 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）。text・vision 不要。
         return SCENE_THEORY_PART_NAMES
-    if feature == "admin:method_kinds":
-        # 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.3）。text・vision 不要。
+    if feature in ("admin:method_kinds", "admin:method_names"):
+        # 手法のカード: 式の手順の型の読み取り（§21.3）と名前のある手法の原案（§22.4）。text・vision 不要。
         return SCENE_METHOD_CARDS
+    if feature == "admin:attack_readings":
+        # 攻略の型のライブラリ: 論文の攻略の読み取り（§7.4）。text・vision 不要。
+        return SCENE_ATTACK_PATTERNS
     if feature.startswith("workbench:"):
         # 作業台（workbench_design.md §7）。反例役と対立する枠は利用者から見て同じ場面。
         return SCENE_WORKBENCH
@@ -315,6 +321,7 @@ _SCENE_REPRESENTATIVE_FEATURE: dict[str, str] = {
     SCENE_THEORY_PART_NAMES: "admin:theory_part_names",
     SCENE_WORKBENCH: "workbench:counterexample",
     SCENE_METHOD_CARDS: "admin:method_kinds",
+    SCENE_ATTACK_PATTERNS: "admin:attack_readings",
 }
 
 
@@ -459,6 +466,10 @@ _FEATURE_ENV_SETTINGS: dict[str, tuple[str, str]] = {
     "admin:theory_part_names": ("theory_part_names_llm_model", "fast"),
     # 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.3）（空は fast tier）。
     "admin:method_kinds": ("method_kind_llm_model", "fast"),
+    # 手法のカード: 名前のある手法の原案（method_cards_design.md §22.4）（空は fast tier）。
+    "admin:method_names": ("method_name_llm_model", "fast"),
+    # 攻略の型のライブラリ: 論文の攻略の読み取り（attack_pattern_library_design.md §7.4）（空は fast tier）。
+    "admin:attack_readings": ("attack_reading_llm_model", "fast"),
     # 作業台（workbench_design.md §7）: 反例役と対立する枠で同一の設定キーを共有する（空は fast tier）。
     "workbench:counterexample": ("workbench_llm_model", "fast"),
     "workbench:rival_frame": ("workbench_llm_model", "fast"),

@@ -229,6 +229,9 @@ class TestRegistration:
             "view",
             "retrieved_structure",
             "simulation",
+            # 手法のカード Phase 4（method_cards_design.md §8.2）: 開いているカードの一般の説明。
+            # 凍結版のカードだけ（MC-O1）・casual では kinds で外れ・elicit では引かない。
+            "method_card",
         )
 
     def test_retrieved_structure_stays_out_of_the_screen_context_block(self):

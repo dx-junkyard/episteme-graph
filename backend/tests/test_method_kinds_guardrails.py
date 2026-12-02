@@ -40,7 +40,7 @@ def test_no_row_deletion():
 
 def test_only_kind_builder_calls_the_llm():
     for path in CORE.glob("*.py"):
-        if path.name == "kind_builder.py":
+        if path.name in ("kind_builder.py", "name_builder.py"):  # name_builder は Phase 3（§22.4）
             continue
         src = _src(path)
         assert "generate_text" not in src, path.name
@@ -78,7 +78,7 @@ def test_llm_feature_is_registered_in_all_places():
     assert FEATURE in KNOWN_FEATURES
     assert llm_policy.scene_for_feature(FEATURE) == llm_policy.SCENE_METHOD_CARDS == "method_cards"
     assert llm_policy._FEATURE_ENV_SETTINGS[FEATURE] == ("method_kind_llm_model", "fast")
-    assert llm_policy.SCENES["method_cards"]["features"] == (FEATURE,)
+    assert llm_policy.SCENES["method_cards"]["features"] == (FEATURE, "admin:method_names")
     fields = Settings.model_fields
     assert "method_kind_llm_model" in fields
     assert fields["method_kind_max_calls_per_day"].default == 20

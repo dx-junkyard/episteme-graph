@@ -2941,6 +2941,7 @@
     noise_source: "ノイズ源",
     signal_processing: "信号処理の工夫",
     equation: "式",
+    strategy: "攻略の型",
   };
   var _libraryLabelKindLabels = {
     preferred: "主ラベル",
@@ -2952,6 +2953,7 @@
     related: "関連",
     exact_match: "同じ",
     close_match: "近い",
+    requires: "前提",
   };
   var _libraryJustificationLabels = {
     manual_curation: "教員の判断",
@@ -3433,6 +3435,7 @@
             '<option value="related">' + escHtml(_libraryRelationKindLabels.related) + '</option>' +
             '<option value="exact_match">' + escHtml(_libraryRelationKindLabels.exact_match) + '</option>' +
             '<option value="close_match">' + escHtml(_libraryRelationKindLabels.close_match) + '</option>' +
+            '<option value="requires">' + escHtml(_libraryRelationKindLabels.requires) + '</option>' +
           '</select>' +
           // IK-0868: 相手は ID の手入力ではなく、名前で検索して候補から選ぶ（ID は送信値にだけ持つ）。
           '<input type="text" id="library-relation-query" placeholder="相手の名前・別名で検索..." style="flex:1;min-width:120px;font-size:11.5px;padding:2px 6px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-background-secondary);color:var(--color-text-primary)">' +

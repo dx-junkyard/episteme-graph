@@ -811,9 +811,14 @@ def fetch_confirmed_identity_links(document_id: str) -> list[dict]:
     except Exception:
         return []
     try:
-        return confirmed_links_for_document(document_id)
+        rows = confirmed_links_for_document(document_id)
     except Exception:
         return []
+    # 学習者の旅に出さない instance 型（理論モジュール・式の手順）は読み口で落とす（§22.2）。
+    return [
+        row for row in rows or []
+        if row.get("instance_element_type") not in LEARNER_EXCLUDED_IDENTITY_ELEMENT_TYPES
+    ]
 
 
 def fetch_confirmed_links_for_shared_part(shared_part_id: str) -> list[dict]:
@@ -840,11 +845,14 @@ def fetch_confirmed_links_for_shared_part(shared_part_id: str) -> list[dict]:
         row
         for row in rows
         if row.get("status") == "confirmed"
-        and row.get("instance_element_type") != LEARNER_EXCLUDED_IDENTITY_ELEMENT_TYPE
+        and row.get("instance_element_type") not in LEARNER_EXCLUDED_IDENTITY_ELEMENT_TYPES
     ]
 
 
-#: 学習者向けの旅の列挙から外す同一性リンクの instance 型（§13.8）。
+#: 学習者向けの旅の列挙から外す同一性リンクの instance 型の集合。理論モジュール（§13.8）と、
+#: 式の手順 → 名前のある手法（手法のカード §22.2。学習者側は Phase 4 まで出さない）。
+LEARNER_EXCLUDED_IDENTITY_ELEMENT_TYPES: frozenset[str] = frozenset({"theory_module", "derivation_step"})
+#: 互換（単一の型を見ていた旧名。新しいコードは集合を使う）。
 LEARNER_EXCLUDED_IDENTITY_ELEMENT_TYPE = "theory_module"
 
 

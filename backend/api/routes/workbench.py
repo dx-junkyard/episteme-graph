@@ -119,20 +119,33 @@ class ChallengeResponseRequest(BaseModel):
     response_note: str = ""
 
 
+class AttackReadingBody(BaseModel):
+    """攻略の読みの本文（attack_pattern_library_design.md §11）。語彙外の値は store が揃える。"""
+
+    document_id: str
+    obstacle_kind: str = ""
+    strategy_key: str = ""
+    strategy_name: str = ""
+    concession_kind: str = ""
+    note: str = ""
+
+
 class PartCreateRequest(BaseModel):
-    layer: Literal["term", "equation", "procedure", "assumption", "verification"]
+    layer: Literal["term", "equation", "procedure", "assumption", "verification", "attack_reading"]
     name: str
     statement: str = ""
     interface: dict[str, Any] = Field(default_factory=dict)
     status: Literal["draft", "active"] = "draft"
+    attack_reading: AttackReadingBody | None = None
 
 
 class PartUpdateRequest(BaseModel):
-    layer: Literal["term", "equation", "procedure", "assumption", "verification"] | None = None
+    layer: Literal["term", "equation", "procedure", "assumption", "verification", "attack_reading"] | None = None
     name: str | None = None
     statement: str | None = None
     interface: dict[str, Any] | None = None
     status: Literal["draft", "active", "retired"] | None = None
+    attack_reading: AttackReadingBody | None = None
 
 
 class InstanceCreateRequest(BaseModel):
@@ -383,7 +396,12 @@ def _part_dto(
             else str(i.get("element_id") or ""),
         }
 
+    attack = _attack_reading_dto(part.get("attack_reading"), titles) if (
+        part.get("layer") == schema.PART_LAYER_ATTACK_READING
+    ) else None
+    extra: dict[str, Any] = {"attack_reading": attack} if attack is not None else {}
     return {
+        **extra,
         "id": part["id"],
         "layer": part.get("layer"),
         "layer_label": schema.WORKBENCH_PART_LAYER_LABELS.get(part.get("layer"), ""),
@@ -411,6 +429,48 @@ def _part_dto(
             for i in (instances or [])
         ],
     }
+
+
+def _attack_reading_dto(reading: Any, titles: dict[str, str] | None) -> dict:
+    """攻略の読みの DTO（本人が置いた値 + 語彙の名前・論文は読める論文の題だけ）。"""
+    from core.attack_patterns import vocab as attack_vocab
+
+    data = schema.normalize_attack_reading(reading)
+    doc = data["document_id"]
+    return {
+        "document_id": doc or None,
+        "document_title": (titles or {}).get(doc, ""),
+        "obstacle_kind": data["obstacle_kind"],
+        "obstacle_name": attack_vocab.obstacle_name(data["obstacle_kind"]),
+        "strategy_key": data["strategy_key"],
+        "strategy_name": data["strategy_name"],
+        "concession_kind": data["concession_kind"],
+        "concession_name": attack_vocab.concession_name(data["concession_kind"]) if data["concession_kind"] else "",
+        "note": data["note"],
+    }
+
+
+def _attack_reading_payload(body: Any, session: Any) -> dict | None:
+    """リクエストの攻略の読み → 保存する本文。攻略の型のキーは凍結版のあるカードだけ残し、名前を写す
+    （凍結版の無いキーは落とし、自由記述の名前があればそれを残す — AK-O1）。"""
+    if body is None:
+        return None
+    data = body.model_dump() if hasattr(body, "model_dump") else dict(body)
+    key = str(data.get("strategy_key") or "").strip()
+    if key:
+        cards: dict = {}
+        try:
+            from core.attack_patterns import learner as attack_learner
+
+            cards = attack_learner.load_frozen_strategy_cards(session)
+        except Exception:  # noqa: BLE001 — 読めなければキーを落とす（名前だけ残る）
+            logger.debug("workbench: frozen strategy cards unavailable", exc_info=True)
+        row = cards.get(key)
+        if row is None:
+            data["strategy_key"] = ""
+        elif not str(data.get("strategy_name") or "").strip():
+            data["strategy_name"] = str(row.get("name") or "")
+    return data
 
 
 def _instance_elements(session: Any, instances: list[dict], visible: list[str]) -> dict:
@@ -1043,6 +1103,10 @@ def list_workbench_parts(current_user: dict = Depends(_get_current_user)) -> dic
             for p in parts
         }
         doc_ids = [i["document_id"] for rows in instances.values() for i in rows]
+        doc_ids += [
+            str((p.get("attack_reading") or {}).get("document_id") or "")
+            for p in parts if (p.get("attack_reading") or {}).get("document_id")
+        ]
         titles = _document_titles(session, doc_ids, visible)
         elements = _instance_elements(session, [i for rows in instances.values() for i in rows], visible)
         return {"parts": [_part_dto(p, instances.get(p["id"]), titles, elements) for p in parts]}
@@ -1055,6 +1119,17 @@ def create_workbench_part(body: PartCreateRequest, current_user: dict = Depends(
     user_id = _uid(current_user)
     session = _session()
     try:
+        extra: dict[str, Any] = {}
+        visible: list[str] = []
+        if body.layer == schema.PART_LAYER_ATTACK_READING:
+            # 攻略の読みは読める論文の中だけ（WB3）。本文が無ければ 422（論文を選ばせる）。
+            if body.attack_reading is None:
+                raise HTTPException(status_code=422, detail=schema.FACT_ATTACK_READING_DOCUMENT)
+            visible = _visible(user_id)
+            extra = {
+                "attack_reading": _attack_reading_payload(body.attack_reading, session),
+                "allowed_document_ids": visible,
+            }
         try:
             part = store.create_part(
                 session,
@@ -1064,12 +1139,14 @@ def create_workbench_part(body: PartCreateRequest, current_user: dict = Depends(
                 statement=body.statement,
                 interface=body.interface,
                 status=body.status,
+                **extra,
             )
         except store.WorkbenchStateError as exc:
             session.rollback()
             raise _state_error(exc) from exc
         session.commit()
-        return {"part": _part_dto(part)}
+        titles = _attack_titles(session, part, visible)
+        return {"part": _part_dto(part, None, titles)}
     finally:
         session.close()
 
@@ -1082,6 +1159,14 @@ def update_workbench_part(
     session = _session()
     try:
         try:
+            extra: dict[str, Any] = {}
+            visible: list[str] = []
+            if body.attack_reading is not None or body.layer == schema.PART_LAYER_ATTACK_READING:
+                visible = _visible(user_id)
+                extra = {
+                    "attack_reading": _attack_reading_payload(body.attack_reading, session),
+                    "allowed_document_ids": visible,
+                }
             part = store.update_part(
                 session,
                 owner_id=user_id,
@@ -1091,6 +1176,7 @@ def update_workbench_part(
                 statement=body.statement,
                 interface=body.interface,
                 status=body.status,
+                **extra,
             )
         except store.WorkbenchStateError as exc:
             session.rollback()
@@ -1099,7 +1185,8 @@ def update_workbench_part(
             session.rollback()
             raise _not_found()
         session.commit()
-        return {"part": _part_dto(part)}
+        titles = _attack_titles(session, part, visible or (_visible(user_id) if part.get("attack_reading") else []))
+        return {"part": _part_dto(part, None, titles)}
     finally:
         session.close()
 
@@ -1183,6 +1270,83 @@ def share_workbench_part(part_id: str, current_user: dict = Depends(_get_current
             "created": bool(result["created"]),
             "link_candidate_count": len(links),
             "fact": fact,
+        }
+    finally:
+        session.close()
+
+
+def _attack_titles(session: Any, part: dict | None, visible: list[str]) -> dict[str, str]:
+    doc = str(((part or {}).get("attack_reading") or {}).get("document_id") or "")
+    if not doc or not visible:
+        return {}
+    try:
+        return _document_titles(session, [doc], visible)
+    except Exception:  # noqa: BLE001 — 題が引けなくても部品は返す
+        logger.debug("workbench: attack reading title unavailable", exc_info=True)
+        return {}
+
+
+@me_router.get("/attack-vocab")
+def get_workbench_attack_vocab(current_user: dict = Depends(_get_current_user)) -> dict:
+    """攻略の読みの選択肢（妨げ・手放すものの名前と見分け方 + 凍結版のある攻略の型だけ）。"""
+    from core.attack_patterns import learner as attack_learner
+    from core.attack_patterns import vocab as attack_vocab
+
+    _uid(current_user)
+    strategies: list[dict] = []
+    try:
+        session = _session()
+        try:
+            cards = attack_learner.load_frozen_strategy_cards(session)
+        finally:
+            session.close()
+        for row in cards.values():
+            ref = attack_learner._strategy_ref(row)  # noqa: SLF001 — 学習者向けの参照の正本
+            if ref:
+                strategies.append(ref)
+    except Exception:  # noqa: BLE001 — カードが読めなくても語彙は返す
+        logger.warning("workbench: frozen strategy cards unavailable", exc_info=True)
+    strategies.sort(key=lambda r: (r["name"], r["card_key"]))
+    return {
+        "obstacle_kinds": attack_vocab.obstacle_vocab_dto(),
+        "concession_kinds": attack_vocab.concession_vocab_dto(),
+        "strategies": strategies,
+        "facts": [] if strategies else [schema.FACT_ATTACK_NO_FROZEN_STRATEGIES],
+    }
+
+
+@me_router.get("/parts/{part_id}/attack-compare")
+def get_workbench_attack_compare(part_id: str, current_user: dict = Depends(_get_current_user)) -> dict:
+    """本人の攻略の読みと、教員が確定した読み取り（その論文・本人が読めるとき）を並べる（採点しない — UC2）。"""
+    from core.attack_patterns import learner as attack_learner
+
+    user_id = _uid(current_user)
+    visible = _visible(user_id)
+    session = _session()
+    try:
+        part = store.get_part(session, owner_id=user_id, part_id=part_id)
+        if part is None:
+            raise _not_found()
+        if part.get("layer") != schema.PART_LAYER_ATTACK_READING:
+            raise HTTPException(status_code=422, detail=schema.FACT_ATTACK_READING_NOT_ATTACK)
+        doc = str((part.get("attack_reading") or {}).get("document_id") or "")
+        titles = _document_titles(session, [doc], visible) if doc else {}
+        facts: list[str] = []
+        if doc and doc in visible:
+            try:
+                teacher = attack_learner.learner_storyline(
+                    session, doc, allowed_document_ids=visible, with_predict=False
+                )
+            except Exception:  # noqa: BLE001 — 読めなくても自分の読みは返す
+                logger.warning("workbench: attack storyline failed", exc_info=True)
+                teacher = attack_learner.unavailable_storyline()
+        else:
+            teacher = attack_learner.unavailable_storyline(schema.FACT_ATTACK_READING_TEACHER_HIDDEN)
+        return {
+            "mine": _attack_reading_dto(part.get("attack_reading"), titles),
+            "teacher": teacher,
+            "label": schema.ATTACK_COMPARE_LABEL,
+            "facts": facts,
         }
     finally:
         session.close()

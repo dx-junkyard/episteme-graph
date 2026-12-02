@@ -46,6 +46,9 @@ ENTRY_TYPE_NOISE_SOURCE = "noise_source"
 ENTRY_TYPE_SIGNAL_PROCESSING = "signal_processing"
 #: 共通ライブラリの「式」の層（shared_library_vision_design.md §4.3・migration 101）。
 ENTRY_TYPE_EQUATION = "equation"
+#: 攻略の型のライブラリ（attack_pattern_library_design.md §5.1・migration 107）。本文は ``body.attack_card``
+#: （検査の正本は ``core/attack_patterns/schema.py``）。画面の名前は「攻略の型」（「手続き」「手法」「戦略」と言い換えない）。
+ENTRY_TYPE_STRATEGY = "strategy"
 #: 実験機のシミュレーション部品（理論の部品と混ぜて一望しない・記号の候補の規則で別扱い — IK-1211 / IK-1215）。
 INSTRUMENT_ENTRY_TYPES = frozenset(
     {ENTRY_TYPE_INSTRUMENT_MODEL, ENTRY_TYPE_NOISE_SOURCE, ENTRY_TYPE_SIGNAL_PROCESSING}
@@ -187,6 +190,9 @@ RELATION_KIND_BROADER = "broader"
 RELATION_KIND_RELATED = "related"
 RELATION_KIND_EXACT_MATCH = "exact_match"
 RELATION_KIND_CLOSE_MATCH = "close_match"
+#: 手法のカード Phase 4（method_cards_design.md §9.2・migration 109）。有向（subject = カード /
+#: object = 先に知っておくこと）。SYMMETRIC_RELATION_KINDS に入れない（broader と同じ扱い）。
+RELATION_KIND_REQUIRES = "requires"
 RELATION_KINDS = CONCEPT_RELATION_KINDS
 
 #: 無向に扱う関係（``relation_key`` で A—B と B—A を同じ行に畳む）。``broader`` は有向。
@@ -505,6 +511,7 @@ ENTRY_TYPE_LABELS = {
     "noise_source": "ノイズ源",
     "signal_processing": "信号処理の工夫",
     "equation": "式",
+    "strategy": "攻略の型",
 }
 
 LABEL_KIND_LABELS = {
@@ -518,6 +525,7 @@ RELATION_KIND_LABELS = {
     "related": "関連",
     "exact_match": "同じ",
     "close_match": "近い",
+    "requires": "前提",
 }
 
 JUSTIFICATION_LABELS = {
@@ -562,6 +570,10 @@ def relation_direction_line(kind: str, *, viewer_is_subject: bool, counterpart_n
         return f"この概念と「{name}」は同じ概念として扱えます（2 つのエントリは並存したままです）。"
     if kind == "close_match":
         return f"この概念と「{name}」は近い概念です（同じとまでは言いません）。"
+    if kind == "requires":
+        if viewer_is_subject:
+            return f"「{name}」はこの概念の前提です（先に知っておくこと）。"
+        return f"この概念は「{name}」の前提です（「{name}」を学ぶ前に知っておくこと）。"
     return ""
 
 
@@ -569,6 +581,8 @@ def relation_kind_label_for_viewer(kind: str, *, viewer_is_subject: bool) -> str
     """一覧の札の種類名（``broader`` を object 側から見たときは「下位」）。"""
     if kind == "broader" and not viewer_is_subject:
         return "下位"
+    if kind == "requires" and not viewer_is_subject:
+        return "これを前提にする"
     return relation_kind_label(kind)
 
 

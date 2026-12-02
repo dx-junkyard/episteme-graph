@@ -720,6 +720,33 @@ _SPECS: tuple[IndicatorSpec, ...] = (
         design_doc="docs/features/corpus_roaming_design.md",
     ),
     IndicatorSpec(
+        id="method-card-unclear",
+        label="手法のカードの「まだ分からない」",
+        definition=(
+            "受講者が手法のカードの「まだ分からない」を1タップで示したことを、"
+            "カード×版の単位で人数として数えたものです。"
+            "タップには**質問文・本文が一切含まれません**（カードの種類と版だけ）。"
+            "人数が最小集計単位に満たない行は返さず、件数はレンジ表示のみ。"
+            "個人・時系列・順位は返しません。取り消した分は数えません。"
+            "教員の「まだ分からない」は記録しません。"
+        ),
+        purpose=(
+            "どのカードのどの版が受講者に伝わっていないかを教員が知り、カードを直して"
+            "新しい版を凍結するため。版ごとに数えるので、直した後も声が続くかが分かります。"
+        ),
+        values_audience=AUDIENCE_TEACHER,
+        granularity=GRANULARITY_AGGREGATE_K_ANONYMOUS,
+        source="interest_traces（kind='card_unclear'）",
+        retention=(
+            "取り消しても行は消さず「取り消し」状態へ遷移します（取り消した分は"
+            "集計に数えません）。"
+        ),
+        k_anonymity=True,
+        route="/api/admin/method-cards/unclear-insights",
+        consumer="core/method_cards/unclear.py::aggregate_unclear",
+        design_doc="docs/features/method_cards_design.md",
+    ),
+    IndicatorSpec(
         id="unanswered-queries",
         label="未回答の質問一覧（個票）",
         definition=(

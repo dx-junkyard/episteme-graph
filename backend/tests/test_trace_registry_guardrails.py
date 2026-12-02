@@ -80,10 +80,12 @@ class TestVocabularySingleSource:
             "frontier_interest",
             # 検証シミュレーション層 v1.1（simulation_bridge_design.md §14 SB15）
             "verification_attempt",
+            # 手法のカード Phase 4（method_cards_design.md §9.1）
+            "card_unclear",
         })
         # 露出3宣言は dataclass 必須フィールドで構文的にも強制されるが、
-        # dead 語彙（detour）も含めて11件存在することをここで固定する（TR3）。
-        assert len(TRACE_KINDS) == 11
+        # dead 語彙（detour）も含めて12件存在することをここで固定する（TR3）。
+        assert len(TRACE_KINDS) == 12
 
     def test_only_detour_is_dead(self):
         dead = {kind for kind, spec in TRACE_KINDS.items() if spec.dead}

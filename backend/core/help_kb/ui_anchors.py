@@ -99,6 +99,14 @@ KNOWN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "discuss.visual-plates-play",
         # 音声解説つきの動画（paper_visual_explainer_design.md §17.5）: 「図で見る」の中の「🎬 動画で見る」。
         "discuss.visual-video-play",
+        # 手法のカード Phase 4（method_cards_design.md §8.2 / §9 / §13）: 降下路の操作のラベルから開くカードと、
+        # カードの下の「まだ分からない」（3 つの出口・取り消しを含む）。担体は app.js と method-card.js。
+        "material.method-card",
+        "material.method-card-unclear",
+        # 攻略の型のライブラリ Phase 3（attack_pattern_library_design.md §11）: discuss の開幕の
+        # 「この論文の攻め方」区画（教員が確定した読み取りだけ・既定は閉じている）と、精読モードの予想の欄。
+        "discuss.attack-storyline",
+        "discuss.attack-predict",
     }
 )
 
@@ -209,6 +217,14 @@ UI_ANCHORS: dict[str, str] = {
     "discuss.visual-plates-play": "student/02-student.md#visual-plates-play",
     # 教員が確認した図だけでできた音声解説つきの動画を全画面で見る。
     "discuss.visual-video-play": "student/02-student.md#visual-video-play",
+    # 手法のカード（降下路の操作のラベルから開く・本人が押したときだけ）。
+    "material.method-card": "student/02-student.md#method-card",
+    # カードの下の「まだ分からない」と、押した後の 3 つの出口・取り消し。
+    "material.method-card-unclear": "student/02-student.md#method-card-unclear",
+    # discuss の開幕の「この論文の攻め方」（教員が確定した攻略の読み取り）。
+    "discuss.attack-storyline": "student/02-student.md#attack-storyline",
+    # 精読モードのときだけ出る「予想してから見る」（選んだ予想は保存しない）。
+    "discuss.attack-predict": "student/02-student.md#attack-storyline-predict",
 }
 
 

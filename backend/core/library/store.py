@@ -350,6 +350,15 @@ def get_frozen_entry_for_learner(entry_id: str) -> dict | None:
             entry.get("standardization_status") or schema.STANDARDIZATION_STATUS_UNKNOWN
         ),
         "version_no": latest,
+        # 手法のカード Phase 4（method_cards_design.md §10.3）: 凍結版の body.method_card を additive に
+        # 載せる（手法のカードでないエントリは None）。既存の消費者（共通部品の面 component_context）は
+        # 個別のキーだけを読むので影響しない。カードの一覧の読み口は core/method_cards/store.py::load_frozen_cards。
+        "method_card": (
+            (content.get("body") or {}).get("method_card")
+            if isinstance(content.get("body"), dict)
+            and isinstance((content.get("body") or {}).get("method_card"), dict)
+            else None
+        ),
     }
 
 

@@ -582,3 +582,11 @@ body.wb-busy .wb-btn {
     display: none;
   }
 }
+
+/* 攻略の読み（攻略の型のライブラリ §11）: 本人の読みと教員が確認した読み取りの並置（採点しない）。 */
+.wb-attack-fields { display: grid; gap: 6px; margin: 4px 0 8px; }
+.wb-attack-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+@media (max-width: 720px) { .wb-attack-compare { grid-template-columns: 1fr; } }
+.wb-attack-col h5 { margin: 0 0 4px; }
+.wb-attack-teacher { margin: 4px 0 0; padding-left: 18px; }
+.wb-attack-teacher-row { margin-bottom: 8px; }

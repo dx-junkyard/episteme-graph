@@ -274,10 +274,19 @@ class FakeStore:
         return [copy.deepcopy(r) for r in reversed(rows)][:limit]
 
     # --- 部品 ---
-    def create_part(self, session, *, owner_id, layer, name, statement="", interface=None, status="draft"):
+    def create_part(self, session, *, owner_id, layer, name, statement="", interface=None, status="draft",
+                    attack_reading=None, allowed_document_ids=None):
+        if layer not in schema.PART_LAYERS_ALL:
+            raise real_store.WorkbenchStateError(f"invalid layer: {layer!r}")
+        reading = {}
+        if layer == schema.PART_LAYER_ATTACK_READING:
+            reading = schema.normalize_attack_reading(attack_reading)
+            if not reading["document_id"] or reading["document_id"] not in real_store.allowed_set(allowed_document_ids):
+                raise real_store.WorkbenchStateError(schema.FACT_ATTACK_READING_DOCUMENT)
         pid = _new_id()
         row = {
             "id": pid, "owner_id": str(owner_id), "layer": layer, "name": name, "statement": statement,
+            "attack_reading": reading,
             "interface": real_store.normalize_interface(interface), "status": status,
             "shared_entry_id": None, "shared_at": None, "created_at": _now(), "updated_at": _now(),
         }
@@ -295,6 +304,17 @@ class FakeStore:
         p = self.parts.get(str(part_id))
         if not p or p["owner_id"] != str(owner_id):
             return None
+        allowed = fields.pop("allowed_document_ids", None)
+        reading = fields.pop("attack_reading", None)
+        is_attack = p.get("layer") == schema.PART_LAYER_ATTACK_READING
+        layer = fields.get("layer")
+        if layer is not None and (layer == schema.PART_LAYER_ATTACK_READING) != is_attack:
+            raise real_store.WorkbenchStateError(schema.FACT_ATTACK_READING_LAYER_FIXED)
+        if is_attack and reading is not None:
+            norm = schema.normalize_attack_reading(reading)
+            if not norm["document_id"] or norm["document_id"] not in real_store.allowed_set(allowed):
+                raise real_store.WorkbenchStateError(schema.FACT_ATTACK_READING_DOCUMENT)
+            p["attack_reading"] = norm
         for key, value in fields.items():
             if value is not None:
                 p[key] = real_store.normalize_interface(value) if key == "interface" else value

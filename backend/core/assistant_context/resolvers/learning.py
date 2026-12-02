@@ -38,6 +38,7 @@ from core.text_excerpt import excerpt as _excerpt
 from core.text_hygiene import strip_control_sequences
 
 from ..registry import register
+from .method_card import resolve_method_card
 from ..schema import (
     EXPLANATION_STATUS_APPROVED_LABEL,
     EXPLANATION_STATUS_CANDIDATE_LABEL,
@@ -1062,3 +1063,7 @@ register(SCREEN_LEARNING, "retrieved_structure", resolve_retrieved_structure)
 # 4-e（検証シミュレーション）は ``selection.simulation_run_id`` があるときだけ事実を出す。
 # 画面文脈ブロックの末尾に載る（学習者が要素も同時に選んでいれば要素の事実が先）。
 register(SCREEN_LEARNING, "simulation", resolve_simulation)
+# 手法のカード Phase 4（method_cards_design.md §8.2）: ``selection.method_card_key`` があり、route が凍結版の
+# カードを ``sources["method_card"]`` に入れたときだけ一般の説明の欄を出す（casual では kinds で外れ、
+# elicit では引かない）。実体はグラフレビューと共有する ``resolvers/method_card.py``。
+register(SCREEN_LEARNING, "method_card", resolve_method_card)

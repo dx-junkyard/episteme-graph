@@ -4777,6 +4777,15 @@
       const simulationRunId = (window.SimulationLab && typeof window.SimulationLab.getSelectedRunId === "function")
         ? String(window.SimulationLab.getSelectedRunId() || "") : "";
       if (simulationRunId) selection.simulation_run_id = simulationRunId;
+      // 手法のカード Phase 4（§8.2）: いま開いているカード、または「このカードについて尋ねる」の直後の
+      // 1 往復だけ、カードのキー（参照）を載せる。本文・DTO は送らない（SA1）。
+      if (window.MethodCard && typeof window.MethodCard.currentCardKey === "function") {
+        const openCardKey = String(window.MethodCard.currentCardKey() || "");
+        const askedCardKey = typeof window.MethodCard.takeAskCardKey === "function"
+          ? String(window.MethodCard.takeAskCardKey() || "") : "";
+        const methodCardKey = openCardKey || askedCardKey;
+        if (methodCardKey) selection.method_card_key = methodCardKey.slice(0, 160);
+      }
       // 第 25 周 第 10 波（IK-1113）: 「わたしの地図」で見ている場所の参照（パネルが開いているときだけ）。
       const pmRefs = (window.PersonalMapHome && typeof window.PersonalMapHome.getScreenContext === "function")
         ? window.PersonalMapHome.getScreenContext() : null;
@@ -9248,7 +9257,33 @@
         if (!item) return;
         const row = document.createElement("div");
         row.className = "descent-reveal-row";
-        addLine(row, "descent-reveal-op", item.operation_label);
+        // 手法のカード Phase 4（method_cards_design.md §8.2）: 参照（method_card）があるときだけ、
+        // 操作のラベルを押すとカードが開く（自動で開かない = MC8）。無ければ従来どおりの 1 行（MC11）。
+        const mcRef = item.method_card;
+        if (mcRef && mcRef.card_key && item.operation_label && window.MethodCard &&
+            typeof window.MethodCard.open === "function") {
+          const opBtn = document.createElement("button");
+          opBtn.type = "button";
+          opBtn.className = "descent-reveal-op mc-descent-open";
+          opBtn.setAttribute("data-ui-anchor", "material.method-card");
+          opBtn.title = "手法のカードを開く";
+          opBtn.textContent = String(item.operation_label);
+          opBtn.addEventListener("click", () => {
+            // 「この論文での使われ方」: 参照に番地（document_id / step_ref）があるときだけ渡す。
+            const mcCtx = { mode: "learner", course_id: String(state.courseId || "") };
+            if (mcRef.document_id && mcRef.step_ref) {
+              mcCtx.document_id = String(mcRef.document_id);
+              mcCtx.step = String(mcRef.step_ref);
+            }
+            window.MethodCard.open(
+              { card_key: mcRef.card_key, level: mcRef.level, name: mcRef.name, mark: mcRef.mark },
+              mcCtx
+            );
+          });
+          row.appendChild(opBtn);
+        } else {
+          addLine(row, "descent-reveal-op", item.operation_label);
+        }
         addLine(row, "descent-rung-text", item.reason);
         const inputs = Array.isArray(item.input_labels) ? item.input_labels.filter(Boolean) : [];
         const outputs = Array.isArray(item.output_labels) ? item.output_labels.filter(Boolean) : [];
@@ -10112,6 +10147,17 @@
     initDiscussUI();
     // 動かして確かめる（検証シミュレーション v1.1, docs/features/simulation_bridge_design.md §14.4）:
     // 本人が押したときだけ開く。文脈は DI で読む（document_id はトピック教材の焦点論文）。
+    // 手法のカード Phase 4（method_cards_design.md §8.2 / §9）: 学習者モードでも同じ部品を使う。
+    // 開くのは本人が押したときだけ（降下路の操作のラベル）。「尋ねる」は対話欄へフォーカスを戻す。
+    if (window.MethodCard && window.MethodCard.init) {
+      window.MethodCard.init({
+        apiFetch: apiFetch,
+        focusComposer: function () {
+          const input = document.getElementById("chat-input");
+          if (input) input.focus();
+        },
+      });
+    }
     if (window.SimulationLab && window.SimulationLab.init) {
       window.SimulationLab.init({
         apiFetch: apiFetch,
