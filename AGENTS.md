@@ -3630,9 +3630,8 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
 ### 手法のカード（Method Cards — アイコンの族の下に型を置き、説明の行き先を 1 枚にする, migration 105, 2026-11-30）
 
 構成図のアイコン（工程の族 12）に畳まれた手法の違いを、**型（閉じた語彙 33）**に分け、説明を「手法のカード」1 か所へ送る層。
-正本は `docs/features/method_cards_design.md`（MC1〜MC11・§20 = Phase 1・§21 = Phase 2 の契約と実装記録）。Phase 1（語彙・同梱カード・
-解決器・カード部品）と Phase 2（型の読み取り・確定・印）を実装済みで、どちらも教員向けのグラフレビューの中だけ。名前のある手法
-（Phase 3）と学習者側（Phase 4）は未着手。
+正本は `docs/features/method_cards_design.md`（MC1〜MC11・§20 = Phase 1・§21 = Phase 2・§22 = Phase 3・§23 = Phase 4 の契約と実装記録）。Phase 1（語彙・同梱カード・
+解決器・カード部品）・Phase 2（型の読み取り・確定・印）・Phase 3（名前のある手法）・Phase 4（学習者側）を実装済み。
 
 - **語彙の正本は `core/method_cards/vocab.py`**（`METHOD_KINDS` = キー・族・日本語名・印）。JS に型の日本語名も印の表も持たない
   （DTO の `name` / `mark` を描くだけ）。分野の語を語彙・プロンプトに入れない（MC1）。
@@ -3654,8 +3653,61 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
 - API: `GET /api/admin/method-cards[/{card_key}]` / `POST /api/admin/documents/{id}/method-kinds/propose` /
   `POST /api/admin/documents/{id}/method-kinds`（教員が手で付ける）/ `PATCH /api/admin/method-step-kinds/{id}`。書き込みは教材の編集権限。
   監査 `AUDIT_ENTITY_METHOD_STEP_KIND`。
-- オーナー判断 MC-O1（未確定のカードを学習者に見せるか・推奨「見せない」）/ MC-O2（「まだ分からない」の k-匿名集約・推奨「見せる」）は裁定待ち。
-- ガードレール: `test_method_cards_*.py` / `test_method_kinds_*.py`。
+- **名前のある手法（Phase 3・migration 106）**: カードのキーは `named:{slug}`・親は型（同梱の一部は族）。同梱の原案 60 枚
+  （`backend/library_common/method_cards_named.json`・`mc|named|…`）も**候補で取り込み、凍結しない**。手順との結び付けは**同一性リンク**
+  （`instance_element_type='derivation_step'`・手順の live 行の UUID）で、型の読み取りの表には置かない。作るのは 教員が手で結ぶ
+  （`POST .../method-names`・その場で確定・手順の族と同じ族のカードだけ）か、手順 1 つの AI の原案（`name_builder.build_and_store_draft`・
+  既存の一覧を渡して 既存を選ぶ / 新しく作る / 該当なし・`METHOD_NAME_MAX_CALLS_PER_DAY`・feature `admin:method_names`）。確定・見送りは
+  **既存の同一性リンクの API**。解決の順は 確定の結び付け → 確定の読み取り → 語 → 候補の結び付け → 候補の読み取り → 族。**結び付けは族を変えない。**
+  `derivation_step` のリンクは学習者の旅から除外している（`personal_graph/queries.py`）。同一性リンクの要素型を足すときは読み手
+  （要素型の日本語名・表示名・所在・置き換わりの判定・学習者向けの除外・`element-vocab.js`）を全部確かめる。
+- **学習者側（Phase 4・migration 109）**: 学習者に届くのは**凍結版のカードと確定済みの読み取り・結び付けだけ**（MC-O1 の推奨どおり）。同梱のカードは
+  候補のままなので、教員が凍結するまで学習者にはカードが出ない（`available:false` → ボタンを出さない）。API は `routes/method_cards_learning.py`
+  （`LearnerDisplayRoute`・受講ゲート・`GET /api/learning/courses/{cid}/method-cards/{card_key}`・`POST …/unclear`・取り消し）、core は
+  `core/method_cards/{learner,unclear}.py`。「まだ分からない」は痕跡 kind `card_unclear`（本人のみ・自由記述なし・教員ロールは痕跡にしない）、
+  教員向けは k-匿名の集約 `GET /api/admin/method-cards/unclear-insights`（制度指標 `method-card-unclear`）と G層 `method_card.unclear_pending`。
+  関係の語彙に `requires`（前提・確定済みの 1 段だけ出す）。降下路の出典リビールの `items[].method_card`（番地のキーは `step_ref` —
+  `step` は表示投影で内部 ID として置き換わる）と SA層の kind `method_card`（`selection.method_card_key`）が入口。画面は `method-card.js` の
+  学習者モード（`open(ref, {mode:"learner", course_id})`）。**カードの本文に欄を足しても、同梱の取り込みは既存行を上書きしない** —
+  既存の DB で欄が欠けるので、同梱由来のカードは読み時に `core/method_cards/bundled_defaults.py` の 1 箇所で同梱 JSON から補う。
+- オーナー判断 MC-O1（未確定のカードを学習者に見せるか・推奨「見せない」）/ MC-O2（「まだ分からない」の k-匿名集約・推奨「見せる」）は
+  推奨どおりに実装した状態で裁定待ち。
+- ガードレール: `test_method_cards_*.py` / `test_method_kinds_*.py` / `test_method_names_*.py`。
+
+### 攻略の型のライブラリ（Attack Pattern Library — 論文が何に阻まれ、何を手放して進んだかを型で並べる, migration 107/108/110, 2026-12-03）
+
+手法のカード（どう操作するか）の 1 つ外側 —「この論文は何に阻まれて、何を手放すことで先へ進んだか」— を部品にする層。正本は
+`docs/features/attack_pattern_library_design.md`（AK1〜AK12・§18 = Phase 0 の実測・§19 = Phase 1〜3 の実装記録）。実測の記録と原案は
+`docs/features/samples/attack_patterns/`。
+
+- **語彙の正本は `core/attack_patterns/vocab.py`**: 妨げの型 11 + other（`OBSTACLE_KINDS`）と手放すものの型 5 + other（`CONCESSION_KINDS`）。
+  分野の語を入れない。JS に日本語名を持たない（DTO の `*_name` を描く）。入らないものは `other` で保存する（AK1）。
+- **攻略の型のカード**は共通ライブラリのエントリ（種別 `strategy`・キー `strategy:{slug}`・`body.attack_card`・`candidate_key = ak|{slug}`）。
+  同梱 23 枚（`backend/library_common/attack_cards.json`・生成は `backend/scripts/build_attack_card_seed.py`）は AI の原案なので
+  **候補で取り込み、凍結しない**。画面の名前は「攻略の型」で、「戦略」「手続き」と言い換えない。AI は攻略の型のエントリを起こさない（AK12）。
+  攻略の型は手放すものの型を 1 つ持つが、論文によって変わる型は `concession_varies` で示す（23 枚のうち 11 枚）。
+- **手法 → 攻略**は手法のカードの本文の欄 `concession` / `serves`（値の出どころは `samples/attack_patterns/cards/method_tags.json` →
+  `build_method_card_seed.py`）。解決は `core/attack_patterns/resolve.py` の 1 箇所（名前のある手法は親の型の `serves` を読み時に引き継ぐ）。
+  逆引きの行には出所「手法からの逆引き（論文の文との対応は未確認）」を必ず添え、読み取りの行と混ぜない。
+- **攻略の読み取り**（Phase 2）: 専用の表 `paper_attack_readings`（migration 108・`candidate / confirmed / dismissed / superseded`・DELETE なし）。
+  1 行 =「妨げの型・妨げの文・攻略の型・使った手順・手放した文（+ 論文ごとの手放すものの型）」で、**AI は文を書かず、材料の主張と手順を
+  持ち手（P / L / S / K）で選ぶだけ**（AK2。参照は stable_key で持ち、読むたびに live 行へ解決する）。入口は教員の明示操作「攻略を読み取る」だけ
+  （`builder.build_and_store_readings`・1 操作 1 コール・`ATTACK_READING_MAX_CALLS_PER_DAY`・scene `attack_patterns`・feature `admin:attack_readings`）。
+  行のある `reading_key` は読み直さない（確定・見送りを AI が上書き・再提案しない）。書き込みは `readings_store.py` だけ・LLM を呼ぶのは `builder.py` だけ。
+  読み取りは表示と検索にだけ使い、手順の族・理論モジュールの stable_key・構造の指紋・同一性候補・D層の台帳の材料にしない（AK10・AK-O2）。
+- **読み時に導くもの**（保存しない・`derive.py`）: 論文の筋（確定した読み取りを段階の順に。順そのものを型としては言わない）・攻略の表
+  （妨げの型ごとの列。2 軸の升にしない）・現れる論文（題の列挙・数を出さない・可視性 fail-closed）・同じ妨げへの別の攻略の比較。
+  空は「このコーパスの中では例がありません」（AK5）。良し悪し・推奨を付けない（AK6）。
+- API: `routes/attack_patterns.py`（`/api/admin/attack-patterns[/compare|/{strategy_key}]`・`/api/admin/documents/{id}/attack-readings[/propose]`・
+  `PATCH /api/admin/attack-readings/{id}`。**`compare` は `{strategy_key}` より前に宣言**）。監査 `AUDIT_ENTITY_ATTACK_READING`。
+  画面はグラフレビューの「この論文の攻略」・`method-card.js` の段 `strategy` と「攻略の表で見る」・2 本の論文の比較の「攻略」。
+- **学習者側**（Phase 3・AK-O1 の推奨どおり）: 届くのは教員が確定した読み取りと凍結版のある攻略の型のカードだけ。カードが未凍結の間、
+  筋の行は 妨げの型の名前・論文の逐語の文・手放すものの型の名前 だけを出し、攻略の型の名前とカードの参照は付けない。
+  `core/attack_patterns/learner.py`・`routes/attack_patterns_learning.py`、discuss の開幕には印 `attack_storyline_available` だけを足して本体は遅延取得
+  （区画「この論文の攻め方」・既定は閉じた details）。「予測してから見る」は精読モードのときだけ `predict_options` を並置に使い、保存しない・正誤を言わない。
+  作業台には層 `attack_reading`（migration 110・本人が書ける対・`GET /api/me/workbench/parts/{id}/attack-compare` で並置・**共有はできない** = 409）。
+- オーナー判断 AK-O1（未確定を学習者に見せるか・MC-O1 に束ねる）/ AK-O2（手放したものを D層の前提と台帳に結ぶか・推奨「結ばない」）は裁定待ち。
+- ガードレール: `test_attack_patterns_*.py` / `test_attack_readings_*.py` / `test_workbench_attack_part.py`。
 
 ### 検証シミュレーション層（Simulation Bridge, SB層 — 理論⇔シミュレーション⇔実験の翻訳層, migration 088, 2026-10-02）
 

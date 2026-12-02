@@ -791,3 +791,257 @@ Phase 2 は「型の読み取り（§4.3）・候補の確定・未確認の印�
 **確かめていない範囲**: 従量の API での実際の応答（形の崩れ・逐語でない引用が落ちる割合）。束の上限（20 件 × 4 コール）を超える教材。
 手で型を付ける操作の送信（一覧が出るところまで）。狭い画面幅。札の印の見分けやすさ（実寸では小さい）。
 読み取った型と族の読み直しの妥当性を人の専門家が見ること。再解析の後に読み取りが手順へ結び直ること。
+
+
+## 22. Phase 3 の実装の契約（2026-12-01）
+
+Phase 3 は「名前のある手法」。**同梱の原案 60 枚を取り込む・手順に結ぶ（手で / AI の原案で）・一望の画面**。教員向けのグラフレビューの中だけで、
+学習者側は変えない。**migration 1 本（106）・LLM は教員の明示操作 1 つ（手順 1 つにつき 1 コール）。**
+
+### 22.1 名前のある手法のカード
+
+- カードのキーは `named:{slug}`、段は `named`、親は型（`kind:{族}.{型}`）。置き場は族・型と同じ共通ライブラリ
+  （`library_entries`・`entry_type='method'`・`domain_key='unassigned'`・`candidate_key = mc|named|{slug}`）。
+- **同梱の原案 60 枚**: `backend/library_common/method_cards_named.json`（見本フォルダの `cards_src/named_*.json` から
+  `build_method_card_seed.py` が変換。手で二重管理しない）。族・型の 45 枚と同じく**候補で取り込み、凍結しない**。
+  `examples`（見本を作ったときの論文の項目）は入れない。`aliases` は `library_entries.aliases`、`compare_with` は `body.method_card` に入れる。
+- **AI の原案**（§22.4）: `candidate_key = mc|named|d-{名前の正規化の sha256 の先頭 16 桁}`・`body.method_card.origin = "ai_draft"`。
+  下絵・絵は付けない（v1）。
+- 出所ラベル: 候補かつ `origin` なし =「同梱予定の原案（未確認）」/ 候補かつ `ai_draft` =「AI の原案（未確認）」/ 確定 =「教員が確認」。
+- 印は親の型の印をそのまま使う（§7。固有の絵柄・印を作らない）。
+- 型は閉じた語彙のまま（MC1）。名前のある手法は開いた集合で、分野の語を名前に持ってよい（§3）。
+
+### 22.2 手順との結び付け（同一性リンク・migration 106）
+
+- `element_identity_links.instance_element_type` の CHECK に `derivation_step` を足す（086 と同じ張り替えの手順）。コード側の正本
+  `core/deliberation/schema.py::IDENTITY_LINKABLE_ELEMENT_TYPES` にも足す（W層 ElementRef の要素型にはしない — symbol / theory_module の前例）。
+- `instance_element_id` = `knowledge_derivation_steps.id`（live 行の UUID）、`instance_document_id` = 教材、`shared_part_id` = 名前のある手法の
+  エントリ。`mapping_justification`: 教員が手で結んだ分 = `manual_curation`、AI の原案 = `llm_candidate`。作成は既存の
+  `identity_links.create_candidate`（常に候補で始まる）。教員が手で結んだ分は、作成の直後に同じ操作の中で確定する（`decide`）。
+- 確定・見送り・取り消しは**既存の同一性リンクの API**（`/api/admin/deliberation/identity-links/{id}/confirm|reject|revoke`）を使う
+  （見送りは理由必須 = KR7）。手法のカード側に判断の API を足さない。
+- **同一性リンクの読み手をすべて確かめる**（`contract-changed-one-side`）: 要素型の日本語名・行の表示名の組み立て・所在の一覧・
+  置き換わった行の判定（再解析で手順が live でなくなったリンクは判断の対象にしない）・学習者の旅からの除外（Phase 4 まで学習者に出さない）・
+  管理画面の訳語の逐語ミラー。
+- 手順 1 つに生きている結び付け（候補・確定）は 1 つまで（コードで検査。既にあれば新しく作らない）。
+
+### 22.3 core（`backend/core/method_cards/`）
+
+| ファイル | 中身 |
+|---|---|
+| `vocab.py`（追加） | `LEVEL_NAMED`・`CARD_KEY_NAMED_PREFIX`・`parse_card_key` / `seed_key_for` / `card_key_for_seed_key` が `named` を扱う・`draft_slug_for_name(name)` |
+| `schema.py`（追加） | `MethodCardBody` が `named` を受ける（親は同じ族の型）・`aliases`（5 つまで）・`compare_with`・`origin`・出所ラベル・事実文 |
+| `named_links.py`（新設） | `load_step_links(session, document_id)` → `{agent_step_id: link}`（live の手順 × 候補か確定のリンク × active で見送られていない `mc\|named\|` のエントリ。確定を優先）/ `appears_in(session, entry_id)`（確定リンクの教材の ID の列）。SELECT のみ |
+| `resolve.py`（変更） | `card_ref_for_step(operation, family, reading, link=None, *, include_candidate=True)`。順: **確定の結び付け（名前のある手法）→ 確定の読み取り → 語 → 候補の結び付け → 候補の読み取り → 族**。参照に `link`（`confirmed` / `candidate` / なし）を足す。`card_ref_for_named(row)` |
+| `projection.py`（変更） | 名前のある手法のカードの DTO（道筋「系統 › 族 › 型」・親の型の参照・別名・比較の相手 = `compare_with` があればそれ、無ければ同じ親の兄弟）/ 一望に型の下の名前のある手法 / `method_link_dto` |
+| `name_material.py` / `name_prompt.py` / `name_validator.py` / `name_builder.py`（新設） | §22.4 |
+
+- 理論モジュールの builder は `step_links`（任意引数）を受け、表示の DTO だけに反映する（`step_readings` と同じ扱い。保存行・指紋には渡さない）。
+  **結び付けは族を変えない**（族を変えるのは確定した型の読み取りだけ）。
+
+### 22.4 名前のある手法の原案（AI・教員の明示操作・手順 1 つ）
+
+- 入口は `name_builder.build_and_store_draft(session, document_id, step, *, user_id, model, before_llm)` の 1 つ。
+- 生きている結び付けのある手順は AI を呼ばずに事実文で返す。
+- 材料（非 LLM）: 型の読み取りと同じ手順の材料（操作の語・解析による要約・前提の文・入力と出力の式・逐語根拠）+ その手順の実効の族と型 +
+  **その族の名前のある手法の一覧（キー・名前・別名）**。資料由来の文は untrusted 区画 + `UNTRUSTED_SOURCE_NOTICE`。
+- 出力（structured）: `decision` = `existing`（一覧のキーを 1 つ）/ `new`（新しいカードの原案）/ `none`（名前のある手法ではない）と `evidence_quote`。
+  `new` は 名前・別名・親の型・カードの欄（§6.1）・用語・前提。
+- 検査: `existing` のキーが一覧にある / `new` の親の型が語彙にある / `evidence_quote` が材料の逐語 / カードの欄が `schema` を通る
+  （任意の欄が通らなければその欄を空にして残す。必須の欄が通らなければ原案を保存しない）/ 内部 ID なし。
+- 保存: `existing` = 候補のリンクだけ。`new` = 候補のエントリ（同じ正規化名のエントリが既にあればそれを使う）+ 候補のリンク。`none` = 何も保存しない。
+  同じ組が見送り済みなら作り直さず事実文（`create_candidate` の既存行の扱いのまま）。
+- LLM の例外は外に出さず `failed` + 事実文（何も保存しない）。
+- 上限 `METHOD_NAME_MAX_CALLS_PER_DAY`（既定 20）・モデル `METHOD_NAME_LLM_MODEL`（空 = fast）・scene `method_cards`・feature `admin:method_names`
+  （3 点登録 + 可視性 6 軸の AI 通過点）。
+- 概念レジストリの **O-6**（候補行を AI が起こしてよいか）は裁定待ち。ここでは教員の明示操作で起こすので、現状の扱い（候補は凍結できず学習者に届かない）のまま実装する。
+  否と裁定されたら、原案の置き場だけ差し替える。
+
+### 22.5 API（`backend/api/routes/method_cards.py` に追加）
+
+| メソッド | パス | 権限 | 中身 |
+|---|---|---|---|
+| POST | `/api/admin/documents/{id}/method-names` | 教員 + 編集 | 教員が手で結ぶ `{step, card_key}`（`named:…`）。確定で入る |
+| POST | `/api/admin/documents/{id}/method-names/draft` | 教員 + 編集 | `{step, model?}`。順は 権限 → モデル検証 → 材料 → 日次上限（AI を呼ぶ直前）→ 生成 → 保存 → 監査。上限超過 429・LLM 失敗は 200 + 事実文 |
+
+- `GET /api/admin/method-cards` の一望に `kinds[].named`（参照の列）。`GET /api/admin/method-cards/{card_key}` が `named:…` を受け、
+  `appears_in`（確定の結び付けがある教材のうち閲覧できるものの題名の列・件数なし・閲覧できない教材があるかは真偽値だけ）を返す。
+- 理論モジュール DTO への追加（additive）: `members[].method_link`（`{id, status, status_label, name, origin_label, quote}` か null）。
+  `members[].method_card` は結び付けがあれば名前のある手法のカードを指す。
+- 監査は `AUDIT_ENTITY_METHOD_STEP_KIND` を使わず、同一性リンクとライブラリの既存の監査に乗せる（原案の操作 1 行は `AUDIT_ENTITY_LIBRARY_ENTRY`）。DELETE なし。
+
+### 22.6 画面（第 2 波）
+
+- 詳細ペインの手順の行: 「名前のある手法: ◯◯」+ 出所（未確認 / 教員が確定）+ [確定] [見送り]（見送りは理由を尋ねる）・
+  「名前のある手法を結ぶ」（その族の一覧から選ぶ。型ごとに並べる）・「名前の原案を作る」（AI）。
+- カード（`method-card.js`）: 名前のある手法の段（道筋・親の型へのリンク・別名・比較の相手・この手法が現れる論文）。
+- 一望「手法の一覧」: 系統 → 族 → 型 → 名前のある手法。構成図の凡例の横から開く。どの行からもカードを開ける。
+- アンカー・マニュアル（`teacher/26-admin-graph-review.md`）・`?v=`。文言はサーバが解決した日本語を素通し。
+
+### 22.7 設計時の検査（pre-mortem・Phase 3 の分）
+
+| 変更の性質 | 型 | 本書での扱い |
+|---|---|---|
+| 同一性リンクの要素型を足す | `contract-changed-one-side` | 読み手を全部挙げて確かめる（§22.2）。CHECK とコードの集合の一致は既存のテストが固定 |
+| 学習者の旅に手順のリンクが出る | `condition-not-propagated` | 学習者向けの除外を 1 つの型から集合にし、`derivation_step` を入れる |
+| 同じ手法のカードが 2 枚できる | `duplicate-canonical-sources` | AI には既存の一覧を渡し、既存を選べる形にする。新規は正規化した名前のキーで既存行を引く |
+| 原案をもう一度作る | `reexecution-overwrites-human-decision` | 生きている結び付けのある手順は AI を呼ばない。見送った組は作り直さない |
+| 再解析で手順が置き換わる | `id-not-stable-across-versions` | リンクは live の手順に結べる行だけを読む。結べないリンクは判断の対象にしない |
+| 候補を確定に見せる | `completion-defined-by-proxy` | 候補の結び付けは「未確認」と示す。学習者には出さない（Phase 4・MC-O1） |
+| カードはあるのに届かない | `available-but-unwired` / `last-mile-missing` | 実機で 一望 → カード / 手で結ぶ → 行の表示 → カード / 原案 → 確定 を歩く |
+| LLM の失敗・検査落ち | `failure-reported-as-success` / `information-dropped-as-unrepresentable` | `failed` + 事実文。落とした欄・原案は事実文で言う |
+| カードのキー・エントリの ID・リンクの ID | `id-namespace-conflated` | 手で結ぶ API は `card_key`（`named:` だけ受ける）、判断はリンクの ID、で分ける |
+| 資料由来の文をプロンプトへ | （信頼境界 TB1〜TB4） | untrusted 区画 + 固定の注意文。ガードレールの対象に足す |
+
+読んだ解決原理: `sync-by-stable-key-and-protect-human-decisions`（リンクは手順の UUID に結ぶ）/ `route-all-surfaces-through-one-point`
+（解決の順は `resolve.py`、原案の入口は `name_builder.py`）/ `enforce-condition-in-query-with-required-argument`（`appears_in` は閲覧できる教材だけ）。
+
+### 22.8 非スコープ（Phase 3）
+
+教材 1 本の手順をまとめて既存のカードに照らす AI の読み取り / AI の原案への下絵 / カードの文言の画面での編集（ライブラリの既存の編集を使う）/
+前提（`requires`）のカード化 / 学習者側（Phase 4）/ 同梱の原案を人の専門家が確かめること。
+
+### 22.9 実装記録（第 1 波・バックエンド・2026-12-01）
+
+**作ったもの**: migration `106_method_named_links.sql`（CHECK に `derivation_step`）/ `core/deliberation/schema.py::ELEMENT_DERIVATION_STEP`
+（`IDENTITY_LINKABLE_ELEMENT_TYPES` にだけ足す）/ 同梱 `backend/library_common/method_cards_named.json`（60 枚・`build_method_card_seed.py`
+が `named_*.json` から生成・`--check` は 2 ファイルとも見る）/ core: `vocab.py`（`LEVEL_NAMED`・`CARD_KEY_NAMED_PREFIX`・`CARD_LEVELS`・
+`draft_slug_for_name`）・`schema.py`（`NamedMethodCardBody`・`validate_aliases`・`named_parent_is_valid`・結び付けのラベルと事実文）・
+`named_links.py`（新）・`resolve.py`（`card_ref_for_named` / `kind_level_ref` / `card_ref_for_step(..., link=None)`）・`projection.py`
+（名前のある手法のカード・一望の `named`・`method_link_dto`）・`name_material.py` / `name_prompt.py` / `name_validator.py` / `name_builder.py`（新）・
+`kind_material.py`（`step_item` / `add_step_evidence` / `load_texts` を切り出して共有）・`store.load_cards`（見送りを除く・`aliases`）/
+理論モジュールの builder（`step_links`・`members[].method_link`）/ API 2 本と カード GET の `appears_in`。設定は `METHOD_NAME_*` の 3 点登録と
+可視性 6 軸の AI 通過点。同一性リンクの読み手: 要素型の日本語名（`INSTANCE_TYPE_DISPLAY`・`element-vocab.js`）・`describe_instance`
+（操作の日本語名 + 出力の式の印字番号・live でなければ置き換わりの事実文）・`STRANDED_ELEMENT_TYPES` / `instance_is_live(..., live_step_ids)` と
+`routes/library.py` の `_live_step_ids`・`core/library/locations.py`（出力の式 → 入力の式）・学習者の旅の除外（`LEARNER_EXCLUDED_IDENTITY_ELEMENT_TYPES`
+の集合・`fetch_confirmed_identity_links` も読み口で落とす）。
+
+**契約から変えた点**:
+
+- **親が族のカードの名前のある手法を許す**。同梱の原案 60 枚のうち 4 枚（構成・診断など型を置かない族、どの型にも入らない手法）は親が
+  `family:…`。`NamedMethodCardBody` は「同じ族の型」か「同じ族のカード」を親として受ける。印は親が型のときだけ（族なら印なし）。一望では
+  族の行の `named` に並べる（型の行の `named` に加えて）。
+- **名前のある手法の絵は対象を選ぶ絵の型も使ってよい**（`NamedPicture`）。族・型のカードは従来どおり禁止（同梱の原案に `landscape_surface` 等がある）。
+- **`link` キーは名前のある手法の参照にだけ付ける**（族・型の参照には足さない）。既存の参照の形を固定しているテストと画面を壊さないため。
+- **凡例と主役の印は名前のある手法を親の型の段に戻して数える**（`resolve.kind_level_ref`）。名前のある手法は型の印を使うので、型の凡例・
+  主役のバッジから外さない。
+- **手で結ぶ API は手順の実効の族と同じ族のカードだけを受ける**（違えば 422 + 「先に型を付け直す」事実文）。結び付けは族を変えないので、
+  族の違うカードを結ぶと構成図のアイコンとカードの族が食い違うため。
+- **`derivation_step` は W層 ElementRef の要素型にしない**ので、`ElementRef` は `validate()` を通さずに直接組む（`create_candidate` は
+  scope と `IDENTITY_LINKABLE_ELEMENT_TYPES` だけを検査する）。
+- フロントの訳語ミラーは `admin.js` ではなく、`admin.js` が委譲する `element-vocab.js::ELEMENT_TYPE_LABELS`（逐語ミラーのテストあり）に 1 行。
+  `admin.html` の `?v=` は第 2 波で上げる。
+- `store.load_cards` は見送られた行（`review_status='dismissed'`）を読まない（族・型のカードも同じ扱いになる）。
+
+**確かめていないこと**: 実 DB への migration 106 の適用（ランナーでの毎起動の再実行・082 / 086 との往復なし）・同梱 60 枚の起動時取り込み・
+従量の API での原案の応答・第 2 波の画面からの一連の操作。
+
+### 22.10 実装記録（第 2 波・画面・2026-12-01）
+
+**作ったもの**: `admin-graph-review.js` — 手順の行の型の読み取りの下に名前のある手法の区画（`methodNameLinkHtml`・
+`.graph-review-name-link[data-graph-review-name-step]`）。結び付けがあれば「名前のある手法: ◯◯」+ 状態 + 出所 + 引用、候補なら
+[確定] [見送り]（既存の同一性リンクの `confirm` / `reject`。見送りは `window.prompt` で理由を尋ね、空なら送らない）。無ければ
+「名前のある手法を結ぶ」（一望 API から、手順の実効の族の `kinds[].named` と族直下の `named` を型ごとの optgroup にした select）と
+「名前の原案を作る」（confirm → `POST .../method-names/draft` → `facts` を行の下に）。どの操作の後も `reloadTheoryModulesKeepingView()`
+で取り直し、事実文は同じ手順の行に戻す（`state.methodNameNotice`）。ツールバーに「手法の一覧」（`#graph-review-method-catalog`・
+理論モジュール図のときだけ）。`method-card.js` — 名前のある手法の段（親のカードへのリンク・別名・「この手法が現れる論文」= 題名の列 +
+閲覧できない教材の真偽の 1 文 + facts）、比較の相手は既存の区画で 1 件から並べる、`window.MethodCard.openCatalog()`（同じモーダルで
+系統 → 族 → 型 → 名前のある手法・`available:false` は押せない行・カードの上に「← 手法の一覧へ」）。アンカー 4 件
+（`graph-review.method-name-{pick,draft,decide}` / `graph-review.method-catalog`）とマニュアルの節（`{#method-names}` ほか）・`?v=`・
+テスト `test_method_names_ui_static.py`。
+
+**契約から変えた点**: 一望の入口は凡例の横ではなくツールバー（「手法の型を読み取る」の隣）に置いた（凡例は折りたたみで図の下に
+あり、ボタンを足すと図の領域にかぶさる恐れがある — IK-1303）。確定済みの結び付けの取り消し（`revoke`）は画面に出していない。
+型のカードに「この型の名前のある手法」を並べることは見送った（一望から辿れる）。
+
+**確かめていないこと**: 実機での一連の操作（一望 → カード / 手で結ぶ → 行の表示 → カード / 原案 → 確定 / 見送りの理由入力）。
+狭い画面幅での手順の行の折り返し。
+
+### 22.11 実機の確認（2026-12-02）
+
+2026-12-01 の実装の時点では開発スタック（Docker）に届かず未実施だった。12-02 に api-server と frontend を作り直し、§21.8 と同じ手順
+（開発スタック・TeX 経路の教材 1 本・テスト用の教員）で歩いた。
+
+**確かめたこと**
+
+- migration 106 が起動時に入り、`element_identity_links` の CHECK に `derivation_step` が入る。再起動しても通る。
+- 同梱 60 枚が候補で入り、凍結されていない（族 12・型 33 と合わせて 105 枚）。再起動しても増えない。
+- 手で結ぶ API: 同じ族のカード → 201（確定で入る）/ 同じカードをもう一度 → 既存の行をそのまま返す / 結び済みの手順に別のカード → 409 /
+  族の違うカード → 422 / 取り込まれていないカード → 422 / 無い手順 → 404。
+- 原案: AI の役は定額枠の Opus に代行させた（プロンプトを書き出し、応答を検査と保存に通した。従量の API は呼んでいない）。3 件を
+  流し、既存を選ぶ（ガウス平滑化）・新しく作る（「線形理論近似（ツリーレベル）」= `named:d-…`・AI の原案）・該当なし の 3 通りが
+  それぞれ 候補の結び付け / 候補のカード + 候補の結び付け / 保存なし になった。結び済みの手順への要求は AI を呼ばずに事実文を返す。
+- 画面（グラフレビュー → 理論モジュール）: 「手法の一覧」が 系統 → 族 → 型 → 名前のある手法 で開き、行からカードが開く。カードに
+  道筋・親の型・別名・出所ラベル・比較の相手・「この手法が現れる論文」が出て、「← 手法の一覧へ」で戻れる。AI の原案のカードは
+  下絵なしで「AI の原案（未確認）」と出る。
+- 手順の行: 手で結んだ行は「名前のある手法: フーリエ変換 / 教員が確定 / 教員が結んだ」。「手法」ボタンは名前のある手法のカードを
+  開き、「この論文での使われ方」に手順の式が出る。候補の行は [確定] で「教員が確定」に変わる。[見送り] は理由を尋ね、送ると行が
+  「結ぶ / 原案を作る」に戻る。「名前のある手法を結ぶ」は族の一覧を型ごとに出し、選ぶと確定で入る。名前のある手法の無い族では
+  「この手順の族には、取り込まれている名前のある手法がありません。」と出る。「名前の原案を作る」は確認の文を出し、該当なしの
+  応答の事実文を行の下に出す。
+- 結び付けは族・工程の並び・主役の族を変えない（結んだ後も部品の工程は「定義」のまま）。
+- ナレッジライブラリの同一性の候補の一覧に、結んだカードが「式の手順」の行（論文の題・章・判断の記録つき）として出る。
+- 監査に 結び付けの作成・確定・見送り が記帳される。
+- 幅 900px でも手順の行は折り返して読める。
+
+**実機で見つけて直したこと**
+
+- 根拠の引用が式そのもの（`\begin{aligned}…`）のとき、生の TeX のまま出ていた。`\begin` で始まる引用は数式として描く。
+  狭い幅でははみ出すので、引用の枠の中で横に送れるようにした。
+- 印が 2 文字の型（「n次」など）で、印のピルが名前に重なっていた。管理画面の共通の `.dot`（幅 7px 固定）が効いていたため。
+  カード側の規則で幅を打ち消した（Phase 2 から在った不具合）。
+- どちらも `test_method_names_ui_static.py::TestQuoteRendering` で固定した。
+
+**確かめていない範囲**: 従量の API での実際の応答（形の崩れ・逐語でない引用が落ちる割合）。画面の「名前の原案を作る」から
+サーバの原案の経路までを 1 本で通すこと（画面の確認では、サーバで実際に得た該当なしの応答を返して表示だけを見た）。日次上限の 429 の表示。
+閲覧できない教材があるときの「この手法が現れる論文」の 1 文。確定済みの結び付けの取り消し。原案のカードとリンクの保存が分かれて失敗する場合。
+再解析の後に結び付けが手順へ結び直ること。AI の原案のカードと既存の一覧からの選び方の妥当性を人の専門家が見ること。
+
+**残したもの**: テスト用の教材には、確定の結び付け 3 本（フーリエ変換 2・ガウス平滑化 1）、見送り 1 本、AI の原案のカード 1 枚（候補）が残っている。
+
+---
+
+## 23. Phase 4 の実装の契約と記録（学習者側・2026-12-02〜03・migration 109）
+
+Phase 4 は「学習者がカードを読む・『まだ分からない』を残す・教員がその声を集約で見る」。LLM 0 回。
+オーナー判断 MC-O1 / MC-O2（§15）は推奨どおりに実装した状態で、裁定待ち。
+
+### 23.1 学習者に届くもの（MC-O1 = 未確定は見せない）
+
+- 学習者に届くのは**凍結版のカード**と**確定済みの読み取り・結び付け**だけ。同梱のカード（族・型・名前のある手法）は
+  候補で取り込まれ凍結されていないので、**教員が凍結するまで学習者にはカードが出ない**（`available:false` → 画面はボタンを出さない）。
+- API（`routes/method_cards_learning.py`・`LearnerDisplayRoute`・受講ゲート）:
+  `GET /api/learning/courses/{cid}/method-cards/{card_key}`（`document_id` + `step` はコースのソースの中だけ・不可視と不在は同じ 404）/
+  `POST …/method-cards/{card_key}/unclear` / `POST /api/learning/method-cards/unclear/{trace_id}/withdraw`。
+- 兄弟・親・子・前提・仕える攻略の型も、凍結版を持つものだけを並べる。`entry_id`・候補の印・未確認の読み取りは返さない。
+
+### 23.2 「まだ分からない」と集約（MC-O2 = k-匿名で見せる）
+
+- 痕跡 kind `card_unclear`（payload = カードのキー・版・段。自由記述なし）。`core/trace_registry.py` に宣言
+  （問いの軌跡 × / 教員向け = 専用の k-匿名集約のみ / わたしの地図 × / わたしの記録 ○）。同じカード・同じ版に有効な痕跡があれば増やさない。
+  教員ロールが押しても痕跡にしない。取り消しは `dismissed` への遷移。
+- 集約 `GET /api/admin/method-cards/unclear-insights`（カード × 版・`core/privacy.py` の k とレンジ）。制度指標カタログ
+  `method-card-unclear` に登録し、定義を学習者向けマニュアルにも載せた。
+- G層 `method_card.unclear_pending`（recommended・道案内のみ・件数なし）: 集約に出たカードのうち、その版以降に凍結が無いもの。
+- カードの下の出口は 3 つを同じ重さで並べる（先に知っておくこと / この論文での例 / このカードについて尋ねる）。
+
+### 23.3 前提・降下路・対話
+
+- 関係の語彙に `requires`（有向・migration 109 でシード）。カードに出すのは確定済みの 1 段だけ。
+- 降下路の出典リビールの項目に `method_card`（参照 `{card_key, level, name, mark, document_id, step_ref}`）。確定 → 語 → 族 の順で、
+  凍結版のあるカードに解決できたときだけ付ける。番地のキー名は `step_ref`（`step` だと表示投影で値が内部 ID として置き換わる）。
+- SA層に kind `method_card`（`screen_context.selection.method_card_key`）。学習側は凍結版だけ、グラフレビュー側は下書きも読む。
+  casual と elicit の往復では出さない。
+
+### 23.4 設計から変えた点
+
+- §11 の引数 `step_id` は、実装済みの教員 API に合わせて `step`。
+- `get_frozen_entry_for_learner` に足したキーは `card` ではなく `method_card`。
+- 前提の先が凍結版を持たない概念のとき、学習者には名前も出さない（KR2）。
+- 既存の DB では、同梱の取り込みが既存行を上書きしないため、後から足した本文の欄（攻略の型のライブラリの `concession` / `serves`）が
+  入らない。本文に欄が無い同梱由来のカードに限り、読み時に同梱 JSON から補う（`core/method_cards/bundled_defaults.py`・IK-1307）。
+
+### 23.5 確かめていないこと
+
+- 凍結版のカードを持つ実データでの学習者の通し（実データを変えないため、凍結版ありの描画は応答を差し替えて確かめた）。
+- 人の専門家はカードを見ていない。document 直付けの discuss（コースなし）ではカードを開けない（API がコース配下だけ）。
