@@ -1,0 +1,442 @@
+{
+ "reader": "r1",
+ "papers": [
+  {
+   "pid": "A12",
+   "readings": [
+    {
+     "order": 1,
+     "obstacle_kind": "other",
+     "obstacle_handles": [
+      "P1"
+     ],
+     "obstacle_note": "一様な運動量カットオフでは全微分項がUV境界項を残し保存則が破れる",
+     "strategy": "K7",
+     "move": "カットオフを局所背景幾何（物理スケール）で定義し直す",
+     "concession_kind": "nothing",
+     "concession_handles": [
+      "L1"
+     ],
+     "concession_note": "",
+     "method_handles": [
+      "M2",
+      "M5",
+      "M6"
+     ],
+     "sure": false
+    },
+    {
+     "order": 2,
+     "obstacle_kind": "coupled_degrees",
+     "obstacle_handles": [],
+     "obstacle_note": "長波長の超ホライズン摂動と短波長ループが絡む",
+     "strategy": "K6",
+     "move": "separate universe 描像で長波長を局所背景として分離",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L2",
+      "L3"
+     ],
+     "concession_note": "長波長が超ホライズンでほぼ時間一定の場合に限る",
+     "method_handles": [
+      "M1",
+      "M3"
+     ],
+     "sure": true
+    },
+    {
+     "order": 3,
+     "obstacle_kind": "small_ratio",
+     "obstacle_handles": [],
+     "obstacle_note": "長波長モードの振幅ζ_Lが小さい",
+     "strategy": "K1",
+     "move": "カットオフを長波長背景で展開し正則化由来の寄与を取り出す",
+     "concession_kind": "detail",
+     "concession_handles": [
+      "L8",
+      "L9"
+     ],
+     "concession_note": "O(ζ^6) 以上・2ループ以上を落とす",
+     "method_handles": [
+      "M4",
+      "M15",
+      "M16"
+     ],
+     "sure": true
+    },
+    {
+     "order": 4,
+     "obstacle_kind": "other",
+     "obstacle_handles": [
+      "P2"
+     ],
+     "obstacle_note": "内側時間積分を全過去で行ってから外でカットオフを課せない（順序の問題）",
+     "strategy": "new",
+     "move": "内側時間積分を木レベル3点関数と同一視する際にカットオフの時刻依存を注意深く扱う",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L5",
+      "L7"
+     ],
+     "concession_note": "過去での断熱的収束を仮定",
+     "method_handles": [
+      "M12",
+      "M9"
+     ],
+     "sure": false
+    },
+    {
+     "order": 5,
+     "obstacle_kind": "too_costly",
+     "obstacle_handles": [],
+     "obstacle_note": "全ループ寄与の網羅は重い",
+     "strategy": "K15",
+     "move": "3次相互作用を含む1ループ寄与・非誘導4次項に絞って示す",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L4"
+     ],
+     "concession_note": "少なくとも1本テンソル脚の3次相互作用などに限定",
+     "method_handles": [
+      "M8",
+      "M10",
+      "M11",
+      "M18"
+     ],
+     "sure": false
+    }
+   ],
+   "paper_note": "一様カットオフが残すUV境界項を、カットオフを局所背景幾何で定義し直す（separate universe）ことで相殺し、長波長振幅で展開して超ホライズン保存と整合関係を回復する。"
+  },
+  {
+   "pid": "A21",
+   "readings": [
+    {
+     "order": 1,
+     "obstacle_kind": "observation_geometry",
+     "obstacle_handles": [
+      "P3",
+      "P5",
+      "P6",
+      "P21"
+     ],
+     "obstacle_note": "信号が最大尺度にあり有限体積・系統誤差・相対論的射影が最も強い",
+     "strategy": "new",
+     "move": "低kパワーではなく大規模環境ごとの占有の対比で信号を圧縮し直す",
+     "concession_kind": "other",
+     "concession_handles": [
+      "P4",
+      "P23",
+      "P24"
+     ],
+     "concession_note": "系統誤差への免疫は保証しない（相補的な統計にとどまる）",
+     "method_handles": [
+      "M7",
+      "M9",
+      "M10",
+      "M1",
+      "M4"
+     ],
+     "sure": false
+    },
+    {
+     "order": 2,
+     "obstacle_kind": "small_ratio",
+     "obstacle_handles": [],
+     "obstacle_note": "大スケールで k が小さく転送関数が1に近づく",
+     "strategy": "K2",
+     "move": "T(k)→1 として Δb ∝ f_NL k^-2 の形に簡単化",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L1",
+      "L2"
+     ],
+     "concession_note": "十分大きいスケールに限る",
+     "method_handles": [],
+     "sure": true
+    },
+    {
+     "order": 3,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [],
+     "obstacle_note": "各環境でのバイアス応答の値は理論から決まらない",
+     "strategy": "K3",
+     "move": "Hessianで定めた4環境に重みを1つずつ割り当て大スケール比に当てはめる",
+     "concession_kind": "determination",
+     "concession_handles": [
+      "L4"
+     ],
+     "concession_note": "重みはシミュレーションへの当てはめで決める",
+     "method_handles": [
+      "M5",
+      "M6",
+      "M18",
+      "M3"
+     ],
+     "sure": true
+    },
+    {
+     "order": 4,
+     "obstacle_kind": "other",
+     "obstacle_handles": [
+      "P1"
+     ],
+     "obstacle_note": "純粋な∇^-4 Hessian応答だけでは高kで不十分",
+     "strategy": "new",
+     "move": "潮汐テンソルを加え、Hessian4重み×潮汐4重みの因子化で基底を拡張",
+     "concession_kind": "detail",
+     "concession_handles": [],
+     "concession_note": "16の結合重みを因子化形に縮める",
+     "method_handles": [
+      "M2",
+      "M12",
+      "M14",
+      "M17"
+     ],
+     "sure": false
+    },
+    {
+     "order": 5,
+     "obstacle_kind": "finite_data",
+     "obstacle_handles": [
+      "P11",
+      "P12",
+      "P13",
+      "P18"
+     ],
+     "obstacle_note": "検証はパワースペクトル比較と限られたf_NL・実現のみ",
+     "strategy": "K15",
+     "move": "AbacusPNGでのパワースペクトル較正の範囲で主張を述べる",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "P8",
+      "P17"
+     ],
+     "concession_note": "f_NL精度の測定や合体史の再生成は主張しない",
+     "method_handles": [
+      "M3"
+     ],
+     "sure": false
+    },
+    {
+     "order": 6,
+     "obstacle_kind": "observation_geometry",
+     "obstacle_handles": [
+      "P22"
+     ],
+     "obstacle_note": "観測への適用にはマスク・選択関数・赤方偏移歪みが入る",
+     "strategy": "K10",
+     "move": "環境条件付き計数と整合ランダム・ガウス基準と比べる",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "P25"
+     ],
+     "concession_note": "観測での本格処理は今後",
+     "method_handles": [
+      "M8",
+      "M16"
+     ],
+     "sure": false
+    }
+   ],
+   "paper_note": "最大尺度で測りにくいPNGの尺度依存バイアスを、Hessian場で定めた宇宙の網状構造環境ごとの重みに書き直し、シミュレーションへの当てはめで較正して占有対比という別の統計を提案する。"
+  },
+  {
+   "pid": "A28",
+   "readings": [
+    {
+     "order": 1,
+     "obstacle_kind": "small_ratio",
+     "obstacle_handles": [
+      "P3",
+      "P27",
+      "P30"
+     ],
+     "obstacle_note": "1ループでは高kで精度を失う（非線形性の小ささが崩れる）",
+     "strategy": "K1",
+     "move": "EFT摂動展開を2ループ・5次バイアスまで延ばす",
+     "concession_kind": "detail",
+     "concession_handles": [
+      "L19",
+      "L20",
+      "L31",
+      "L32"
+     ],
+     "concession_note": "3ループ・6次以上の寄与を落とす",
+     "method_handles": [
+      "M3",
+      "M4",
+      "M9"
+     ],
+     "sure": true
+    },
+    {
+     "order": 2,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [
+      "P5",
+      "P8"
+     ],
+     "obstacle_note": "銀河形成・小スケール物理の係数が理論から決まらない",
+     "strategy": "K3",
+     "move": "対称性で許される演算子と相殺項を全部入れ係数は当てはめに委ねる",
+     "concession_kind": "determination",
+     "concession_handles": [
+      "L1"
+     ],
+     "concession_note": "バイアス係数・相殺項は自由パラメータ",
+     "method_handles": [
+      "M7",
+      "M17",
+      "M23",
+      "M42",
+      "M44"
+     ],
+     "sure": true
+    },
+    {
+     "order": 3,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [
+      "P1",
+      "P2",
+      "P20"
+     ],
+     "obstacle_note": "49個のパラメータが縮退しσ8の情報を吸収する",
+     "strategy": "K4",
+     "move": "大部分の係数を解析的に周辺化し自然さに基づくO(1)事前分布を置く",
+     "concession_kind": "determination",
+     "concession_handles": [],
+     "concession_note": "σ8制約の向上を手放す",
+     "method_handles": [
+      "M115",
+      "M119",
+      "M120",
+      "M121"
+     ],
+     "sure": true
+    },
+    {
+     "order": 4,
+     "obstacle_kind": "other",
+     "obstacle_handles": [],
+     "obstacle_note": "銀河バイアス関係の空間的非局所性・速度バイアスまで含めると複雑化",
+     "strategy": "K15",
+     "move": "空間局所・速度バイアスなし・横速度なしの仮定で演算子を絞る",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L2",
+      "L3",
+      "L4",
+      "L5",
+      "L7",
+      "L8",
+      "L10"
+     ],
+     "concession_note": "速度バイアス・視線選択効果を扱わない",
+     "method_handles": [
+      "M10",
+      "M13",
+      "M14"
+     ],
+     "sure": true
+    },
+    {
+     "order": 5,
+     "obstacle_kind": "other",
+     "obstacle_handles": [
+      "P11",
+      "P16",
+      "P17",
+      "P18"
+     ],
+     "obstacle_note": "長波長変位によるBAOの減衰（IR効果）とその異方的角度依存",
+     "strategy": "new",
+     "move": "wiggle/no-wiggle分解で線形パワーを減衰版に置き換えるIR再和",
+     "concession_kind": "detail",
+     "concession_handles": [
+      "L21"
+     ],
+     "concession_note": "分解誤差は高ループ次数に残る",
+     "method_handles": [
+      "M31",
+      "M32",
+      "M36",
+      "M129"
+     ],
+     "sure": false
+    },
+    {
+     "order": 6,
+     "obstacle_kind": "too_costly",
+     "obstacle_handles": [
+      "P18"
+     ],
+     "obstacle_note": "2ループ積分が高次元で解析的に評価できない",
+     "strategy": "K16",
+     "move": "vegasで数値事前計算し、因子化テンプレートとカーネルを使い回す",
+     "concession_kind": "detail",
+     "concession_handles": [],
+     "concession_note": "モンテカルロ誤差が残る",
+     "method_handles": [
+      "M1",
+      "M2",
+      "M70",
+      "M78",
+      "M80",
+      "M81",
+      "M82",
+      "M87",
+      "M50"
+     ],
+     "sure": true
+    },
+    {
+     "order": 7,
+     "obstacle_kind": "finite_data",
+     "obstacle_handles": [
+      "P25",
+      "P35",
+      "P36"
+     ],
+     "obstacle_note": "モンテカルロテンプレートのノイズが推定を偏らせうる",
+     "strategy": "K14",
+     "move": "モンテカルロ共分散を保存し尤度に加え、無ノイズ模擬データで事前体積を検査",
+     "concession_kind": "nothing",
+     "concession_handles": [],
+     "concession_note": "",
+     "method_handles": [
+      "M88",
+      "M113",
+      "M124"
+     ],
+     "sure": false
+    },
+    {
+     "order": 8,
+     "obstacle_kind": "observation_geometry",
+     "obstacle_handles": [],
+     "obstacle_note": "仮定宇宙論の座標・窓関数が理論と測定量をずらす",
+     "strategy": "K10",
+     "move": "AP効果の座標再写像と窓関数をテンプレート側に掛けて比べる",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L26",
+      "L22",
+      "L23"
+     ],
+     "concession_note": "σ8以外の宇宙論パラメータを固定、奇多重極を無視",
+     "method_handles": [
+      "M45",
+      "M95",
+      "M104",
+      "M112",
+      "M43"
+     ],
+     "sure": false
+    }
+   ],
+   "paper_note": "1ループの小スケールでの破綻に対し、EFT展開を2ループ・5次バイアスまで延ばして未知部分は係数と相殺項に押し込み、重いループ積分はvegasで事前計算・使い回しする。ただし多数の係数の周辺化でσ8制約の改善は手放した。"
+  }
+ ]
+}

@@ -1,0 +1,157 @@
+[
+ {
+  "pid": "A01",
+  "title": "A Genetic Algorithm Approach to Reconstructing Scalar-Tensor Lagrangians",
+  "file": "arXiv-2611.34512v1.tar.gz"
+ },
+ {
+  "pid": "A02",
+  "title": "arXiv-2610.20589v1",
+  "file": "arXiv-2610.20589v1.tar.gz"
+ },
+ {
+  "pid": "A03",
+  "title": "A Universal Ratio Linking Cosmic Expansion and the Growth of Structure",
+  "file": "arXiv-2611.23200v1.tar.gz"
+ },
+ {
+  "pid": "A04",
+  "title": "Can Fingers of God be Resummed?",
+  "file": "arXiv-2609.35757v1.tar.gz"
+ },
+ {
+  "pid": "A05",
+  "title": "Can n_s hint at a parity-odd sector of gravity?",
+  "file": "arXiv-2611.07957v1.tar.gz"
+ },
+ {
+  "pid": "A06",
+  "title": "Constraints and biases: impact of light-cone effects on power spectrum and bispectrum forecasts",
+  "file": "arXiv-2611.26488v1.tar.gz"
+ },
+ {
+  "pid": "A07",
+  "title": "Cubic Galileon Gravity on Nonlinear Scales with Hi-COLA for LSST Year 1",
+  "file": "arXiv-2611.18211v1.tar.gz"
+ },
+ {
+  "pid": "A08",
+  "title": "Does Dark Energy Evolve and Cluster?",
+  "file": "arXiv-2611.18557v1.tar.gz"
+ },
+ {
+  "pid": "A09",
+  "title": "Full-Shape Analysis of the Redshift-Space Galaxy Trispectrum in the EFTofLSS",
+  "file": "arXiv-2610.08908v1.tar.gz"
+ },
+ {
+  "pid": "A10",
+  "title": "Galaxy Bias and Soft Limits from Inflation",
+  "file": "arXiv-2611.26070v1.tar.gz"
+ },
+ {
+  "pid": "A11",
+  "title": "Horndeski Gravity as an Effective Dark Energy Fluid in Cosmological N-Body Simulations",
+  "file": "arXiv-2611.06330v1.tar.gz"
+ },
+ {
+  "pid": "A12",
+  "title": "Inhomogeneous Cutoff Regularization of Loops in Cosmological Correlators",
+  "file": "arXiv-2611.26495v1.tar.gz"
+ },
+ {
+  "pid": "A13",
+  "title": "Kinetic Theory of the EFTofLSS: A Halo-based Approach",
+  "file": "arXiv-2610.19001v1.tar.gz"
+ },
+ {
+  "pid": "A14",
+  "title": "Kurtosis consistency relation in large-scale structure as a probe of gravity theories",
+  "file": "arXiv-2407.01221v2.tar.gz"
+ },
+ {
+  "pid": "A15",
+  "title": "Linear perturbation theory and structure formation in a Horndeski theory of gravity without dark matter",
+  "file": "arXiv-2611.05112v1.tar.gz"
+ },
+ {
+  "pid": "A16",
+  "title": "Mercury (Hg): a relativistic N-body simulation for Horndeski gravity",
+  "file": "arXiv-2611.03637v1.tar.gz"
+ },
+ {
+  "pid": "A17",
+  "title": "Mitigating prior-volume effects in galaxy clustering by adopting Mpc over Mpc/h units",
+  "file": "arXiv-2610.08751v2.tar.gz"
+ },
+ {
+  "pid": "A18",
+  "title": "Model-independent parameters from DESI DR1 LRG2 with an explicitly varying power-spectrum shape",
+  "file": "arXiv-2610.21235v1.tar.gz"
+ },
+ {
+  "pid": "A19",
+  "title": "Modelling of post-reconstruction galaxy clustering with a hybrid bias expansion",
+  "file": "arXiv-2611.29911v1.tar.gz"
+ },
+ {
+  "pid": "A20",
+  "title": "Non-Gaussian matter fluctuations from primordial magnetic fields and galaxy luminosity function",
+  "file": "arXiv-2611.15188v1.tar.gz"
+ },
+ {
+  "pid": "A21",
+  "title": "Primordial non-Gaussianity as a large-scale cosmic-web bias",
+  "file": "arXiv-2611.09362v1.tar.gz"
+ },
+ {
+  "pid": "A22",
+  "title": "Probing Velocity-Dependent WIMP Dark Matter Annihilation in Large-Scale Structure",
+  "file": "arXiv-2611.22387v1.tar.gz"
+ },
+ {
+  "pid": "A23",
+  "title": "Reconstruction of Dynamical Dark Energy and Gravity from latest cosmological data",
+  "file": "arXiv-2611.18558v1.tar.gz"
+ },
+ {
+  "pid": "A24",
+  "title": "Robustness of the Baryonic Acoustic Oscillation Peak Position against Monopole Fluctuations in Galaxy Surveys",
+  "file": "arXiv-2611.14619v1.tar.gz"
+ },
+ {
+  "pid": "A25",
+  "title": "Simulation-Based Priors and BAO Shifts from the Lyman–α Forest at the Field Level",
+  "file": "arXiv-2611.17299v2.tar.gz"
+ },
+ {
+  "pid": "A26",
+  "title": "The box within the Universe: anisotropies in periodic cosmological simulations",
+  "file": "arXiv-2611.08223v1.tar.gz"
+ },
+ {
+  "pid": "A27",
+  "title": "The Redshift-Space Cluster-Galaxy Cross-Correlation as a Probe of Gravity on Cosmic Scales",
+  "file": "arXiv-2610.37782v1.tar.gz"
+ },
+ {
+  "pid": "A28",
+  "title": "The Redshift-Space Galaxy Power Spectrum at Two-Loop Order",
+  "file": "arXiv-2610.13867v1.tar.gz"
+ },
+ {
+  "pid": "A29",
+  "title": "The Universality of Halo Growth and Merger Rates in Modified Gravity Theories",
+  "file": "arXiv-2611.25472v1.tar.gz"
+ },
+ {
+  "pid": "A30",
+  "title": "Toward one- and two-loop EFTofLSS for Simons Observatory CMB lensing",
+  "file": "arXiv-2611.03556v1.tar.gz"
+ },
+ {
+  "pid": "A31",
+  "title": "Two-loop matter power spectrum from FFTLog and kite integrals",
+  "file": "arXiv-2610.41914v1.tar.gz"
+ }
+]

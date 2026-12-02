@@ -1,0 +1,529 @@
+{
+ "reader": "r1",
+ "papers": [
+  {
+   "pid": "A10",
+   "readings": [
+    {
+     "order": 1,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [
+      "P1",
+      "P2",
+      "P3"
+     ],
+     "obstacle_note": "PNG下のループの紫外感度が理論から決まらない",
+     "strategy": "K3",
+     "move": "紫外依存をバイアス係数のくりこみに押し込み整理",
+     "concession_kind": "determination",
+     "concession_handles": [],
+     "concession_note": "くりこまれたバイアス係数の値は理論で決めない",
+     "method_handles": [
+      "M1"
+     ],
+     "sure": true
+    },
+    {
+     "order": 2,
+     "obstacle_kind": "small_ratio",
+     "obstacle_handles": [],
+     "obstacle_note": "外線運動量がループ運動量より十分小さい",
+     "strategy": "K2",
+     "move": "ソフト極限で各脚が2点関数に分かれる項だけ残す",
+     "concession_kind": "detail",
+     "concession_handles": [
+      "L1",
+      "L2"
+     ],
+     "concession_note": "表示した図以外に寄与する残りの項を落とす",
+     "method_handles": [
+      "M2",
+      "M3",
+      "M5"
+     ],
+     "sure": true
+    },
+    {
+     "order": 3,
+     "obstacle_kind": "coupled_degrees",
+     "obstacle_handles": [],
+     "obstacle_note": "初期条件と重力進化・バイアスの紫外感度が絡む",
+     "strategy": "K6",
+     "move": "原始相関とバイアスカーネルの2つのソフト極限に分解",
+     "concession_kind": "detail",
+     "concession_handles": [
+      "L3"
+     ],
+     "concession_note": "原始相関関数はツリーレベルで評価する",
+     "method_handles": [],
+     "sure": false
+    },
+    {
+     "order": 4,
+     "obstacle_kind": "other",
+     "obstacle_handles": [
+      "P4",
+      "P5",
+      "P6"
+     ],
+     "obstacle_note": "殻積分法は高ループ・高次PNGへ拡張が困難",
+     "strategy": "new",
+     "move": "カットオフ依存を明示し相関関数のカットオフ不変性からRG流を導く",
+     "concession_kind": "nothing",
+     "concession_handles": [],
+     "concession_note": "",
+     "method_handles": [
+      "M6",
+      "M7",
+      "M8"
+     ],
+     "sure": false
+    },
+    {
+     "order": 5,
+     "obstacle_kind": "other",
+     "obstacle_handles": [],
+     "obstacle_note": "演算子とPNG次数の組が際限なく増える",
+     "strategy": "K1",
+     "move": "演算子は線形場の5次まで、PNGは m+s≤S まで残す",
+     "concession_kind": "detail",
+     "concession_handles": [
+      "L7",
+      "L9",
+      "L10",
+      "L11"
+     ],
+     "concession_note": "高次の演算子・高次PNGの寄与を落とす",
+     "method_handles": [
+      "M10",
+      "M11"
+     ],
+     "sure": true
+    },
+    {
+     "order": 6,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [],
+     "obstacle_note": "2演算子の積の接触係数が決まらない",
+     "strategy": "new",
+     "move": "大スケールのくりこみ条件を課して接触係数を固定する",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L8"
+     ],
+     "concession_note": "確率的寄与は2点関数で縮約する配置に限る",
+     "method_handles": [
+      "M4"
+     ],
+     "sure": false
+    },
+    {
+     "order": 7,
+     "obstacle_kind": "other",
+     "obstacle_handles": [],
+     "obstacle_note": "PNGの型と源の数が多様で一般には扱いきれない",
+     "strategy": "K15",
+     "move": "単一ガウス源のローカル型PNGとスカラートレーサーで評価",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L4",
+      "L5",
+      "L6"
+     ],
+     "concession_note": "他の型のPNG・多源の場合は具体評価しない",
+     "method_handles": [
+      "M9"
+     ],
+     "sure": true
+    },
+    {
+     "order": 8,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [],
+     "obstacle_note": "RG流を解くための初期値が理論から決まらない",
+     "strategy": "K8",
+     "move": "Λ*=0でガウスのバイアスだけ非零の簡単な初期条件を置く",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L12",
+      "L13",
+      "L14",
+      "L15"
+     ],
+     "concession_note": "一般の初期条件での流れは示さない",
+     "method_handles": [],
+     "sure": false
+    }
+   ],
+   "paper_note": "PNGを含むバイアスの紫外感度を原始相関とバイアスカーネルのソフト極限に分け、カットオフ不変性からRG流を導いて任意次数へのくりこみを組む。具体評価はローカル単一源PNGと次数の打ち切りの中で行う。"
+  },
+  {
+   "pid": "A18",
+   "readings": [
+    {
+     "order": 1,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [
+      "P1",
+      "P50"
+     ],
+     "obstacle_note": "摂動論ではN体との残差（非線形の形）が出せない",
+     "strategy": "K11",
+     "move": "2ループRegPTに、N体で学習したGP模倣で残差だけ足す",
+     "concession_kind": "detail",
+     "concession_handles": [
+      "L23",
+      "L24",
+      "L25",
+      "L26"
+     ],
+     "concession_note": "3ループ以上は残差の較正に任せる",
+     "method_handles": [
+      "M1",
+      "M2",
+      "M9",
+      "M15",
+      "M101",
+      "M103",
+      "M111"
+     ],
+     "sure": true
+    },
+    {
+     "order": 2,
+     "obstacle_kind": "coupled_degrees",
+     "obstacle_handles": [],
+     "obstacle_note": "距離・成長と形のパラメータが同じ予測に絡む",
+     "strategy": "K6",
+     "move": "尺度に依らない部分は解析的、形の依存は模倣に分ける",
+     "concession_kind": "nothing",
+     "concession_handles": [
+      "L1"
+     ],
+     "concession_note": "",
+     "method_handles": [
+      "M13",
+      "M14",
+      "M46",
+      "M112"
+     ],
+     "sure": true
+    },
+    {
+     "order": 3,
+     "obstacle_kind": "other",
+     "obstacle_handles": [
+      "P17"
+     ],
+     "obstacle_note": "模倣器は学習した狭いパラメータ範囲の中でしか正しくない",
+     "strategy": "K15",
+     "move": "Planck事前分布を4.5σで切り全標本を学習範囲に収める",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L12"
+     ],
+     "concession_note": "Planckの範囲外の形は扱わず赤方偏移は補間",
+     "method_handles": [
+      "M47",
+      "M49",
+      "M51",
+      "M54",
+      "M93",
+      "M95"
+     ],
+     "sure": true
+    },
+    {
+     "order": 4,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [
+      "P2",
+      "P3",
+      "P5",
+      "P6",
+      "P7"
+     ],
+     "obstacle_note": "銀河のランダム運動（FoG）が未知の小スケール物理",
+     "strategy": "K3",
+     "move": "ガウス型減衰の σp 1つに押し込み周辺化する",
+     "concession_kind": "determination",
+     "concession_handles": [
+      "L5",
+      "L10"
+     ],
+     "concession_note": "FoGの形は主要項に固定し強さは当てはめ",
+     "method_handles": [
+      "M28",
+      "M29",
+      "M30",
+      "M37"
+     ],
+     "sure": true
+    },
+    {
+     "order": 5,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [
+      "P8",
+      "P11"
+     ],
+     "obstacle_note": "準線形に近づくとモデル外の効果が偏りを生む",
+     "strategy": "K15",
+     "move": "kmax=0.16 h/Mpc までの穏やかな非線形域に限る",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L11"
+     ],
+     "concession_note": "それより小さい尺度の情報は使わない",
+     "method_handles": [
+      "M38",
+      "M76",
+      "M77"
+     ],
+     "sure": true
+    },
+    {
+     "order": 6,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [],
+     "obstacle_note": "銀河バイアスとσ8が縮退し理論から決まらない",
+     "strategy": "K4",
+     "move": "σ8を固定し b1・b2 を自由にして周辺化する",
+     "concession_kind": "determination",
+     "concession_handles": [
+      "L7",
+      "L8"
+     ],
+     "concession_note": "バイアス値を決めず、非局所項は簡略化",
+     "method_handles": [
+      "M31",
+      "M32",
+      "M34",
+      "M36",
+      "M86",
+      "M96"
+     ],
+     "sure": true
+    },
+    {
+     "order": 7,
+     "obstacle_kind": "finite_data",
+     "obstacle_handles": [
+      "P27",
+      "P29"
+     ],
+     "obstacle_note": "共分散を有限個の模擬から推定する",
+     "strategy": "K14",
+     "move": "1000本のEZmockから共分散を作りHartlap/Percival補正",
+     "concession_kind": "nothing",
+     "concession_handles": [],
+     "concession_note": "",
+     "method_handles": [
+      "M70",
+      "M72",
+      "M73",
+      "M74"
+     ],
+     "sure": true
+    },
+    {
+     "order": 8,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [
+      "P49",
+      "P56",
+      "P58",
+      "P59"
+     ],
+     "obstacle_note": "DESI単独ではスペクトルの形を測れない",
+     "strategy": "K4",
+     "move": "形をPlanck事前分布の下で変え、周辺化して影響を測る",
+     "concession_kind": "determination",
+     "concession_handles": [],
+     "concession_note": "形の値はCMBから借りる",
+     "method_handles": [
+      "M60",
+      "M62",
+      "M90",
+      "M91",
+      "M92"
+     ],
+     "sure": true
+    }
+   ],
+   "paper_note": "摂動論と模倣器のハイブリッドで、距離・成長を解析的に、形の依存を模倣で分け、Planck事前分布の範囲で形を周辺化する。FoGとバイアスは係数に押し込んで周辺化し、尺度と範囲を限って言う。"
+  },
+  {
+   "pid": "A22",
+   "readings": [
+    {
+     "order": 1,
+     "obstacle_kind": "other",
+     "obstacle_handles": [
+      "P1"
+     ],
+     "obstacle_note": "既存解析は速度に依らないs波消滅に限られていた",
+     "strategy": "new",
+     "move": "σv∝v^n に一般化し代表的な4つのnで比べる",
+     "concession_kind": "scope",
+     "concession_handles": [],
+     "concession_note": "代表的な n=-1,0,2,4 とs+p混合に限る",
+     "method_handles": [
+      "M26",
+      "M28"
+     ],
+     "sure": false
+    },
+    {
+     "order": 2,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [],
+     "obstacle_note": "ハロー内部の速度分布が直接分からない",
+     "strategy": "K8",
+     "move": "球対称・等方を仮定しJeans方程式とMB分布で解く",
+     "concession_kind": "detail",
+     "concession_handles": [
+      "L11",
+      "L12"
+     ],
+     "concession_note": "非等方・非熱的な速度分布を落とす",
+     "method_handles": [
+      "M1",
+      "M14"
+     ],
+     "sure": true
+    },
+    {
+     "order": 3,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [],
+     "obstacle_note": "銀河と暗黒物質の対応が理論から決まらない",
+     "strategy": "K3",
+     "move": "HODで中心・衛星銀河の占有に押し込む",
+     "concession_kind": "determination",
+     "concession_handles": [
+      "L3",
+      "L4",
+      "L5"
+     ],
+     "concession_note": "占有の係数は既存の当てはめに委ねる",
+     "method_handles": [
+      "M2",
+      "M3",
+      "M4"
+     ],
+     "sure": false
+    },
+    {
+     "order": 4,
+     "obstacle_kind": "small_ratio",
+     "obstacle_handles": [],
+     "obstacle_note": "空への射影で視線方向の積分が重い",
+     "strategy": "K2",
+     "move": "Limber近似で角度パワースペクトルを書く",
+     "concession_kind": "detail",
+     "concession_handles": [
+      "L2",
+      "L1"
+     ],
+     "concession_note": "低ℓでの補正を落とす",
+     "method_handles": [
+      "M15"
+     ],
+     "sure": false
+    },
+    {
+     "order": 5,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [
+      "P2",
+      "P3"
+     ],
+     "obstacle_note": "UGRBへの天体由来成分の寄与割合が不確か",
+     "strategy": "new",
+     "move": "主要2種（mAGN・SFG）を光度関数で模型化し帰無仮説にする",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L6",
+      "L7",
+      "L8",
+      "L9",
+      "L10",
+      "L16"
+     ],
+     "concession_note": "他の天体成分は背景に含めない",
+     "method_handles": [
+      "M8",
+      "M9",
+      "M10",
+      "M11",
+      "M12",
+      "M13",
+      "M24"
+     ],
+     "sure": true
+    },
+    {
+     "order": 6,
+     "obstacle_kind": "observation_geometry",
+     "obstacle_handles": [],
+     "obstacle_note": "Fermi-LATのビームと空の覆いが信号を歪める",
+     "strategy": "K10",
+     "move": "エネルギー依存のビーム窓と空の割合を理論側に掛ける",
+     "concession_kind": "detail",
+     "concession_handles": [
+      "L13"
+     ],
+     "concession_note": "銀河側のビーム補正は省く",
+     "method_handles": [
+      "M5",
+      "M6",
+      "M7",
+      "M20",
+      "M21"
+     ],
+     "sure": true
+    },
+    {
+     "order": 7,
+     "obstacle_kind": "finite_data",
+     "obstacle_handles": [],
+     "obstacle_note": "予測した相互相関の統計誤差が要る",
+     "strategy": "K13",
+     "move": "ガウス共分散とΔχ²=4で95%感度を予測する",
+     "concession_kind": "scope",
+     "concession_handles": [
+      "L14",
+      "L15"
+     ],
+     "concession_note": "質量ごとにσvだけを自由パラメータにする",
+     "method_handles": [
+      "M19",
+      "M22",
+      "M23",
+      "M25"
+     ],
+     "sure": true
+    },
+    {
+     "order": 8,
+     "obstacle_kind": "unknown_part",
+     "obstacle_handles": [
+      "P4"
+     ],
+     "obstacle_note": "最小ハロー質量が主要な理論不確かさ",
+     "strategy": "new",
+     "move": "代表値 ε=1e-4,1e-5,1e-6 を並べて結果の幅を示す",
+     "concession_kind": "determination",
+     "concession_handles": [],
+     "concession_note": "最小ハロー質量の値は決めない",
+     "method_handles": [
+      "M27"
+     ],
+     "sure": false
+    }
+   ],
+   "paper_note": "速度依存の消滅をv^nで一般化し、ハローモデル・HOD・Jeans方程式で信号を、光度関数で天体背景を組んで、Fermi-LAT仕様の相互相関の感度を予測する。決まらない最小ハロー質量は代表値を並べて幅で示す。"
+  }
+ ]
+}

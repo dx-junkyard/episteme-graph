@@ -1,0 +1,228 @@
+[
+ {
+  "k": "K1",
+  "slug": "truncate-expansion",
+  "name": "小さい量で展開して打ち切る",
+  "obstacles": [
+   "small_ratio"
+  ],
+  "concession": "detail",
+  "concession_varies": false
+ },
+ {
+  "k": "K2",
+  "slug": "drop-small-terms",
+  "name": "小さい項を落とす",
+  "obstacles": [
+   "small_ratio"
+  ],
+  "concession": "detail",
+  "concession_varies": false
+ },
+ {
+  "k": "K3",
+  "slug": "absorb-into-coefficients",
+  "name": "分からない分を係数に押し込む",
+  "obstacles": [
+   "unknown_part"
+  ],
+  "concession": "determination",
+  "concession_varies": false
+ },
+ {
+  "k": "K4",
+  "slug": "marginalize",
+  "name": "周辺化して消す",
+  "obstacles": [
+   "unknown_part"
+  ],
+  "concession": "determination",
+  "concession_varies": false
+ },
+ {
+  "k": "K5",
+  "slug": "combine-to-cancel",
+  "name": "組み合わせて打ち消す",
+  "obstacles": [
+   "unknown_part"
+  ],
+  "concession": "nothing",
+  "concession_varies": true
+ },
+ {
+  "k": "K6",
+  "slug": "separate-independent-parts",
+  "name": "独立な部分に分ける",
+  "obstacles": [
+   "coupled_degrees"
+  ],
+  "concession": "detail",
+  "concession_varies": true
+ },
+ {
+  "k": "K7",
+  "slug": "rechoose-representation",
+  "name": "取り方を選び直す",
+  "obstacles": [],
+  "concession": "nothing",
+  "concession_varies": false
+ },
+ {
+  "k": "K8",
+  "slug": "simple-configuration",
+  "name": "簡単な配置に置き換える",
+  "obstacles": [],
+  "concession": "scope",
+  "concession_varies": false
+ },
+ {
+  "k": "K9",
+  "slug": "project-to-few",
+  "name": "少数の成分に絞る",
+  "obstacles": [
+   "too_many_options",
+   "too_costly"
+  ],
+  "concession": "detail",
+  "concession_varies": false
+ },
+ {
+  "k": "K10",
+  "slug": "model-the-measurement",
+  "name": "測り方を理論の側に掛ける",
+  "obstacles": [
+   "observation_geometry"
+  ],
+  "concession": "detail",
+  "concession_varies": false
+ },
+ {
+  "k": "K11",
+  "slug": "surrogate-model",
+  "name": "代わりの模型で置き換える",
+  "obstacles": [
+   "too_costly",
+   "finite_data"
+  ],
+  "concession": "assurance",
+  "concession_varies": true
+ },
+ {
+  "k": "K12",
+  "slug": "reusable-form",
+  "name": "使い回せる形に書き換える",
+  "obstacles": [
+   "too_costly"
+  ],
+  "concession": "detail",
+  "concession_varies": true
+ },
+ {
+  "k": "K13",
+  "slug": "assume-distribution",
+  "name": "分布の形を仮定して推定する",
+  "obstacles": [
+   "finite_data"
+  ],
+  "concession": "assurance",
+  "concession_varies": false
+ },
+ {
+  "k": "K14",
+  "slug": "mock-realizations",
+  "name": "模擬データで見積もる",
+  "obstacles": [
+   "finite_data"
+  ],
+  "concession": "nothing",
+  "concession_varies": true
+ },
+ {
+  "k": "K15",
+  "slug": "restrict-scope",
+  "name": "範囲を限る",
+  "obstacles": [],
+  "concession": "scope",
+  "concession_varies": false
+ },
+ {
+  "k": "K16",
+  "slug": "solve-numerically",
+  "name": "数値で直接解く",
+  "obstacles": [],
+  "concession": "detail",
+  "concession_varies": true
+ },
+ {
+  "k": "K17",
+  "slug": "borrow-external",
+  "name": "外の値を借りる",
+  "obstacles": [
+   "unknown_part"
+  ],
+  "concession": "determination",
+  "concession_varies": true
+ },
+ {
+  "k": "K19",
+  "slug": "vary-one-condition",
+  "name": "1 つだけ変えて切り分ける",
+  "obstacles": [
+   "validity_unknown",
+   "procedure_artifact"
+  ],
+  "concession": "nothing",
+  "concession_varies": true
+ },
+ {
+  "k": "K20",
+  "slug": "check-against-reference",
+  "name": "基準と突き合わせる",
+  "obstacles": [
+   "validity_unknown"
+  ],
+  "concession": "nothing",
+  "concession_varies": true
+ },
+ {
+  "k": "K21",
+  "slug": "widen-framework",
+  "name": "枠を広げる",
+  "obstacles": [
+   "tool_too_narrow"
+  ],
+  "concession": "scope",
+  "concession_varies": false
+ },
+ {
+  "k": "K22",
+  "slug": "impose-conditions",
+  "name": "条件を課して絞る",
+  "obstacles": [
+   "too_many_options"
+  ],
+  "concession": "scope",
+  "concession_varies": true
+ },
+ {
+  "k": "K23",
+  "slug": "reconstruct-without-form",
+  "name": "形を仮定せずに再構成する",
+  "obstacles": [
+   "too_many_options",
+   "tool_too_narrow"
+  ],
+  "concession": "determination",
+  "concession_varies": true
+ },
+ {
+  "k": "K24",
+  "slug": "treat-part-separately",
+  "name": "効かない部分だけ別扱いにする",
+  "obstacles": [
+   "no_closed_form"
+  ],
+  "concession": "detail",
+  "concession_varies": false
+ }
+]
