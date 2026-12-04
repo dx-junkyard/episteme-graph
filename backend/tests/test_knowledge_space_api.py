@@ -59,7 +59,7 @@ def env(monkeypatch):
         material = fixtures._material(visible=tuple(sorted(allowed)))
         return builder.build_index(material)
 
-    monkeypatch.setattr(ks, "list_visible_document_ids", fake_visible)
+    monkeypatch.setattr(ks, "list_research_visible_document_ids", fake_visible)
     monkeypatch.setattr(ks, "load_index", fake_load)
     user = {"current": RESEARCHER}
     app.dependency_overrides[_get_current_user] = lambda: user["current"]
@@ -170,3 +170,50 @@ def test_router_get_only_and_registered():
     assert [r.path for r in ks.router.routes if "POST" in r.methods] == ["/api/admin/knowledge-space/talk"]
     src = (BACKEND / "api" / "main.py").read_text(encoding="utf-8")
     assert "app.include_router(knowledge_space_routes.router)" in src
+
+
+# ---------------------------------------------------------------------------
+# 第 1 周の是正 B1（読める論文 = 論文単位で開ける論文。コース経由を含めない）
+# ---------------------------------------------------------------------------
+
+
+def test_course_only_visible_paper_is_absent_everywhere(env, monkeypatch):
+    """コース経由だけで見える論文（list_visible_document_ids には在る）は点・濃さ・検索のどこにも出ない。"""
+    ks = env["ks"]
+    # 旧来の可視集合はコース経由の D3 を含むが、空間はそれを使わない
+    monkeypatch.setattr("services.list_visible_document_ids",
+                        lambda uid: {fixtures.D1, fixtures.D2, fixtures.D3}, raising=False)
+    client = env["client"]
+    r = client.get(NEIGHBORHOOD, params={"node": schema.paper_ref(fixtures.D3)})
+    assert r.status_code == 404
+    assert all(fixtures.D3 not in allowed for allowed in env["loads"])
+    r = client.get(SEARCH, params={"q": "論文3"})
+    assert r.status_code == 200
+    assert not any(fixtures.D3 in res["ref"] for res in r.json()["results"])
+    assert ks.visible_document_ids(RESEARCHER) == {fixtures.D1, fixtures.D2}
+
+
+def test_route_uses_research_visibility_only():
+    src = (BACKEND / "api" / "routes" / "knowledge_space.py").read_text(encoding="utf-8")
+    assert "list_research_visible_document_ids" in src
+    assert "import list_visible_document_ids" not in src and "list_visible_document_ids(" not in src
+
+
+def test_research_visibility_sql_excludes_course_sources():
+    import services
+
+    sql = services._RESEARCH_VISIBLE_DOCUMENTS_SQL
+    for course_word in ("learning_courses", "learning_states", "sources", "is_template", "material_id"):
+        assert course_word not in sql
+    for direct in ("uploaded_by", "visibility = 'public'", "group_members", "object_group_permissions"):
+        assert direct in sql
+
+
+def test_research_visibility_fails_closed(monkeypatch):
+    import services
+
+    def boom():
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(services, "_pg_session", boom)
+    assert services.list_research_visible_document_ids("u1") == set()

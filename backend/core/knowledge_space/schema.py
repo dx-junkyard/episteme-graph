@@ -202,6 +202,99 @@ def status_label(rel: str, sure: bool) -> str:
 
 
 # ---------------------------------------------------------------------------
+# 線に添える文の出所（第 1 周 B3・KS6）
+# ---------------------------------------------------------------------------
+
+#: 論文の本文に逐語で含まれる文（「」で示してよい）。
+NOTE_KIND_PAPER = "paper_text"
+#: 解析（AI）が論文から書いた要約・言い換え（論文の文として「」で示さない）。
+NOTE_KIND_ANALYSIS = "analysis_summary"
+#: 添える文が無い（名前の繰り返しでしかない文は落とす）。
+NOTE_KIND_NONE = "none"
+
+NOTE_KINDS: tuple[str, ...] = (NOTE_KIND_PAPER, NOTE_KIND_ANALYSIS, NOTE_KIND_NONE)
+
+NOTE_KIND_LABELS: dict[str, str] = {
+    NOTE_KIND_PAPER: "論文の文",
+    NOTE_KIND_ANALYSIS: "解析の要約",
+    NOTE_KIND_NONE: "なし",
+}
+
+#: 攻略の読み取りの文の役（``notes[].role_label``）。
+NOTE_ROLE_OBSTACLE = "何に阻まれたか"
+NOTE_ROLE_CONCESSION = "何を手放したか"
+#: 妨げと手放したものに同じ文が結ばれているとき（1 行にまとめる — 第 2 周 X2。担当 Y の既存の画面と同じ言い方）。
+NOTE_ROLE_BOTH = "何に阻まれたか・何を手放したか（同じ文）"
+#: 妨げと手放したものの主張が、同じ段落の逐語に当たったとき（主張は別でも、見せる段落は 1 つ）。
+NOTE_ROLE_BOTH_PARAGRAPH = "何に阻まれたか・何を手放したか（同じ段落）"
+#: 手放すものの型が「何も手放さない」なのに手放した文が結ばれているとき、その文の役の名前（「何を手放したか」と言わない）。
+NOTE_ROLE_CONCESSION_UNDER_NOTHING = "手放した文として結ばれた文（手放すものの型は「何も手放さない」）"
+NOTE_ROLE_BOTH_UNDER_NOTHING = "何に阻まれたか（手放した文としても同じ文が結ばれています。手放すものの型は「何も手放さない」）"
+
+_NOTE_TAIL_RE = re.compile(r"[\s.。．!！?？]+$")
+
+
+def note_identity(text: Any) -> str:
+    """注記の同一性の鍵（NFKC → 空白の正規化 → casefold → 末尾の句点を落とす）。重複を畳むためだけに使う。"""
+    import unicodedata
+
+    value = " ".join(unicodedata.normalize("NFKC", str(text or "")).split()).casefold()
+    return _NOTE_TAIL_RE.sub("", value)
+
+#: 主張の由来のうち、本文の文そのもの（``theory_claims.origin``）。2026-12-04 第 2 周（X1）から、札「論文の文」の
+#: 判定には使わない（由来が span でも解析が書き直した文がある）。逐語の出典（``knowledge_evidence``）が
+#: 取れたときだけ「論文の文」。参照は互換のために残す。
+PAPER_TEXT_CLAIM_ORIGINS: frozenset[str] = frozenset({"span", "claim_object"})
+
+#: 注記の無い行（中心が部品・相手が論文）に添える事実文（第 2 周 X6）。
+FACT_ROW_NO_PAPER_TEXT = "この行には論文の文が付いていません。"
+
+
+#: 逐語が主張の文そのものでなく、その文を含む段落のとき（攻略の型の層の ``pick_source_quote`` の scope）。
+NOTE_SCOPE_SENTENCE = "sentence"
+NOTE_SCOPE_PARAGRAPH = "paragraph"
+NOTE_KIND_PAPER_PARAGRAPH_LABEL = "論文の文（その文を含む段落）"
+
+
+def note_kind_label(kind: str, scope: str = "") -> str:
+    if kind == NOTE_KIND_PAPER and scope == NOTE_SCOPE_PARAGRAPH:
+        return NOTE_KIND_PAPER_PARAGRAPH_LABEL
+    return NOTE_KIND_LABELS.get(kind, NOTE_KIND_LABELS[NOTE_KIND_NONE])
+
+
+# ---------------------------------------------------------------------------
+# 線ごとの文脈の事実（第 1 周 B5 / B11・item の ``context_facts``）
+# ---------------------------------------------------------------------------
+
+#: 位置づけの観点（訳語は ``core.landscape.schema.perspective_label`` が正本）。
+CONTEXT_PERSPECTIVE = "観点: {names}"
+#: この論文の攻略の読み取りの手放すもの（カードの値と違えばカードの値も添える）。
+CONTEXT_CONCESSION_HERE = "この論文で手放すもの: {name}"
+CONTEXT_CONCESSION_HERE_DIFFERS = "この論文で手放すもの: {name}（攻略の型のカードでは: {card}）"
+
+#: 対話の材料で、通ってきた場所に添える関係の名前。
+TRAIL_RELATION = "通ってきた場所"
+TRAIL_LIMIT = 8
+
+#: 対話の材料: 候補が通ってきた論文に現れるか（索引から決定論で 1 語 — 第 2 周 X4）。
+TRAIL_PAPER_APPEARS = "通ってきた論文『{title}』に現れる"
+TRAIL_PAPER_APPEARS_CANDIDATE = "通ってきた論文『{title}』に現れる（候補を含む）"
+TRAIL_PAPER_ABSENT = "通ってきた論文『{title}』には現れない"
+#: 対話の材料: 中心か出発点の論文と同じ分野に位置づく論文（2 つ先）。
+SAME_FIELD_RELATION = "『{paper}』と同じ分野『{field}』に位置づく論文"
+SAME_FIELD_PAPER_LIMIT = 8
+
+# ---------------------------------------------------------------------------
+# 論文から論文へ着いたときの重なり（第 2 周 X7・neighborhood の ``from``）
+# ---------------------------------------------------------------------------
+
+SHARED_FACT = "来た元の論文『{origin}』と、1 つ先で重なるもの:"
+SHARED_FACT_CANDIDATE = "来た元の論文『{origin}』と、1 つ先で重なるもの（候補を含む）:"
+SHARED_FACT_NONE = "来た元の論文『{origin}』と、1 つ先で重なるものはありません。"
+SHARED_LIMIT = 12
+
+
+# ---------------------------------------------------------------------------
 # 出所（KS6）
 # ---------------------------------------------------------------------------
 
@@ -222,7 +315,7 @@ PROVENANCE_LABELS: dict[str, str] = {
 # ---------------------------------------------------------------------------
 
 FILL_LABELS: tuple[str, ...] = (
-    "見立てのみ",
+    "論文との結びつきはまだ無い",
     "候補の結びつきがある",
     "論文 1 本に現れる",
     "別の論文 2 本以上に現れる",
@@ -278,6 +371,10 @@ PREVIEW_LIMIT = 3
 SEARCH_LIMIT = 8
 QUERY_MAX_CHARS = 200
 NOTE_MAX_CHARS = 160
+#: 対話の材料に渡す注記の上限（画面は切っても材料は切らない — 第 2 周 X4）。
+TALK_NOTE_MAX_CHARS = 400
+#: 検索の結果に添える在りか（分野の点 — 第 2 周 X5）。
+SEARCH_WHERE_SEP = " ／ "
 LINE_MAX_CHARS = 160
 
 #: 名前の先頭の段の印（``[T1] ``）。表示から外す。
@@ -300,7 +397,10 @@ def clip(text: Any, limit: int) -> str:
 LEGEND_LINES: dict[str, str] = {
     "sure": "実線: 人が確かめた・定義による",
     "unsure": "点線: AI の原案・推定（未確認）",
-    "stacked": "二重: 下にまとまりがある（寄ると出る）",
+    "stacked": "縁が二重: 押すと下の段の点が出る",
+    # 点の縁と線は別のことを言う（第 2 周 X9）。読み取りを確定しても、カードが原案なら点の縁は点線のまま。
+    "node": "点の縁 = その部品そのもの（カード・地図・論文）が確かめられているか",
+    "edge": "線 = いまの中心との結び付きが確かめられているか",
 }
 
 LEGEND_AXIS: tuple[str, ...] = (

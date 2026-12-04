@@ -62,6 +62,11 @@
     ak_fails_when: "払ったものが効いてくる条件",
     ak_papers: "現れる論文",
     ak_varies: "論文によって変わります",
+    // 論文によって変わる型では、カードの値は「典型」と添えて並べる（カードの値と「論文によって変わります」が矛盾に読めないように）。
+    ak_typical: "典型: ",
+    // 現れる論文の行に添える、その論文の読み取りの値（カードの値ではない）。
+    ak_paper_concession: "この論文で手放したもの: ",
+    ak_paper_methods: "この論文で使った手法: ",
     ak_inherited: "型から引き継ぎ",
     ak_kind: "攻略の型",
     attack_table: "攻略の表",
@@ -662,10 +667,19 @@
 
   function isStrategyKey(cardKey) { return str(cardKey).indexOf(STRATEGY_PREFIX) === 0; }
 
-  // 手放すものの型の名前（DTO の concession_name）。値が無ければ何も付けない。
-  function concessionChip(parent, name, varies) {
-    if (!str(name).trim()) return;
-    parent.appendChild(el("span", "mc-ak-concession", name));
+  // 手放すものの言い方（ks_loop 第 2 周 Y2・§19.8）: サーバの 1 句（DTO の concession_text = vocab.concession_phrase）を
+  // そのまま 1 つのチップで描く。論文によって変わる型は「論文によって変わります（典型: 〜）」— 「典型」と
+  // 「論文によって変わります」を別々のチップに分けない。古い DTO（concession_text なし）だけ従来の組み立てに落とす。
+  function concessionChip(parent, ref) {
+    var text = str(ref && ref.concession_text).trim();
+    if (text) {
+      parent.appendChild(el("span", "mc-ak-concession", text));
+      return;
+    }
+    var name = str(ref && ref.concession_name).trim();
+    if (!name) return;
+    var varies = !!(ref && ref.concession_varies);
+    parent.appendChild(el("span", "mc-ak-concession", (varies ? LABELS.ak_typical : "") + name));
     if (varies) parent.appendChild(el("span", "mc-ak-varies", LABELS.ak_varies));
   }
 
@@ -695,7 +709,7 @@
     });
     var wrap = el("span", "mc-ak-item");
     wrap.appendChild(b);
-    if (withConcession) concessionChip(wrap, ref.concession_name, ref.concession_varies);
+    if (withConcession) concessionChip(wrap, ref);
     return wrap;
   }
 
@@ -782,7 +796,7 @@
     if (str(dto.concession_name).trim() || str(dto.pays_line).trim()) {
       var ps = sec(LABELS.ak_pays, "mc-ak-pays");
       var head2 = el("p", "mc-ak-pays-head");
-      concessionChip(head2, dto.concession_name, dto.concession_varies);
+      concessionChip(head2, dto);
       if (head2.childNodes.length) ps.appendChild(head2);
       if (str(dto.concession_meaning).trim()) ps.appendChild(el("p", "mc-ak-meaning", dto.concession_meaning));
       if (str(dto.pays_line).trim()) rich(ps.appendChild(el("p", "mc-ak-text")), dto.pays_line);
@@ -806,16 +820,20 @@
     // 現れる論文: 題の列挙だけ（件数は出さない）。閲覧できない教材は真偽の 1 文（DTO の papers_facts）。
     var papers = (dto.papers || []).filter(function (d) { return d && str(d.title).trim(); });
     var paperFacts = (dto.papers_facts || []).filter(function (f) { return str(f).trim(); });
-    if (papers.length || dto.papers_hidden) {
+    // 候補（未確認）の段: 教員の面だけ DTO にある（学習者の DTO には無い）。確定の段と分けて下に置く。
+    var candPapers = isLearner() ? [] :
+      (dto.candidate_papers || []).filter(function (d) { return d && str(d.title).trim(); });
+    if (papers.length || dto.papers_hidden || paperFacts.length || candPapers.length) {
       var pps = sec(LABELS.ak_papers, "mc-appears");
       if (papers.length) pps.appendChild(paperTitleList(papers));
+      if (candPapers.length) {
+        pps.appendChild(el("p", "mc-ak-row-used", str(dto.candidate_papers_label)));
+        pps.appendChild(paperTitleList(candPapers));
+      }
+      // 開ける論文（確定・候補）の行を先に、事実文（開けない論文にも確定した読み取りがある）は段の最後（§19.8 Y3）。
       if (paperFacts.length) factLines(pps, paperFacts);
       else if (dto.papers_hidden) pps.appendChild(el("p", "mc-fact", LABELS.appears_hidden));
       card.appendChild(pps);
-    } else if (paperFacts.length) {
-      var pfs = sec(LABELS.ak_papers, "mc-appears");
-      factLines(pfs, paperFacts);
-      card.appendChild(pfs);
     }
 
     // 同じ妨げに別の攻略を当てた論文（GET /admin/attack-patterns/compare?obstacle=）への導線。妨げの型ごとに 1 つ。
@@ -1131,7 +1149,6 @@
     title.id = "method-card-title";
     root.appendChild(title);
     root.appendChild(viewToggle(LABELS.tree_toggle, openCatalog));
-    factLines(root, data && data.facts);
     var rows = (data && data.rows) || [];
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
@@ -1141,7 +1158,7 @@
       rs.appendChild(el("p", "mc-ak-row-title", row.obstacle_name));
       if (str(row.obstacle_tell).trim()) rich(rs.appendChild(el("p", "mc-ak-row-tell")), row.obstacle_tell);
       attackRowStrategies(rs, row.strategies);
-      attackRowUsage(rs, row);
+      attackRowUsage(rs, row, data && data.candidate_label);
       factLines(rs, row.facts);
       root.appendChild(rs);
     }
@@ -1152,17 +1169,32 @@
       attackRowStrategies(as, anyRow.strategies);
       root.appendChild(as);
     }
+    // 表全体の事実文（開けない論文にも確定した読み取りがある、を含む）は行の後ろ（§19.8 Y3）。
+    factLines(root, data && data.facts);
     root.setAttribute("data-mc-ready", "1");
     body.innerHTML = "";
     body.appendChild(root);
   }
 
   // 題の列挙（件数は出さない）。document_id は属性にだけ持つ（表示しない）。
+  // 行に、その論文の読み取りの値（手放したもの・使った手法）があれば添える（カードの値と混ぜない）。
   function paperTitleList(papers) {
     var ul = el("ul", "mc-appears-list");
     for (var k = 0; k < papers.length; k++) {
       var li = el("li", null, papers[k].title);
       li.setAttribute("data-mc-document-id", str(papers[k].document_id));
+      var cons = (papers[k].concessions || []).filter(function (c) { return str(c).trim(); });
+      if (cons.length) {
+        var cp = el("p", "mc-ak-row-tell", LABELS.ak_paper_concession);
+        for (var c = 0; c < cons.length; c++) cp.appendChild(el("span", "mc-ak-concession", cons[c]));
+        li.appendChild(cp);
+      }
+      var methods = (papers[k].methods || []).filter(function (m) { return m && str(m.card_key) && str(m.name).trim(); });
+      if (methods.length) {
+        var mp = el("p", "mc-ak-row-tell", LABELS.ak_paper_methods);
+        for (var m = 0; m < methods.length; m++) mp.appendChild(methodButton(methods[m]));
+        li.appendChild(mp);
+      }
       ul.appendChild(li);
     }
     return ul;
@@ -1170,7 +1202,7 @@
 
   // 攻略の表の行に、確定した読み取りで使われた攻略の型と論文の題を足す（Phase 2）。
   // カードの側の「主に効く妨げ」の列（row.strategies）とは区別して、別の見出しの下に置く。
-  function attackRowUsage(parent, row) {
+  function attackRowUsage(parent, row, candidateLabel) {
     var used = (row.used_strategies || []).filter(function (r) { return r && str(r.card_key) && str(r.name).trim(); });
     if (used.length) {
       parent.appendChild(el("p", "mc-ak-row-used", LABELS.ak_used));
@@ -1181,6 +1213,17 @@
       parent.appendChild(el("p", "mc-ak-row-used", LABELS.ak_row_papers));
       parent.appendChild(paperTitleList(papers));
       if (str(row.obstacle_key)) parent.appendChild(compareButton({ obstacle: row.obstacle_key }, LABELS.ak_compare));
+    }
+    // 候補（未確認）の段（教員の面の DTO だけが持つ）。確定の段と見出しで分ける。
+    var candUsed = (row.candidate_strategies || []).filter(function (r) { return r && str(r.card_key) && str(r.name).trim(); });
+    var candPapers = (row.candidate_papers || []).filter(function (d) { return d && str(d.title).trim(); });
+    if ((candUsed.length || candPapers.length) && str(candidateLabel).trim()) {
+      parent.appendChild(el("p", "mc-ak-row-used", candidateLabel));
+      if (candUsed.length) attackRowStrategies(parent, candUsed);
+      if (candPapers.length) parent.appendChild(paperTitleList(candPapers));
+      if (!papers.length && str(row.obstacle_key)) {
+        parent.appendChild(compareButton({ obstacle: row.obstacle_key }, LABELS.ak_compare));
+      }
     }
   }
 
@@ -1207,8 +1250,25 @@
     var obstacle = data && data.obstacle;
     if (about && str(about.name).trim()) rich(root.appendChild(el("p", "mc-path")), about.name);
     else if (obstacle && str(obstacle.name).trim()) root.appendChild(el("p", "mc-path", obstacle.name));
+    var confirmedGroups = (data && data.groups) || [];
+    var candidateGroups = (data && data.candidate_groups) || [];
+    if (candidateGroups.length && str(data.confirmed_label).trim() && confirmedGroups.length) {
+      root.appendChild(el("p", "mc-ak-row-used", data.confirmed_label));
+    }
+    renderCompareGroups(root, confirmedGroups);
+    // 候補（未確認）の段: 確定の段と分けて下に並べる（見出しは DTO の出所の文）。
+    if (candidateGroups.length) {
+      root.appendChild(el("p", "mc-ak-row-used", str(data.candidate_label)));
+      renderCompareGroups(root, candidateGroups);
+    }
+    // 事実文（開けない論文にも確定した読み取りがある、を含む）は開ける論文の行の後ろに置く（§19.8 Y3）。
     factLines(root, data && data.facts);
-    var groups = (data && data.groups) || [];
+    root.setAttribute("data-mc-ready", "1");
+    body.innerHTML = "";
+    body.appendChild(root);
+  }
+
+  function renderCompareGroups(root, groups) {
     for (var i = 0; i < groups.length; i++) {
       var g = groups[i];
       if (!g) continue;
@@ -1230,9 +1290,6 @@
       if (papers.length) gs.appendChild(paperTitleList(papers));
       root.appendChild(gs);
     }
-    root.setAttribute("data-mc-ready", "1");
-    body.innerHTML = "";
-    body.appendChild(root);
   }
 
   // query = {obstacle: key} または {about: entry_id}。閲覧できる教材だけ（可視性はサーバが判定する）。

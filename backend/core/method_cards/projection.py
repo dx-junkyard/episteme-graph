@@ -362,7 +362,14 @@ def build_step_context(material: Mapping[str, Any] | None) -> dict:
         if looks_like_tex_math(text):
             formula_evidence = True
             continue
-        quotes.append({"quote": excerpt(text, schema.STEP_EVIDENCE_CHARS)})
+        # 末尾の句点・大文字小文字だけ違う同じ文は 1 つに畳む（ks_loop 第 2 周 Y4・IK-1343。キーの正本は
+        # 攻略の読み取りと共有の ``sentence_key``）。
+        from core.attack_patterns.derive import sentence_key
+
+        key = sentence_key(text)
+        if any(q.get("_key") == key for q in quotes):
+            continue
+        quotes.append({"quote": excerpt(text, schema.STEP_EVIDENCE_CHARS), "_key": key})
         if len(quotes) >= schema.STEP_EVIDENCE_MAX:
             break
     facts: list[str] = []
@@ -373,7 +380,7 @@ def build_step_context(material: Mapping[str, Any] | None) -> dict:
     return {
         "available": True,
         "step_formulas": {"inputs": inputs, "outputs": outputs},
-        "evidence": quotes,
+        "evidence": [{"quote": q["quote"]} for q in quotes],
         "facts": facts,
     }
 

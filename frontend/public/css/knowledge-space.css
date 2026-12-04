@@ -18,7 +18,16 @@ body.ks-open .admin-inspect-tooltip, body.ks-open .admin-inspect-banner { z-inde
 .ks-strip { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px;
   padding: 8px 16px; border-bottom: 1px solid var(--ks-line); font-size: 12.5px; color: var(--ks-sub); }
 .ks-strip-title { color: var(--ks-text); font-weight: 600; font-size: 14px; }
-.ks-strip-hint { flex: 1 1 auto; }
+.ks-strip-title { flex: 0 1 auto; min-width: 0; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ks-strip-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ks-strip { flex-wrap: nowrap; }
+.ks-search, .ks-close { flex: 0 0 auto; }
+/* 検索（上の帯）。結果は図の上の帯（.ks-search-out）に出し、図には重ねない。 */
+.ks-search { display: flex; gap: 6px; align-items: center; }
+.ks-search-input { width: 220px; background: rgba(6, 10, 20, .6); border: 1px solid var(--ks-line); border-radius: 999px; color: var(--ks-text); padding: 3px 12px; font: inherit; font-size: 12.5px; }
+.ks-search-input:focus { outline: none; border-color: var(--ks-accent); box-shadow: 0 0 0 3px rgba(127, 183, 255, .15); }
+.ks-search-send { background: #17223a; border: 1px solid var(--ks-line); color: var(--ks-text); border-radius: 8px; padding: 2px 10px; font-size: 12.5px; }
+.ks-search-send:hover { border-color: var(--ks-accent); }
 .ks-close { background: #17223a; border: 1px solid var(--ks-line); color: var(--ks-text); border-radius: 8px; padding: 4px 12px; font-size: 13px; }
 .ks-close:hover { border-color: var(--ks-accent); }
 
@@ -32,6 +41,14 @@ body.ks-open .admin-inspect-tooltip, body.ks-open .admin-inspect-banner { z-inde
 .ks-trail-btn { background: none; border: 0; color: var(--ks-sub); padding: 0; text-decoration: underline; text-underline-offset: 3px; font-size: 12px; }
 .ks-trail-btn:hover, .ks-trail-btn:focus-visible { color: var(--ks-text); }
 .ks-status { color: #ffcf7a; font-size: 12px; }
+.ks-search-out { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 2px 0; }
+.ks-search-fact { color: var(--ks-sub); }
+/* 検索の結果の札: 題を切らず 2 行まで折り返す。分野の点はどの地図かを添える（第 2 周 X5）。 */
+.ks-search-hit { max-width: 360px; text-align: left; border-radius: 10px; line-height: 1.4; padding: 3px 10px; }
+.ks-hit-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+.ks-hit-sub { display: block; font-size: 11px; color: var(--ks-sub); }
+.ks-search-close { background: none; border: 0; color: var(--ks-sub); text-decoration: underline; text-underline-offset: 3px; font-size: 12px; padding: 0 4px; }
+.ks-fig-note { flex: 1 1 100%; color: var(--ks-sub); }
 .ks-chip { background: rgba(17, 24, 41, .92); border: 1px solid var(--ks-line); color: var(--ks-text); border-radius: 999px; padding: 2px 10px; font-size: 12.5px; }
 .ks-chip:hover { border-color: var(--ks-accent); }
 
@@ -53,7 +70,7 @@ body.ks-open .admin-inspect-tooltip, body.ks-open .admin-inspect-banner { z-inde
 
 /* 右の列: 一覧（上・スクロール）と対話の印（下端）。対話の窓はこの列の上に開き、図には重ならない。 */
 .ks-side { display: flex; flex-direction: column; min-height: 0; background: var(--ks-panel); border-left: 1px solid var(--ks-line); }
-.ks-panel { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px 16px 20px; }
+.ks-panel { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 16px 16px 20px; }
 .ks-side-foot { flex: 0 0 auto; display: flex; justify-content: flex-end; padding: 10px 16px 14px; border-top: 1px solid var(--ks-line); }
 .ks-kind { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ks-sub); }
 .ks-name { font-size: 17px; line-height: 1.45; margin: 4px 0 8px; font-weight: 650; }
@@ -71,11 +88,27 @@ body.ks-open .admin-inspect-tooltip, body.ks-open .admin-inspect-banner { z-inde
 .ks-go:hover .ks-nm, .ks-go:focus-visible .ks-nm { text-decoration: underline; text-underline-offset: 3px; }
 .ks-dot { flex: 0 0 9px; width: 9px; height: 9px; border-radius: 50%; display: inline-block; transform: translateY(1px); }
 .ks-nm { flex: 1 1 auto; min-width: 0; }
+/* 題の下の行に種類と出所の札を回す（題の列を細くしない — 第 2 周 X6）。 */
+.ks-nm-box { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ks-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; }
 .ks-ty { flex: 0 0 auto; font-size: 11px; color: var(--ks-sub); }
 .ks-st { flex: 0 0 auto; font-size: 11.5px; color: var(--ks-faint); }
-.ks-quote { font-size: 12px; color: var(--ks-sub); margin: -2px 0 6px 17px; }
+.ks-note-none { color: var(--ks-faint); }
+/* 来た元の論文との重なり（名前の列挙・数を出さない — 第 2 周 X7） */
+.ks-shared { background: #0d1322; border: 1px solid var(--ks-line); border-radius: 8px; padding: 8px 10px; margin: 10px 0; font-size: 12.5px; color: var(--ks-sub); }
+.ks-shared-items { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 5px; }
+.ks-shared-item { background: transparent; border: 1px solid var(--ks-line); color: var(--ks-text); border-radius: 999px; padding: 1px 9px; font-size: 12px; text-align: left; }
+.ks-shared-item.ks-unsure { border-style: dashed; }
+.ks-shared-item:hover { border-color: var(--ks-accent); }
+/* 線に添える文: 論文の文は「」、解析の要約は種別の名前を添えた地の文（引用の見た目にしない）。 */
+.ks-note { font-size: 12px; color: var(--ks-sub); margin: -2px 0 5px 17px; line-height: 1.55; }
+.ks-note-role { color: var(--ks-text); font-weight: 600; margin-right: 2px; }
+.ks-note-kind { display: inline-block; font-size: 10.5px; border: 1px solid var(--ks-line); border-radius: 4px; padding: 0 5px; margin-right: 5px; color: var(--ks-sub); }
+.ks-note-paper .ks-note-text { color: #cfd6e6; }
+.ks-note-analysis .ks-note-kind { border-style: dashed; }
+.ks-ctx { font-size: 11.5px; color: var(--ks-faint); margin: -2px 0 5px 17px; }
 .ks-more { font-size: 12px; color: var(--ks-faint); padding: 4px 0; }
-.ks-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ks-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
 .ks-act { background: #17223a; border: 1px solid var(--ks-line); color: var(--ks-text); border-radius: 8px; padding: 5px 11px; font-size: 13px; }
 .ks-act:hover { border-color: var(--ks-accent); }
 .ks-said { flex: 1 1 100%; font-size: 12px; color: var(--ks-sub); min-height: 18px; }
@@ -86,7 +119,8 @@ body.ks-open .admin-inspect-tooltip, body.ks-open .admin-inspect-banner { z-inde
   box-shadow: 0 0 0 5px rgba(127, 183, 255, .07), 0 0 22px rgba(127, 183, 255, .32); transition: box-shadow .2s; }
 .ks-bot-btn:hover, .ks-bot-btn[aria-expanded="true"] { box-shadow: 0 0 0 6px rgba(127, 183, 255, .12), 0 0 30px rgba(127, 183, 255, .5); }
 .ks-bot-btn:focus-visible { outline: 2px solid var(--ks-accent); outline-offset: 4px; }
-.ks-bot { position: fixed; right: 6px; bottom: 84px; width: 348px; max-width: calc(100vw - 24px); height: 440px; max-height: calc(100vh - 140px);
+/* 対話の窓は右の列の中（一覧の下）に開く。一覧はその上で縮んでスクロールでき、窓に覆われない。 */
+.ks-bot { flex: 0 0 auto; height: 52%; min-height: 240px; max-height: 440px; margin: 0 8px 4px;
   display: flex; flex-direction: column; border-radius: 16px; border: 1px solid rgba(127, 183, 255, .28);
   background: linear-gradient(180deg, rgba(20, 30, 52, .94), rgba(10, 15, 28, .96));
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
@@ -111,6 +145,18 @@ body.ks-open .admin-inspect-tooltip, body.ks-open .admin-inspect-banner { z-inde
 .ks-bot-send:disabled { opacity: .5; cursor: default; }
 
 .ks-overlay .katex { color: inherit; }
+
+/* 広い画面（1200px 以上）では、対話の窓を一覧の隣の 3 つ目の列にする（図・一覧・対話。何も重ならず、
+ * 一覧は縮まない — 第 2 周 X3）。右の列（.ks-side）は display: contents で解き、一覧・印・窓を格子に直接置く。
+ * 狭い画面は従来どおり右の列の中で一覧の下に積む。 */
+@media (min-width: 1200px) {
+  .ks-main.ks-talk-open { grid-template-columns: minmax(0, 1fr) 360px 380px; grid-template-rows: minmax(0, 1fr) auto; }
+  .ks-main.ks-talk-open > .ks-stage { grid-column: 1; grid-row: 1 / 3; }
+  .ks-main.ks-talk-open > .ks-side { display: contents; }
+  .ks-main.ks-talk-open .ks-panel { grid-column: 2; grid-row: 1; min-height: 0; background: var(--ks-panel); border-left: 1px solid var(--ks-line); }
+  .ks-main.ks-talk-open .ks-side-foot { grid-column: 2; grid-row: 2; background: var(--ks-panel); border-left: 1px solid var(--ks-line); }
+  .ks-main.ks-talk-open .ks-bot { grid-column: 3; grid-row: 1 / 3; height: auto; min-height: 0; max-height: none; margin: 8px; }
+}
 
 @media (max-width: 860px) {
   .ks-main { grid-template-columns: 1fr; grid-template-rows: minmax(360px, 1fr) auto; overflow: auto; }

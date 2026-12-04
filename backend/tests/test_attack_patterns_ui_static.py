@@ -84,7 +84,7 @@ class TestStrategyStage:
 
     def test_fields_come_from_dto(self):
         block = _fn(CARD_JS, "renderStrategyCard")
-        for key in ("dto.obstacles", ".tell", "dto.move_line", "dto.concession_name", "dto.concession_varies",
+        for key in ("dto.obstacles", ".tell", "dto.move_line", "dto.concession_name", "concessionChip(head2, dto)",
                     "dto.pays_line", "dto.tell_line", "dto.methods", "dto.methods_facts", "dto.alternatives",
                     "dto.alternatives_facts", "dto.fails_when", "dto.papers", "dto.papers_hidden",
                     "dto.status_label", "dto.facts"):
@@ -94,7 +94,7 @@ class TestStrategyStage:
 
     def test_papers_hidden_when_empty(self):
         block = _fn(CARD_JS, "renderStrategyCard")
-        assert "if (papers.length || dto.papers_hidden)" in block
+        assert "if (papers.length || dto.papers_hidden || paperFacts.length || candPapers.length)" in block
 
     def test_rich_text_goes_through_existing_entry(self):
         for name in ("renderStrategyCard", "textSec", "loseBox", "renderAttackTable"):
@@ -138,7 +138,10 @@ class TestAttackTable:
 
     def test_concession_names_beside_buttons(self):
         assert "strategyButton(r, true)" in _fn(CARD_JS, "attackRowStrategies")
-        assert "ref.concession_name" in _fn(CARD_JS, "strategyButton")
+        assert "concessionChip(wrap, ref)" in _fn(CARD_JS, "strategyButton")
+        # ks_loop 第 2 周 Y2（§19.8）: 手放すものはサーバの 1 句（concession_text）を 1 つのチップで描く。
+        chip = _fn(CARD_JS, "concessionChip")
+        assert "ref.concession_text" in chip and "ref.concession_name" in chip
 
 
 class TestNoVocabNoCountsNoRanking:

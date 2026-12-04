@@ -30,6 +30,7 @@ ROUTE = BACKEND / "api" / "routes" / "knowledge_space.py"
 #: 論文（documents とその知識の表）に触れる読み取り関数。
 PAPER_READERS = (
     "load_document_titles",
+    "load_document_rows",
     "load_identity_appearances",
     "load_method_kind_appearances",
     "load_attack_appearances",
@@ -37,7 +38,8 @@ PAPER_READERS = (
     "load_space_material",
 )
 PAPER_TABLES = ("documents", "element_identity_links", "method_step_kinds", "paper_attack_readings",
-                "landscape_placements")
+                "landscape_placements", "theory_claims_live", "knowledge_derivation_steps", "chunks",
+                "knowledge_evidence")
 
 
 def test_core_does_not_import_fastapi_or_llm():

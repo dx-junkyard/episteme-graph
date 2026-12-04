@@ -400,6 +400,10 @@
     steps: "使った手順"
   };
   var ATTACK_APPROVE_LABEL = "確定";
+  // 確定の前に原文と在りかを見る（ks_loop 第 1 周 P5 所見 3）。主張の文は解析の書き換えのことがあるので、
+  // 論文の逐語は別に折りたたみで出す（ラベルは DTO の source_quote_label）。
+  var ATTACK_SOURCE_LOCATE_LABEL = "論文の順でこの章を開く";
+  var ATTACK_APPROVE_REASON_PLACEHOLDER = "確定の理由（任意・記録に残ります）";
   var ATTACK_DISMISS_LABEL = "見送り";
   var ATTACK_DISMISS_SEND_LABEL = "見送る";
   var ATTACK_DISMISS_PLACEHOLDER = "見送りの理由（記録に残ります）";
@@ -5091,8 +5095,38 @@
     var list = (claims || []).filter(function (c) { return c && String(c.text || "").trim(); });
     if (!list.length) return "";
     return list.map(function (c) {
-      return '<q class="graph-review-attack-quote">' + richText(c.text) + "</q>";
+      return '<q class="graph-review-attack-quote">' + richText(c.text) + "</q>" + attackSourceHtml(c);
     }).join("");
+  }
+
+  // 主張の原文（論文の逐語）と在りか。原文が引けない主張には何も足さない（推測しない）。
+  // 章の名前は論文層が届いていれば添え、「論文の順でこの章を開く」で左ペインをその章へ送る。
+  function attackSourceHtml(claim) {
+    var quote = String((claim && claim.source_quote) || "").trim();
+    var sectionId = String((claim && claim.section_id) || "").trim();
+    if (!quote && !sectionId) return "";
+    var label = String((claim && claim.source_quote_label) || "").trim();
+    var sectionTitle = sectionId ? String(paperSectionTitles()[sectionId] || "").trim() : "";
+    var html = '<details class="graph-review-attack-source" data-ui-anchor="graph-review.attack-source">' +
+      "<summary>" + esc(label || ATTACK_SOURCE_LOCATE_LABEL) + (sectionTitle ? "（" + esc(sectionTitle) + "）" : "") +
+      "</summary>";
+    if (quote) html += '<blockquote class="graph-review-paper-quote">' + richText(quote) + "</blockquote>";
+    if (sectionId) {
+      html += '<button type="button" class="admin-action-btn graph-review-paper-loc-open" ' +
+        'data-graph-review-attack-locate="' + esc(sectionId) + '" data-ui-anchor="graph-review.attack-source">' +
+        esc(ATTACK_SOURCE_LOCATE_LABEL) + "</button>";
+    }
+    return html + "</details>";
+  }
+
+  // 左ペインを「論文の順」へ切り替えてその章へ送る。論文層がまだ届いていなければ届いた時点で送る
+  // （openAt と同じ保留の仕組み）。該当の章が無ければ黙って何もしない（推測で別の場所へ飛ばない）。
+  function openAttackSourceSection(sectionId) {
+    if (!sectionId) return;
+    state.layerChosenByUser = true;
+    state.pendingOpenAt = { view: "paper", sectionId: String(sectionId), equationId: "", nodeId: "" };
+    setView("paper");
+    applyPendingOpenAt();
   }
 
   function attackPart(label, body) {
@@ -5122,10 +5156,18 @@
       methods.push(attackMethodButtonHtml(m, s.step_ref));
     });
     html += attackPart(ATTACK_PART_LABELS.methods, methods.join(""));
-    var concession = (String(r.concession_name || "").trim()
-      ? '<span class="graph-review-attack-kind">' + esc(r.concession_name) + "</span>" : "") +
+    // 手放すものの言い方は DTO の 1 句（concession_text = vocab.concession_phrase。§19.8 Y2）。
+    // 手放すものの型が nothing（語彙のキー）なのに文が結ばれているときは、食い違いの事実文（DTO）を文の前に置く（文は消さない — Y8）。
+    var concessionText = String(r.concession_text || r.concession_name || "").trim();
+    var conflict = String(r.concession_conflict_fact || "").trim();
+    var concession = (concessionText
+      ? '<span class="graph-review-attack-kind">' + esc(concessionText) + "</span>" : "") +
+      (conflict ? attackFactsHtml([conflict]) : "") +
       attackQuotesHtml(r.concession_claims);
     html += attackPart(ATTACK_PART_LABELS.concession, concession);
+    // 妨げと手放したものに同じ文が結ばれていれば 1 行にまとめ、役割の名前（DTO の shared_claims_label）で示す（Y8）。
+    var sharedLabel = String(r.shared_claims_label || "").trim();
+    if (sharedLabel) html += attackPart(sharedLabel, attackQuotesHtml(r.shared_claims));
     var stepLabels = steps.filter(function (s) { return s && String(s.operation_label || "").trim(); })
       .map(function (s) {
         var stage = String(s.stage_label || "").trim();
@@ -5134,6 +5176,16 @@
       });
     html += attackPart(ATTACK_PART_LABELS.steps, stepLabels.join(""));
     return html;
+  }
+
+  // 確定の理由（監査の記録から・教員の面だけ。理由が無ければ何も出さない — §19.8 Y7）。
+  function attackConfirmReasonHtml(reading) {
+    var reason = String((reading && reading.confirm_reason) || "").trim();
+    var label = String((reading && reading.confirm_reason_label) || "").trim();
+    if (!reason || !label) return "";
+    return '<details class="graph-review-attack-source graph-review-attack-confirm-reason" ' +
+      'data-ui-anchor="graph-review.attack-confirm-reason"><summary>' + esc(label) + "</summary>" +
+      '<p class="graph-review-attack-reason-text">' + esc(reason) + "</p></details>";
   }
 
   function attackReadingById(id) {
@@ -5157,7 +5209,7 @@
       return '<li class="graph-review-attack-row' + (item.ordered ? "" : " is-unordered") + '" role="button" tabindex="0" ' +
         'data-graph-review-attack-row="' + esc(String(item.reading_id)) + '" data-ui-anchor="graph-review.attack-row">' +
         (stage ? '<div class="graph-review-attack-stage-head">' + esc(stage) + "</div>" : "") +
-        attackReadingBodyHtml(reading) + attackFactsHtml(facts) + "</li>";
+        attackReadingBodyHtml(reading) + attackFactsHtml(facts) + attackConfirmReasonHtml(reading) + "</li>";
     }).join("");
     return '<section class="graph-review-attack-story"><h4>' + esc(ATTACK_STORY_HEADING) + "</h4>" +
       (rows ? '<ol class="graph-review-attack-list">' + rows + "</ol>" : "") +
@@ -5194,6 +5246,8 @@
           '" data-ui-anchor="graph-review.attack-row">' + attackReadingBodyHtml(r) + "</div>" +
         attackFactsHtml(r.facts) +
         '<div class="graph-review-attack-actions">' +
+          '<input type="text" class="graph-review-attack-approve-reason" maxlength="500" placeholder="' +
+            esc(ATTACK_APPROVE_REASON_PLACEHOLDER) + '" data-ui-anchor="graph-review.attack-decide"' + disabled + ">" +
           '<button type="button" class="admin-action-btn" data-graph-review-attack-approve="' + id +
             '" data-ui-anchor="graph-review.attack-decide"' + disabled + ">" + esc(ATTACK_APPROVE_LABEL) + "</button>" +
           '<button type="button" class="admin-action-btn" data-graph-review-attack-dismiss-open="' + id +
@@ -5326,7 +5380,8 @@
   function wireAttackControls(body) {
     body.querySelectorAll("[data-graph-review-attack-row]").forEach(function (row) {
       var handler = function (e) {
-        if (e.target && e.target.closest && e.target.closest("button, select, input, a")) return;
+        // 原文の折りたたみ（summary / 本文）を開く操作では構成図へ切り替えない。
+        if (e.target && e.target.closest && e.target.closest("button, select, input, a, summary, .graph-review-attack-source")) return;
         highlightAttackReading(row.getAttribute("data-graph-review-attack-row"));
       };
       row.addEventListener("click", handler);
@@ -5337,7 +5392,11 @@
     body.querySelectorAll("[data-graph-review-attack-approve]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var row = this.closest("[data-graph-review-attack-candidate]");
-        patchAttackReading(row, this.getAttribute("data-graph-review-attack-approve"), { action: "approve" });
+        var input = row && row.querySelector(".graph-review-attack-approve-reason");
+        var reason = String((input && input.value) || "").trim();
+        var payload = { action: "approve" };
+        if (reason) payload.reason = reason; // 任意（監査の記録にだけ残る）
+        patchAttackReading(row, this.getAttribute("data-graph-review-attack-approve"), payload);
       });
     });
     body.querySelectorAll("[data-graph-review-attack-dismiss-open]").forEach(function (btn) {
@@ -5365,6 +5424,11 @@
         var row = this.closest("[data-graph-review-attack-candidate]");
         patchAttackReading(row, this.getAttribute("data-graph-review-attack-reassign"),
           { action: "reassign", strategy_key: this.value });
+      });
+    });
+    body.querySelectorAll("[data-graph-review-attack-locate]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        openAttackSourceSection(this.getAttribute("data-graph-review-attack-locate"));
       });
     });
     var submit = body.querySelector("#graph-review-attack-manual-submit");

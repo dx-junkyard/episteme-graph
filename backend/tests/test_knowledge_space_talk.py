@@ -193,3 +193,50 @@ def test_prior_messages_are_passed_through(index):
                   turn=_fake_turn({"reply": "x"}, record=record))
     assert record[0]["prior_messages"] == prior
     assert record[0]["message"] == "近似"
+
+
+# ---------------------------------------------------------------------------
+# 第 1 周の是正 B4（通ってきた場所・1 つ先の文・語に割った検索）
+# ---------------------------------------------------------------------------
+
+
+def test_trail_is_validated_and_kept_as_candidates(index):
+    center = schema.entry_ref(fixtures.E_PART)
+    trail = [schema.paper_ref(fixtures.D1), "paper:not-a-uuid", schema.paper_ref(fixtures.HIDDEN),
+             schema.entry_ref(fixtures.E_KIND), center]
+    cands = talk.build_candidates(index, center, "関係ない話", trail=trail)
+    refs = [c["ref"] for c in cands]
+    assert schema.paper_ref(fixtures.D1) in refs and schema.entry_ref(fixtures.E_KIND) in refs
+    assert schema.paper_ref(fixtures.HIDDEN) not in refs and center not in refs
+    rel = {c["ref"]: c["relation"] for c in cands}
+    assert rel[schema.entry_ref(fixtures.E_KIND)] == schema.TRAIL_RELATION
+    # 上限は 8・新しい方から
+    many = [schema.paper_ref(fixtures.D1)] * 3 + [schema.entry_ref(e) for e in (
+        fixtures.E_FAMILY, fixtures.E_KIND, fixtures.E_NAMED, fixtures.E_STRATEGY, fixtures.E_EQUATION,
+        fixtures.E_LONELY)] + [schema.paper_ref(fixtures.D2), schema.paper_ref(fixtures.D3)]
+    kept = talk.normalize_trail(index, center, many)
+    assert len(kept) == schema.TRAIL_LIMIT and kept[0] == schema.paper_ref(fixtures.D3)
+
+
+def test_grounding_carries_notes_with_their_kind(index):
+    center = schema.paper_ref(fixtures.D1)
+    cands = talk.build_candidates(index, center, "何か")
+    text = talk.grounding_text(index, center, cands)
+    assert "論文の文: 「引用」" in text  # 位置づけの引用（論文の文）は「」つき
+    assert not UUID_RE.search(text)
+
+
+def test_long_message_is_split_into_terms(index):
+    assert search.message_terms("ループの補正について有効場理論とEFTofLSSを知りたい") == [
+        "ループ", "補正", "有効場理論", "eftoflss"]
+    hits = search.find_candidates_for_message(index, "テイラー展開について密度ゆらぎとの関係を知りたいです")
+    names = [h["name"] for h in hits]
+    assert "テイラー展開" in names and "密度ゆらぎ" in names
+
+
+def test_run_talk_passes_trail(index):
+    record: list = []
+    center = schema.entry_ref(fixtures.E_PART)
+    talk.run_talk(index, center, "x", prior_messages=[], trail=[schema.paper_ref(fixtures.D1)],
+                  turn=_fake_turn({"reply": "ok", "destinations": []}, record=record))
+    assert schema.TRAIL_RELATION in record[0]["grounding_text"]

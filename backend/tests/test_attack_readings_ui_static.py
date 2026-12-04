@@ -33,7 +33,8 @@ GR_FUNCS = (
     "patchAttackReading", "createAttackReading", "proposeAttackReadings", "highlightAttackReading",
 )
 CARD_FUNCS = ("paperTitleList", "attackRowUsage", "compareButton", "renderAttackCompare", "openAttackCompare")
-PC_FUNCS = ("renderAttacks", "attackStrategiesHtml", "renderAttackBoth", "renderAttackOne")
+PC_FUNCS = ("renderAttacks", "attackStrategyHtml", "attackEntryHtml", "attackSidesHtml", "renderAttackSameStrategy",
+            "renderAttackSameObstacle", "renderAttackOne")
 
 NEW_ANCHORS = {
     "graph-review.attack-section": GR_JS,
@@ -264,7 +265,7 @@ class TestMethodCardPhase2:
         assert "compareButton({ obstacle: obs[c].key }" in block
 
     def test_table_rows_usage(self):
-        assert "attackRowUsage(rs, row)" in _fn(CARD_JS, "renderAttackTable")
+        assert "attackRowUsage(rs, row, data && data.candidate_label)" in _fn(CARD_JS, "renderAttackTable")
         usage = _fn(CARD_JS, "attackRowUsage")
         assert "row.used_strategies" in usage and "row.papers" in usage
         assert "LABELS.ak_used" in usage
@@ -273,8 +274,8 @@ class TestMethodCardPhase2:
         opener = _fn(CARD_JS, "openAttackCompare")
         assert '"/admin/attack-patterns/compare?" + param' in opener
         assert '"obstacle="' in opener and '"about="' in opener
-        view = _fn(CARD_JS, "renderAttackCompare")
-        for key in ("data.groups", "g.strategy", "g.strategy_facts", "g.papers", "data.facts"):
+        view = _fn(CARD_JS, "renderAttackCompare") + _fn(CARD_JS, "renderCompareGroups")
+        for key in ("data.groups", "data.candidate_groups", "g.strategy", "g.strategy_facts", "g.papers", "data.facts"):
             assert key in view, key
         assert "openAttackCompare: openAttackCompare" in CARD_JS
 
@@ -289,11 +290,18 @@ class TestPaperCompare:
         assert "renderAttacks(data.attacks)" in render
         block = _fn(PC_JS, "renderAttacks")
         assert 'if (!attacks) return ""' in block
-        for key in ("attacks.both", "attacks.a_only", "attacks.b_only", "attacks.label", "attacks.facts"):
+        # ks_loop 第 2 周 Y1・Y5: 確定と候補を段で切らない（候補の段 attacks.candidates を持たない）。
+        for key in ("attacks.label", "attacks.facts", "attacks.same_strategy", "attacks.same_obstacle",
+                    "attacks.a_only", "attacks.b_only", "attacks.group_labels"):
             assert key in block, key
+        assert "attacks.candidates" not in block
+        entry = _fn(PC_JS, "attackEntryHtml")
+        for key in ("entry.status_label", "entry.concession_text"):
+            assert key in entry, key
+        assert "item.sure_label" in _fn(PC_JS, "sureHtml")
 
     def test_strategy_opens_card(self):
-        assert 'data-pc-action="open-strategy"' in _fn(PC_JS, "attackStrategiesHtml")
+        assert 'data-pc-action="open-strategy"' in _fn(PC_JS, "attackStrategyHtml")
         assert 'action === "open-strategy"' in _fn(PC_JS, "onBodyClick")
 
 

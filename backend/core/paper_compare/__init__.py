@@ -59,7 +59,11 @@ def build_paper_comparison(
         ]
         link_rows = loaders.load_link_rows(session, [document_a, document_b])
         labels = loaders.element_labels(session, link_rows, sides)
-        attacks = _attack_section(session, document_a, document_b)
+        attacks = _attack_section(
+            session, document_a, document_b,
+            title_a=str((documents.get(document_a) or {}).get("title") or ""),
+            title_b=str((documents.get(document_b) or {}).get("title") or ""),
+        )
     finally:
         session.close()
     result = compare_sides(sides[0], sides[1], link_rows=link_rows, element_labels=labels, same_paper=same_paper)
@@ -68,12 +72,17 @@ def build_paper_comparison(
     return result
 
 
-def _attack_section(session: Any, document_a: str, document_b: str) -> Optional[dict]:
-    """「攻略」の区画（攻略の型のライブラリ §10・確定した読み取りだけ）。読めなければ ``None``（区画を出さない）。"""
+def _attack_section(
+    session: Any, document_a: str, document_b: str, *, title_a: str = "", title_b: str = "",
+) -> Optional[dict]:
+    """「攻略」の区画（攻略の型のライブラリ §10）。確定の段と候補（未確認）の段を分けて返す。
+
+    事実文の主語は論文の題（「この論文」と言わない）。読めなければ ``None``（区画を出さない）。
+    """
     try:
         from core.attack_patterns.derive import compare_attacks_for_documents
 
-        return compare_attacks_for_documents(session, document_a, document_b)
+        return compare_attacks_for_documents(session, document_a, document_b, title_a=title_a, title_b=title_b)
     except Exception:  # noqa: BLE001 — 比較の本体を止めない（fail-soft）
         logger.warning("paper_compare: attack section unavailable", exc_info=True)
         try:

@@ -195,6 +195,8 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "graph-review.attack-propose",
         "graph-review.attack-row",
         "graph-review.attack-decide",
+        "graph-review.attack-source",
+        "graph-review.attack-confirm-reason",
         "graph-review.attack-reassign",
         "graph-review.attack-reverse",
         "graph-review.attack-manual",
@@ -507,6 +509,9 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "knowledge-space.unfocus",
         "knowledge-space.open-target",
         "knowledge-space.talk",
+        # ks_loop 第 1 周 担当 B（IK-1328）: 空間の中の検索・来た元の論文と並べて比べる。
+        "knowledge-space.search",
+        "knowledge-space.compare",
         "simulation.generate",
         "simulation.ledger-candidate",
         "simulation.ledger-candidate-decide",
@@ -860,6 +865,8 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "graph-review.attack-propose": "teacher/26-admin-graph-review.md#attack-propose",
     "graph-review.attack-row": "teacher/26-admin-graph-review.md#attack-storyline",
     "graph-review.attack-decide": "teacher/26-admin-graph-review.md#attack-decide",
+    "graph-review.attack-source": "teacher/26-admin-graph-review.md#attack-source",
+    "graph-review.attack-confirm-reason": "teacher/26-admin-graph-review.md#attack-confirm-reason",
     "graph-review.attack-reassign": "teacher/26-admin-graph-review.md#attack-reassign",
     "graph-review.attack-reverse": "teacher/26-admin-graph-review.md#attack-reverse",
     "graph-review.attack-manual": "teacher/26-admin-graph-review.md#attack-manual",
@@ -899,6 +906,8 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "knowledge-space.unfocus": "teacher/30-admin-knowledge-space.md#knowledge-space-unfocus",
     "knowledge-space.open-target": "teacher/30-admin-knowledge-space.md#knowledge-space-open-target",
     "knowledge-space.talk": "teacher/30-admin-knowledge-space.md#knowledge-space-talk",
+    "knowledge-space.search": "teacher/30-admin-knowledge-space.md#knowledge-space-search",
+    "knowledge-space.compare": "teacher/30-admin-knowledge-space.md#knowledge-space-compare",
 
     # --- simulation.* — 検証シミュレーション（simulation_bridge_design.md §7） ----------
     "simulation.generate": "teacher/27-admin-simulation-bridge.md#simulation-generate",

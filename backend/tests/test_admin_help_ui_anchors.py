@@ -295,7 +295,10 @@ class TestAdminUiAnchorsModule:
         #   method-card.attack-compare / paper-compare.attacks。
         # 知識の空間（2026-12-04・knowledge_space_design.md §6）: +7 = graph-review.open-knowledge-space /
         #   knowledge-space.{canvas,list,spread,unfocus,open-target,talk}。
-        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 487
+        # ks_loop 第 1 周 担当 C（2026-12-04・IK-1321）: +1 = graph-review.attack-source（候補の原文と在りか）。
+        # ks_loop 第 1 周 担当 B（2026-12-04・IK-1328）: +2 = knowledge-space.{search,compare}。
+        # ks_loop 第 2 周 担当 Y（2026-12-04・IK-1345）: +1 = graph-review.attack-confirm-reason（確定の理由）。
+        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 491
 
     def test_resolve_against_real_docs_has_no_broken_mapping_for_system_admin(self):
         """docs/manual/{teacher,system_admin}/ の実データに対し、マップした全アンカーが解決できる。"""

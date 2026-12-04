@@ -44,6 +44,8 @@ def strategy_ref(row: Mapping[str, Any] | None) -> dict | None:
         "concession": concession,
         "concession_name": vocab.concession_name(concession),
         "concession_varies": bool(card.get("concession_varies")),
+        # 手放すものの言い方の 1 句（論文によって変わる型は「論文によって変わります（典型: 〜）」— Y2）。
+        "concession_text": vocab.concession_phrase(concession, card.get("concession_varies")),
         "obstacles": [
             {"key": k, "name": vocab.obstacle_name(k)}
             for k in card.get("obstacles") or []

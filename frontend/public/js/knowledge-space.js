@@ -64,6 +64,20 @@
     libraryNote: "このエントリは『ナレッジライブラリ』タブで開けます。",
     atlasNote: "この場所は『分野の地図』タブで開けます。",
     strategyNote: "カードを開けませんでした。",
+    stripFrom: "出発: ",
+    stripNow: "いま: ",
+    stripSep: " ／ ",
+    searchLabel: "空間の中を名前で探す",
+    searchPlaceholder: "名前で探す（例: くりこみ）",
+    searchSend: "探す",
+    searchHead: "見つかった点:",
+    searchClose: "閉じる",
+    searchLength: "探す言葉を 1〜200 字で入れてください。",
+    searchFailed: "検索できませんでした。時間をおいてもう一度お試しください。",
+    figPartial: "このまとまりの一部だけを図に出しています。図に出ていない点は右の一覧から開けます。",
+    compareWith: "と並べて比べる",
+    compareHead: "通ってきた論文と並べて比べる:",
+    noteSep: ": ",
     canvasLabel: "いま立っている点と、その周りの点の図。同じ内容は右の一覧からたどれます"
   };
 
@@ -76,7 +90,8 @@
       hover: null, drawn: [], drag: null,
       cam: { yaw: 0.5, pitch: 0.3, dist: 10.5 },
       W: 0, HGT: 0, DPR: 1, reduce: false,
-      history: [], talkBusy: false, returnTo: null, title: "",
+      history: [], talkBusy: false, returnTo: null, title: "", startName: "", startRef: "",
+      centerCtx: null, searchSeq: 0,
       listeners: []
     };
   }
@@ -165,6 +180,10 @@
     '<div class="ks-frame" role="dialog" aria-modal="true">' +
       '<div class="ks-strip">' +
         '<span class="ks-strip-title"></span>' +
+        '<form class="ks-search" role="search" data-ui-anchor="knowledge-space.search">' +
+          '<input type="search" class="ks-search-input" autocomplete="off" maxlength="200">' +
+          '<button type="submit" class="ks-search-send"></button>' +
+        "</form>" +
         '<span class="ks-strip-hint"></span>' +
         '<button type="button" class="ks-close"></button>' +
       "</div>" +
@@ -174,6 +193,8 @@
             '<div class="ks-trail"></div>' +
             '<button type="button" class="ks-chip ks-unfocus" data-ui-anchor="knowledge-space.unfocus" hidden></button>' +
             '<div class="ks-status" aria-live="polite"></div>' +
+            '<div class="ks-search-out" aria-live="polite" hidden></div>' +
+            '<div class="ks-fig-note" hidden></div>' +
           "</div>" +
           '<div class="ks-view">' +
             '<canvas class="ks-canvas" data-ui-anchor="knowledge-space.canvas"></canvas>' +
@@ -184,6 +205,14 @@
         "</div>" +
         '<div class="ks-side">' +
           '<aside class="ks-panel" data-ui-anchor="knowledge-space.list" aria-live="polite"></aside>' +
+          '<section class="ks-bot" hidden>' +
+            '<header class="ks-bot-head"><strong></strong></header>' +
+            '<div class="ks-bot-log" aria-live="polite"></div>' +
+            '<form class="ks-bot-form">' +
+              '<input type="text" class="ks-bot-input" autocomplete="off">' +
+              '<button type="submit" class="ks-bot-send"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+            "</form>" +
+          "</section>" +
           '<div class="ks-side-foot">' +
             '<button type="button" class="ks-bot-btn" data-ui-anchor="knowledge-space.talk" aria-expanded="false">' +
               '<svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true"><path d="M7 20 15 8l8 9-9 5z" stroke="#7fb7ff" stroke-opacity=".55" stroke-width="1"/><path d="M15 8 14 22" stroke="#7fb7ff" stroke-opacity=".35" stroke-width="1" stroke-dasharray="2 2"/><circle cx="15" cy="8" r="2.6" fill="#7fb7ff"/><circle cx="7" cy="20" r="2" fill="#6fe0c0"/><circle cx="23" cy="17" r="2" fill="#ffb86b"/><circle cx="14" cy="22" r="1.8" fill="none" stroke="#e9e9f2" stroke-dasharray="1.6 1.6"/></svg>' +
@@ -191,14 +220,6 @@
           "</div>" +
         "</div>" +
       "</div>" +
-      '<section class="ks-bot" hidden>' +
-        '<header class="ks-bot-head"><strong></strong></header>' +
-        '<div class="ks-bot-log" aria-live="polite"></div>' +
-        '<form class="ks-bot-form">' +
-          '<input type="text" class="ks-bot-input" autocomplete="off">' +
-          '<button type="submit" class="ks-bot-send"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-        "</form>" +
-      "</section>" +
     "</div>";
 
   function ensureOverlay() {
@@ -227,6 +248,10 @@
     var send = ov.querySelector(".ks-bot-send");
     send.setAttribute("aria-label", T.talkSend);
     send.setAttribute("title", T.talkSend);
+    var sIn = ov.querySelector(".ks-search-input");
+    sIn.setAttribute("placeholder", T.searchPlaceholder);
+    sIn.setAttribute("aria-label", T.searchLabel);
+    ov.querySelector(".ks-search-send").textContent = T.searchSend;
     document.body.appendChild(ov);
     return ov;
   }
@@ -248,7 +273,12 @@
     st.reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     var ov = ensureOverlay();
     ov.querySelector(".ks-strip-title").textContent = st.title ? T.title + " — " + st.title : T.title;
+    st.startName = st.title;
+    hideSearchOut();
+    ov.querySelector(".ks-search-input").value = "";
+    ov.querySelector(".ks-fig-note").hidden = true;
     ov.querySelector(".ks-bot").hidden = true;
+    ov.querySelector(".ks-main").className = "ks-main";
     ov.querySelector(".ks-bot-btn").setAttribute("aria-expanded", "false");
     ov.querySelector(".ks-bot-log").textContent = "";
     ov.querySelector(".ks-panel").textContent = "";
@@ -276,6 +306,7 @@
     document.body.classList.remove("ks-open");
     if (st) {
       if (st.raf) window.cancelAnimationFrame(st.raf);
+      if (st.ro) st.ro.disconnect();
       for (var i = 0; i < st.listeners.length; i++) {
         var l = st.listeners[i];
         l[0].removeEventListener(l[1], l[2], l[3]);
@@ -293,9 +324,13 @@
   // 移動
   // ---------------------------------------------------------------------------
 
-  function fetchNeighborhood(ref) {
-    if (st.cache[ref]) return Promise.resolve({ ok: true, dto: st.cache[ref] });
-    return deps.apiFetch("/admin/knowledge-space/neighborhood?node=" + encodeURIComponent(ref))
+  // from = 来た元の論文（論文から論文へ移るときだけ。サーバが 1 つ先の重なりを名前で返す — 第 2 周 X7）。
+  function fetchNeighborhood(ref, from) {
+    var key = from ? ref + "|" + from : ref;
+    if (st.cache[key]) return Promise.resolve({ ok: true, dto: st.cache[key] });
+    var url = "/admin/knowledge-space/neighborhood?node=" + encodeURIComponent(ref);
+    if (from) url += "&from=" + encodeURIComponent(from);
+    return deps.apiFetch(url)
       .then(function (res) {
         if (!res.ok) return { ok: false, status: res.status };
         return res.json().then(function (dto) { return { ok: true, dto: dto }; });
@@ -308,7 +343,8 @@
     if (!st || !ref) return;
     var seq = ++st.seq;
     var s = st;
-    fetchNeighborhood(ref).then(function (r) {
+    var from = originFor(ref);
+    fetchNeighborhood(ref, from).then(function (r) {
       if (s !== st || seq !== st.seq) return; // 閉じた・別の移動が始まった
       if (!r.ok || !r.dto || !r.dto.center) {
         setStatus(r.status === 404 ? T.openFailed : T.loadFailed);
@@ -316,14 +352,27 @@
         return;
       }
       if (!r.dto.center.ref) r.dto.center.ref = ref;
-      st.cache[ref] = r.dto;
-      if (r.dto.center.ref) st.cache[r.dto.center.ref] = r.dto;
+      var ck = from ? "|" + from : "";
+      st.cache[ref + ck] = r.dto;
+      if (r.dto.center.ref) st.cache[r.dto.center.ref + ck] = r.dto;
       applyDto(r.dto, o);
     }).catch(function () {
       if (s !== st || seq !== st.seq) return;
       setStatus(T.loadFailed);
       if (o.first && !st.dto) renderPanelFact(T.loadFailed);
     });
+  }
+
+  // 論文へ移るとき、来た元の論文（いまの中心が論文ならそれ、無ければ通ってきた直近の論文）。
+  function originFor(ref) {
+    if (!st || str(ref).indexOf("paper:") !== 0) return "";
+    if (st.centerRef && st.centerRef !== ref && st.centerRef.indexOf("paper:") === 0) return st.centerRef;
+    for (var i = st.trail.length - 1; i >= 0; i--) {
+      var r = str(st.trail[i].ref);
+      if (r.indexOf("paper:") === 0 && r !== ref) return r;
+    }
+    if (st.startRef && st.startRef !== ref && st.startRef.indexOf("paper:") === 0) return st.startRef;
+    return "";
   }
 
   function applyDto(dto, o) {
@@ -336,11 +385,17 @@
     st.prev = st.cur ? { pos: currentPositions(), centerRef: st.centerRef } : null;
     st.dto = dto;
     st.centerRef = newRef;
+    // 来た線の「開くときの文脈」（論文と手順）。図を広げる・戻すだけのときは保つ。
+    if (!o.keepCtx) st.centerCtx = o.ctx || null;
     st.cur = buildLayout(dto, st.focusKey);
     st.hover = null;
     setStatus("");
     var unf = q(".ks-unfocus");
     if (unf) unf.hidden = !st.focusKey;
+    if (!st.startName) st.startName = plainName(dto.center);
+    if (!st.startRef) st.startRef = newRef;
+    renderStrip();
+    renderFigNote();
     renderLegend();
     renderPanel();
     renderTrail();
@@ -350,13 +405,13 @@
   function spread(key) {
     if (!st || !st.dto) return;
     st.focusKey = key;
-    applyDto(st.dto, { keepTrail: true, keepFocus: true });
+    applyDto(st.dto, { keepTrail: true, keepFocus: true, keepCtx: true });
   }
 
   function unfocus() {
     if (!st || !st.dto) return;
     st.focusKey = null;
-    applyDto(st.dto, { keepTrail: true });
+    applyDto(st.dto, { keepTrail: true, keepCtx: true });
   }
 
   // ---------------------------------------------------------------------------
@@ -392,11 +447,15 @@
       return { ref: ref, sure: !!item.sure, groupKey: g.key, groupLabel: str(g.label), status: str(item.status_label), item: item };
     }
 
-    var focusGroup = null;
+    var focusGroup = null, partial = false;
     if (focusKey) for (var fi = 0; fi < groups.length; fi++) if (groups[fi].key === focusKey) focusGroup = groups[fi];
     if (focusGroup) {
       var its = focusGroup.items || [];
-      for (var a = 0; a < its.length && ring.length < FOCUS_CAP; a++) {
+      for (var a = 0; a < its.length; a++) {
+        var r1 = str((its[a].node || {}).ref);
+        if (!r1 || seen[r1]) continue;
+        // 図に出しきれない点は一覧にだけ残る。そのことを図の上の帯で言う（数は出さない）。
+        if (ring.length >= FOCUS_CAP) { partial = true; break; }
         var e0 = entry(focusGroup, its[a]);
         if (e0) ring.push(e0);
       }
@@ -412,7 +471,12 @@
         }
         if (!fits) {
           var rest = items.slice(takeN), f = 0, t = rest.length ? str((rest[0].node || {}).type) : "";
-          for (var ri = 0; ri < rest.length; ri++) f = Math.max(f, Number((rest[ri].node || {}).fill) || 0);
+          // 束への線は、束ねた中に確定が 1 つでもあれば実線、無ければ点線（KS6）。
+          var anySure = false;
+          for (var ri = 0; ri < rest.length; ri++) {
+            f = Math.max(f, Number((rest[ri].node || {}).fill) || 0);
+            if (rest[ri].sure) anySure = true;
+          }
           var bid = "bundle:" + g.key;
           var firstNode = rest.length ? rest[0].node || {} : {};
           nodes[bid] = {
@@ -420,7 +484,7 @@
             type_label: "", level: firstNode.level, fill: f, solid: true, stacked: true, bundle: g.key
           };
           seen[bid] = 1;
-          ring.push({ ref: bid, sure: true, groupKey: g.key, groupLabel: str(g.label), status: "", bundle: true });
+          ring.push({ ref: bid, sure: anySure, groupKey: g.key, groupLabel: str(g.label), status: "", bundle: true });
         }
       }
     }
@@ -462,10 +526,10 @@
         var th2 = r0.th + (m - (outer.length - 1) / 2) * step;
         pos[on.ref] = [Math.cos(th2) * R2, heightOf(on) * H, Math.sin(th2) * R2];
         role[on.ref] = 2;
-        edges.push({ a: r0.ref, b: on.ref, sure: true, near: false });
+        edges.push({ a: r0.ref, b: on.ref, sure: !!outer[m].sure, near: false });
       }
     }
-    return { nodes: nodes, pos: pos, role: role, ring: ring, edges: edges, centerRef: c.ref };
+    return { nodes: nodes, pos: pos, role: role, ring: ring, edges: edges, centerRef: c.ref, partial: partial };
   }
 
   // ---------------------------------------------------------------------------
@@ -606,8 +670,8 @@
       ctx.strokeStyle = "rgba(127,150,200,.13)"; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.stroke();
     }
 
-    // 線: DTO の sure が真なら実線、偽なら点線。
-    // 2 つ先の予告への線は確かめの状態を持たないので、ごく薄く細く引く。
+    // 線: DTO の sure が真なら実線、偽なら点線（束への線は束ねた中に確定があるか、2 つ先は preview[].sure）。
+    // 2 つ先の予告への線は、ごく薄く細く引く。
     var hover = st.hover;
     for (var ei = 0; ei < st.cur.edges.length; ei++) {
       var e = st.cur.edges[ei];
@@ -655,28 +719,42 @@
         ctx.strokeStyle = rgba(ty.color, 0.55 * vis); ctx.lineWidth = 1; ctx.stroke();
       }
       if (!s.leaving) drawn.push({ id: key, x: qd.x, y: qd.y, r: r, role: s.role });
-      if (s.role < 2 || key === hover) labels.push({ i: key, q: qd, r: r, vis: vis, role: s.role, fill: fill, text: plainName(n) });
+      var isPaper = n.type === "paper";
+      if ((s.role < 2 || key === hover || (isPaper && !s.leaving)) && !(s.leaving && key !== hover)) {
+        labels.push({ i: key, q: qd, r: r, vis: vis, role: s.role, fill: fill, text: plainName(n), paper: isPaper });
+      }
     }
     st.drawn = drawn;
 
-    // 名前: 重なるものは出さない（中心とホバー中の点は必ず出す）
+    // 名前: 重なるものは出さない（中心とホバー中の点は必ず出す）。論文の点（2 つ先を含む）は短い題を
+    // 先に置き、下で重なれば上に置く。どちらも重なっても論文の題は落とさない。
     var placed = [];
     labels.sort(function (x, y) {
-      return (x.i === hover ? -1 : y.i === hover ? 1 : 0) || (x.role - y.role) || (x.q.d - y.q.d);
+      return (x.i === hover ? -1 : y.i === hover ? 1 : 0) || ((x.role === 0 ? 0 : 1) - (y.role === 0 ? 0 : 1)) ||
+        ((y.paper ? 1 : 0) - (x.paper ? 1 : 0)) || (x.role - y.role) || (x.q.d - y.q.d);
     });
     var font = " -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif";
     for (var lb = 0; lb < labels.length; lb++) {
-      var L = labels[lb], txt = short(L.text, L.role === 0 ? 26 : 13);
-      ctx.font = (L.role === 0 ? "600 14px" : "12px") + font;
-      var tw = ctx.measureText(txt).width;
-      var box = [L.q.x - tw / 2 - 4, L.q.y + L.r + 3, L.q.x + tw / 2 + 4, L.q.y + L.r + 22];
-      if (L.i !== hover && L.role !== 0 && overlaps(placed, box)) continue;
+      var L = labels[lb], txt = short(L.text, L.role === 0 ? 26 : L.role === 2 ? 11 : 13);
+      ctx.font = (L.role === 0 ? "600 14px" : L.role === 2 ? "11px" : "12px") + font;
+      var tw = ctx.measureText(txt).width, lh = L.role === 2 ? 17 : 19;
+      // 置き場所の候補: 下 → 上（論文はさらに 1 段ずつ下・上へずらして重ならない所を探す）。
+      var x0 = L.q.x - tw / 2 - 4, x1 = L.q.x + tw / 2 + 4;
+      var tops = [L.q.y + L.r + 3, L.q.y - L.r - 3 - lh];
+      if (L.paper) tops.push(L.q.y + L.r + 3 + lh, L.q.y - L.r - 3 - 2 * lh, L.q.y + L.r + 3 + 2 * lh, L.q.y - L.r - 3 - 3 * lh);
+      var box = [x0, tops[0], x1, tops[0] + lh], must = L.i === hover || L.role === 0, found = must;
+      for (var ti = 0; !found && ti < tops.length; ti++) {
+        var cand = [x0, tops[ti], x1, tops[ti] + lh];
+        if (!overlaps(placed, cand)) { box = cand; found = true; }
+      }
+      if (!found) continue;
       placed.push(box);
       ctx.textAlign = "center"; ctx.textBaseline = "top";
       ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(10,15,28," + (0.92 * L.vis) + ")";
-      ctx.strokeText(txt, L.q.x, L.q.y + L.r + 5);
-      ctx.fillStyle = "rgba(232,236,246," + ((L.fill ? 0.96 : 0.74) * Math.min(1, L.vis + 0.15)) + ")";
-      ctx.fillText(txt, L.q.x, L.q.y + L.r + 5);
+      ctx.strokeText(txt, L.q.x, box[1] + 2);
+      var alphaT = (L.fill ? 0.96 : 0.74) * Math.min(1, L.vis + (L.role === 2 ? 0.35 : 0.15));
+      ctx.fillStyle = "rgba(232,236,246," + alphaT + ")";
+      ctx.fillText(txt, L.q.x, box[1] + 2);
     }
   }
 
@@ -725,11 +803,13 @@
     for (var xi = 0; xi < extra.length; xi++) { var xp = el("p", "ks-line"); setMath(xp, extra[xi]); panel.appendChild(xp); }
     var facts = c.facts || [];
     for (var fi = 0; fi < facts.length; fi++) panel.appendChild(el("div", "ks-fact", str(facts[fi])));
+    // 出口（着いた先を開く・来た元の論文と並べて比べる）は名前の直下に置く（一覧の末尾だと見つからない）。
+    renderActions(panel, c);
 
     var groups = dto.groups || [];
     for (var gi = 0; gi < groups.length; gi++) panel.appendChild(groupBlock(groups[gi]));
-
-    renderActions(panel, c);
+    // 移ったら一覧の頭（いま立っている点の名前）から見せる。
+    if (st.panelRef !== st.centerRef) { panel.scrollTop = 0; st.panelRef = st.centerRef; }
   }
 
   function groupBlock(g) {
@@ -755,17 +835,100 @@
     var li = el("li");
     var b = button("ks-go");
     b.appendChild(dot({ type: n.type, fill: Number(n.fill) || 0, solid: !!n.solid }));
+    var box = el("span", "ks-nm-box");
     var nm = el("span", "ks-nm");
     setMath(nm, n.name || n.label);
-    b.appendChild(nm);
-    // 同じ名前の別物（種類だけが違う点）があるので、種類の名前を添える
+    box.appendChild(nm);
+    // 同じ名前の別物（種類だけが違う点）があるので、種類の名前を添える。札は題の下の行（題の列を細くしない）。
+    var meta = el("span", "ks-meta");
     var tl = typeLabel(n);
-    if (tl) b.appendChild(el("span", "ks-ty", tl));
-    if (str(item.status_label)) b.appendChild(el("span", "ks-st", item.status_label));
-    b.addEventListener("click", function () { go(str(n.ref)); });
+    if (tl) meta.appendChild(el("span", "ks-ty", tl));
+    if (str(item.status_label)) meta.appendChild(el("span", "ks-st", item.status_label));
+    if (meta.childNodes.length) box.appendChild(meta);
+    b.appendChild(box);
+    b.addEventListener("click", function () { goFromItem(item); });
     li.appendChild(b);
-    if (str(item.note)) li.appendChild(el("div", "ks-quote", "「" + item.note + "」"));
+    appendNotes(li, item);
+    // 注記の無い行の事実文（サーバの note_fact。中心が部品で相手が論文の行だけ）。
+    if (str(item.note_fact)) li.appendChild(el("div", "ks-note ks-note-none", str(item.note_fact)));
+    var cf = item.context_facts || [];
+    for (var ci = 0; ci < cf.length; ci++) if (str(cf[ci])) li.appendChild(el("div", "ks-ctx", str(cf[ci])));
     return li;
+  }
+
+  // 線に添える文。出所の種別の名前はサーバの kind_label（KS5）。「」で囲むのは論文の文（paper_text）だけで、
+  // 解析の要約は種別の名前を添えて地の文で出す（引用の見た目にしない — KS6）。攻略の線は役（何に阻まれたか・
+  // 何を手放したか）ごとに 1 行。
+  function itemNotes(item) {
+    var notes = item.notes;
+    if (notes && notes.length) return notes;
+    if (!str(item.note)) return [];
+    return [{ role_label: "", text: item.note, kind: str(item.note_kind) || "none", kind_label: str(item.note_kind_label) }];
+  }
+
+  function appendNotes(li, item) {
+    var notes = itemNotes(item);
+    for (var i = 0; i < notes.length; i++) {
+      var nt = notes[i] || {}, kind = str(nt.kind), text = str(nt.text);
+      if (!text || kind === "none") continue;
+      var paper = kind === "paper_text";
+      var row = el("div", "ks-note " + (paper ? "ks-note-paper" : "ks-note-analysis"));
+      if (str(nt.role_label)) row.appendChild(el("span", "ks-note-role", str(nt.role_label) + T.noteSep));
+      if (str(nt.kind_label)) row.appendChild(el("span", "ks-note-kind", str(nt.kind_label)));
+      var body = el("span", "ks-note-text");
+      setMath(body, paper ? "「" + text + "」" : text);
+      row.appendChild(body);
+      li.appendChild(row);
+    }
+  }
+
+  // 一覧の行・図の点から移るとき、その線が持つ「開くときの文脈」（論文と手順）を移り先に控える。
+  function goFromItem(item) {
+    var n = (item && item.node) || {};
+    var ref = str(n.ref);
+    if (!ref) return;
+    go(ref, { ctx: item.open || null });
+  }
+
+  // 比べる相手の候補: 通ってきた場所の論文（出発点を含む・いまの論文を除く・新しい順に 3 つまで）。
+  function comparePapers() {
+    var out = [], seen = {};
+    if (!st) return out;
+    seen[st.centerRef] = 1;
+    var pool = [];
+    for (var i = st.trail.length - 1; i >= 0; i--) pool.push({ ref: str(st.trail[i].ref), name: st.trail[i].name });
+    if (st.startRef) pool.push({ ref: st.startRef, name: st.startName });
+    for (var j = 0; j < pool.length && out.length < 3; j++) {
+      var r = pool[j].ref;
+      if (r.indexOf("paper:") !== 0 || seen[r]) continue;
+      seen[r] = 1;
+      out.push({ id: r.slice(6), name: str(pool[j].name) });
+    }
+    return out;
+  }
+
+  // 通ってきた場所のうち、いちばん新しい論文（いまの中心を除く）。
+  function lastTrailPaper() {
+    if (!st) return null;
+    for (var i = st.trail.length - 1; i >= 0; i--) {
+      var r = str(st.trail[i].ref);
+      if (r.indexOf("paper:") === 0 && r !== st.centerRef) return { id: r.slice(6), name: st.trail[i].name };
+    }
+    return null;
+  }
+
+  // カードを開くときの文脈: 来た線の文脈（論文と手順）→ 無ければ通ってきた直近の論文だけ。
+  function cardContext() {
+    var ctx = (st && st.centerCtx) || null;
+    var out = {};
+    if (ctx && str(ctx.document_id)) {
+      out.document_id = str(ctx.document_id);
+      if (str(ctx.step_ref)) out.step = str(ctx.step_ref);
+      return out;
+    }
+    var p = lastTrailPaper();
+    if (p) out.document_id = p.id;
+    return out;
   }
 
   function renderActions(panel, c) {
@@ -784,6 +947,58 @@
     acts.appendChild(b);
     acts.appendChild(said);
     panel.appendChild(acts);
+    var papers = target.kind === "graph_review" ? comparePapers() : [];
+    if (papers.length && window.PaperCompare && window.PaperCompare.open) {
+      var cmp = el("div", "ks-acts");
+      cmp.appendChild(el("div", "ks-said", T.compareHead));
+      for (var pi = 0; pi < papers.length; pi++) {
+        (function (origin) {
+          var cb = button("ks-act", short(origin.name, 28) + T.compareWith);
+          cb.setAttribute("data-ui-anchor", "knowledge-space.compare");
+          cb.setAttribute("title", origin.name + T.compareWith);
+          cb.addEventListener("click", function () { openCompare(origin, c); });
+          cmp.appendChild(cb);
+        })(papers[pi]);
+      }
+      panel.appendChild(cmp);
+    }
+    renderShared(panel);
+  }
+
+  // 来た元の論文と、いまの論文の 1 つ先で重なるもの（サーバの shared_with_origin。事実文と名前だけ）。
+  function renderShared(panel) {
+    var sh = st && st.dto && st.dto.shared_with_origin;
+    if (!sh || !str(sh.fact)) return;
+    var box = el("div", "ks-shared");
+    box.appendChild(el("div", "", str(sh.fact)));
+    var items = sh.items || [];
+    if (items.length) {
+      var row = el("div", "ks-shared-items");
+      for (var i = 0; i < items.length; i++) {
+        (function (it) {
+          var b = button("ks-shared-item" + (it.sure ? "" : " ks-unsure"));
+          var nm = el("span", "");
+          setMath(nm, it.name);
+          b.appendChild(nm);
+          if (str(it.type_label)) b.appendChild(el("span", "ks-ty", " ／ " + str(it.type_label)));
+          b.addEventListener("click", function () { if (str(it.ref)) go(str(it.ref)); });
+          row.appendChild(b);
+        })(items[i]);
+      }
+      if (sh.truncated) row.appendChild(el("span", "ks-more", T.more));
+      box.appendChild(row);
+    }
+    panel.appendChild(box);
+  }
+
+  // 比べる画面はグラフレビューと同じ重なり（空間の下）で、そこからグラフレビューへも移るので、
+  // 空間を閉じてから開く（「グラフレビューを開く」と同じく空間の出口）。
+  function openCompare(origin, center) {
+    var cur = str(center.ref).indexOf("paper:") === 0 ? str(center.ref).slice(6) : "";
+    if (!cur || !origin || !origin.id) return;
+    var curName = plainName(center);
+    close();
+    window.PaperCompare.open(origin.id, cur, origin.name, curName);
   }
 
   function openTarget(target, said) {
@@ -799,14 +1014,14 @@
       return;
     }
     if (kind === "method_card" && window.MethodCard && str(target.card_key)) {
-      window.MethodCard.open({ card_key: str(target.card_key) }, {});
+      window.MethodCard.open({ card_key: str(target.card_key) }, cardContext());
       return;
     }
     if (kind === "strategy_card" && window.MethodCard) {
       var key = str(target.strategy_key || target.card_key);
       if (key) {
         if (key.indexOf("strategy:") !== 0) key = "strategy:" + key;
-        window.MethodCard.open({ card_key: key }, {});
+        window.MethodCard.open({ card_key: key }, cardContext());
         return;
       }
       said.textContent = T.strategyNote;
@@ -814,6 +1029,79 @@
     }
     if (kind === "library_entry") { said.textContent = T.libraryNote; return; }
     if (kind === "atlas") { said.textContent = T.atlasNote; return; }
+  }
+
+  // 上の帯の題: 「出発: 〜 ／ いま: 〜」（移動のたびに更新）。
+  function renderStrip() {
+    var t = q(".ks-strip-title");
+    if (!t || !st || !st.dto) return;
+    var now = plainName(st.dto.center);
+    var start = st.startName || now;
+    t.textContent = T.title + " — " + T.stripFrom + short(start, 40) + T.stripSep + T.stripNow + short(now, 40);
+    t.setAttribute("title", T.stripFrom + start + T.stripSep + T.stripNow + now);
+  }
+
+  function renderFigNote() {
+    var f = q(".ks-fig-note");
+    if (!f) return;
+    var show = !!(st && st.cur && st.cur.partial);
+    f.textContent = show ? T.figPartial : "";
+    f.hidden = !show;
+  }
+
+  function hideSearchOut() {
+    var o = q(".ks-search-out");
+    if (o) { o.textContent = ""; o.hidden = true; }
+  }
+
+  // 検索（非LLM・既存の /search）。結果は図の上の帯に、名前 ＋ 種類の名前のボタンで並べる（図には重ねない）。
+  function runSearch(text) {
+    if (!st) return;
+    var out = q(".ks-search-out");
+    if (!out) return;
+    var s = st, seq = ++st.searchSeq;
+    out.hidden = false;
+    out.textContent = "";
+    if (!text || text.length > 200) { out.appendChild(el("span", "ks-search-fact", T.searchLength)); return; }
+    out.appendChild(el("span", "ks-search-fact", T.loading));
+    deps.apiFetch("/admin/knowledge-space/search?q=" + encodeURIComponent(text))
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (s !== st || seq !== st.searchSeq) return;
+        out.textContent = "";
+        if (!data) { out.appendChild(el("span", "ks-search-fact", T.searchFailed)); }
+        else {
+          var results = data.results || [];
+          if (results.length) {
+            out.appendChild(el("span", "ks-trail-head", T.searchHead));
+            for (var i = 0; i < results.length; i++) {
+              (function (n) {
+                if (!str(n.ref)) return;
+                var tl = typeLabel(n);
+                var b = button("ks-chip ks-search-hit");
+                var hn = el("span", "ks-hit-name");
+                setMath(hn, str(n.name) || plainName(n));
+                b.appendChild(hn);
+                var sub = [tl, str(n.where)].filter(function (x) { return !!x; }).join(" ／ ");
+                if (sub) b.appendChild(el("span", "ks-hit-sub", sub));
+                b.setAttribute("title", plainName(n) + (sub ? " ／ " + sub : ""));
+                b.addEventListener("click", function () { hideSearchOut(); go(str(n.ref)); });
+                out.appendChild(b);
+              })(results[i]);
+            }
+          } else {
+            out.appendChild(el("span", "ks-search-fact", str(data.fact) || T.searchFailed));
+          }
+        }
+        var x = button("ks-search-close", T.searchClose);
+        x.addEventListener("click", hideSearchOut);
+        out.appendChild(x);
+      })
+      .catch(function () {
+        if (s !== st || seq !== st.searchSeq) return;
+        out.textContent = "";
+        out.appendChild(el("span", "ks-search-fact", T.searchFailed));
+      });
   }
 
   function renderTrail() {
@@ -922,6 +1210,9 @@
         if (lines.sure) g3.appendChild(legendRow(swatch("circle", "#9aa6c0", 0, false), lines.sure));
         if (lines.unsure) g3.appendChild(legendRow(swatch("circle", "#9aa6c0", 0, true), lines.unsure));
         if (lines.stacked) g3.appendChild(legendRow(stackedSwatch(), lines.stacked));
+        // 点の縁と線は別のことを言う（サーバの文をそのまま）。
+        if (lines.node) g3.appendChild(el("div", "ks-lg-row", str(lines.node)));
+        if (lines.edge) g3.appendChild(el("div", "ks-lg-row", str(lines.edge)));
         lg.appendChild(g3);
       }
     }
@@ -953,10 +1244,15 @@
         (function (ch) {
           var row = el("div", "ks-chip-row");
           var b = button("ks-chip ks-chip-dest", ch.label);
-          if (ch.reason) b.setAttribute("title", ch.reason);
+          if (ch.reason) b.setAttribute("title", str(ch.reason).replace(/\$/g, ""));
           b.addEventListener("click", ch.run);
           row.appendChild(b);
-          if (ch.reason) row.appendChild(el("span", "ks-chip-reason", ch.reason));
+          if (ch.reason) {
+            // 行き先の説明も、返事の本文と同じく数式を描く（第 2 周 X4）。
+            var rs = el("span", "ks-chip-reason");
+            setMath(rs, ch.reason);
+            row.appendChild(rs);
+          }
           box.appendChild(row);
         })(chips[i]);
       }
@@ -992,6 +1288,10 @@
     var show = typeof force === "boolean" ? force : bot.hidden;
     bot.hidden = !show;
     btn.setAttribute("aria-expanded", String(show));
+    // 広い画面では対話の窓を 3 つ目の列にする（一覧を押し縮めない）。列が変わるので図の寸法を取り直す。
+    var main = q(".ks-main");
+    if (main) main.className = "ks-main" + (show ? " ks-talk-open" : "");
+    resize();
     if (show) {
       var log = q(".ks-bot-log");
       if (log && !log.childNodes.length && st.dto) {
@@ -1017,7 +1317,15 @@
     if (sendBtn) sendBtn.disabled = true;
     say("me", message);
     var waiting = say("ai", T.loading);
-    var body = { node: st.centerRef, message: message, history: st.history.slice() };
+    var trailRefs = [];
+    // 出発点を先頭に（通ってきた場所は 7 つで古い方が落ちるため）。サーバは先頭を出発点として読む。
+    if (st.startRef && st.startRef !== st.centerRef) trailRefs.push(st.startRef);
+    for (var ti = 0; ti < st.trail.length; ti++) {
+      var tr = str(st.trail[ti].ref);
+      if (tr && trailRefs.indexOf(tr) === -1) trailRefs.push(tr);
+    }
+    // 通ってきた場所は古い順（サーバが新しい方から取る）。
+    var body = { node: st.centerRef, message: message, history: st.history.slice(), trail: trailRefs };
     deps.apiFetch("/admin/knowledge-space/talk", { method: "POST", body: JSON.stringify(body) })
       .then(function (res) {
         return res.json().then(function (data) { return { res: res, data: data }; }, function () { return { res: res, data: null }; });
@@ -1111,6 +1419,10 @@
     listen(ov.querySelector(".ks-close"), "click", function () { close(); });
     listen(ov.querySelector(".ks-unfocus"), "click", unfocus);
     listen(ov.querySelector(".ks-bot-btn"), "click", function () { toggleBot(); });
+    listen(ov.querySelector(".ks-search"), "submit", function (ev) {
+      ev.preventDefault();
+      runSearch(str(ov.querySelector(".ks-search-input").value).trim());
+    });
     listen(ov.querySelector(".ks-bot-form"), "submit", function (ev) {
       ev.preventDefault();
       var input = ov.querySelector(".ks-bot-input"), msg = str(input.value).trim();
@@ -1119,13 +1431,19 @@
       sendTalk(msg);
     });
     listen(window, "resize", resize);
+    // 図の上の帯（検索の結果・図の事実文）や対話の窓で図の枠の大きさが変わったときも描き直す。
+    if (window.ResizeObserver) {
+      st.ro = new window.ResizeObserver(function () { resize(); });
+      st.ro.observe(ov.querySelector(".ks-view"));
+    }
     listen(document, "keydown", function (e) {
       if (!st || ov.hidden) return;
       if (e.key !== "Escape" && e.keyCode !== 27) return;
       var mc = document.getElementById("method-card-modal");
       if (mc && !mc.hidden) return; // 手法のカードが上に開いていれば、そちらが閉じる
-      var bot = ov.querySelector(".ks-bot");
-      if (bot && !bot.hidden) toggleBot(false);
+      var bot = ov.querySelector(".ks-bot"), sOut = ov.querySelector(".ks-search-out");
+      if (sOut && !sOut.hidden) hideSearchOut();
+      else if (bot && !bot.hidden) toggleBot(false);
       else close();
     });
     listen(cv, "pointerdown", function (e) {
@@ -1159,7 +1477,9 @@
       var p = pick(e.clientX - b.left, e.clientY - b.top);
       if (!p || p.id === st.centerRef) return;
       var n = st.cur.nodes[p.id];
+      var re = ringEntry(p.id);
       if (n && n.bundle) spread(n.bundle);
+      else if (re && re.item) goFromItem(re.item);
       else go(p.id);
     });
     listen(cv, "pointerleave", function () {
@@ -1188,10 +1508,16 @@
     close: close,
     // 画面の確認用（読み取りのみ）: いま描いている点の位置と大きさ。点の端を押す確認に使う。
     drawnPoints: function () {
-      var out = [], drawn = st.drawn || [];
+      var out = [], drawn = (st && st.drawn) || [];
       for (var i = 0; i < drawn.length; i++) {
         out.push({ id: drawn[i].id, x: drawn[i].x, y: drawn[i].y, r: drawn[i].r, role: drawn[i].role });
       }
+      return out;
+    },
+    // 画面の確認用（読み取りのみ）: いま描いている線（両端と確かさ）。束・2 つ先の線の実線/点線の確認に使う。
+    drawnEdges: function () {
+      var out = [], edges = (st && st.cur && st.cur.edges) || [];
+      for (var i = 0; i < edges.length; i++) out.push({ a: edges[i].a, b: edges[i].b, sure: !!edges[i].sure, near: !!edges[i].near });
       return out;
     }
   };

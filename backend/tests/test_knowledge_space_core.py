@@ -297,7 +297,7 @@ def test_legend_vocabulary(index):
     legend = builder.build_neighborhood(index, schema.paper_ref(D1))["legend"]
     assert [t["type"] for t in legend["types"]] == list(schema.TYPES)
     assert len(legend["fills"]) == 4
-    assert set(legend["lines"]) == {"sure", "unsure", "stacked"}
+    assert set(legend["lines"]) == {"sure", "unsure", "stacked", "node", "edge"}
     assert legend["titles"]["types"]
 
 
@@ -323,3 +323,103 @@ def test_search_order_and_visibility(index):
     assert none == {"results": [], "fact": schema.FACT_SEARCH_NONE}
     assert "fact" not in search.search(index, "近似")
     assert len(search.search(index, "論")["results"]) <= schema.SEARCH_LIMIT
+
+
+# ---------------------------------------------------------------------------
+# 第 1 周の是正（JUDGE.md §5 担当 A: B2 / B3 / B5 / B6 / B11）
+# ---------------------------------------------------------------------------
+
+D_TEX = "44444444-4444-4444-4444-444444444444"
+D_PDF = "55555555-5555-5555-5555-555555555555"
+
+
+def _two_imports_material():
+    material = _material(visible=(D1, D_TEX, D_PDF))
+    material["documents"] = {D1: "論文1", D_TEX: "同じ論文", D_PDF: "同じ論文"}
+    material["document_rows"] = [
+        {"id": D1, "title": "論文1", "filename": "a.pdf", "source_url": "", "created_at": "2026-07-01"},
+        {"id": D_TEX, "title": "同じ論文", "filename": "arXiv-2401.00001v1.tar.gz",
+         "source_url": "https://arxiv.org/abs/2401.00001", "created_at": "2026-07-02T00:00:00"},
+        {"id": D_PDF, "title": "同じ論文", "filename": "arXiv-2401.00001v1.pdf",
+         "source_url": "https://arxiv.org/pdf/2401.00001", "created_at": "2026-10-02T00:00:00"},
+    ]
+    material["appearances"] = [
+        {"entry_id": E_EQUATION, "document_id": D_TEX, "sure": True, "note": ""},
+        {"entry_id": E_EQUATION, "document_id": D_PDF, "sure": True, "note": ""},
+    ]
+    return material
+
+
+def test_same_paper_two_imports_named_apart_and_counted_once():
+    index = builder.build_index(_two_imports_material())
+    tex = index["nodes"][schema.paper_ref(D_TEX)]["name"]
+    pdf = index["nodes"][schema.paper_ref(D_PDF)]["name"]
+    assert tex != pdf and "取り込み 2026-07-02" in tex and "取り込み 2026-10-02" in pdf
+    assert index["nodes"][schema.paper_ref(D1)]["name"] == "論文1"  # 重ならない題はそのまま
+    # 別の取り込み 2 本は「論文 1 本に現れる」（別の論文 2 本以上ではない）
+    assert index["nodes"][schema.entry_ref(E_EQUATION)]["fill"] == 2
+
+
+def _item(dto, ref):
+    return next(it for g in dto["groups"] for it in g["items"] if it["node"]["ref"] == ref)
+
+
+def test_note_kind_and_name_repeat_dropped():
+    material = _material()
+    material["method_appearances"] = [
+        {"card_key": "kind:approximates.truncate_order", "document_id": D3, "sure": False,
+         "note": "Truncates at second order.", "note_kind": schema.NOTE_KIND_ANALYSIS, "step": "der_1:step_002"},
+    ]
+    material["appearances"].append({"entry_id": E_PART, "document_id": D3, "sure": False,
+                                    "note": "密度ゆらぎ", "note_kind": schema.NOTE_KIND_ANALYSIS})
+    index = builder.build_index(material)
+    hood = builder.build_neighborhood(index, schema.paper_ref(D3))
+    method = _item(hood, schema.entry_ref(E_KIND))
+    assert method["note_kind"] == schema.NOTE_KIND_ANALYSIS
+    assert method["note_kind_label"] == "解析の要約"
+    assert method["notes"][0]["kind_label"] == "解析の要約"
+    assert method["open"] == {"kind": "method_card", "card_key": "kind:approximates.truncate_order",
+                              "document_id": D3, "step_ref": "der_1:step_002"}
+    part = _item(hood, schema.entry_ref(E_PART))
+    assert part["note"] == "" and part["note_kind"] == schema.NOTE_KIND_NONE and part["notes"] == []
+    # 位置づけの引用は論文の文
+    placed = _item(builder.build_neighborhood(index, schema.paper_ref(D1)), schema.field_ref("demo", "c1"))
+    assert placed["note_kind"] == schema.NOTE_KIND_PAPER and placed["note"] == "引用"
+
+
+def test_attack_notes_roles_and_concession_here():
+    material = _material()
+    material["appearances"] = [{
+        "entry_id": E_STRATEGY, "document_id": D1, "sure": False,
+        "note": "The expansion diverges.", "note_kind": schema.NOTE_KIND_PAPER,
+        "notes": [
+            {"role_label": schema.NOTE_ROLE_OBSTACLE, "text": "The expansion diverges.", "kind": schema.NOTE_KIND_PAPER},
+            {"role_label": schema.NOTE_ROLE_CONCESSION, "text": "We ignore loops.", "kind": schema.NOTE_KIND_ANALYSIS},
+        ],
+        "concession_kind": "assurance",
+    }]
+    index = builder.build_index(material)
+    item = _item(builder.build_neighborhood(index, schema.paper_ref(D1)), schema.entry_ref(E_STRATEGY))
+    assert [n["role_label"] for n in item["notes"]] == ["何に阻まれたか", "何を手放したか"]
+    assert [n["kind"] for n in item["notes"]] == [schema.NOTE_KIND_PAPER, schema.NOTE_KIND_ANALYSIS]
+    assert item["note"] == "The expansion diverges." and item["note_kind_label"] == "論文の文"
+    assert item["context_facts"] == ["この論文で手放すもの: 確かさの保証を手放す（攻略の型のカードでは: 細部を手放す）"]
+    assert item["open"]["kind"] == "strategy_card" and item["open"]["document_id"] == D1
+    assert "step_ref" not in item["open"]
+    # 中心が攻略の型のとき、論文側の item には「この論文で」を付けない
+    back = _item(builder.build_neighborhood(index, schema.entry_ref(E_STRATEGY)), schema.paper_ref(D1))
+    assert back["context_facts"] == [] and "open" not in back
+
+
+def test_perspective_fact_and_preview_sure():
+    material = _material()
+    for p in material["placements"]:
+        p["perspective"] = "application"
+    index = builder.build_index(material)
+    hood = builder.build_neighborhood(index, schema.paper_ref(D1))
+    placed = _item(hood, schema.field_ref("demo", "c1"))
+    assert placed["context_facts"] == ["観点: 応用から"]
+    for group in hood["groups"]:
+        for it in group["items"]:
+            for pv in it["preview"]:
+                assert isinstance(pv["sure"], bool)

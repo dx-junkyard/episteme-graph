@@ -107,6 +107,26 @@ def concession_name(key: Any) -> str:
     return row[1] if row else ""
 
 
+#: 論文によって変わる手放すものの言い方（ks_loop 第 2 周 Y2・IK-1341）。カード・比較・攻略の表・空間のどこでも
+#: :func:`concession_phrase` の 1 句だけを使う（「典型」と「論文によって変わります」を別々の行に並べない）。
+CONCESSION_VARIES_PHRASE = "論文によって変わります"
+CONCESSION_VARIES_TEMPLATE = "論文によって変わります（典型: {name}）"
+
+
+def concession_phrase(key: Any, varies: Any = False) -> str:
+    """手放すものの型の言い方の**正本**（1 句）。
+
+    - ``varies`` が真（論文によって変わる攻略の型のカードの値）: 「論文によって変わります（典型: 〜）」。
+      型が語彙に無ければ「論文によって変わります」だけ。
+    - それ以外: 型の名前（語彙に無ければ空）。
+    論文自身の読み取りの値（``concession_kind``）を言うときは ``varies`` を渡さない（その論文の値は 1 つ）。
+    """
+    name = concession_name(key)
+    if varies:
+        return CONCESSION_VARIES_TEMPLATE.format(name=name) if name else CONCESSION_VARIES_PHRASE
+    return name
+
+
 def is_slug(slug: Any) -> bool:
     return bool(SLUG_RE.match(str(slug or "").strip()))
 
@@ -157,6 +177,8 @@ __all__ = [
     "CARD_KEY_PREFIX",
     "CONCESSION_KINDS",
     "CONCESSION_NOTHING",
+    "CONCESSION_VARIES_PHRASE",
+    "CONCESSION_VARIES_TEMPLATE",
     "ENTRY_TYPE",
     "OBSTACLE_KINDS",
     "OTHER",
@@ -166,6 +188,7 @@ __all__ = [
     "card_key_for_slug",
     "concession_keys",
     "concession_name",
+    "concession_phrase",
     "concession_row",
     "concession_vocab_dto",
     "is_slug",

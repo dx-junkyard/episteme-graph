@@ -9,7 +9,8 @@
 
 読み取り専用（書き込み・保存・埋め込み呼び出しなし = KS1。LLM を呼ぶのは talk の 1 本だけ）。権能は ``research.read``
 （``core/route_capabilities.py`` に宣言・判定は ``_require_teacher`` が表を引く）。論文の可視性は
-``list_visible_document_ids`` を route で引き、core の読み取りに ``allowed_document_ids=`` で渡す（KS3）。
+``list_research_visible_document_ids``（論文単位で開ける論文。コース経由の開示を含めない — 第 1 周 B1）を
+route の ``visible_document_ids`` 1 か所で引き、core の読み取りに ``allowed_document_ids=`` で渡す（KS3）。
 ルーター自身が ``/api/admin`` プレフィックスを持ち、``main.py`` から直接 include する（Tier 3-17c）。
 教員向けの表示投影は ``TeacherDisplayRoute``（DP7）。
 """
@@ -24,7 +25,7 @@ from pydantic import BaseModel, Field
 from dependencies import _require_teacher
 from display_route import TeacherDisplayRoute
 from quota import consume_daily_quota
-from services import list_visible_document_ids
+from services import list_research_visible_document_ids
 
 from core.config import get_settings
 from core.llm import generate_conversation_turn
@@ -47,9 +48,13 @@ _talk_gate = CostGate()
 
 
 def visible_document_ids(current_user: dict) -> set[str]:
-    """本人が読める論文の ID（読めなければ空集合 = 何も見えない）。"""
+    """本人が論文単位で開ける論文の ID（読めなければ空集合 = 何も見えない）。
+
+    行き先（グラフレビュー等の ``_ensure_document_viewable``）と同じ範囲にそろえる。コース経由
+    （公開テンプレート・受講・コースの共有のソース）だけで見える論文は空間に出さない（第 1 周 B1）。
+    """
     try:
-        return {str(d).lower() for d in list_visible_document_ids(str(current_user.get("id") or "")) or ()}
+        return {str(d).lower() for d in list_research_visible_document_ids(str(current_user.get("id") or "")) or ()}
     except Exception:  # noqa: BLE001
         logger.warning("knowledge_space: visibility lookup failed", exc_info=True)
         return set()
@@ -103,13 +108,26 @@ def resolve_center(node: str, current_user: dict) -> tuple[dict, str]:
 @router.get("/knowledge-space/neighborhood", response_model=None)
 def get_knowledge_space_neighborhood(
     node: str = Query(..., min_length=1, max_length=400),
+    from_: str | None = Query(None, alias="from", max_length=400),
     current_user: dict = Depends(_require_teacher),
 ) -> dict:
-    """1 つの点と、その 1 つ先（まとまりごと）と、2 つ先の予告（§4.1）。"""
-    from core.knowledge_space import builder
+    """1 つの点と、その 1 つ先（まとまりごと）と、2 つ先の予告（§4.1）。
+
+    ``from`` = 来た元の論文（``paper:{id}``・任意）。中心も論文なら ``shared_with_origin`` を足す（第 2 周 X7）。
+    形が違う・論文でない・読めない・索引に無い ``from`` は ``node`` と同じ 404。
+    """
+    from core.knowledge_space import builder, schema
 
     index, ref = resolve_center(node, current_user)
-    dto = builder.build_neighborhood(index, ref)
+    origin = None
+    if from_ is not None and str(from_).strip():
+        parsed = schema.parse_ref(from_)
+        if parsed is None or parsed[0] != schema.REF_PAPER:
+            raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+        origin = schema.paper_ref(parsed[1][0])
+        if origin not in (index.get("nodes") or {}):
+            raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    dto = builder.build_neighborhood(index, ref, origin=origin)
     if dto is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
     return dto
@@ -133,6 +151,8 @@ class TalkRequest(BaseModel):
     node: str = Field(..., min_length=1, max_length=400)
     message: str = ""
     history: list[dict] = Field(default_factory=list, max_length=200)
+    #: 通ってきた場所の参照（古い順。サーバは新しい方から 8 個まで・索引に無いものは捨てる）。
+    trail: list[str] = Field(default_factory=list, max_length=50)
 
 
 def _talk_turn(user_id: str):
@@ -186,4 +206,5 @@ def talk_knowledge_space(
         max_chars=talk.HISTORY_MAX_CHARS,
         current_message=message,
     )
-    return talk.run_talk(index, ref, message, prior_messages=prior, turn=_talk_turn(user_id))
+    return talk.run_talk(index, ref, message, prior_messages=prior, turn=_talk_turn(user_id),
+                         trail=[str(t or "")[:400] for t in body.trail])

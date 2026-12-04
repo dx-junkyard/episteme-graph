@@ -46,14 +46,21 @@ def build_table(
         used = (usage or {}).get(row["obstacle_key"]) or {}
         row["used_strategies"] = list(used.get("used_strategies") or [])
         row["papers"] = list(used.get("papers") or [])
+        # 候補（未確認）の段（教員・研究者の面だけ。usage に無ければキーを足さない）。
+        if "candidate_papers" in used or "candidate_strategies" in used:
+            row["candidate_strategies"] = list(used.get("candidate_strategies") or [])
+            row["candidate_papers"] = list(used.get("candidate_papers") or [])
         # 読み取りが読めなかったとき（usage が None）は「例が無い」と言わない。
         if usage is not None and not row["papers"]:
-            row["facts"].append(schema.FACT_NO_EXAMPLE_FOR_OBSTACLE)
+            row["facts"].append(schema.FACT_NO_CONFIRMED_EXAMPLE_FOR_OBSTACLE if row.get("candidate_papers")
+                                else schema.FACT_NO_EXAMPLE_FOR_OBSTACLE)
     facts = [] if strategy_cards else [schema.FACT_NO_CARDS]
     if papers_hidden:
         facts.append(schema.FACT_HIDDEN_PAPERS)
     return {
         "rows": rows,
+        "confirmed_label": schema.CONFIRMED_SECTION_LABEL,
+        "candidate_label": schema.CANDIDATE_SECTION_LABEL,
         "any_obstacle": {"name": vocab.ANY_OBSTACLE_NAME, "strategies": any_obstacle},
         "vocab": vocab_dto(),
         "facts": facts,
@@ -111,6 +118,7 @@ def build_card_dto(
         "concession_name": concession_row[1] if concession_row else "",
         "concession_meaning": concession_row[2] if concession_row else "",
         "concession_varies": bool(card.get("concession_varies")),
+        "concession_text": vocab.concession_phrase(concession, card.get("concession_varies")),
         "general_form": card.get("general_form"),
         "origin": str(card.get("origin") or ""),
         "methods": methods,
@@ -121,10 +129,16 @@ def build_card_dto(
         "papers": list((papers or {}).get("papers") or []),
         "papers_hidden": bool((papers or {}).get("papers_hidden")),
         "papers_facts": list((papers or {}).get("papers_facts") or []) or (
-            [schema.FACT_NO_PAPERS] if papers is not None and not (papers or {}).get("papers") else []
+            [schema.FACT_NO_CONFIRMED_PAPERS_WITH_CANDIDATES if (papers or {}).get("candidate_papers")
+             else schema.FACT_NO_PAPERS]
+            if papers is not None and not (papers or {}).get("papers") else []
         ),
         "facts": facts,
     }
+    # 候補（未確認）の段（教員・研究者の面だけ・確定の段に出ていない論文）。papers に無ければキーを足さない。
+    if papers is not None and "candidate_papers" in papers:
+        dto["candidate_papers"] = list(papers.get("candidate_papers") or [])
+        dto["candidate_papers_label"] = str(papers.get("candidate_papers_label") or schema.CANDIDATE_SECTION_LABEL)
     for field in _TEXT_FIELDS:
         dto[field] = str(card.get(field) or "")
     return dto
@@ -173,7 +187,8 @@ def method_card_strategy_fields(
         "concession": concession,
         "concession_name": vocab.concession_name(concession) if concession else "",
         "serves_strategies": [
-            {"card_key": ref["card_key"], "name": ref["name"], "concession_name": ref["concession_name"]}
+            {"card_key": ref["card_key"], "name": ref["name"], "concession_name": ref["concession_name"],
+             "concession_varies": ref["concession_varies"], "concession_text": ref["concession_text"]}
             for ref in resolve.strategies_for_method(key, method_cards, strategy_cards)
         ],
     }

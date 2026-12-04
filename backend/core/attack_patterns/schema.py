@@ -181,10 +181,68 @@ FACT_ORDER_UNDECIDED = "順は決められません。"
 FACT_NO_CONFIRMED_READINGS = "この論文の確定した攻略の読み取りはまだありません。"
 FACT_NO_PAPERS = "このコーパスの中では、この攻略の型の確定した読み取りを持つ論文はまだありません。"
 FACT_NO_EXAMPLE_FOR_OBSTACLE = "このコーパスの中では例がありません。"
-FACT_HIDDEN_PAPERS = "閲覧できない教材にも、確定した読み取りがあります。"
+#: 開けない論文の確定した読み取りがあること（題・数は出さない）。段の**最後**に置く（開ける論文の行を先に — Y3）。
+FACT_HIDDEN_PAPERS = "あなたが開けない論文にも、確定した読み取りがあります（題は出しません）。"
 FACT_ABOUT_NOT_SPLIT = "対象は分かれていません。"
 FACT_COMPARE_EMPTY = "このコーパスの中では、この条件に当たる確定した読み取りはまだありません。"
 FACT_CONCESSION_FROM_CARD = "手放すものは攻略の型のカードのものです。"
+
+# --- 教員・研究者の面の「候補（未確認）」の段（ks_loop 第 1 周 B5 / IK-1320）-------------------------
+# 学習者向けの経路では使わない（AK-O1 = 学習者に届くのは確定だけ。ガードレールで固定）。
+#: 確定の段と分けて並べる候補の段の見出し（出所の文を兼ねる）。
+CANDIDATE_SECTION_LABEL = "候補（未確認）— AI の読み取りで、教員がまだ確かめていません"
+#: 確定の段の見出し（候補の段と並べるときに区別する）。
+CONFIRMED_SECTION_LABEL = "確定した読み取り"
+FACT_NO_CONFIRMED_EXAMPLE_FOR_OBSTACLE = "このコーパスの中では、確定した例はまだありません（候補はあります）。"
+FACT_NO_CONFIRMED_PAPERS_WITH_CANDIDATES = (
+    "このコーパスの中では、この攻略の型の確定した読み取りを持つ論文はまだありません（候補はあります）。"
+)
+FACT_COMPARE_CONFIRMED_EMPTY = (
+    "このコーパスの中では、この条件に当たる確定した読み取りはまだありません（候補はあります）。"
+)
+#: 2 本の論文の比較: どちらの論文の話かを題で言う（「この論文」と言わない）。
+FACT_NO_CONFIRMED_READINGS_FOR_TEMPLATE = "「{title}」の確定した攻略の読み取りはまだありません。"
+FACT_NO_CANDIDATE_READINGS_FOR_TEMPLATE = "「{title}」には、確定していない攻略の読み取りもありません。"
+#: 題が引けないときの呼び名（A / B の札と同じ）。
+PAPER_FALLBACK_NAMES: dict[str, str] = {"a": "論文 A", "b": "論文 B"}
+#: 原文の逐語の範囲の言い方（主張の文は解析の書き換えのことがあるので、論文の文と分けて出す）。
+SOURCE_QUOTE_LABELS: dict[str, str] = {
+    "sentence": "原文（その文）",
+    "paragraph": "原文（その文を含む段落）",
+}
+#: 段落の原文を当の文の前後で切ったときの省略の印（Y6）。
+QUOTE_ELLIPSIS = "…"
+
+# --- ks_loop 第 2 周（担当 Y・IK-1340〜1346）---------------------------------------------------
+#: 妨げと手放したものに同じ文が結ばれた読み取りの、その文の役割の名前（Y8。空間の側と同じ文言）。
+SAME_SENTENCE_ROLE_LABEL = "妨げであり手放したものでもある文"
+#: 手放すものの型が「何も手放さない」なのに文が結ばれている読み取り（Y8。文は消さない・「手放した」と言わない）。
+FACT_NOTHING_WITH_CLAIMS = "手放すものの型は「何も手放さない」ですが、この読み取りには次の文が結ばれています（型と文が食い違っています）。"
+#: 確定の理由（監査の記録から読む・教員の面だけ — Y7）。
+CONFIRM_REASON_LABEL = "確定の理由"
+#: 2 本の論文の比較の「攻略」（Y1・Y5）。確定と候補を段で切らず、行の中で左右それぞれの確かさを言う。
+COMPARE_ATTACKS_LABEL = (
+    "攻略の読み取りで比べています。行ごとに、それぞれの論文の読み取りが確定か候補（未確認）かを示します。"
+)
+COMPARE_GROUP_LABELS: dict[str, str] = {
+    "same_strategy": "同じ攻略の型",
+    "same_obstacle": "同じ妨げに別の攻略",
+    "a_only": "A だけ",
+    "b_only": "B だけ",
+}
+#: 行の確かさ（数は出さない）。
+COMPARE_SURE_LABELS: dict[str, str] = {
+    "confirmed": "両方とも確定",
+    "includes_candidate": "候補（未確認）を含む",
+}
+#: 片側の 1 項目の確かさ（読み取りの status が confirmed か、それ以外か。表にせず 2 語で持つ —
+#: 同じキーの別の表（記号の概念の「確定済み」）と宛先が違うため）。
+COMPARE_ENTRY_CONFIRMED_LABEL = "確定"
+COMPARE_ENTRY_CANDIDATE_LABEL = "候補（未確認）"
+FACT_NO_READINGS_FOR_TEMPLATE = "「{title}」には、攻略の読み取りがまだありません。"
+FACT_COMPARE_NOTHING_SHARED = "この 2 本の読み取りの中では、同じ攻略の型も、同じ妨げへの別の攻略もありません。"
+FACT_COMPARE_UNDECIDED_STRATEGY = "型が未定の読み取りは「同じ攻略の型」に数えていません。"
+
 #: 手で作るときの選択肢（材料）を上限で切り詰めた（数は出さない）。
 FACT_MATERIAL_TRUNCATED = "材料が多いため、一部の主張・手順は選択肢に入れていません。"
 
@@ -205,6 +263,10 @@ def reading_status_label(status: Any) -> str:
 
 def reading_origin_label(origin: Any) -> str:
     return READING_ORIGIN_LABELS.get(str(origin or "").strip(), "")
+
+
+def source_quote_label(scope: Any) -> str:
+    return SOURCE_QUOTE_LABELS.get(str(scope or "").strip(), "")
 
 
 def status_label_for(review_status: Any) -> str:

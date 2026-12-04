@@ -69,7 +69,7 @@ def env(monkeypatch):
             raise RuntimeError("provider down")
         return output_model(**state["output"])
 
-    monkeypatch.setattr(ks, "list_visible_document_ids", fake_visible)
+    monkeypatch.setattr(ks, "list_research_visible_document_ids", fake_visible)
     monkeypatch.setattr(ks, "load_index", fake_load)
     monkeypatch.setattr(ks, "generate_conversation_turn", fake_llm)
     monkeypatch.setattr(ks, "_talk_gate", CostGate())
@@ -196,3 +196,15 @@ def test_history_is_windowed_and_not_saved(env, monkeypatch):
     assert messages[-1]["role"] == "user" and messages[-1]["content"].endswith("近似を探したい")
     assert talk.PROMPT_HEADER in messages[-1]["content"]
     assert all(talk.PROMPT_HEADER not in m["content"] for m in prior)
+
+
+def test_trail_reaches_the_material_and_unknown_refs_are_dropped(env):
+    client = env["client"]
+    body = _body(node=schema.entry_ref(fixtures.E_PART), message="関係ない話")
+    body["trail"] = [schema.paper_ref(fixtures.D1), schema.paper_ref(fixtures.D3), "nonsense"]
+    r = client.post(TALK, json=body)
+    assert r.status_code == 200, r.text
+    grounding = "\n".join(str(m.get("content")) for m in env["calls"][-1]["messages"])
+    assert schema.TRAIL_RELATION in grounding
+    # D3 は研究者に読めない（索引に無い）ので材料に入らない
+    assert "論文3" not in grounding

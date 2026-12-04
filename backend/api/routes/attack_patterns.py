@@ -33,7 +33,8 @@ from pydantic import BaseModel, Field
 from dependencies import _require_teacher
 from display_route import TeacherDisplayRoute
 from quota import consume_daily_quota
-from services import list_visible_document_ids, record_review_event
+import services
+from services import record_review_event
 from core import llm_policy
 from core.attack_patterns import derive, projection, readings_store, schema, store, vocab
 from core.config import get_settings
@@ -93,9 +94,15 @@ def _canonical_document_id(chunks: list[dict], fallback: str) -> str:
 
 
 def _visible_documents(current_user: dict) -> set[str]:
-    """閲覧できる document の集合（判定できなければ空 = fail-closed）。"""
+    """研究の面で読める document の集合（判定できなければ空 = fail-closed）。
+
+    論文単位で開ける論文だけ（所有・公開・グループ・共有）。コース経由の開示（公開テンプレートのコースの
+    sources）は含めない — 着いた先（グラフレビュー・比較）の ``_ensure_document_viewable`` と同じ範囲に揃える
+    （ks_loop 第 1 周 B1 / IK-1322。正本は ``services.list_research_visible_document_ids``）。
+    """
     try:
-        return {str(d) for d in list_visible_document_ids(current_user.get("id")) or ()}
+        resolver = getattr(services, "list_research_visible_document_ids")
+        return {str(d) for d in resolver(current_user.get("id")) or ()}
     except Exception:  # noqa: BLE001
         logger.warning("attack_patterns: visible documents unavailable", exc_info=True)
         return set()
@@ -126,9 +133,13 @@ def list_attack_patterns(current_user: dict = Depends(_require_teacher)) -> dict
     try:
         session = get_session()
         try:
-            rows = readings_store.load_confirmed_readings(session, visible_document_ids=visible)
+            # 教員・研究者の面: 確定と候補（未確認）を分けて並べる（学習者向けは確定だけ = AK-O1）。
+            rows, cand = derive.split_by_status(readings_store.load_readings(
+                session, visible_document_ids=visible, statuses=readings_store.LISTABLE_STATUSES))
             hidden = readings_store.confirmed_outside_exists(session, visible_document_ids=visible)
-            usage = derive.table_usage(rows, cards, _titles(session, {r["document_id"] for r in rows}))
+            usage = derive.table_usage(
+                rows, cards, _titles(session, {r["document_id"] for r in rows + cand}), candidate_rows=cand,
+            )
         finally:
             session.close()
     except Exception:  # noqa: BLE001 — 読み取りが読めなくても表は返す（AK11）
@@ -157,6 +168,7 @@ def compare_attack_patterns(
     facts: list[str] = []
     about_dto = None
     groups: list = []
+    candidate_groups: list = []
     hidden = False
     try:
         session = get_session()
@@ -165,10 +177,12 @@ def compare_attack_patterns(
                 "about_entry_id": about_id or None,
                 "obstacle_kind": obstacle_key or None,
             }
-            rows = readings_store.load_confirmed_readings(session, visible_document_ids=visible, **filters)
+            rows, cand = derive.split_by_status(readings_store.load_readings(
+                session, visible_document_ids=visible, statuses=readings_store.LISTABLE_STATUSES, **filters))
             hidden = readings_store.confirmed_outside_exists(session, visible_document_ids=visible, **filters)
-            titles = _titles(session, {r["document_id"] for r in rows})
+            titles = _titles(session, {r["document_id"] for r in rows + cand})
             groups = derive.compare_groups(rows, cards, titles, by_about=bool(about_id))
+            candidate_groups = derive.compare_groups(cand, cards, titles, by_about=bool(about_id))
             if about_id:
                 name = derive.load_entry_names(session, [about_id]).get(about_id, "")
                 about_dto = {"entry_id": about_id, "name": name} if name else None
@@ -176,17 +190,20 @@ def compare_attack_patterns(
             session.close()
     except Exception:  # noqa: BLE001
         logger.warning("attack_patterns: compare failed", exc_info=True)
-        groups, hidden = [], False
+        groups, candidate_groups, hidden = [], [], False
     if not about_id:
         facts.append(schema.FACT_ABOUT_NOT_SPLIT)
     if not groups:
-        facts.append(schema.FACT_COMPARE_EMPTY)
+        facts.append(schema.FACT_COMPARE_CONFIRMED_EMPTY if candidate_groups else schema.FACT_COMPARE_EMPTY)
     if hidden:
         facts.append(schema.FACT_HIDDEN_PAPERS)
     return {
         "about": about_dto,
         "obstacle": ({"key": obstacle_key, "name": vocab.obstacle_name(obstacle_key)} if obstacle_key else None),
         "groups": groups,
+        "confirmed_label": schema.CONFIRMED_SECTION_LABEL,
+        "candidate_groups": candidate_groups,
+        "candidate_label": schema.CANDIDATE_SECTION_LABEL,
         "papers_hidden": hidden,
         "facts": facts,
     }
@@ -203,13 +220,18 @@ def get_attack_pattern(strategy_key: str, current_user: dict = Depends(_require_
         try:
             session = get_session()
             try:
-                rows = readings_store.load_confirmed_readings(
-                    session, visible_document_ids=visible, strategy_entry_id=row["entry_id"],
-                )
+                rows, cand = derive.split_by_status(readings_store.load_readings(
+                    session, visible_document_ids=visible, statuses=readings_store.LISTABLE_STATUSES,
+                    strategy_entry_id=row["entry_id"],
+                ))
                 hidden = readings_store.confirmed_outside_exists(
                     session, visible_document_ids=visible, strategy_entry_id=row["entry_id"],
                 )
-                papers = derive.papers_dto(rows, _titles(session, {r["document_id"] for r in rows}), hidden=hidden)
+                details = derive.paper_details(session, rows + cand, strategy_cards=cards)
+                papers = derive.papers_dto(
+                    rows, _titles(session, {r["document_id"] for r in rows + cand}), hidden=hidden,
+                    candidate_rows=cand, details=details,
+                )
             finally:
                 session.close()
         except Exception:  # noqa: BLE001
@@ -482,8 +504,13 @@ def patch_attack_reading(
     finally:
         session.close()
     extra = {"document_id": row["document_id"]}
-    if body.action == readings_store.ACTION_DISMISS_READING:
+    if body.action in (readings_store.ACTION_DISMISS_READING, readings_store.ACTION_APPROVE) and body.reason.strip():
+        # 確定の理由は任意（見送りは必須）。どちらも監査の記録にだけ残す（行の列は増やさない）。
         extra["reason"] = body.reason.strip()[:500]
+        if body.action == readings_store.ACTION_APPROVE:
+            # 書いた理由をその場で見せる（GET は監査の記録から読む — Y7）。
+            public["confirm_reason"] = extra["reason"]
+            public["confirm_reason_label"] = schema.CONFIRM_REASON_LABEL
     if body.action == readings_store.ACTION_REASSIGN:
         extra["revision_of"] = row["id"]
         extra["changes"] = {k: v for k, v in changes.items() if k != "strategy_entry_id"}

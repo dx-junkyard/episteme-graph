@@ -217,6 +217,35 @@ def load_document_readings(session: Any, document_id: Any, *, statuses: Iterable
     return [row_from_raw(r) for r in rows]
 
 
+#: 確定の理由を監査の記録から読む（Y7・IK-1345）。行の列は足さない（理由は監査にだけ残す — §19.7）。
+_CONFIRM_REASONS_SQL = """
+    SELECT DISTINCT ON (entity_id) entity_id, metadata->>'reason' AS reason
+      FROM theory_review_events
+     WHERE entity_type = :entity_type
+       AND entity_id = ANY(:ids)
+       AND metadata->>'action' = :action
+     ORDER BY entity_id, created_at DESC
+"""
+
+
+def load_confirm_reasons(session: Any, reading_ids: Iterable[Any]) -> dict[str, str]:
+    """``{reading_id: 確定の理由}``（理由が空の行は含めない・SELECT のみ）。教員の面だけが呼ぶ。
+
+    学習者向けの経路（``learner.py`` / ``routes/attack_patterns_learning.py``）からは呼ばない（ガードレールで固定）。
+    """
+    from core.schema import AUDIT_ENTITY_ATTACK_READING
+
+    ids = sorted({rid for rid in (_uuid(x) for x in reading_ids or ()) if rid})
+    if not ids:
+        return {}
+    rows = session.execute(
+        sa_text(_CONFIRM_REASONS_SQL),
+        {"entity_type": AUDIT_ENTITY_ATTACK_READING, "ids": ids, "action": f"attack_reading.{ACTION_APPROVE}"},
+    ).mappings().fetchall()
+    return {str(r.get("entity_id")): str(r.get("reason") or "").strip()
+            for r in rows if str(r.get("reason") or "").strip()}
+
+
 def keys_with_any_row(session: Any, document_id: Any) -> set[str]:
     """候補・確定・見送りの行がある ``reading_key``（AI が読み直さない・再提案しない = AK3）。"""
     did = _uuid(document_id)
@@ -243,27 +272,29 @@ def live_row_for_key(session: Any, key: str) -> dict | None:
     return row_from_raw(raw) if raw else None
 
 
-def load_confirmed_readings(
-    session: Any,
-    *,
-    visible_document_ids: Iterable[Any],
-    strategy_entry_id: Any = None,
-    obstacle_kind: Any = None,
-    about_entry_id: Any = None,
-) -> list[dict]:
-    """閲覧できる教材の確定した読み取り（§8 の 現れる論文・表・組の材料）。
+#: 一覧・表・比較で読んでよい状態（見送り・置き換わりは画面の並びに出さない）。
+LISTABLE_STATUSES: tuple[str, ...] = (STATUS_CONFIRMED, STATUS_CANDIDATE)
 
-    ``visible_document_ids`` は必須キーワード引数。空集合なら SQL を出さず ``[]``（fail-closed）。
-    """
-    visible = sorted({d for d in (_uuid(x) for x in visible_document_ids or ()) if d})
-    if not visible:
-        return []
-    clauses = ["status = 'confirmed'", "document_id = ANY(CAST(:docs AS uuid[]))"]
-    params: dict[str, Any] = {"docs": visible}
-    sid = _uuid(strategy_entry_id)
+
+def _status_clause(statuses: Iterable[str] | None) -> list[str] | None:
+    """``statuses`` を語彙の中だけに絞る（空・語彙外だけなら ``None`` = SQL を出さない）。"""
+    wanted = [s for s in (statuses or ()) if s in LISTABLE_STATUSES]
+    return sorted(set(wanted)) or None
+
+
+def _filter_clauses(
+    clauses: list[str],
+    params: dict[str, Any],
+    *,
+    strategy_entry_id: Any,
+    obstacle_kind: Any,
+    about_entry_id: Any,
+) -> bool:
+    """絞り込みの条件を足す。``strategy_entry_id`` が UUID でなければ ``False``（何も当たらない）。"""
     if strategy_entry_id is not None:
+        sid = _uuid(strategy_entry_id)
         if sid is None:
-            return []
+            return False
         clauses.append("strategy_entry_id = CAST(:sid AS uuid)")
         params["sid"] = sid
     if obstacle_kind is not None:
@@ -272,6 +303,33 @@ def load_confirmed_readings(
     if about_entry_id is not None:
         clauses.append("about_entry_ids @> CAST(:about AS jsonb)")
         params["about"] = json.dumps([str(about_entry_id)])
+    return True
+
+
+def load_readings(
+    session: Any,
+    *,
+    visible_document_ids: Iterable[Any],
+    statuses: Iterable[str],
+    strategy_entry_id: Any = None,
+    obstacle_kind: Any = None,
+    about_entry_id: Any = None,
+) -> list[dict]:
+    """閲覧できる教材の読み取り（``statuses`` は確定・候補の中から選ぶ）。
+
+    **教員・研究者の面だけが候補を含めて呼ぶ**（現れる論文・攻略の表・比較の「候補（未確認）」の段）。
+    学習者向けの経路は ``load_confirmed_readings`` だけを使う（AK-O1・ガードレールで固定）。
+    ``visible_document_ids`` は必須キーワード引数。空集合なら SQL を出さず ``[]``（fail-closed）。
+    """
+    visible = sorted({d for d in (_uuid(x) for x in visible_document_ids or ()) if d})
+    wanted = _status_clause(statuses)
+    if not visible or not wanted:
+        return []
+    clauses = ["status = ANY(:statuses)", "document_id = ANY(CAST(:docs AS uuid[]))"]
+    params: dict[str, Any] = {"docs": visible, "statuses": wanted}
+    if not _filter_clauses(clauses, params, strategy_entry_id=strategy_entry_id,
+                           obstacle_kind=obstacle_kind, about_entry_id=about_entry_id):
+        return []
     rows = session.execute(
         sa_text(
             f"SELECT {_COLUMNS} FROM paper_attack_readings WHERE {' AND '.join(clauses)} "
@@ -280,6 +338,24 @@ def load_confirmed_readings(
         params,
     ).mappings().fetchall()
     return [row_from_raw(r) for r in rows]
+
+
+def load_confirmed_readings(
+    session: Any,
+    *,
+    visible_document_ids: Iterable[Any],
+    strategy_entry_id: Any = None,
+    obstacle_kind: Any = None,
+    about_entry_id: Any = None,
+) -> list[dict]:
+    """閲覧できる教材の確定した読み取り（§8 の 現れる論文・表・組の材料。学習者向けはこれだけ）。
+
+    ``visible_document_ids`` は必須キーワード引数。空集合なら SQL を出さず ``[]``（fail-closed）。
+    """
+    return load_readings(
+        session, visible_document_ids=visible_document_ids, statuses=(STATUS_CONFIRMED,),
+        strategy_entry_id=strategy_entry_id, obstacle_kind=obstacle_kind, about_entry_id=about_entry_id,
+    )
 
 
 def confirmed_document_ids(session: Any, *, document_ids: Iterable[Any]) -> set[str]:
@@ -317,18 +393,9 @@ def confirmed_outside_exists(
         return False
     clauses = ["status = 'confirmed'", "NOT (document_id = ANY(CAST(:docs AS uuid[])))"]
     params: dict[str, Any] = {"docs": visible}
-    if strategy_entry_id is not None:
-        sid = _uuid(strategy_entry_id)
-        if sid is None:
-            return False
-        clauses.append("strategy_entry_id = CAST(:sid AS uuid)")
-        params["sid"] = sid
-    if obstacle_kind is not None:
-        clauses.append("obstacle_kind = :ok")
-        params["ok"] = str(obstacle_kind or "")
-    if about_entry_id is not None:
-        clauses.append("about_entry_ids @> CAST(:about AS jsonb)")
-        params["about"] = json.dumps([str(about_entry_id)])
+    if not _filter_clauses(clauses, params, strategy_entry_id=strategy_entry_id,
+                           obstacle_kind=obstacle_kind, about_entry_id=about_entry_id):
+        return False
     raw = session.execute(
         sa_text(f"SELECT EXISTS (SELECT 1 FROM paper_attack_readings WHERE {' AND '.join(clauses)}) AS found"),
         params,
@@ -594,6 +661,8 @@ __all__ = [
     "keys_with_any_row",
     "live_row_for_key",
     "load_confirmed_readings",
+    "load_readings",
+    "LISTABLE_STATUSES",
     "load_document_readings",
     "normalize_concession_kind",
     "normalize_obstacle_kind",

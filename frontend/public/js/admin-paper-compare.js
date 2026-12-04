@@ -274,51 +274,93 @@
     body.innerHTML = html;
   }
 
-  // 攻略（attack_pattern_library_design.md §10）: 確定した攻略の読み取りだけを妨げの型で 3 分け。
-  // attacks が無ければ区画を出さない。妨げ・攻略の型・手放すものの名前と事実文は DTO の文字列を描く。
+  // 攻略（attack_pattern_library_design.md §10・§19.8）: 確定と候補を段で切らない（ks_loop 第 2 周 Y1・Y5）。
+  // 行は「同じ攻略の型」（妨げの型が違っても並べる）→「同じ妨げに別の攻略」→「A だけ / B だけ」。
+  // 行の中で左右それぞれの読み取りの確かさ（確定 / 候補（未確認））と、行全体の確かさ（両方とも確定 / 候補を含む）を言う。
+  // 見出し・確かさ・手放すものの言い方・事実文はすべて DTO の文字列（JS に語彙を持たない）。attacks が無ければ区画を出さない。
   function renderAttacks(attacks) {
     if (!attacks) return "";
-    var both = attacks.both || [];
+    var labels = attacks.group_labels || {};
     var label = String(attacks.label || "").trim();
     var html = '<section class="pc-section pc-section-attacks" data-ui-anchor="paper-compare.attacks">' +
       "<h3>" + esc(ATTACKS_TITLE) + "</h3>" +
-      (label ? '<p class="pc-note">' + esc(label) + "</p>" : "") + facts(attacks.facts) +
-      '<div class="pc-columns">' +
-        '<div class="pc-col pc-col-a">' + oneColumn("A だけ", attacks.a_only || [], renderAttackOne, "a") + "</div>" +
-        '<div class="pc-col pc-col-both"><div class="pc-col-title">両方にある</div>';
-    if (!both.length) html += '<p class="pc-empty">（なし）</p>';
-    for (var i = 0; i < both.length; i++) html += renderAttackBoth(both[i]);
-    html += "</div>" +
-        '<div class="pc-col pc-col-b">' + oneColumn("B だけ", attacks.b_only || [], renderAttackOne, "b") + "</div>" +
-      "</div></section>";
-    return html;
+      (label ? '<p class="pc-note">' + esc(label) + "</p>" : "") + facts(attacks.facts);
+    var same = attacks.same_strategy || [];
+    var sameObs = attacks.same_obstacle || [];
+    if (same.length) {
+      html += '<div class="pc-col-title">' + esc(labels.same_strategy || "") + "</div>";
+      for (var i = 0; i < same.length; i++) html += renderAttackSameStrategy(same[i]);
+    }
+    if (sameObs.length) {
+      html += '<div class="pc-col-title">' + esc(labels.same_obstacle || "") + "</div>";
+      for (var j = 0; j < sameObs.length; j++) html += renderAttackSameObstacle(sameObs[j]);
+    }
+    var aOnly = attacks.a_only || [];
+    var bOnly = attacks.b_only || [];
+    if (aOnly.length || bOnly.length) {
+      html += '<div class="pc-columns">' +
+        '<div class="pc-col pc-col-a">' + oneColumn(labels.a_only || "", aOnly, renderAttackOne, "a") + "</div>" +
+        '<div class="pc-col"></div>' +
+        '<div class="pc-col pc-col-b">' + oneColumn(labels.b_only || "", bOnly, renderAttackOne, "b") + "</div>" +
+        "</div>";
+    }
+    return html + "</section>";
   }
 
-  function attackStrategiesHtml(list) {
-    var items = (list || []).filter(function (s) { return s && String(s.card_key || "") && String(s.name || "").trim(); });
-    if (!items.length) return "";
-    return items.map(function (s) {
-      var concession = String(s.concession_name || "").trim();
-      var name = window.MethodCard
-        ? '<button type="button" class="pc-link-btn" data-pc-action="open-strategy" data-card-key="' +
-          esc(String(s.card_key)) + '" data-ui-anchor="method-card.strategy-open">' + esc(s.name) + "</button>"
-        : esc(s.name);
-      return '<span class="pc-attack-strategy">' + name +
-        (concession ? '<span class="pc-chip pc-chip-soft">' + esc(concession) + "</span>" : "") + "</span>";
-    }).join("");
+  function attackStrategyHtml(strategy) {
+    if (!strategy || !String(strategy.card_key || "") || !String(strategy.name || "").trim()) return "";
+    return window.MethodCard
+      ? '<button type="button" class="pc-link-btn" data-pc-action="open-strategy" data-card-key="' +
+        esc(String(strategy.card_key)) + '" data-ui-anchor="method-card.strategy-open">' + esc(strategy.name) + "</button>"
+      : esc(strategy.name);
   }
 
-  function renderAttackBoth(item) {
-    return '<div class="pc-item pc-attack-pair"><div class="pc-attack-obstacle">' + esc(item.obstacle_name || "") + "</div>" +
-      '<div class="pc-pair">' +
-        '<div class="pc-pair-side"><span class="pc-side-tag">A</span>' + attackStrategiesHtml(item.a_strategies) + "</div>" +
-        '<div class="pc-pair-side"><span class="pc-side-tag">B</span>' + attackStrategiesHtml(item.b_strategies) + "</div>" +
-      "</div></div>";
+  // 片側の 1 項目: 確かさの札・妨げ（または攻略の型）・手放すもの（1 句・DTO の concession_text）。
+  function attackEntryHtml(entry, show) {
+    var status = String(entry.status_label || "").trim();
+    var concession = String(entry.concession_text || "").trim();
+    var main = show === "strategy" ? attackStrategyHtml(entry.strategy) : esc(entry.obstacle_name || "");
+    return '<div class="pc-attack-entry' + (entry.status === "candidate" ? " is-candidate" : "") + '">' +
+      (status ? '<span class="pc-chip' + (entry.status === "candidate" ? " pc-chip-soft" : "") + '">' + esc(status) + "</span> " : "") +
+      '<span class="pc-attack-strategy">' + main +
+      (concession ? '<span class="pc-chip pc-chip-soft">' + esc(concession) + "</span>" : "") + "</span></div>";
   }
 
-  function renderAttackOne(item, side) {
-    return '<div class="pc-item pc-one-item"><div class="pc-attack-obstacle">' + esc(item.obstacle_name || "") + "</div>" +
-      attackStrategiesHtml(side === "b" ? item.b_strategies : item.a_strategies) + "</div>";
+  function attackSidesHtml(item, show) {
+    var sides = ["a", "b"];
+    var html = '<div class="pc-pair">';
+    for (var s = 0; s < sides.length; s++) {
+      var list = item[sides[s]] || [];
+      html += '<div class="pc-pair-side"><span class="pc-side-tag">' + sides[s].toUpperCase() + "</span>";
+      for (var k = 0; k < list.length; k++) html += attackEntryHtml(list[k], show);
+      html += "</div>";
+    }
+    return html + "</div>";
+  }
+
+  function sureHtml(item) {
+    var sure = String(item.sure_label || "").trim();
+    return sure ? '<span class="pc-tier' + (item.sure === "confirmed" ? "" : " pc-sure-candidate") + '">' + esc(sure) + "</span>" : "";
+  }
+
+  function renderAttackSameStrategy(item) {
+    var strategy = item.strategy || {};
+    var concession = String(strategy.concession_text || "").trim();
+    return '<div class="pc-item pc-attack-pair" data-pc-attack-group="same_strategy">' +
+      '<div class="pc-attack-obstacle">' + attackStrategyHtml(strategy) +
+      (concession ? ' <span class="pc-chip pc-chip-soft">' + esc(concession) + "</span>" : "") + " " + sureHtml(item) + "</div>" +
+      attackSidesHtml(item, "obstacle") + "</div>";
+  }
+
+  function renderAttackSameObstacle(item) {
+    return '<div class="pc-item pc-attack-pair" data-pc-attack-group="same_obstacle">' +
+      '<div class="pc-attack-obstacle">' + esc(item.obstacle_name || "") + " " + sureHtml(item) + "</div>" +
+      attackSidesHtml(item, "strategy") + "</div>";
+  }
+
+  function renderAttackOne(entry) {
+    return '<div class="pc-item pc-one-item"><div class="pc-attack-obstacle">' + esc(entry.obstacle_name || "") + "</div>" +
+      attackEntryHtml(entry, "strategy") + "</div>";
   }
 
   function renderLibrary(lib) {
@@ -383,7 +425,9 @@
     return '<div class="pc-eq-head">' + math(ref.display_label || "") +
       paperLink(side, ref.equation_id, ref.section_id) +
       (ref.section_title ? '<span class="pc-section-title">' + esc(ref.section_title) + "</span>" : "") +
-      (ref.reconstructed ? '<span class="pc-chip pc-chip-warn">PDF から復元した式</span>' : "") + "</div>";
+      // 復元した式の印と文はサーバの正本（label_vocab）を描く（取り込みの経路を言わない — §19.8 Y9）。
+      (ref.reconstructed_mark ? '<span class="pc-chip pc-chip-warn" title="' + esc(ref.reconstructed_note || "") + '">' +
+        esc(ref.reconstructed_mark) + "</span>" : "") + "</div>";
   }
 
   function renderEquationBoth(item, index) {
@@ -433,6 +477,13 @@
     return '<div class="pc-item pc-one-item">' + eqHead(ref, side) + texBlock(ref.latex) + "</div>";
   }
 
+  // 定義の文。定義そのものが式のときは生の TeX を出さず、サーバの事実文（definition_note）だけ（§19.8 Y9）。
+  function definitionHtml(side) {
+    if (side && side.definition) return math(side.definition);
+    if (side && side.definition_note) return '<span class="pc-note">' + esc(side.definition_note) + "</span>";
+    return esc("（定義の文なし）");
+  }
+
   // IK-1291: 族の記号（b_i）の定義の文を補ったときは、そのことを添える。
   function viaNote(side) {
     return side && side.definition_via
@@ -444,10 +495,10 @@
     return '<div class="pc-item pc-symbol-pair pc-rel-' + esc(item.relation) + '">' +
       '<div class="pc-symbol-row"><span class="pc-symbol">' + symbolMath(item.a.symbol) + "</span>" +
       '<span class="pc-tier">' + esc(item.relation_label) + "</span></div>" +
-      ((item.a.definition || item.b.definition)
-        ? '<div class="pc-defs"><div><span class="pc-side-tag">A</span>' + math(item.a.definition || "（定義の文なし）") + viaNote(item.a) +
+      ((item.a.definition || item.b.definition || item.a.definition_note || item.b.definition_note)
+        ? '<div class="pc-defs"><div><span class="pc-side-tag">A</span>' + definitionHtml(item.a) + viaNote(item.a) +
           paperLink("a", item.a.equation_id, "") + "</div>" +
-          '<div><span class="pc-side-tag">B</span>' + math(item.b.definition || "（定義の文なし）") + viaNote(item.b) +
+          '<div><span class="pc-side-tag">B</span>' + definitionHtml(item.b) + viaNote(item.b) +
           paperLink("b", item.b.equation_id, "") + "</div></div>"
         : '<div class="pc-defs"><div>' + paperLink("a", item.a.equation_id, "") + "</div><div>" +
           paperLink("b", item.b.equation_id, "") + "</div></div>") +
@@ -457,7 +508,7 @@
   function renderSymbolOne(item, side) {
     return '<div class="pc-item pc-one-item"><span class="pc-symbol">' + symbolMath(item.symbol) + "</span>" +
       paperLink(side, item.equation_id, "") +
-      (item.definition ? '<div class="pc-def">' + math(item.definition) + viaNote(item) + "</div>" : "") + "</div>";
+      ((item.definition || item.definition_note) ? '<div class="pc-def">' + definitionHtml(item) + viaNote(item) + "</div>" : "") + "</div>";
   }
 
   function moduleBlock(mod, tag) {

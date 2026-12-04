@@ -27,6 +27,8 @@ KS_ANCHORS = (
     "knowledge-space.unfocus",
     "knowledge-space.open-target",
     "knowledge-space.talk",
+    "knowledge-space.search",
+    "knowledge-space.compare",
 )
 
 
@@ -55,7 +57,7 @@ class TestVocabularyFromServer:
     FORBIDDEN = (
         "攻略の型", "式の形", "共通部品の候補", "手法（族）", "手法（型）", "名前のある手法",
         "分野（領域）", "分野（概念）",
-        "見立てのみ", "候補の結びつきがある", "論文 1 本に現れる", "別の論文 2 本以上に現れる",
+        "論文との結びつきはまだ無い", "候補の結びつきがある", "論文 1 本に現れる", "別の論文 2 本以上に現れる",
         "現れる論文", "この論文に現れる部品", "ここに位置づく論文", "分野での位置", "含む概念", "属する領域",
         "この攻略を支える手法", "支える攻略",
         "教員確認済み", "AI の原案", "取り込み済みの論文", "教員が凍結した",
@@ -174,3 +176,70 @@ class TestWiring:
         assert cap.howto_doc == "admin_operations/materials.md#knowledge-space"
         ops = (ROOT / "docs" / "admin_operations" / "materials.md").read_text(encoding="utf-8")
         assert "{#knowledge-space}" in ops
+
+
+class TestRound1Fixes:
+    """ks_loop 第 1 周 担当 B（IK-1325〜IK-1329）の画面の契約。"""
+
+    def test_notes_quote_only_paper_text(self):
+        # 「」で囲むのは論文の文だけ。種別の名前はサーバの kind_label（JS に表を持たない）。
+        assert 'paper ? "「" + text + "」" : text' in JS
+        assert "nt.kind_label" in JS and "nt.role_label" in JS
+        assert "context_facts" in JS
+        code = _code_only(JS)
+        assert "論文の文" not in code and "解析の要約" not in code
+        assert "何に阻まれたか" not in code and "何を手放したか" not in code
+        assert '"「" + item.note + "」"' not in JS
+
+    def test_line_certainty_from_dto(self):
+        # 束への線は中の確定の有無、2 つ先は preview[].sure。固定の実線にしない。
+        assert "sure: anySure" in JS
+        assert "sure: !!outer[m].sure" in JS
+        assert "sure: true, near: false" not in JS
+        assert "partial: partial" in JS and "T.figPartial" in JS
+
+    def test_card_context_passes_paper_and_step(self):
+        assert "cardContext()" in JS
+        assert "MethodCard.open({ card_key: str(target.card_key) }, {})" not in JS
+        assert "ctx.step_ref" in JS and "out.step" in JS
+        assert "lastTrailPaper()" in JS
+
+    def test_search_and_compare_entry(self):
+        assert 'data-ui-anchor="knowledge-space.search"' in JS
+        assert '"data-ui-anchor", "knowledge-space.compare"' in JS
+        assert "window.PaperCompare.open(" in JS
+        assert "data.fact" in JS
+
+    def test_strip_shows_start_and_now_and_talk_sends_trail(self):
+        assert "function renderStrip()" in JS and "T.stripFrom" in JS and "T.stripNow" in JS
+        assert "trail: trailRefs" in JS
+
+    def test_talk_window_does_not_cover_list(self):
+        # 対話の窓は右の列の中（一覧の下）に開く — 固定配置で一覧を覆わない。
+        m = re.search(r"\.ks-bot \{([^}]*)\}", CSS)
+        assert m and "position: fixed" not in m.group(1)
+        assert JS.index('class="ks-bot"') < JS.index('class="ks-side-foot"')
+
+
+class TestWave2:
+    """第 2 周の是正（X3〜X9）の画面の契約。"""
+
+    def test_talk_window_is_a_third_column_on_wide_screens(self):
+        assert "@media (min-width: 1200px)" in CSS
+        assert ".ks-main.ks-talk-open" in CSS and "display: contents" in CSS
+        assert '"ks-main" + (show ? " ks-talk-open" : "")' in JS
+
+    def test_reason_and_search_hits_render_math_and_where(self):
+        assert "ks-chip-reason" in JS and "setMath(rs, ch.reason)" in JS
+        assert "n.where" in JS and "ks-hit-name" in JS
+        assert "short(plainName(n), 28)" not in JS
+
+    def test_row_meta_under_title_and_note_fact_from_server(self):
+        assert "ks-meta" in JS and "item.note_fact" in JS
+
+    def test_neighborhood_sends_from_and_draws_shared(self):
+        assert '"&from="' in JS and "shared_with_origin" in JS
+        assert "function comparePapers()" in JS
+
+    def test_legend_node_and_edge_lines(self):
+        assert "lines.node" in JS and "lines.edge" in JS

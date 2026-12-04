@@ -99,10 +99,11 @@ class TestDerive:
         a = [_row(obstacle_kind="small_ratio"), _row(obstacle_kind="too_costly")]
         b = [_row(obstacle_kind="small_ratio", strategy_entry_id=None), _row(obstacle_kind="finite_data", status="candidate")]
         out = derive.compare_attacks(a, b, cards)
-        assert [x["obstacle_kind"] for x in out["both"]] == ["small_ratio"]
+        # 確定だけで作る呼び方: B の型未定の行は「同じ妨げに別の攻略」、候補は数えない。
+        assert [x["obstacle_kind"] for x in out["same_obstacle"]] == ["small_ratio"]
         assert [x["obstacle_kind"] for x in out["a_only"]] == ["too_costly"]
-        assert out["b_only"] == []  # 候補は数えない
-        assert out["both"][0]["a_strategies"] and out["both"][0]["b_strategies"] == []
+        assert out["b_only"] == [] and out["same_strategy"] == []
+        assert out["same_obstacle"][0]["b"][0]["strategy"] is None
 
     def test_table_usage_and_papers(self):
         cards = _cards()
@@ -334,7 +335,12 @@ def test_card_papers_and_compare(env, monkeypatch):
         seen.setdefault("visible", []).append(set(visible_document_ids))
         return [_row()]
 
+    def _listable(s, *, visible_document_ids, statuses, **filters):
+        seen.setdefault("visible", []).append(set(visible_document_ids))
+        return [r for r in [_row()] if r["status"] in statuses]
+
     monkeypatch.setattr(route.readings_store, "load_confirmed_readings", _confirmed)
+    monkeypatch.setattr(route.readings_store, "load_readings", _listable)
     monkeypatch.setattr(route.readings_store, "confirmed_outside_exists", lambda s, **k: True)
     dto = route.get_attack_pattern(key, current_user=TEACHER)
     assert dto["papers"] == [{"document_id": DOC, "title": "Paper A"}] and dto["papers_hidden"] is True
@@ -351,11 +357,11 @@ def test_paper_compare_gets_an_attack_section(monkeypatch):
     import core.paper_compare as pc
 
     monkeypatch.setattr("core.attack_patterns.derive.compare_attacks_for_documents",
-                        lambda s, a, b: {"both": [], "a_only": [], "b_only": [], "facts": [], "label": "x"})
+                        lambda s, a, b, **k: {"both": [], "a_only": [], "b_only": [], "facts": [], "label": "x"})
     out = pc._attack_section(object(), DOC, DOC_B)
     assert set(out) >= {"both", "a_only", "b_only"}
 
-    def _boom(s, a, b):
+    def _boom(s, a, b, **k):
         raise RuntimeError("no table")
 
     monkeypatch.setattr("core.attack_patterns.derive.compare_attacks_for_documents", _boom)

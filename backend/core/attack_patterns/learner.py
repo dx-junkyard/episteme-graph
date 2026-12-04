@@ -53,6 +53,7 @@ PREDICT_MIN_OPTIONS = 2
 LEARNER_CARD_KEYS: frozenset[str] = frozenset({
     "available", "card_key", "card_ref", "name", "status_label", "version_no",
     "obstacles", "any_obstacle", "any_obstacle_name", "concession", "concession_name", "concession_meaning", "concession_varies",
+    "concession_text",
     "general_form", "move_line", "pays_line", "tell_line", "fails_when",
     "methods", "methods_facts", "alternatives", "alternatives_facts",
     "papers", "papers_facts", "facts",
@@ -175,7 +176,8 @@ def _strategy_ref(row: Mapping[str, Any] | None) -> dict | None:
     ref = resolve.strategy_ref(row) if row else None
     if ref is None:
         return None
-    return {"card_key": ref["card_key"], "name": ref["name"], "concession_name": ref["concession_name"]}
+    return {"card_key": ref["card_key"], "name": ref["name"], "concession_name": ref["concession_name"],
+            "concession_text": ref.get("concession_text") or ref["concession_name"]}
 
 
 # ---------------------------------------------------------------------------
@@ -250,11 +252,16 @@ def learner_row(
         "obstacle_kind": str(dto.get("obstacle_kind") or vocab.OTHER),
         "obstacle_name": str(dto.get("obstacle_name") or ""),
         "obstacle_tell": str(dto.get("obstacle_tell") or ""),
-        "obstacle_claims": [{"text": c.get("text") or ""} for c in dto.get("obstacle_claims") or [] if c.get("text")],
+        # 学習者向けの面は従来の形のまま（同じ文の 1 行化は教員の面の表示 — 妨げ・手放したものの両方に戻す）。
+        "obstacle_claims": [
+            {"text": c.get("text") or ""}
+            for c in list(dto.get("obstacle_claims") or []) + list(dto.get("shared_claims") or []) if c.get("text")
+        ],
         "concession_kind": str(dto.get("concession_kind") or ""),
         "concession_name": str(dto.get("concession_name") or ""),
         "concession_claims": [
-            {"text": c.get("text") or ""} for c in dto.get("concession_claims") or [] if c.get("text")
+            {"text": c.get("text") or ""}
+            for c in list(dto.get("concession_claims") or []) + list(dto.get("shared_claims") or []) if c.get("text")
         ],
         "methods": _step_methods(dto.get("steps") or [], ref_index, method_cards, step_readings, step_links),
         "facts": facts,
@@ -430,6 +437,7 @@ def build_learner_card(
             "card_key": ref["card_key"],
             "name": str(ref.get("name") or ""),
             "concession_name": str(ref.get("concession_name") or ""),
+            "concession_text": str(ref.get("concession_text") or ref.get("concession_name") or ""),
             "shared_obstacles": [
                 {"key": o.get("key"), "name": o.get("name")} for o in ref.get("shared_obstacles") or []
             ],
@@ -481,7 +489,8 @@ def serves_strategies_for_learner(
     out: list[dict] = []
     for ref in resolve.strategies_for_method(card_key, method_cards, strategy_cards):
         if ref.get("card_key") in strategy_cards:
-            out.append({"card_key": ref["card_key"], "name": ref["name"], "concession_name": ref["concession_name"]})
+            out.append({"card_key": ref["card_key"], "name": ref["name"], "concession_name": ref["concession_name"],
+                        "concession_text": ref.get("concession_text") or ref["concession_name"]})
     return out
 
 

@@ -1647,6 +1647,51 @@ def list_visible_document_ids(user_id: str) -> set[str]:
         return set()
 
 
+#: 研究の面の可視集合（論文単位で開ける論文）。``list_visible_document_ids`` の (a)〜(d) と同じ条件で、
+#: (e) コース経由（公開テンプレート・受講・コースの共有のソース）を含めない。
+_RESEARCH_VISIBLE_DOCUMENTS_SQL = """
+    SELECT d.id::text
+    FROM documents d
+    WHERE d.uploaded_by = CAST(:uid AS uuid)
+       OR d.visibility = 'public'
+       OR (
+           d.visibility = 'group' AND d.group_id IS NOT NULL AND EXISTS (
+               SELECT 1 FROM group_members gm2
+               WHERE gm2.group_id = d.group_id AND gm2.user_id = CAST(:uid AS uuid)
+           )
+       )
+       OR EXISTS (
+           SELECT 1 FROM object_group_permissions ogp
+           JOIN group_members gm3 ON gm3.group_id = ogp.group_id
+           WHERE ogp.object_type = 'document'
+             AND ogp.object_id = d.id::text
+             AND ogp.permission IN ('viewer', 'editor')
+             AND gm3.user_id = CAST(:uid AS uuid)
+       )
+"""
+
+
+def list_research_visible_document_ids(user_id: str) -> set[str]:
+    """研究の面（知識の空間・攻略の型など、論文を横に並べる教員・研究者の面）で読める document.id の集合。
+
+    論文単位で開ける論文だけ = ``list_visible_document_ids`` の直接の可視 (a)〜(d)（所有・public・
+    グループ・object_group_permissions(document)）。**コース経由の開示 (e) を含めない** — コース経由は
+    学習者の RAG のための判断（discuss §6.1）で、研究の面の行き先（グラフレビュー等の
+    ``_ensure_document_viewable``）が開けない論文を空間に出さないため（知識の空間 第 1 周 B1）。
+    ``list_visible_document_ids`` 自体は変えない。例外時は空集合（fail-closed）。
+    """
+    try:
+        session = _pg_session()
+        try:
+            rows = session.execute(sa_text(_RESEARCH_VISIBLE_DOCUMENTS_SQL), {"uid": user_id}).fetchall()
+            return {str(row[0]) for row in rows if row[0]}
+        finally:
+            session.close()
+    except Exception as exc:
+        logger.warning("list_research_visible_document_ids failed (fail-closed, empty set): %s", exc)
+        return set()
+
+
 def topic_source_document_ids(topic: dict | None) -> set[str]:
     """トピックが束ねる論文（document.id のテキスト表現）の集合（IK-0472・読み取り専用）。
 

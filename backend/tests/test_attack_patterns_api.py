@@ -57,6 +57,7 @@ def env(monkeypatch):
     # Phase 2 の読み取り（この環境では行なし）。
     monkeypatch.setattr(route, "_visible_documents", lambda user: {DOC})
     monkeypatch.setattr(route.readings_store, "load_confirmed_readings", lambda s, **k: [])
+    monkeypatch.setattr(route.readings_store, "load_readings", lambda s, **k: [])
     monkeypatch.setattr(route.readings_store, "confirmed_outside_exists", lambda s, **k: False)
     monkeypatch.setattr(route.readings_store, "load_document_readings", lambda s, d, **k: [])
     monkeypatch.setattr(route.derive, "load_ref_index", lambda s, d, rows: {"claims": {}, "steps": {}})

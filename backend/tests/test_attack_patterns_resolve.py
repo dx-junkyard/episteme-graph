@@ -188,6 +188,7 @@ class TestMethodCardDto:
         assert dto["serves_strategies"] == [{
             "card_key": "strategy:truncate-expansion", "name": "小さい量のべきで展開して止める",
             "concession_name": "細部を手放す",
+            "concession_varies": False, "concession_text": "細部を手放す",
         }]
         named = _named_under(cards, "kind:approximates.truncate_order")
         named_dto = mc_projection.build_card_dto(cards, named, strategy_cards())

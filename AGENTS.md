@@ -3603,7 +3603,7 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
 確かめていない範囲）。見本は `docs/features/samples/knowledge_space.html`。親は `docs/features/screen_structure_design.md` §13。
 
 - **不変条項の要点**: KS1 読み取り専用（書き込み・保存・migration なし）/ **KS2 視点起点 — 返すのは 1 つの点とその 1 つ先（と予告）だけで、
-  全体を返す API を作らない**（横断設計原則 6）/ KS3 論文の可視性は fail-closed（route が `list_visible_document_ids` を引き、core の読み取りは
+  全体を返す API を作らない**（横断設計原則 6）/ KS3 論文の可視性は fail-closed（route が `services.list_research_visible_document_ids` = **論文ごとの権限で開ける論文だけ**（所有・公開・グループ・論文の共有。コース経由の開示は含めない — 着いた先の画面と同じ範囲）を引き、core の読み取りは
   `allowed_document_ids` が必須のキーワード引数・空集合は SQL を出さない・読めない論文と無い点は同じ 404・濃さも読める論文の中で数える）/
   KS4 数を出さない（濃さは 4 段の語・溢れは「ほかにもあります」）/ **KS5 語彙はサーバ**（種類・関係・濃さ・出所・凡例・上下の意味の文は
   `core/knowledge_space/schema.py` が正本で DTO の `legend` / `groups[].label` / `type_label` / `provenance_label` から描く。JS が持つのは
@@ -3621,7 +3621,7 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
   `atlas_store` / `atlas_correspondence`）を呼ぶ。索引は要求のたびに組み、応答には載せない。
 - **API**（`routes/knowledge_space.py`・`TeacherDisplayRoute`・main.py 直接登録・3 本とも `research.read`）:
   `GET /api/admin/knowledge-space/neighborhood?node=` / `GET .../search?q=`（非LLM・8 件・空と 200 字超は 422）/
-  `POST .../talk`（`{node, message, history}` → `{reply, stance_label, destinations[{node, reason}], move_to, degraded}`。
+  `POST .../talk`（`{node, message, history, trail?}` → `{reply, stance_label, destinations[{node, reason}], move_to, degraded}`。
   上限の消費は 422・404 の検査の後・429 は数値なしの事実文・履歴は保存しない）。scene `knowledge_space`・feature
   `admin:knowledge_space_talk`・env `KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY`（60）/ `KNOWLEDGE_SPACE_LLM_MODEL`。
 - **画面**: `frontend/public/js/knowledge-space.js`（ES5・`window.KnowledgeSpace = {init, open({node, title, returnTo}), close, drawnPoints}`）+
@@ -3630,7 +3630,23 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
   視点の高さは中心と 1 つ先の上下の範囲に合わせる。**図の上に操作の部品を重ねない**（凡例は図の下・通ってきた場所は図の上の帯・
   対話の窓は右の列の上）。着いた先は既存の画面で開く（論文 = グラフレビュー / 手法・攻略の型 = 手法のカード。空間より上に出る）。
   対話の窓は空間の中の専用の窓で、既存の Copilot とは別（Copilot は操作の説明と道案内）。`drawnPoints()` は画面の確認用（点の端を押す確認）。
-- アンカーは `graph-review.open-knowledge-space` と `knowledge-space.{canvas,list,spread,unfocus,open-target,talk}`（件数の正本は
+- **ペルソナ周回の是正（2026-12-04・設計書 §13）**: ①同じ論文の別の取り込みは題に見分けを付け（`workbench/titles.display_titles`）、濃さは 1 本と数える
+  （`document_refs.representative_document_ids`）②一覧の行の注記は出所の種類を持つ（`note_kind` = `paper_text` / `analysis_summary` / `none`・
+  `notes[{role_label, text, kind, kind_label}]`・`context_facts`。**「」で引くのは論文の文だけ**で、解析の要約と名前だけの行は札で分ける）
+  ③行の `open`（`method_card` / `strategy_card` + `document_id` / `step_ref`）でカードへ「この論文での手順」を渡す（DTO のキーは `step_ref` —
+  `step` は表示投影が内部 ID として置き換える）④対話は `trail`（通ってきた場所・古い順・サーバは新しい 8 つ）と行の注記を材料に持ち、問いは語に分けて探す
+  （`search.message_terms`）⑤束と 2 つ先の線は確かめた物があるときだけ実線（`preview[].sure`）・「図で広げる」で出し切れないときは事実文
+  ⑥空間の中の検索欄・論文に着いたときの「来た元の論文と並べて比べる」（空間を閉じて 2 本の論文の比較を開く）・帯は「出発: 〜 ／ いま: 〜」。
+  ⑦**「論文の文」の札は逐語の出典が取れたときだけ**（主張の由来では決めない。読み手は攻略の型の層の `derive.load_ref_index` / `pick_source_quote`。
+  取れなければ「解析の要約」— IK-1333）。妨げと手放したものが同じ文なら 1 行 ⑧広い画面（1200px 以上）では対話の窓は一覧の隣の 3 列目
+  （一覧を押し縮めない）⑨対話の材料は行の注記 400 字・行の状態と札・通ってきた論文に現れるか・同じ分野の論文 ⑩検索の 2 文字の重なりは過半が
+  重なるときだけ ⑪`neighborhood?from=paper:…` → `shared_with_origin`（来た元の論文と 1 つ先で重なるものの名前）⑫凡例は点の縁（部品そのもの）と
+  線（中心との結び付き）を分けて言う。
+  **新しい読み取りの面で「読める論文」を決めるときは、着いた先の画面が使う権限と同じ関数を使う**（空間に出るのに開けない論文があった — IK-1313）。
+  **引用の札・「」を付ける面では、その文が逐語かどうかを出典の行で確かめる**（解析の文に論文の札が付いていた）。
+  オーナー判断 Q1（研究・管理の面の「読める論文」にコース経由の開示を含めるか・推奨「含めない」・実装済み）/ Q2（日本語の言葉から英語の部品へ届く橋の
+  置き場・未実装）は裁定待ち（設計書 §13.6）。
+- アンカーは `graph-review.open-knowledge-space` と `knowledge-space.{canvas,list,spread,unfocus,open-target,talk,search,compare}`（件数の正本は
   `test_admin_help_ui_anchors.py`）+ `docs/manual/teacher/30-admin-knowledge-space.md`（`RESEARCHER_TEACHER_FILES` に宣言）+
   Copilot capability `materials.knowledge_space`（道案内のみ）。
 - **画面と API を別々に作るときは、画面を自作の偽の応答ではなく本物の応答で確かめる**（対話の行き先の形のずれは実機で見つかった —
@@ -3785,6 +3801,14 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
   `core/attack_patterns/learner.py`・`routes/attack_patterns_learning.py`、discuss の開幕には印 `attack_storyline_available` だけを足して本体は遅延取得
   （区画「この論文の攻め方」・既定は閉じた details）。「予測してから見る」は精読モードのときだけ `predict_options` を並置に使い、保存しない・正誤を言わない。
   作業台には層 `attack_reading`（migration 110・本人が書ける対・`GET /api/me/workbench/parts/{id}/attack-compare` で並置・**共有はできない** = 409）。
+- **教員の面は候補の段を持つ（2026-12-04・設計書 §19.7）**: 攻略の型のカードの「現れる論文」・攻略の表・同じ妨げの比較・2 本の論文の比較の「攻略」・
+  グラフレビューの「この論文の攻略」は、確定と分けて「候補（未確認）」の段を出す（`readings_store.load_readings` が状態を選ぶ。
+  `load_confirmed_readings` は学習者向けの包みで、**学習者向けの経路は候補を読まない** — `test_attack_patterns_teacher_candidates.py` が固定）。
+  論文によって手放すものが変わる型は、カードの値に「典型: 」を添え、論文の行ごとにその論文の値を出す。確定の画面には「原文」の折りたたみと
+  任意の理由 1 行（監査にだけ残し、教員の面の確定した行に `confirm_reason` として出す）。読める論文は空間と同じ `services.list_research_visible_document_ids`。
+  **2 本の論文の比較の「攻略」は、行を「同じ攻略の型 / 同じ妨げに別の攻略 / A だけ / B だけ」で分け、確定・候補は行の中で言う**（段で切ると同じ型が
+  並ばなかった — 設計書 §19.8）。「手放すもの」の言い方の正本は `vocab.concession_phrase(key, varies)`（論文によって変わる型は
+  「論文によって変わります（典型: 〜）」の 1 句）。同じ文の重複は `derive.sentence_key` で畳む。
 - オーナー判断 AK-O1（未確定を学習者に見せるか・MC-O1 に束ねる）/ AK-O2（手放したものを D層の前提と台帳に結ぶか・推奨「結ばない」）は裁定待ち。
 - ガードレール: `test_attack_patterns_*.py` / `test_attack_readings_*.py` / `test_workbench_attack_part.py`。
 

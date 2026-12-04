@@ -268,7 +268,7 @@ class TestServes:
         assert [s["card_key"] for s in both] == [KEY_A, KEY_B]
         only = learner.serves_strategies_for_learner(mcards, {KEY_B: ALL[KEY_B]}, kind_key)
         assert [s["card_key"] for s in only] == [KEY_B]
-        assert all(set(s) == {"card_key", "name", "concession_name"} for s in both)
+        assert all(set(s) == {"card_key", "name", "concession_name", "concession_text"} for s in both)
 
 
 @pytest.mark.parametrize("fact", [

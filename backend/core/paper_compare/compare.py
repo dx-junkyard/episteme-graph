@@ -89,7 +89,17 @@ def _equation_ref(eq: dict) -> dict:
         "section_title": eq.get("section_title") or "",
         "section_id": eq.get("section_id") or "",
         "reconstructed": bool(eq.get("reconstructed")),
+        **_reconstructed_marks(eq),
     }
+
+
+def _reconstructed_marks(eq: dict) -> dict:
+    """復元した式の印と文（正本は ``label_vocab`` — 画面に日本語を持たせない）。復元でなければ空。"""
+    if not eq.get("reconstructed"):
+        return {}
+    from core.label_vocab import RECONSTRUCTED_EQUATION_MARK, RECONSTRUCTED_EQUATION_NOTE
+
+    return {"reconstructed_mark": RECONSTRUCTED_EQUATION_MARK, "reconstructed_note": RECONSTRUCTED_EQUATION_NOTE}
 
 
 def _symbol_rows(corr: dict) -> list[dict]:
@@ -473,23 +483,53 @@ def compare_symbols(side_a: Side, side_b: Side) -> dict:
     }
 
 
-def _display_definition(text: str) -> str:
-    from core.latex_display import delimit_bare_tex
+_TEX_ENV_RE = re.compile(r"\\(?:begin|end)\{[^}]*\}")
+_TEX_CMD_RE = re.compile(r"\\[A-Za-z]+")
+_PROSE_WORD_RE = re.compile(r"[A-Za-z]{3,}")
 
-    clipped = text[: schema.DEFINITION_MAX_CHARS]
+
+def _has_prose_words(text: str) -> bool:
+    """式に散文が混ざっているか（環境名と TeX の命令を除いて 3 文字以上の語が 2 つ以上）。"""
+    bare = _TEX_CMD_RE.sub(" ", _TEX_ENV_RE.sub(" ", text))
+    return len(_PROSE_WORD_RE.findall(bare)) >= 2
+
+
+def _display_definition(text: str) -> tuple[str, str]:
+    """``(画面に出す定義の文, 事実文)``（Y9・IK-1346）。
+
+    - 定義の文そのものが式（``\\begin{aligned}`` などの環境・TeX の命令ばかり）なら、生の TeX を出さず事実文だけ。
+      文字数で切ると環境が壊れて描けない（「この式は描画できませんでした」）ため。
+    - 散文なら、裸の TeX を ``$…$`` で区切ってから、語と ``$…$`` の境目で切る（数式の途中で切らない）。
+    """
+    from core.latex_display import delimit_bare_tex
+    from core.text_excerpt import excerpt, looks_like_tex_math
+
+    body = str(text or "").strip()
+    if not body:
+        return "", ""
+    if looks_like_tex_math(body) and not _has_prose_words(body):
+        return "", schema.FACT_DEFINITION_IS_EQUATION
     try:
-        return delimit_bare_tex(clipped)
+        delimited = delimit_bare_tex(body)
     except Exception:  # noqa: BLE001 — 区切れなければ元の文のまま
-        return clipped
+        delimited = body
+    clipped = excerpt(delimited, schema.DEFINITION_MAX_CHARS, keep_dollar_math=True)
+    if not clipped:
+        return "", schema.FACT_DEFINITION_IS_EQUATION
+    return clipped, ""
 
 
 def _symbol_out(sym: dict) -> dict:
     eq_ids = sym.get("defining_equation_ids") or []
+    definition, definition_note = _display_definition(sym.get("definition") or "")
+    if definition_note and not eq_ids:
+        definition_note = schema.FACT_DEFINITION_IS_EQUATION_NO_LINK
     return {
         "symbol": sym["symbol"],
         # 定義の文の地の文に裸で書かれた TeX を ``$…$`` で区切る（画面の EGMath が描ける形・IK-1299）。
-        # 判定（食い違い・族）は区切る前の全文で行い、ここは表示だけ。
-        "definition": _display_definition(sym.get("definition") or ""),
+        # 判定（食い違い・族）は区切る前の全文で行い、ここは表示だけ。定義が式なら文は空で事実文（Y9）。
+        "definition": definition,
+        "definition_note": definition_note,
         # 族の記号（``b_i``）の定義の文を補ったときの族の記号（空なら自分の定義の文）
         "definition_via": sym.get("definition_via") or "",
         # 論文の順で開く先（定める式。無ければ空 = 入口を出さない）
@@ -720,15 +760,17 @@ def compare_sides(side_a: Side, side_b: Side, *, link_rows: list[dict] | None = 
     facts = [schema.FACT_CLOSED_WORLD, schema.FACT_NOT_IDENTITY]
     if same_paper:
         facts.append(schema.FACT_SAME_PAPER_VERSION)
-    for side in (side_a, side_b):
+    equations, pairs = compare_equations(side_a, side_b, linked_entries=linked)
+    matched = ({a for a, _ in pairs}, {b for _, b in pairs})
+    for index, side in enumerate((side_a, side_b)):
         title = side.title or "この論文"
         if not side.equations:
             facts.append(schema.FACT_NO_EQUATIONS_TEMPLATE.format(title=title))
-        elif any(eq.get("reconstructed") for eq in side.equations):
+        elif any(eq.get("reconstructed") and eq.get("equation_id") in matched[index] for eq in side.equations):
+            # 一致に効いた式に復元が含まれるときだけ（経路は言わない — Y9）。
             facts.append(schema.FACT_RECONSTRUCTED_TEMPLATE.format(title=title))
         if not side.symbols:
             facts.append(schema.FACT_NO_SYMBOLS_TEMPLATE.format(title=title))
-    equations, pairs = compare_equations(side_a, side_b, linked_entries=linked)
     for key in ("both_truncated", "a_only_truncated", "b_only_truncated"):
         if equations.get(key):
             equations["facts"].append(schema.FACT_TRUNCATED)
