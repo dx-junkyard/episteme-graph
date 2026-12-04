@@ -27,7 +27,8 @@ from sqlalchemy import text as sa_text
 from sqlalchemy.exc import IntegrityError
 
 import services
-from dependencies import _require_teacher
+from core.role_policy import CAP_SHARED_FREEZE
+from dependencies import _has_capability, _require_teacher
 
 from core.schema import AUDIT_ENTITY_LIBRARY_ENTRY
 from core.deliberation import identity_links as _identity_links
@@ -503,7 +504,12 @@ def create_entry(payload: LibraryEntryCreateRequest, current_user: dict = Depend
             source_component_ids=payload.source_component_ids,
             source_document_ids=payload.source_document_ids,
             created_by=uid,
-            **({"review_status": library_schema.REVIEW_STATUS_CANDIDATE} if payload.as_candidate else {}),
+            # RC5: 共通の構造を確定できない人（研究者）が作るエントリは、常に候補として置く。
+            **(
+                {"review_status": library_schema.REVIEW_STATUS_CANDIDATE}
+                if (payload.as_candidate or not _has_capability(current_user, CAP_SHARED_FREEZE))
+                else {}
+            ),
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

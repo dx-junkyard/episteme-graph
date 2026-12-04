@@ -293,7 +293,7 @@ class TestAdminUiAnchorsModule:
         # 攻略の型のライブラリ Phase 2（2026-12-03・attack_pattern_library_design.md §10）: +10 =
         #   graph-review.attack-{section,propose,row,decide,reassign,reverse,manual,manual-submit} /
         #   method-card.attack-compare / paper-compare.attacks。
-        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 477
+        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 480
 
     def test_resolve_against_real_docs_has_no_broken_mapping_for_system_admin(self):
         """docs/manual/{teacher,system_admin}/ の実データに対し、マップした全アンカーが解決できる。"""

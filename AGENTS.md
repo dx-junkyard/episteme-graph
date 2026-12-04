@@ -345,8 +345,43 @@ class CartridgeContext:
 ### 認可モデル (RBAC)
 
 - **STUDENT**: 学習UIアクセス、チャット
+- **RESEARCHER**: 研究の面（論文の取り込み・グラフレビュー・手法のカード・攻略の型・共通ライブラリの読み取りと候補）。
+  コース・学習者の集約・学生のアカウントには届かない（下記「研究者ロール」）
 - **TEACHER**: 教材アップロード、学生アカウント作成
-- **SYSTEM_ADMIN**: 全権限（教師アカウント作成を含む）
+- **SYSTEM_ADMIN**: 全権限（教師・研究者アカウント作成とロールの変更を含む）
+
+### 研究者ロール（Researcher Role — ロールを「できること」の束として 1 か所に宣言する, migration 111, 2026-12-04）
+
+「教員以上」の 1 つの判定に束ねられていた 研究する・教える・学習者の集約を読む・学生のアカウントを扱う をほどき、研究だけをする人に
+渡せるロールを足した層。正本は `docs/features/researcher_role_design.md`（RC1〜RC9・§18 実装記録と設計から変えた点）。
+
+- **ロール → 権能の対応の正本は `backend/core/role_policy.py` だけ**（RC2）。権能は 8 語 = `research.read` / `research.work` /
+  `research.confirm` / `shared.freeze` / `teach` / `learner.insight` / `accounts.students` / `operate`。研究者は最初の 3 つ、教員は
+  `operate` 以外すべて、管理者は全部。未知のロール・未知の権能は False。**ロール名を比べる条件式・ロールの順位の表・JS のロール表を
+  新しく書かない**（Copilot の `_ROLE_RANK` は廃止済み。画面は `GET /api/me/capabilities` の応答を描くだけ）。
+- **ルート → 権能の宣言は `backend/core/route_capabilities.py`**（キーは `"<routes 配下のモジュール>.<関数名>"`）。`Depends(_require_teacher)` は
+  そのままで、`_require_teacher` がこの表を引いて判定する。**宣言の無いルートは `teach`**（RC3 = 新しいルートは書かない限り研究者に開かない）。
+  新しいルートは `require_capability("…")` を直接使ってもよい。研究者に開くのは、論文（document）単位の権限判定を通る面と、教員全体に
+  開いている共通の読み物だけ。**コースを選んで開く面・共通の構造の確定と凍結・学習者に届く素材（二層説明・図解・議論のきっかけ）の確定は
+  開かない。**
+- **学習者の集約は研究者に出さない（RC4）**: 集約のルートは `learner.insight` で宣言し、制度指標カタログの k-匿名・学習者特定の計器の
+  ルートが研究の権能で開いていないことをガードレールが機械的に固定する。**開いたルートの応答の中に学習者の集約を混ぜない** —
+  権能を引数で受けて区画ごと作らない（ゼミ前ブリーフ `include_learner_signals`・台帳の「素朴な問い」の印）。
+- **開いたルートの中で閉じる所**: 論文の「公開」は `teach`（RC-O2・`update_material_visibility`）/ W層の注釈の確定のうち C層の説明・標準化に
+  なる種別と共通部品スコープは `teach` / 研究者が作る共通ライブラリのエントリは常に候補 / 取り込みは日次の上限
+  （`RESEARCHER_UPLOAD_MAX_PER_DAY`・`consume_researcher_upload_quota`）。
+- **アカウント**: `POST /api/admin/users/researcher` と `POST /api/admin/users/{id}/role`（管理者だけ・学習者 ⇄ 研究者 ⇄ 教員）。変更は
+  `AUDIT_ENTITY_USER_ACCOUNT` に `role_change` で記帳し、`token_generation` を進める（RC8）。教える権能を失う変更は所有するコースがあれば 409。
+  研究者は教員の一覧に出ず、教員は研究者を停止できない（`_ELEVATED_DB_ROLES`）。所有物の移管先は教員・管理者のまま。
+- **画面**: `core/ui_capabilities.py`（タブ・操作要素 `data-ui-anchor` → 権能）→ 応答の `admin_tabs` / `denied_anchors` →
+  `frontend/public/js/admin-capabilities.js` がタブを隠し、押せない操作を**消さずに無効 + 理由の 1 行**にする（区画に付いたアンカーは中の操作を
+  まとめて無効・自分のアンカーを持たない操作は `data-cap-anchor`）。**新しい管理画面のタブは `TAB_CAPABILITIES` に宣言する**（無いとテストが落ちる）。
+- **まわり**: Copilot は操作ごとの必要な権能（`capabilities.needed_capability`）で絞り、研究者には説明と道案内だけ（代行は開かない）。
+  「次にやること」はルールごとの権能（`rule_required_capability`・`course.*` は `teach`）。使い方は、研究者が読める `teacher/` のファイルを
+  `core/help_kb/manual.py::RESEARCHER_TEACHER_FILES` に宣言する（**フォルダは増やさない**・宣言の無いファイルは研究者に返らない）。
+- オーナー判断 RC-O1（研究者の確定を教員の確定と同じに数えるか・推奨「数える」）/ RC-O2（研究者が論文を公開にできるか・推奨「できない」）/
+  RC-O3（組織の外の研究者に渡してよいか・推奨「渡してよい」）は推奨どおりに実装した状態で裁定待ち。
+- ガードレール: `test_role_policy.py` / `test_researcher_role_{guardrails,api}.py`。
 
 ### アカウントライフサイクル管理（migration 068/069, 2026-08-23）
 

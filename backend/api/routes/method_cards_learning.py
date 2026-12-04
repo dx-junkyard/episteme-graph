@@ -24,7 +24,8 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from dependencies import ROLE_STUDENT, _get_current_user
+from core.role_policy import CAP_TEACH, has_capability
+from dependencies import ROLE_STUDENT, _get_current_user  # noqa: F401
 from display_route import LearnerDisplayRoute  # DP1: 学習者向けルートは表示投影を必ず通る
 from services import get_accessible_course_data, list_course_source_document_ids, record_interest_trace
 from core.method_cards import learner, named_links, readings, store, unclear, vocab
@@ -170,7 +171,7 @@ def post_learner_method_card_unclear(
     parsed = vocab.parse_card_key(key)
     if row is None or parsed is None:
         raise HTTPException(status_code=404, detail=_DETAIL_CARD_NOT_AVAILABLE)
-    if str(current_user.get("role") or ROLE_STUDENT) != ROLE_STUDENT:
+    if has_capability(current_user.get("role"), CAP_TEACH):
         # 教員はその場でカードを直せるので痕跡にしない（§9.1）。
         return {"ok": True, "recorded": False, "trace_id": None, "fact": unclear.FACT_UNCLEAR_TEACHER_NOT_RECORDED}
     version_no = int(row.get("version_no") or row.get("latest_version_no") or 0)

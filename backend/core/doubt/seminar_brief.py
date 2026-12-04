@@ -400,6 +400,10 @@ def _document_member_ids(session, document_id: str, table: str, ids: list[str]) 
     return {str(r[0]) for r in rows if r and r[0]}
 
 
+#: 学習者の集約を読めないアカウント（研究者）に返す事実文（RC4）。
+LEARNER_SIGNALS_WITHHELD_NOTE = "学習者からの問いの集約は、教員のアカウントで読みます。"
+
+
 def _learner_handoff(session, document_id: str, labels: "_ReadableLabels") -> dict:
     """区画④: この論文を教材にするコースの素朴な問いシグナル（D1-5 の k-匿名集約の再利用）。
 
@@ -664,8 +668,12 @@ def _ledger_course_for_document(session, document_id: str) -> tuple[bool, str]:
     return True, str(rows[0][0] or "")
 
 
-def build_seminar_brief(session, document_ref: str) -> dict:
+def build_seminar_brief(session, document_ref: str, *, include_learner_signals: bool = True) -> dict:
     """ゼミ前ブリーフを読み時合成する（書き込みなし・LLM 0回）。
+
+    ``include_learner_signals=False``（研究者ロール・RC4）のときは、学習者の集約に由来する
+    2 か所（区画①のつまづきの段階ラベル・区画④「学習者からの問い」）を**作らない**。
+    区画④はキーごと持たず、理由の事実文を ``learner_signals_note`` に 1 行だけ返す。
 
     document_ref → document 解決と course_id 導出ができない場合は
     ``{"available": False, "reason": ...}`` の正直縮退（エラーにしない）。
@@ -702,7 +710,8 @@ def build_seminar_brief(session, document_ref: str) -> dict:
     fragile = [_project_fragile_item(i) for i in assumption_items]
     _readable_items(fragile, labels, ("statement",))
     fragile = _disambiguate_same_text(fragile, labels)[:_MAX_FRAGILE_ASSUMPTIONS]
-    _attach_stumble_axes(document_id, fragile)
+    if include_learner_signals:
+        _attach_stumble_axes(document_id, fragile)
 
     single_lines = _single_support_lines(session, document_id, labels, exclusion=exclusion)
     skies = _clear_skies(assumption_items, limit=None)
@@ -713,7 +722,7 @@ def build_seminar_brief(session, document_ref: str) -> dict:
     single_lines = _disambiguate_same_text(single_lines, labels, extra_key="fact_line")
     single_lines = single_lines[:_MAX_SINGLE_SUPPORT_LINES]
     skies = _disambiguate_same_text(skies, labels)[:_MAX_CLEAR_SKIES]
-    handoff = _learner_handoff(session, document_id, labels)
+    handoff = _learner_handoff(session, document_id, labels) if include_learner_signals else None
 
     brief = {
         "available": True,
@@ -729,6 +738,9 @@ def build_seminar_brief(session, document_ref: str) -> dict:
         #    「まだありません」の事実文（SB3 / IK-0593）
         "learner_handoff": handoff,
     }
+    if not include_learner_signals:
+        brief.pop("learner_handoff", None)
+        brief["learner_signals_note"] = LEARNER_SIGNALS_WITHHELD_NOTE
     # IK-0853: 空の区画は見出しを残し、閉世界の一文を添える（区画ごと消えると「無い」と
     # 「出していない」が区別できない）。文言はサーバ正本（core/doubt/scope.py）。
     empty_notes = {

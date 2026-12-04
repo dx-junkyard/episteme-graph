@@ -84,7 +84,8 @@ from typing import Any, Callable, Literal
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from dependencies import ROLE_SYSTEM_ADMIN, _require_teacher
+from core.role_policy import CAP_TEACH, denied_text
+from dependencies import ROLE_SYSTEM_ADMIN, _has_capability, _require_teacher
 from core.config import get_settings
 from core.label_vocab import AI_READING_LABEL
 from core.llm import transcribe_audio
@@ -138,6 +139,9 @@ from services import record_review_event, resolve_document_access
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/deliberation", tags=["deliberation"])
+
+#: 確定が学習者向けの説明（C層）・共通の構造（標準化の判定）になる注釈の種別（RC5）。
+_TEACH_ONLY_COMMIT_KINDS = frozenset({"interpretation", "standardization"})
 
 
 # 要素解決の失敗をユーザーに伝える事実文（W3: 断定・煽りを足さない / 内部 ID・英語の
@@ -1781,6 +1785,11 @@ def commit_element_annotation(
     if existing["scope"] == SCOPE_DOCUMENT:
         _ensure_document_editable(existing.get("document_id") or "", current_user)
     # domain-scoped（shared_part）は L層方針で _require_teacher のみ。
+    # RC5: 学習者向けの説明になる種別・共通の構造を書き換える種別は、教える権能を持つ人だけが確定する。
+    if (
+        existing.get("kind") in _TEACH_ONLY_COMMIT_KINDS or existing["scope"] != SCOPE_DOCUMENT
+    ) and not _has_capability(current_user, CAP_TEACH):
+        raise HTTPException(status_code=403, detail=denied_text(CAP_TEACH))
 
     try:
         updated = delib_annotations.commit(annotation_id, current_user_id=current_user.get("id"))

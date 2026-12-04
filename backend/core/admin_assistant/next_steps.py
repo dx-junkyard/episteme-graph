@@ -34,6 +34,7 @@ from core import coverage_facts
 from core import document_refs as _document_refs
 from core import element_explanations as element_explanations_store
 from core import privacy
+from core import role_policy as _role_policy
 from core.admin_assistant import capabilities as caps
 from core.admin_assistant import knowledge as admin_kb
 from core.course_data import course_atlas_binding_facts
@@ -1720,6 +1721,15 @@ def is_cue_pending(session, user_id: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+#: 道案内先の操作とは別に、ルールそのものが要る権能（研究者ロール §10）。コースの状態を見る
+#: ルールは、道案内先が研究者にも開いた操作（教材の追加・グラフレビュー）であっても、
+#: 教える権能を持つ人にだけ評価する。
+def rule_required_capability(rule_id: str) -> str:
+    if str(rule_id).startswith("course."):
+        return _role_policy.CAP_TEACH
+    return _role_policy.CAP_RESEARCH_READ
+
+
 def compute_next_steps(session, user: dict) -> dict:
     """状態から Next Steps を投影する（G1: 保存しない・毎回導出）。
 
@@ -1737,6 +1747,7 @@ def compute_next_steps(session, user: dict) -> dict:
     active_rules = [
         rule_id for rule_id, rule in RULE_CATALOG.items()
         if caps.can_access(rule["capability_id"], role)
+        and _role_policy.has_capability(role, rule_required_capability(rule_id))
     ]
     if not active_rules:
         return finalize_next_steps([], set())

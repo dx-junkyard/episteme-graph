@@ -1825,6 +1825,11 @@ class UserStatusResponse(BaseModel):
     purge_after: Optional[str] = None
 
 
+class ChangeUserRoleRequest(BaseModel):
+    """ロール変更リクエスト（研究者ロール §11）。``role`` は DB 語彙（learner / researcher / instructor）。"""
+    role: str
+
+
 class SuspendUserRequest(BaseModel):
     """停止リクエスト。``reason`` は必須（監査に残す。空文字は 422）。"""
     reason: str

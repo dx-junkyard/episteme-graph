@@ -516,11 +516,14 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "system-stats.run-analysis",
         "system-stats.sort-columns",
         "system-stats.teacher-filter",
+        "teachers.researcher-form",
+        "teachers.researcher-list",
         "teachers.teacher-form",
         "teachers.user-activity",
         "teachers.user-delete",
         "teachers.user-list",
         "teachers.user-reset",
+        "teachers.user-role-change",
         "teachers.user-suspend",
         "teachers.user-transfer",
         "versioning.cancel-deletion",
@@ -1458,6 +1461,9 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     # --- teachers.* — 教員管理タブ（SYSTEM_ADMIN 限定） -------------------------------------
     # 教員を作成
     "teachers.teacher-form": "system_admin/10-admin-teachers.md#teacher-form",
+    "teachers.researcher-form": "system_admin/10-admin-teachers.md#researcher-form",
+    "teachers.researcher-list": "system_admin/10-admin-teachers.md#researcher-list",
+    "teachers.user-role-change": "system_admin/10-admin-teachers.md#user-role-change",
     # 教員アカウント一覧
     "teachers.user-list": "system_admin/10-admin-teachers.md#user-list",
     # 停止… / 再開
@@ -1508,6 +1514,9 @@ def split_manual_ref(ref: str) -> tuple[str, str]:
 
 # ロールごとに閲覧できる audience（上位継承。student は admin 側に一切含めない）。
 _ROLE_AUDIENCES: dict[str, tuple[str, ...]] = {
+    # 研究者（研究者ロール §10）は teacher/ のうち宣言されたファイルの節だけ
+    # （``manual.RESEARCHER_TEACHER_FILES``。下の解決で file を絞る）。
+    "RESEARCHER": ("teacher",),
     "TEACHER": ("teacher",),
     "SYSTEM_ADMIN": ("teacher", "system_admin"),
 }
@@ -1546,6 +1555,8 @@ def resolve_admin_ui_anchors(role: str) -> dict[str, dict]:
     for anchor_id, ref in ADMIN_UI_ANCHORS.items():
         audience, file, anchor = _split_ref(ref)
         if audience not in idx_by_audience:
+            continue
+        if role == "RESEARCHER" and not _manual.researcher_can_read(audience, file):
             continue
         sec = idx_by_audience[audience].get(f"{file}#{anchor}")
         if sec is None:

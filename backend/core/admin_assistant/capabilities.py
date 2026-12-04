@@ -16,9 +16,11 @@ from core.admin_assistant.schema import (
     ROLE_SYSTEM_ADMIN,
     ROLE_TEACHER,
     Capability,
+    REQUIRED_ROLE_CAPABILITY,
     LocateStep,
-    role_satisfies,
+    role_satisfies,  # noqa: F401 — 互換のための再エクスポート
 )
+from core import role_policy as _role_policy
 
 # admin.js の data-tab に一致する既知スクリーン。locate_steps の妥当性検証にも使う。
 # G6 是正: knowledge-library / llm-usage は実装済みタブだが未登録で「構造的に案内不能」
@@ -1537,9 +1539,47 @@ def get_capability(capability_id: str) -> Optional[Capability]:
     return _BY_ID.get(capability_id)
 
 
+#: 研究者にも説明・道案内する操作（研究者ロール §10）。値は必要な権能。ここに無い操作は
+#: ``required_role`` から導く（TEACHER → teach / SYSTEM_ADMIN → operate）= 研究者には出さない。
+#: 代行（action）は v1 では研究者に開かない（実行の経路が API の権能の判定を通らないため）。
+_RESEARCH_CAPABILITY_OVERRIDES: dict[str, str] = {
+    "materials.upload": _role_policy.CAP_RESEARCH_WORK,
+    "materials.url_upload": _role_policy.CAP_RESEARCH_WORK,
+    "materials.rerun_pipeline": _role_policy.CAP_RESEARCH_WORK,
+    "materials.row_actions_menu": _role_policy.CAP_RESEARCH_READ,
+    "materials.graph_review": _role_policy.CAP_RESEARCH_READ,
+    "materials.paper_layer": _role_policy.CAP_RESEARCH_READ,
+    "materials.review_landscape": _role_policy.CAP_RESEARCH_READ,
+    "materials.paper_radar": _role_policy.CAP_RESEARCH_READ,
+    "materials.paper_compare": _role_policy.CAP_RESEARCH_READ,
+    "materials.seminar_brief": _role_policy.CAP_RESEARCH_READ,
+    "materials.simulation_bridge": _role_policy.CAP_RESEARCH_READ,
+    "materials.manage_shared_version": _role_policy.CAP_RESEARCH_READ,
+    "materials.estimate_cost": _role_policy.CAP_RESEARCH_READ,
+    "materials.review_figures": _role_policy.CAP_RESEARCH_READ,
+    "materials.deliberate_figure": _role_policy.CAP_RESEARCH_READ,
+    "library.identity_candidates": _role_policy.CAP_RESEARCH_READ,
+    # 「次にやること」は研究者にも開くが、使い方の不足（学習者の k-匿名の集約）のルールは
+    # 学習者の集約を読める人にだけ評価する（RC4。next_steps はこの登録簿で絞る）。
+    "manual_help.view_gaps": _role_policy.CAP_LEARNER_INSIGHT,
+}
+
+
+def needed_capability(cap: Capability) -> str:
+    """その操作の説明・道案内・代行に必要な権能（正本 ``core/role_policy.py`` の語彙）。"""
+    override = _RESEARCH_CAPABILITY_OVERRIDES.get(cap.id)
+    if override and not cap.is_action():
+        return override
+    return REQUIRED_ROLE_CAPABILITY.get(cap.required_role, _role_policy.CAP_OPERATE)
+
+
+def _role_can(cap: Capability, role: str) -> bool:
+    return _role_policy.has_capability(role, needed_capability(cap))
+
+
 def capabilities_for(role: str) -> list[Capability]:
     """そのロールで到達可能な capability 集合（P1 の権限フィルタ）。"""
-    return [cap for cap in _REGISTRY if role_satisfies(cap.required_role, role)]
+    return [cap for cap in _REGISTRY if _role_can(cap, role)]
 
 
 def capabilities_for_screen(role: str, screen: str) -> list[Capability]:
@@ -1550,4 +1590,4 @@ def can_access(capability_id: str, role: str) -> bool:
     cap = get_capability(capability_id)
     if cap is None:
         return False
-    return role_satisfies(cap.required_role, role)
+    return _role_can(cap, role)

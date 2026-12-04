@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Episteme Graph — 管理画面</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=method-names-20261202-1-attack2-20261203-1-walk2-20261203">
+  <link rel="stylesheet" href="/css/styles.css?v=method-names-20261202-1-attack2-20261203-1-walk2-20261203-rc1">
   <!-- 論文の図解の共有レンダラの見た目（paper_visual_explainer_design.md §10.3。学習画面と共有） -->
   <link rel="stylesheet" href="/css/admin-paper-compare.css?v=paper-compare-20261127-2">
   <link rel="stylesheet" href="/css/method-card.css?v=method-names-20261202-1-attack-20261202-1-learner-20261202-1-attack2-20261203-1-ak3-20261203-1-walk1">
@@ -28,6 +28,8 @@
         <a id="admin-workbench-link" href="/workbench.html" data-ui-anchor="header.workbench" style="color:var(--color-text-info);text-decoration:none;font-size:12px" title="作業台を開く（自分の枠と部品を立て、論文にぶつけて確かめる）">作業台</a>
         <span style="opacity:.3">|</span>
         <span id="admin-username"></span>
+        <!-- 研究者ロール §9.2: ロールの名前（サーバが返した日本語をそのまま描く） -->
+        <span id="admin-role-label" style="font-size:12px;color:var(--color-text-secondary)"></span>
         <button id="admin-profile-name-btn" data-profile-name-btn data-ui-anchor="header.profile-name" style="background:none;border:none;color:var(--color-text-secondary);cursor:pointer;font-size:12px" title="ほかの教員・学生に見せる名前を登録します">👤 名前</button>
         <button id="admin-next-steps-toggle" data-ui-anchor="header.next-steps" style="background:none;border:none;color:var(--color-text-secondary);cursor:pointer;font-size:12px" title="状態から導出した次のタスク">📋 次にやること</button>
         <!-- header.notifications / versioning.inbox: 通知タブ企画がドキュメント2系統
@@ -1028,6 +1030,8 @@
   <script src="/js/atlas-assist-panel.js?v=atlas-editor-20260707-1"></script>
   <!-- admin「？使い方」インスペクト・モード（学習画面 index.html の同型移植）。
        admin-assistant.js の usage_help 連携（support_action/ui_anchor）より前に読み込む。 -->
+  <!-- 研究者ロール §9: 権能の応答を読み、開けるタブと押せない操作を出し分ける（admin.js より前）。 -->
+  <script src="/js/admin-capabilities.js?v=researcher-role-20261204-2"></script>
   <script src="/js/admin-help-inspect.js?v=admin-help-inspect-20260729-1"></script>
   <!-- 横断ユーティリティ層（Admin Copilot）— 統合 AI アシスタント -->
   <script src="/js/admin-assistant.js?v=gap-fixes-20260716-3-share4"></script>
@@ -1104,7 +1108,7 @@
   <script src="/js/admin-paper-compare.js?v=paper-compare-20261127-2-libgrow2-attack2-20261203-1"></script>
   <script src="/js/admin-knowledge-import.js?v=knowledge-transfer-20260913-1"></script>
   <script src="/js/admin-library-tools.js?v=library-goal-r5-20261127-1"></script>
-  <script src="/js/admin.js?v=round25-share-r3-20261023-2-db3-atlas3-studio3-atlas4-doubt4-share4-atlas5-share5-name5-atlas6-share6-atlas7-share7-atlas8-share8-share9-atlas10-share10-share11-atlas11-pv2-eqgroups1-libr1-pcmp1-pcmp2-libgrow1-mcard1-mc4"></script>
+  <script src="/js/admin.js?v=round25-share-r3-20261023-2-db3-atlas3-studio3-atlas4-doubt4-share4-atlas5-share5-name5-atlas6-share6-atlas7-share7-atlas8-share8-share9-atlas10-share10-share11-atlas11-pv2-eqgroups1-libr1-pcmp1-pcmp2-libgrow1-mcard1-mc4-rc1b"></script>
   <script src="/js/profile-name.js?v=round25-name5"></script>
 </body>
 </html>

@@ -7025,21 +7025,29 @@
     var usernameEl = document.getElementById("username");
     if (usernameEl) usernameEl.textContent = state.username || "";
 
-    // Show admin link for TEACHER / SYSTEM_ADMIN
-    if (state.role === "TEACHER" || state.role === "SYSTEM_ADMIN") {
-      var topbarR = document.querySelector(".topbar-r");
-      if (topbarR && !document.getElementById("admin-link")) {
-        var adminLink = document.createElement("a");
-        adminLink.id = "admin-link";
-        adminLink.href = "/admin.html";
-        adminLink.textContent = "管理画面へ";
-        adminLink.style.cssText = "color:var(--color-text-info);text-decoration:none;font-size:12px";
-        var sep = document.createElement("span");
-        sep.style.opacity = ".3";
-        sep.textContent = "|";
-        topbarR.insertBefore(sep, topbarR.firstChild);
-        topbarR.insertBefore(adminLink, topbarR.firstChild);
-      }
+    // 管理画面へのリンクは「研究の面を読める」人に出す（研究者ロール §9.3）。
+    // 判定はサーバの応答（GET /api/me/capabilities）。ロール名 → できること の表を画面に持たない。
+    // 学生はこの問い合わせをしない（リンクは出ない）。取得に失敗したら出さない。
+    if (state.role && state.role !== "STUDENT" && !document.getElementById("admin-link")) {
+      apiFetch("/me/capabilities")
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) {
+          var held = (data && Array.isArray(data.capabilities)) ? data.capabilities : [];
+          if (held.indexOf("research.read") === -1) return;
+          var topbarR = document.querySelector(".topbar-r");
+          if (!topbarR || document.getElementById("admin-link")) return;
+          var adminLink = document.createElement("a");
+          adminLink.id = "admin-link";
+          adminLink.href = "/admin.html";
+          adminLink.textContent = held.indexOf("teach") === -1 ? "研究の画面へ" : "管理画面へ";
+          adminLink.style.cssText = "color:var(--color-text-info);text-decoration:none;font-size:12px";
+          var sep = document.createElement("span");
+          sep.style.opacity = ".3";
+          sep.textContent = "|";
+          topbarR.insertBefore(sep, topbarR.firstChild);
+          topbarR.insertBefore(adminLink, topbarR.firstChild);
+        })
+        .catch(function () {});
     }
   }
 

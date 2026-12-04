@@ -104,7 +104,8 @@ class TestSegmentConventions:
         seg = _lifecycle_segment()
         assert "setInterval" not in seg
         assert "setTimeout" not in seg
-        assert 'onTabActivate(scope, function () { alLoadUsers(scope); });' in seg
+        # 研究者の一覧は教員管理タブに同居するので、タブ名は区画の宣言（cfg.tab）から引く。
+        assert 'onTabActivate(cfg.tab || scope, function () { alLoadUsers(scope); });' in seg
 
     def test_refresh_paths_are_explicit(self):
         seg = _lifecycle_segment()

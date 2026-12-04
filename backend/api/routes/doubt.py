@@ -30,7 +30,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text as sa_text
 
 from display_route import LearnerDisplayRoute  # DP1: 学習者向けルートは表示投影を必ず通る
-from dependencies import ROLE_SYSTEM_ADMIN, _get_current_user, _require_system_admin, _require_teacher
+from core.role_policy import CAP_LEARNER_INSIGHT
+from dependencies import (
+    ROLE_SYSTEM_ADMIN,
+    _get_current_user,
+    _has_capability,
+    _require_system_admin,
+    _require_teacher,
+)
 # オブジェクトスコープ権限（P0）の正本ゲート。`_require_teacher` は「TEACHER 以上」しか
 # 保証しないため、course_id 直指定の経路は編集権限ゲートを必ず通す
 # （不在・権限なしはどちらも 404・detail 同一。admin.py の既存5経路と同型）。
@@ -1091,9 +1098,13 @@ def get_ledger_entry(
                 {"load_note": ASSUMPTION_LOAD_UNCOMPUTABLE_NOTE}
                 if target_type == "assumption" and row[10] is None else {}
             ),
+            # RC4: 「素朴な問い」の印は学習者の集約なので、読める人にだけ計算して返す。
             "naive_signal": {
                 "present": has_naive_signal(target_type, target_id, course_id)
-                if target_type in ("claim", "equation", "component") else False,
+                if (
+                    target_type in ("claim", "equation", "component")
+                    and _has_capability(current_user, CAP_LEARNER_INSIGHT)
+                ) else False,
             },
             "challenges": [
                 {

@@ -233,7 +233,7 @@ class TestRouterShape:
         )
         monkeypatch.setattr(
             seminar_brief_routes, "build_seminar_brief",
-            lambda session, ref: calls.append(f"build:{ref}") or {"available": True},
+            lambda session, ref, **_kw: calls.append(f"build:{ref}") or {"available": True},
         )
 
         class _S:

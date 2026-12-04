@@ -3422,7 +3422,7 @@
             '<option value="hidden">' + escHtml(_libraryLabelKindLabels.hidden) + '</option>' +
           '</select>' +
           '<input type="text" id="library-label-text" placeholder="ラベルを入力..." style="flex:1;min-width:120px;font-size:11.5px;padding:2px 6px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-background-secondary);color:var(--color-text-primary)">' +
-          '<button type="button" id="library-label-add" class="admin-action-btn" style="font-size:11px;padding:1px 7px">追加</button>' +
+          '<button type="button" id="library-label-add" data-cap-anchor="knowledge-library.labels" class="admin-action-btn" style="font-size:11px;padding:1px 7px">追加</button>' +
         '</div>' +
       '</div>' +
 
@@ -3447,7 +3447,7 @@
           '<label data-ui-anchor="knowledge-library.relation-confirm-now" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--color-text-secondary)">' +
             '<input type="checkbox" id="library-relation-confirm-now" checked> 足した私の判断として、この場で確定する' +
           '</label>' +
-          '<button type="button" id="library-relation-add" class="admin-action-btn" style="font-size:11px;padding:1px 7px">追加</button>' +
+          '<button type="button" id="library-relation-add" data-cap-anchor="knowledge-library.relations" class="admin-action-btn" style="font-size:11px;padding:1px 7px">追加</button>' +
         '</div>' +
         '<div id="library-relation-search-facts" style="font-size:11px;color:var(--color-text-tertiary);margin-top:2px" hidden></div>' +
       '</div>' +
@@ -3599,11 +3599,11 @@
   function _libraryEntryReviewButtonsHtml(reviewStatus) {
     var style = 'style="font-size:11px;padding:1px 7px"';
     if (reviewStatus === "candidate") {
-      return '<button type="button" id="library-entry-review-confirm" class="admin-action-btn" ' + style + '>確定にする</button>' +
-        '<button type="button" id="library-entry-review-dismiss" class="admin-action-btn" ' + style + '>見送る</button>';
+      return '<button type="button" id="library-entry-review-confirm" data-cap-anchor="knowledge-library.entry-review" class="admin-action-btn" ' + style + '>確定にする</button>' +
+        '<button type="button" id="library-entry-review-dismiss" data-cap-anchor="knowledge-library.entry-review" class="admin-action-btn" ' + style + '>見送る</button>';
     }
     if (reviewStatus === "dismissed") {
-      return '<button type="button" id="library-entry-review-restore" class="admin-action-btn" ' + style + '>候補に戻す</button>';
+      return '<button type="button" id="library-entry-review-restore" data-cap-anchor="knowledge-library.entry-review" class="admin-action-btn" ' + style + '>候補に戻す</button>';
     }
     return "";
   }
@@ -10866,6 +10866,40 @@
       });
     }
 
+    // 研究者アカウントの作成（研究者ロール §11・SYSTEM_ADMIN）
+    var researcherForm = document.getElementById("researcher-form");
+    if (researcherForm) {
+      researcherForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var rUsername = document.getElementById("researcher-username").value.trim();
+        var rEmail = document.getElementById("researcher-email").value.trim();
+        var rPassword = document.getElementById("researcher-password").value;
+        var rMsg = document.getElementById("researcher-msg");
+        if (!rUsername || !rPassword) return;
+        rMsg.textContent = "作成中...";
+        rMsg.className = "upload-status upload-status-info";
+        apiFetch("/admin/users/researcher", {
+          method: "POST",
+          body: JSON.stringify({ username: rUsername, email: rEmail || rUsername + "@learning.local", password: rPassword }),
+        })
+          .then(function (res) {
+            if (res.status === 409) throw { detail: "そのユーザー名かメールアドレスは既に使用されています" };
+            if (!res.ok) return res.json().then(function (d) { throw d; });
+            return res.json();
+          })
+          .then(function (data) {
+            rMsg.textContent = "研究者「" + data.username + "」を作成しました。";
+            rMsg.className = "upload-status upload-status-success";
+            researcherForm.reset();
+            alLoadUsers("researchers");
+          })
+          .catch(function (err) {
+            rMsg.textContent = "作成に失敗しました: " + (err.detail || "不明なエラー");
+            rMsg.className = "upload-status upload-status-error";
+          });
+      });
+    }
+
     // アカウントライフサイクル（一覧・停止・再開・パスワード再設定・利用状況・削除予約・移管）
     alInitAccountLifecycle();
   }
@@ -10893,6 +10927,16 @@
       msgId: "al-teachers-msg",
       searchId: "al-teachers-search",
       refreshId: "al-teachers-refresh"
+    },
+    // 研究者ロール §11: 研究者の一覧は教員管理タブ（SYSTEM_ADMIN のみ）に置く。
+    researchers: {
+      role: "researcher",
+      label: "研究者",
+      tab: "teachers",
+      listId: "al-researchers-list",
+      msgId: "al-researchers-msg",
+      searchId: "al-researchers-search",
+      refreshId: "al-researchers-refresh"
     }
   };
 
@@ -10909,6 +10953,14 @@
     },
     teachers: {
       list: "teachers.user-list",
+      suspend: "teachers.user-suspend",
+      reset: "teachers.user-reset",
+      activity: "teachers.user-activity",
+      remove: "teachers.user-delete",
+      transfer: "teachers.user-transfer"
+    },
+    researchers: {
+      list: "teachers.researcher-list",
       suspend: "teachers.user-suspend",
       reset: "teachers.user-reset",
       activity: "teachers.user-activity",
@@ -11044,6 +11096,10 @@
         }
         if (a.transfer) {
           btns.push(alActionBtn("transfer", a.transfer, "移管…", uid, uname));
+        }
+        // 研究者ロール §11: ロールの変更（学生 ⇄ 研究者 ⇄ 教員）。自分自身と管理者は対象外。
+        if (!locked && u.role !== "SYSTEM_ADMIN") {
+          btns.push(alActionBtn("role", "teachers.user-role-change", "ロールを変える…", uid, uname));
         }
       }
     }
@@ -11581,6 +11637,57 @@
     if (action === "deletion") { alOpenDeletionModal(scope, uid, uname); return; }
     if (action === "cancel-deletion") { alCancelDeletion(scope, uid, uname); return; }
     if (action === "transfer") { alOpenTransferModal(scope, uid, uname); return; }
+    if (action === "role") { alOpenRoleChangeModal(scope, uid, uname); return; }
+  }
+
+  // 研究者ロール §11: ロールの変更。選べるロールと名前はサーバの応答（/api/me/capabilities の
+  // role_options）で、画面にロールの表を持たない。変更すると相手は入り直しになる。
+  function alOpenRoleChangeModal(scope, uid, uname) {
+    var existing = document.getElementById("al-role-modal");
+    if (existing) existing.remove();
+    var options = (window.AdminCapabilities && window.AdminCapabilities.roleOptions()) || [];
+    var optionHtml = "";
+    for (var i = 0; i < options.length; i++) {
+      optionHtml += '<option value="' + escHtml(options[i].role) + '">' + escHtml(options[i].label) + '</option>';
+    }
+    var overlay = document.createElement("div");
+    overlay.id = "al-role-modal";
+    overlay.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1000";
+    overlay.innerHTML =
+      '<div style="background:var(--color-background-primary);border:1px solid var(--color-border);border-radius:8px;padding:22px;min-width:380px;max-width:480px">' +
+        '<h3 style="margin:0 0 12px;font-size:15px;color:var(--color-text-primary)">ロールを変える</h3>' +
+        '<p style="font-size:12.5px;color:var(--color-text-secondary);margin:0 0 10px">「' + escHtml(uname) + '」のロールを選びます。' +
+          '変更するとこのアカウントは一度ログアウトされ、入り直すと新しいロールで使えます。' +
+          'コースを所有する教員は、先にコースを移管してください。論文・グループ・受講の状態は変わりません。</p>' +
+        '<select id="al-role-select" style="width:100%;padding:6px;font-size:13px;margin-bottom:12px">' + optionHtml + '</select>' +
+        '<div id="al-role-modal-msg" class="upload-status"></div>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">' +
+          '<button type="button" id="al-role-cancel" class="admin-action-btn">やめる</button>' +
+          '<button type="button" id="al-role-submit" class="admin-action-btn">変更する</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    document.getElementById("al-role-cancel").addEventListener("click", function () { overlay.remove(); });
+    document.getElementById("al-role-submit").addEventListener("click", function () {
+      var role = document.getElementById("al-role-select").value;
+      var msg = document.getElementById("al-role-modal-msg");
+      msg.textContent = "変更しています...";
+      msg.className = "upload-status upload-status-info";
+      apiFetch("/admin/users/" + encodeURIComponent(uid) + "/role", {
+        method: "POST",
+        body: JSON.stringify({ role: role })
+      })
+        .then(alExpectOk)
+        .then(function () {
+          overlay.remove();
+          alSetMessage(scope, "「" + uname + "」のロールを変更しました。", "success");
+          Object.keys(AL_SCOPES).forEach(function (s) { alLoadUsers(s); });
+        })
+        .catch(function (err) {
+          msg.textContent = "変更できませんでした: " + alErrorDetail(err);
+          msg.className = "upload-status upload-status-error";
+        });
+    });
   }
 
   // Copilot 道案内（G8）: 一覧の行に描かれた操作ボタンの代表1件を返す。
@@ -11616,7 +11723,7 @@
         });
       }
       // 取得はタブを開いたときだけ（ポーリングしない）。
-      onTabActivate(scope, function () { alLoadUsers(scope); });
+      onTabActivate(cfg.tab || scope, function () { alLoadUsers(scope); });
     });
   }
 
@@ -11624,6 +11731,12 @@
   function setupRoleBasedUI() {
     // Redirect STUDENT to learning page
     if (state.role === "STUDENT") {
+      window.location.href = "/";
+      return false;
+    }
+    // 研究者ロール §9.2: 研究の面を読めないアカウントは学習画面へ戻す（判定はサーバの応答）。
+    var caps = window.AdminCapabilities;
+    if (caps && !caps.has("research.read")) {
       window.location.href = "/";
       return false;
     }
@@ -11646,8 +11759,23 @@
       activateTabView("error-analysis");
     }
 
+    // 開けないタブを隠す（開けるタブの一覧はサーバの応答。既存の出し分けに重ねるだけ）。
+    if (caps) {
+      var staticTabs = tabsEl.querySelectorAll(".admin-tab[data-tab]");
+      for (var ti = 0; ti < staticTabs.length; ti++) {
+        var tabKey = staticTabs[ti].dataset.tab;
+        if (caps.canOpenTab(tabKey)) continue;
+        staticTabs[ti].style.display = "none";
+        var closedPanel = document.getElementById("tab-" + tabKey);
+        if (closedPanel) closedPanel.classList.remove("vis");
+      }
+      var roleEl = document.getElementById("admin-role-label");
+      if (roleEl) roleEl.textContent = caps.roleLabel() ? "（" + caps.roleLabel() + "）" : "";
+      caps.observe();
+    }
+
     // Show student management tab for TEACHER
-    if (state.role === "TEACHER" || state.role === "SYSTEM_ADMIN") {
+    if (caps ? caps.canOpenTab("students") : (state.role === "TEACHER" || state.role === "SYSTEM_ADMIN")) {
       var studentTab = document.createElement("button");
       studentTab.className = "admin-tab";
       studentTab.dataset.tab = "students";
@@ -11686,7 +11814,7 @@
     }
 
     // Show schema evolution tab for TEACHER/SYSTEM_ADMIN
-    if (state.role === "TEACHER" || state.role === "SYSTEM_ADMIN") {
+    if (caps ? caps.canOpenTab("schema") : (state.role === "TEACHER" || state.role === "SYSTEM_ADMIN")) {
       var schemaTab = document.createElement("button");
       schemaTab.className = "admin-tab";
       schemaTab.dataset.tab = "schema";
@@ -11780,7 +11908,29 @@
           '</form>' +
           '<div id="teacher-msg" class="upload-status"></div>' +
         '</div>' +
-        alAccountSectionHtml("teachers");
+        alAccountSectionHtml("teachers") +
+        // 研究者ロール §11: 研究者アカウント（研究の面だけを使えるアカウント）の作成と一覧。
+        '<div class="admin-section" style="margin-top:24px">' +
+          '<h3 class="admin-section-title">研究者アカウント追加</h3>' +
+          '<p style="color:var(--color-text-secondary);font-size:12.5px;margin:0 0 10px">' +
+            '研究者は、論文の取り込み・グラフレビュー・手法のカード・共通ライブラリなど研究の面を使えます。' +
+            'コース・学習者の集約・学生のアカウントには届きません。' +
+          '</p>' +
+          '<form id="researcher-form" data-ui-anchor="teachers.researcher-form" class="admin-user-form">' +
+            '<div class="admin-form-row">' +
+              '<label>ユーザー名 <input id="researcher-username" type="text" required placeholder="researcher_name"></label>' +
+            '</div>' +
+            '<div class="admin-form-row">' +
+              '<label>メールアドレス <input id="researcher-email" type="email" placeholder="researcher@example.com"></label>' +
+            '</div>' +
+            '<div class="admin-form-row">' +
+              '<label>パスワード <input id="researcher-password" type="password" required placeholder="パスワード"></label>' +
+            '</div>' +
+            '<button type="submit" class="admin-action-btn">研究者を作成</button>' +
+          '</form>' +
+          '<div id="researcher-msg" class="upload-status"></div>' +
+        '</div>' +
+        alAccountSectionHtml("researchers");
       tabsEl.parentElement.appendChild(teacherPanel);
     }
 
@@ -14052,7 +14202,29 @@
     '</div>';
   }
 
+  // 研究者ロール §9: 権能（できること）の応答を読んでから画面を組み立てる。取得できなければ
+  // 何も開かず、事実文だけを出す（画面にロール名 → できること の表を持たない）。
+  function renderCapabilitiesUnavailable() {
+    var main = document.querySelector(".admin-main") || document.body;
+    var box = document.getElementById("cap-unavailable");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "cap-unavailable";
+      box.className = "upload-status upload-status-error";
+      box.style.margin = "24px";
+      main.insertBefore(box, main.firstChild);
+    }
+    box.textContent = "このアカウントでできることを確認できませんでした。ページを読み込み直してください。";
+  }
+
   function initApp() {
+    if (window.AdminCapabilities && !window.AdminCapabilities.isLoaded()) {
+      window.AdminCapabilities.load(apiFetch, function (ok) {
+        if (!ok) { renderCapabilitiesUnavailable(); return; }
+        initApp();
+      });
+      return;
+    }
     // Role-based access control
     if (!setupRoleBasedUI()) return;
 

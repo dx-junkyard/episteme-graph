@@ -101,6 +101,7 @@ from core.schema import AUDIT_ENTITY_PAPER_DISCOVERY
 # PD2: 取得と受理は既存経路をそのまま呼ぶ（ディスカバリー専用の取得経路・教材種別を
 # 作らない）。``_URL_FETCH_ERROR_STATUS`` も再利用し、写像を二重管理しない。
 from routes.admin import (
+    consume_researcher_upload_quota,
     _URL_FETCH_ERROR_STATUS,
     _accept_material_source,
     _validate_cartridge_option,
@@ -798,6 +799,8 @@ def ingest_candidates(
     if body.models:
         models_option = _validate_models_option(body.models)
     language_option = body.language
+    # 研究者ロール §12: 教える権能を持たない人の取り込みは、件数ぶん日次上限に数える。
+    consume_researcher_upload_quota(current_user, count=len(items))
     # 分野は取得の前に検証する（語彙外で arXiv を叩かない）。検証の正本は upload と同一。
     cartridge_option = _validate_cartridge_option(body.cartridge_id)
 

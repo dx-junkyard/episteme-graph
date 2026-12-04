@@ -17,8 +17,11 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text as sa_text
 
+from core import role_policy
+from core.role_policy import CAP_TEACH
 from dependencies import (
     _get_current_user,
+    _has_capability,
     _hash_password,
     _pg_role_to_app_role,
     _require_system_admin,
@@ -33,6 +36,7 @@ from schemas import (
     ApproveWithScopeRequest,
     AuthEventOut,
     BackgroundTaskOut,
+    ChangeUserRoleRequest,
     CourseBuilderChatRequest,
     CourseBuilderChatResponse,
     CourseBuilderSessionCreate,
@@ -182,6 +186,31 @@ from routes.theory_components import _ensure_document_viewable
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
+
+# --- 研究者ロール（docs/features/researcher_role_design.md） -------------------------------
+#: RC-O2: 「公開」を選べるのは教える権能を持つ人だけ。
+_PUBLIC_VISIBILITY_DENIED_DETAIL = (
+    "論文を全員に公開する操作は教員のアカウントで行います。本人のみ・グループへの共有は選べます。"
+)
+#: §12: 教える権能を持たないアカウントの取り込みの日次上限（本人キー・in-memory）。
+_researcher_upload_gate = CostGate()
+_RESEARCHER_UPLOAD_QUOTA_MESSAGE = (
+    "本日の論文の取り込み回数の上限に達しました。明日以降にもう一度お試しください。"
+)
+
+
+def consume_researcher_upload_quota(current_user: dict, *, count: int = 1) -> None:
+    """教える権能を持たない人（研究者）の取り込みを日次上限に数える（教員・管理者は数えない）。"""
+    if _has_capability(current_user, CAP_TEACH):
+        return
+    limit = int(getattr(get_settings(), "researcher_upload_max_per_day", 10) or 0)
+    for _ in range(max(1, int(count or 1))):
+        consume_daily_quota(
+            _researcher_upload_gate,
+            user_id=str(current_user.get("id") or ""),
+            limit=limit,
+            message=_RESEARCHER_UPLOAD_QUOTA_MESSAGE,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -727,6 +756,7 @@ def upload_material(
     if len(source_bytes) == 0:
         raise HTTPException(status_code=400, detail="Empty file")
 
+    consume_researcher_upload_quota(current_user)
     return _accept_material_source(
         source_bytes=source_bytes,
         filename=file.filename,
@@ -910,6 +940,7 @@ def upload_material_from_url(
         raise HTTPException(status_code=status, detail=str(exc)) from exc
 
     fetched = resolved.fetched
+    consume_researcher_upload_quota(current_user)
     result = _accept_material_source(
         source_bytes=fetched.content,
         filename=fetched.filename,
@@ -1856,6 +1887,9 @@ def update_material_visibility(
     """教材の開示範囲を更新する。"""
     if body.visibility not in ("public", "group", "private"):
         raise HTTPException(status_code=400, detail=f"Invalid visibility: {body.visibility}")
+    # RC-O2: 「公開」の論文は学習者の議論の範囲に入るので、教える権能を持つ人だけが選べる。
+    if body.visibility == "public" and not _has_capability(current_user, CAP_TEACH):
+        raise HTTPException(status_code=403, detail=_PUBLIC_VISIBILITY_DENIED_DETAIL)
     if body.visibility == "group":
         if not body.group_id:
             raise HTTPException(status_code=400, detail="visibility='group' requires group_id")
@@ -4346,13 +4380,19 @@ def get_materials_stats(
 # 削除・移管は対象ロールを問わず SYSTEM_ADMIN のみ（§14-1 裁定 / AL7）。
 # **対象ユーザーのロールはリクエストではなく必ず DB から読んで判定する**（fail-closed）。
 
-_DB_ROLE_LEARNER = "learner"
-_DB_ROLE_INSTRUCTOR = "instructor"
-_DB_ROLE_ADMIN = "admin"
-#: users.role の全語彙（DB 語彙。API の role パラメータもこの語彙で受ける）。
-_DB_ROLES = (_DB_ROLE_LEARNER, _DB_ROLE_INSTRUCTOR, _DB_ROLE_ADMIN)
-#: SYSTEM_ADMIN のみが操作できる対象ロール（教員・管理者アカウント）。
-_ELEVATED_DB_ROLES = (_DB_ROLE_INSTRUCTOR, _DB_ROLE_ADMIN)
+_DB_ROLE_LEARNER = role_policy.DB_ROLE_LEARNER
+_DB_ROLE_RESEARCHER = role_policy.DB_ROLE_RESEARCHER
+_DB_ROLE_INSTRUCTOR = role_policy.DB_ROLE_INSTRUCTOR
+_DB_ROLE_ADMIN = role_policy.DB_ROLE_ADMIN
+#: users.role の全語彙（DB 語彙。API の role パラメータもこの語彙で受ける。正本は core/role_policy.py）。
+_DB_ROLES = role_policy.DB_ROLES
+#: SYSTEM_ADMIN のみが操作できる対象ロール（研究者・教員・管理者アカウント。RC6: 教員は研究者を
+#: 停止できず、一覧にも見えない）。
+_ELEVATED_DB_ROLES = (_DB_ROLE_RESEARCHER, _DB_ROLE_INSTRUCTOR, _DB_ROLE_ADMIN)
+#: 所有物の移管先にできるロール（コースを含むので教える権能を持つ人に限る。v1 は従来どおり）。
+_TRANSFER_DESTINATION_DB_ROLES = (_DB_ROLE_INSTRUCTOR, _DB_ROLE_ADMIN)
+#: ロールの変更（RC8）で行き来できるロール。管理者への昇格・管理者からの降格はこの API で扱わない。
+_CHANGEABLE_DB_ROLES = (_DB_ROLE_LEARNER, _DB_ROLE_RESEARCHER, _DB_ROLE_INSTRUCTOR)
 
 #: bootstrap Administrator の同定（§14-5 裁定: 固定名一致。is_bootstrap 列は追加しない）。
 BOOTSTRAP_ADMIN_DISPLAY_NAME = "Administrator"
@@ -4577,6 +4617,134 @@ def create_teacher(
     return UserOut(id=str(user_id), username=body.username, email=body.email, role=ROLE_TEACHER)
 
 
+@router.post("/users/researcher", response_model=UserOut, status_code=201)
+def create_researcher(
+    body: CreateUserRequest,
+    current_user: dict = Depends(_require_system_admin),
+) -> UserOut:
+    """管理者が研究者アカウントを作成する（研究者ロール §11・RC6）。"""
+    session = _pg_session()
+    try:
+        if session.execute(
+            sa_text("SELECT id FROM users WHERE display_name = :username LIMIT 1"),
+            {"username": body.username},
+        ).fetchone():
+            raise HTTPException(status_code=409, detail="Username already taken")
+        if session.execute(
+            sa_text("SELECT id FROM users WHERE email = :email LIMIT 1"),
+            {"email": body.email},
+        ).fetchone():
+            raise HTTPException(status_code=409, detail="Email already registered")
+
+        user_id = uuid.uuid4()
+        hashed_pw = _hash_password(body.password)
+        session.execute(
+            sa_text("""
+                INSERT INTO users (id, email, display_name, role, password_hash)
+                VALUES (:id, :email, :username, :role, :pw)
+            """),
+            {
+                "id": user_id, "email": body.email, "username": body.username,
+                "role": _DB_ROLE_RESEARCHER, "pw": hashed_pw,
+            },
+        )
+        session.commit()
+    finally:
+        session.close()
+
+    logger.info("Admin '%s' created researcher '%s' (id=%s)", current_user["username"], body.username, user_id)
+    return UserOut(
+        id=str(user_id), username=body.username, email=body.email, role=role_policy.ROLE_RESEARCHER,
+    )
+
+
+@router.post("/users/{user_id}/role", response_model=UserStatusResponse)
+def change_user_role(
+    user_id: str,
+    body: ChangeUserRoleRequest,
+    current_user: dict = Depends(_require_system_admin),
+) -> UserStatusResponse:
+    """アカウントのロールを変える（研究者ロール §11・RC8。SYSTEM_ADMIN のみ）。
+
+    - 行き来できるのは 学習者 ⇄ 研究者 ⇄ 教員。管理者のロールはこの API で扱わない。
+    - 自分自身と初期管理者は変えられない。
+    - 教える権能を失う変更（教員 → 研究者・学習者）は、所有するコースが残っていれば止める
+      （先に移管する。論文は残してよい）。
+    - 変更は監査に残し、``token_generation`` を進めて発行済みのトークンを失効させる。
+      権能はトークンに焼かず判定のたびに表から引くが、トークンのロール名は発行時のものなので、
+      世代を進めて入り直してもらう。
+    """
+    new_db_role = (body.role or "").strip()
+    if new_db_role not in _CHANGEABLE_DB_ROLES:
+        raise HTTPException(
+            status_code=422,
+            detail="role は learner / researcher / instructor のいずれかを指定してください。",
+        )
+    session = _pg_session()
+    try:
+        target = _load_user_or_404(session, user_id)
+        if str(target["id"]) == str(current_user.get("id")):
+            raise HTTPException(status_code=422, detail="自分自身のロールは変えられません。別の管理者に依頼してください。")
+        if target["username"] == BOOTSTRAP_ADMIN_DISPLAY_NAME or target["db_role"] == _DB_ROLE_ADMIN:
+            raise HTTPException(status_code=422, detail="管理者アカウントのロールは、この操作では変えられません。")
+        old_db_role = target["db_role"]
+        if old_db_role == new_db_role:
+            return _status_response(target)
+        loses_teach = role_policy.has_capability(
+            role_policy.app_role_for_db_role(old_db_role), CAP_TEACH
+        ) and not role_policy.has_capability(role_policy.app_role_for_db_role(new_db_role), CAP_TEACH)
+        if loses_teach:
+            owns_course = session.execute(
+                sa_text(
+                    "SELECT 1 FROM learning_courses "
+                    "WHERE user_id = CAST(:uid AS uuid) OR owner_id = CAST(:uid AS uuid) LIMIT 1"
+                ),
+                {"uid": target["id"]},
+            ).fetchone()
+            if owns_course:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "このアカウントが所有するコースが残っています。"
+                        "コースを別の教員へ移管してから、ロールを変えてください。"
+                    ),
+                )
+        session.execute(
+            sa_text("""
+                UPDATE users
+                SET role = :role,
+                    token_generation = token_generation + 1,
+                    updated_at = now()
+                WHERE id = CAST(:uid AS uuid)
+            """),
+            {"role": new_db_role, "uid": target["id"]},
+        )
+        session.commit()
+    except HTTPException:
+        session.rollback()
+        raise
+    except Exception:
+        session.rollback()
+        logger.exception("Failed to change role for user %s", user_id)
+        raise HTTPException(status_code=500, detail="ロールを変更できませんでした。")
+    finally:
+        session.close()
+
+    account_status.invalidate(target["id"])
+    _audit_account(
+        target, target["status"], target["status"], str(current_user.get("id") or ""),
+        "role_change",
+        {"old_role": old_db_role, "new_role": new_db_role},
+    )
+    logger.info(
+        "Admin '%s' changed role of user %s: %s -> %s",
+        current_user["username"], target["id"], old_db_role, new_db_role,
+    )
+    return _status_response(
+        target, role=role_policy.app_role_for_db_role(new_db_role),
+    )
+
+
 @router.get("/users", response_model=UserListResponse)
 def list_users(
     role: str | None = None,
@@ -4597,7 +4765,7 @@ def list_users(
         if role_filter is not None and role_filter not in _DB_ROLES:
             raise HTTPException(
                 status_code=422,
-                detail="role は learner / instructor / admin のいずれかを指定してください。",
+                detail="role は learner / researcher / instructor / admin のいずれかを指定してください。",
             )
     else:
         # fail-closed: TEACHER は学生のみ（リクエストの role を採用しない）
@@ -5047,7 +5215,7 @@ def transfer_user_ownership(
         destination = _load_user_or_404(session, body.to_user_id)
         if str(destination["id"]) == str(target["id"]):
             raise HTTPException(status_code=422, detail="移管先には別のユーザーを指定してください。")
-        if destination["db_role"] not in _ELEVATED_DB_ROLES:
+        if destination["db_role"] not in _TRANSFER_DESTINATION_DB_ROLES:
             raise HTTPException(
                 status_code=422, detail="移管先には教員または管理者のアカウントを指定してください。",
             )

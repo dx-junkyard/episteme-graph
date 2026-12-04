@@ -655,6 +655,13 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ATTACK_READING_MAX_CALLS_PER_DAY"),
     )
 
+    # --- 研究者ロール（docs/features/researcher_role_design.md §12） ---
+    # 教える権能を持たないアカウント（研究者）の、教材としての論文の取り込みの 1 日あたり上限（本人キー）
+    researcher_upload_max_per_day: int = Field(
+        default=10,
+        validation_alias=AliasChoices("RESEARCHER_UPLOAD_MAX_PER_DAY"),
+    )
+
     # --- 作業台（docs/features/workbench_design.md） ---
     # 作業台からの論文の取り込み（全ロール・本人のみ閲覧）の 1 日あたり上限（本人キー）
     workbench_upload_max_per_day: int = Field(

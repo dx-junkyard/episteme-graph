@@ -28,6 +28,7 @@ from sqlalchemy import text as sa_text
 
 import services
 from dependencies import _get_current_user, _require_teacher, _require_system_admin  # noqa: F401
+from core import role_policy as _role_policy
 from core.config import get_settings
 from core.course_data import course_title as _course_title
 from core.llm_usage.context import usage_context
@@ -124,7 +125,8 @@ admin_router = APIRouter(prefix="/assistant", tags=["Admin Assistant"])
 # ルーター登録規約, CLAUDE.md「admin.router に子ルーターを include しない」）。
 help_kb_router = APIRouter(prefix="/help-kb", tags=["Help KB"])
 
-_ROLE_LABELS = {"TEACHER": "教員", "SYSTEM_ADMIN": "システム管理者", "STUDENT": "学生"}
+# ロールの日本語名の正本は core/role_policy.py（研究者ロール・RC2）。
+_ROLE_LABELS = _role_policy.ROLE_LABELS
 _TARGET_LABELS = {
     "course": "コース",
     "material": "教材",
@@ -264,8 +266,16 @@ def _denial_response(cap, role: str) -> AssistantChatResponse:
 
 
 def _manual_audience(role: str) -> str:
-    """§1-2 の audience 解決: SYSTEM_ADMIN はその索引、それ以外（TEACHER）は teacher 索引。"""
-    return "system_admin" if role == "SYSTEM_ADMIN" else "teacher"
+    """§1-2 の audience 解決: SYSTEM_ADMIN はその索引、教える権能を持つ人は teacher 索引。
+
+    教える権能を持たない人（研究者）は、宣言された研究の面のファイルだけの索引
+    （``manual.RESEARCHER_AUDIENCE``）。
+    """
+    if role == "SYSTEM_ADMIN":
+        return "system_admin"
+    if _role_policy.has_capability(role, _role_policy.CAP_TEACH):
+        return "teacher"
+    return "researcher"
 
 
 def _manual_hits(message: str, role: str, screen: str | None = None) -> list[dict]:

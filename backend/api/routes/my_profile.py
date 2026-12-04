@@ -24,6 +24,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text as sa_text
 
+from core import role_policy
+from core import ui_capabilities
 from core import account_display
 from core.label_vocab import (
     ACCOUNT_NAME_UNREGISTERED,
@@ -83,6 +85,40 @@ def get_my_profile(current_user: dict = Depends(_get_current_user)) -> ProfileOu
         {"profile_name": row[0], "status": row[1]} if row else None
     ) or ""
     return _profile_out(name)
+
+
+@me_router.get("/capabilities")
+def get_my_capabilities(current_user: dict = Depends(_get_current_user)) -> dict:
+    """本人のロールと、できること（権能）の一覧を返す（研究者ロール §9.1）。
+
+    画面はこの応答だけを見てタブとボタンを出し分ける（ロール名 → できること の表を画面に
+    持たない = RC2）。値は ``core/role_policy.py`` の表から判定のたびに引く。**画面の出し分けは
+    補助で、強制はサーバ**（各ルートの判定）のまま。
+    """
+    role = role_policy.normalize_role(current_user.get("role"))
+    return {
+        "role": role,
+        "role_label": role_policy.role_label(role),
+        "capabilities": role_policy.capabilities_for(role),
+        "capability_labels": {
+            cap: role_policy.CAPABILITY_LABELS[cap] for cap in role_policy.CAPABILITIES
+        },
+        "denied_texts": {
+            cap: role_policy.denied_text(cap) for cap in role_policy.CAPABILITIES
+        },
+        # 管理画面の出し分け（開けるタブ・押せない操作と理由）。正本は core/ui_capabilities.py。
+        "admin_tabs": ui_capabilities.allowed_tabs(role),
+        "denied_anchors": ui_capabilities.denied_anchors(role),
+        # ロールの変更で選べるロール（運用の権能を持つ人にだけ返す。管理者は選択肢に入れない）。
+        "role_options": (
+            [
+                {"role": role_policy.ROLE_TO_DB_ROLE[r], "label": role_policy.ROLE_LABELS[r]}
+                for r in (role_policy.ROLE_STUDENT, role_policy.ROLE_RESEARCHER, role_policy.ROLE_TEACHER)
+            ]
+            if role_policy.has_capability(role, role_policy.CAP_OPERATE)
+            else []
+        ),
+    }
 
 
 @me_router.patch("/profile", response_model=ProfileOut)

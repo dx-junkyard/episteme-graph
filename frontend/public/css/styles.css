@@ -13241,3 +13241,11 @@ details.ve-section > summary.ve-section-title, details.ve-dismissed > summary.ve
 .discuss-attack-predict { margin: 6px 0; padding: 6px 8px; border: 1px dashed var(--border, #cbd5e1); border-radius: 8px; }
 .discuss-attack-predict-q { font-size: 13px; margin-bottom: 4px; }
 .discuss-attack-side { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0; font-size: 13px; }
+
+/* 研究者ロール §9.2: 権能が無くて押せない操作の理由（admin-capabilities.js が添える 1 行）。 */
+.cap-denied-note {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}

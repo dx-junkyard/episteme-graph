@@ -226,8 +226,9 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | 108 | `108_paper_attack_readings` | **攻略の型のライブラリ: 論文の攻略の読み取り** — 新表 `paper_attack_readings`（「この妨げに、この攻略の型で進み、これを手放した」の 1 行・文は持たず主張と式の手順への参照を stable_key の配列で持つ・候補 → 教員の確定・`reading_key` の生きている行（candidate / confirmed）は 1 つ・`strategy_entry_id` / `about_entry_ids` は FK なし・妨げと手放すものの語彙は CHECK ではなくコードで検査・`created_by` / `decided_by` は TEXT で users への FK なし・`_live` ビューなし・シードなし・DELETE なし・D層の台帳に結ばない）。正本は `docs/features/attack_pattern_library_design.md` §7 |
 | 109 | `109_relation_kind_requires` | **手法のカード Phase 4: 関係の語 `requires`** — 語彙表 `knowledge_relation_kinds` に `requires`（前提・有向）をシードするだけ（新しい表・列なし・DELETE なし）。カードの「先に知っておくこと」は確定済みの `requires` の 1 段だけ。学習者向けの経路（凍結版のカード・「まだ分からない」の痕跡 kind `card_unclear`・k-匿名の集約・G層 `method_card.unclear_pending`）は migration なし。正本は `docs/features/method_cards_design.md` §9.2 / §9.1 |
 | 110 | `110_workbench_attack_reading_part` | **攻略の型のライブラリ Phase 3: 作業台の部品「攻略の読み」** — `workbench_parts.layer` の CHECK に `attack_reading` を足し（冪等な張り替え・既存の値は残す）、`workbench_parts.attack_reading JSONB` を追加（新しい表なし・本人のみ・読める論文の中だけ・共有の対象外・シードなし・DELETE なし）。学習者向けの筋・凍結版のカード・開幕の印・予想の選択肢は migration なし（予想は保存しない）。正本は `docs/features/attack_pattern_library_design.md` §11 |
+| 111 | `111_researcher_role` | **研究者ロール** — `users.role` の CHECK に `researcher` を足す（冪等な張り替え・既存の行は動かさない・新しい表と列なし・シードなし・DELETE なし）。ロール → 権能の対応はコード（`backend/core/role_policy.py`）が正本で、DB には持たない。正本は `docs/features/researcher_role_design.md` §7 |
 
-次の空き番号は **111**（E層など新規レイヤーはここから採番する）。
+次の空き番号は **112**（E層など新規レイヤーはここから採番する）。
 番号の手書き案内は陳腐化しやすいため、採番前に必ず `ls backend/db/` で確認すること
 （機械固定の提案は [機能整備提案](feature_consolidation_proposals_2026-08-13.md) §3）。
 

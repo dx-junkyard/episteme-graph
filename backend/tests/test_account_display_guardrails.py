@@ -42,6 +42,7 @@ ALLOWED_DISPLAY_NAME_SQL = {
     "api/routes/admin.py:list_users": "アカウント管理の検索（ログイン ID で探す）",
     "api/routes/admin.py:create_student": "アカウント作成時のログイン名の重複確認",
     "api/routes/admin.py:create_teacher": "アカウント作成時のログイン名の重複確認",
+    "api/routes/admin.py:create_researcher": "アカウント作成時のログイン名の重複確認",
     "api/routes/admin.py:get_materials_stats": "SYSTEM_ADMIN 専用の運用統計（1アカウント単位の運用）",
     "api/routes/admin.py:create_cb_session": "course_builder_sessions.display_name（別表の同名列）",
     "api/routes/admin.py:list_cb_sessions": "course_builder_sessions.display_name（別表の同名列）",
