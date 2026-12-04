@@ -73,7 +73,7 @@ purge も同スイーパに相乗り、migration 068/069）→ ⑧論文ディ�
   （/cartridges 配下）/ `atlas_vectors`（/cartridges 配下）/ `atlas_edges`（/cartridges 配下）/
   `doubt.admin_router`（/doubt）/ `admin_assistant.admin_router`（/assistant）/
   `reconstruction.admin_router` / `seminar_brief.admin_router`（/documents 配下）/
-  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `theory_part_names.router`（自前の `/api/admin` プレフィックス）/ `method_cards.router`（自前の `/api/admin` プレフィックス）/ `method_cards_learning.learning_router`（自前の `/api/learning` プレフィックス・`LearnerDisplayRoute`・`routes/method_cards_learning.py`）/ `attack_patterns_learning.learning_router`（自前の `/api/learning` プレフィックス・`LearnerDisplayRoute`・`routes/attack_patterns_learning.py`）/ `paper_compare.router`（自前の `/api/admin` プレフィックス）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
+  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `theory_part_names.router`（自前の `/api/admin` プレフィックス）/ `method_cards.router`（自前の `/api/admin` プレフィックス）/ `method_cards_learning.learning_router`（自前の `/api/learning` プレフィックス・`LearnerDisplayRoute`・`routes/method_cards_learning.py`）/ `attack_patterns_learning.learning_router`（自前の `/api/learning` プレフィックス・`LearnerDisplayRoute`・`routes/attack_patterns_learning.py`）/ `paper_compare.router`（自前の `/api/admin` プレフィックス）/ `knowledge_space.router`（自前の `/api/admin` プレフィックス・`routes/knowledge_space.py`）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
   `cartridge_shape`（/cartridges/{id}/fit。cartridge の形の宣言に対する適合事実の読み取り専用1本）/ `reference_health`（/documents/{id}/reference-health。DB live 行の参照整合の読み取り専用1本）/ `versioning` / `status`
   （/status）/ `notifications`（/notifications）/ `deliberation`（/deliberation）/ `teaching_figures` /
   `landscape.router`（/landscape）/ `admin_assistant.help_kb_router`（/help-kb）
@@ -1060,6 +1060,20 @@ SL層 `support_paths` + claim つまづきサマリー（k-匿名集約の再利
 | メソッド | パス | 権限 | 説明 |
 |---|---|---|---|
 | GET | `/api/admin/documents/{document_ref}/seminar-brief` | TEACHER + document 閲覧権（`_ensure_document_viewable`・404 fail-closed） | 4区画の合成ビュー: ①脆い前提（未検証×下流影響「高」。`dependent_count` 等の生数値は落とし、load 段階ラベル・challenge_count_label・SL 4キーの段階表示のみ・上位8件）②一点吊りの支持線（`level=single` の事実文・上限5）③晴れ間（「このコーパスの中では検証記録が見つかりません。」の閉世界固定文, SL1・上限8）④学習者からの問い（v1 は空欄予約, SB3）。document / course 対応が解決できないときは `{available: false, reason}` の正直縮退で 200 |
+
+### 知識の空間（`routes/knowledge_space.py` router）
+
+いま立っている点（論文・分野の地図の領域と概念・攻略の型・手法・式の形・そのほかのライブラリのエントリ）の周りを、
+種類をまたいで 1 つ先までたどる読み取り専用の層（正本: [知識の空間](../features/knowledge_space_design.md) §4、不変条項 KS1〜KS10）。
+書き込み・保存・埋め込み呼び出しなし（LLM を呼ぶのは talk の 1 本だけ・1 往復 1 コール）。権能は `research.read`（`core/route_capabilities.py` に宣言・研究者・教員・管理者に開く）。
+論文の可視性は route が `list_visible_document_ids` を引き、core の読み取り（`core/knowledge_space/sources.py`）に
+`allowed_document_ids=` で渡す（読めない論文は点・線・濃さの勘定・予告のどこにも入らない）。`TeacherDisplayRoute`。
+
+| メソッド | パス | 権限 | 説明 |
+|---|---|---|---|
+| GET | `/api/admin/knowledge-space/neighborhood?node={ref}` | `research.read` | `ref` = `paper:{document_id}` / `entry:{library_entry_id}` / `field:{domain_key}:{node_id}`。応答 `{center, groups[{key, rel, label, truncated, items[{node, sure, status_label, note, folded, preview[]}]}], legend}`。点は `{ref, type, sub, type_label, name, label, level, fill, solid, provenance, provenance_label, line, extra, has_children}`（中心だけ `facts` と `open`）。まとまりは placed → appears → serves → family → contains の順・各 40 件まで（超えたら `truncated`）・予告は 3 件まで。濃さ `fill` は 4 段（数は返さない）。名前のある手法は中心が親でないとき親の型へ畳む（`folded`）。参照の形が違う・点が無い・論文が読めない はどれも同じ 404・`node` 省略は 422・読み込み失敗は 503 |
+| GET | `/api/admin/knowledge-space/search?q={text}` | `research.read` | 名前・別名・1 行の説明・読める論文の題に対する決定論の照合（正規化の完全一致 → 部分一致 → 2 文字の重なり・非LLM）。応答 `{results[node…], fact?}`（8 件まで・`fact` は 0 件のときだけ）。`q` が空・200 字超は 422 |
+| POST | `/api/admin/knowledge-space/talk` | `research.read` | 行き先を持ち手で選ぶ対話（§4.3・KS8）。要求 `{node, message, history[{role, content}]}`。候補はサーバが決定論で作る（検索の結果 → いまの場所の 1 つ先・重複なし・16 個まで・持ち手 `K1…`）、AI は持ち手で選ぶだけで候補に無い持ち手は捨てる。応答 `{reply, stance_label, destinations[{node, reason}], move_to(node or null), degraded}`（`destinations` は 4 件まで・`stance_label` は「AIの読み（未確認）」、縮退時は null）。`message` が空・600 字超は 422 / `node` の解決は neighborhood と同じ 404 / その後に日次の上限（`KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY` 既定 60・本人キー）を消費し、超過は 429（数の無い事実文）。履歴は `window_history`（8 往復・各 500 字）を通すだけで保存しない。LLM の失敗は `degraded: true` + 固定文 + 検索の上位を行き先にして 200。feature `admin:knowledge_space_talk`・scene `knowledge_space`（`KNOWLEDGE_SPACE_LLM_MODEL`・空は fast） |
 
 ### 検証シミュレーション（`routes/simulation_bridge.py` admin_router）
 

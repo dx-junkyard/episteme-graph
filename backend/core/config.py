@@ -689,6 +689,18 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("WORKBENCH_LLM_MODEL"),
     )
 
+    # --- 知識の空間（docs/features/knowledge_space_design.md §4.3） ---
+    # 対話（POST /api/admin/knowledge-space/talk）の 1 日あたり上限（本人キー・1 往復 = LLM 1 回）
+    knowledge_space_talk_max_calls_per_day: int = Field(
+        default=60,
+        validation_alias=AliasChoices("KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY"),
+    )
+    # 対話のモデル（空 = fast tier。M層の scene knowledge_space で上書き可）
+    knowledge_space_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("KNOWLEDGE_SPACE_LLM_MODEL"),
+    )
+
     # --- ISOM ---
     isom_output_dir: str = "output/incoming"
 

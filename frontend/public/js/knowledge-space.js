@@ -1,0 +1,1198 @@
+/*
+ * 知識の空間（docs/features/knowledge_space_design.md §6・見本 docs/features/samples/knowledge_space.html）。
+ *
+ * ES5・window.KnowledgeSpace = { init({apiFetch, escHtml}), open({node, title, returnTo?}), close() }。
+ * - いま立っている点と、その 1 つ先（と 2 つ先の少数の予告）だけを描く（KS2）。移動のたびに
+ *   GET /admin/knowledge-space/neighborhood を 1 回だけ呼ぶ（直前の分は閉じるまでメモリに置く）。
+ * - 種類・関係・濃さ・出所・凡例・上下の意味の文は、すべて DTO（legend / groups[].label / provenance_label /
+ *   status_label / facts）から描く（KS5）。この JS が持つ日本語は操作の文と、読み込み・失敗の事実文だけ。
+ *   種類ごとの色と形の表（キーは type）だけはここに持つ。
+ * - 数を出さない（KS4）。まとまりの溢れは「ほかにもあります」とだけ言う。
+ * - 動くのは移動のときだけ。prefers-reduced-motion では動かさない。ポーリングしない。
+ * - 文字は textContent。数式（$…$）を含む名前は mathHtml（esc + window.EGMath）だけを通して innerHTML に入れる。
+ * - 図の上に操作の部品を重ねない（通ってきた場所・まとめた表示に戻るは図の上の帯、凡例は図の下、
+ *   対話の印は右の一覧の列の下端）。
+ */
+(function () {
+  "use strict";
+
+  var deps = { apiFetch: null, escHtml: null };
+
+  // 種類ごとの色と形（キーは DTO の type。名前はここに持たない — legend.types から引く）。
+  var STYLE = {
+    field: { color: "#7fb7ff", shape: "hex" },
+    strategy: { color: "#ffb86b", shape: "diamond" },
+    method: { color: "#6fe0c0", shape: "circle" },
+    equation: { color: "#c7a6ff", shape: "circle" },
+    part: { color: "#f39ab8", shape: "circle" },
+    paper: { color: "#e9e9f2", shape: "square" }
+  };
+  var FALLBACK_STYLE = { color: "#9aa6c0", shape: "circle" };
+  var FILL_ALPHA = [0, 0.26, 0.6, 1];
+  // DTO の level（0〜4）→ 高さ。同じ段の中の細かい上下は sub から決める（§3.1）。
+  var LEVEL_HEIGHT = { 0: -1.9, 1: -1.0, 2: 0.0, 3: 1.2, 4: 2.25 };
+  var SUB_OFFSET = { region: 0.25, concept: -0.25, family: 0.7, kind: 0.2, named: -0.35 };
+  var RING_LEVELS = [2.25, 0.1, -1.9];
+
+  var CAP1 = 12, FOCUS_CAP = 14, R1 = 3.1, R2 = 5.3, H = 1.15, DUR = 720;
+  var TALK_HISTORY_TURNS = 8;
+
+  var T = {
+    title: "知識の空間",
+    hint: "ドラッグで回す ／ ホイールで寄る ／ 点か右の一覧を押すと、そこへ移る",
+    close: "閉じる",
+    trail: "通ってきた場所:",
+    unfocus: "← まとめた表示に戻る",
+    spread: "図で広げる",
+    more: "ほかにもあります",
+    bundleSuffix: "（ほか）",
+    loading: "読み込み中…",
+    openFailed: "この場所を開けませんでした（見つからないか、閲覧できません）。",
+    loadFailed: "読み込みに失敗しました。時間をおいて開き直してください。",
+    talk: "対話しながら探す",
+    talkPlaceholder: "探したいことを書いてください",
+    talkSend: "送る",
+    talkFailed: "応答を取得できませんでした。",
+    talkSearchFound: "語の重なる部品:",
+    talkWelcomeA: "探したいことを書いてください。いま立っているのは「",
+    talkWelcomeB: "」です。",
+    talkSpreadSuffix: "を広げる",
+    openGraph: "グラフレビューを開く",
+    openCard: "カードを開く",
+    openLibrary: "ナレッジライブラリで開く",
+    openAtlas: "分野の地図で開く",
+    libraryNote: "このエントリは『ナレッジライブラリ』タブで開けます。",
+    atlasNote: "この場所は『分野の地図』タブで開けます。",
+    strategyNote: "カードを開けませんでした。",
+    canvasLabel: "いま立っている点と、その周りの点の図。同じ内容は右の一覧からたどれます"
+  };
+
+  var st = null; // 開いている間だけの状態（閉じたら捨てる）
+
+  function freshState() {
+    return {
+      cache: {}, dto: null, centerRef: "", focusKey: null, trail: [], seq: 0,
+      cur: null, prev: null, animT: 1, animStart: 0, raf: 0,
+      hover: null, drawn: [], drag: null,
+      cam: { yaw: 0.5, pitch: 0.3, dist: 10.5 },
+      W: 0, HGT: 0, DPR: 1, reduce: false,
+      history: [], talkBusy: false, returnTo: null, title: "",
+      listeners: []
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 小道具
+  // ---------------------------------------------------------------------------
+
+  function str(v) { return v == null ? "" : String(v); }
+
+  function esc(text) {
+    if (deps.escHtml) return deps.escHtml(str(text));
+    return str(text).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  // 地の文に $…$ が混ざる文字列を、$…$ の区間だけ数式として描いた HTML にする（それ以外は esc）。
+  function mathHtml(text) {
+    var src = str(text), out = "", re = /\$([^$]+)\$/g, last = 0, m;
+    var canMath = !!(window.EGMath && window.EGMath.renderToString);
+    while ((m = re.exec(src)) !== null) {
+      out += esc(src.slice(last, m.index));
+      out += canMath ? window.EGMath.renderToString(m[1], { displayMode: false }) : esc(m[0]);
+      last = re.lastIndex;
+    }
+    return out + esc(src.slice(last));
+  }
+
+  function setMath(node, text) {
+    if (str(text).indexOf("$") === -1) node.textContent = str(text);
+    else node.innerHTML = mathHtml(text);
+  }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function button(cls, text) {
+    var b = el("button", cls, text);
+    b.type = "button";
+    return b;
+  }
+
+  function listen(target, type, fn, opts) {
+    target.addEventListener(type, fn, opts || false);
+    st.listeners.push([target, type, fn, opts || false]);
+  }
+
+  function styleOf(type) { return STYLE[type] || FALLBACK_STYLE; }
+
+  function short(s, n) { s = str(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+
+  function rgba(hex, a) {
+    var v = parseInt(hex.slice(1), 16);
+    return "rgba(" + (v >> 16) + "," + ((v >> 8) & 255) + "," + (v & 255) + "," + a + ")";
+  }
+
+  function plainName(n) { return str(n.label) || str(n.name).replace(/\$/g, ""); }
+
+  // 種類の名前は DTO から（node.type_label があればそれ、無ければ legend.types）。
+  function typeLabel(n) {
+    if (!n) return "";
+    if (str(n.type_label)) return str(n.type_label);
+    var types = (st && st.dto && st.dto.legend && st.dto.legend.types) || [];
+    for (var i = 0; i < types.length; i++) if (types[i].type === n.type) return str(types[i].label);
+    return "";
+  }
+
+  function heightOf(n) {
+    var base = LEVEL_HEIGHT[n.level];
+    if (base == null) base = 0;
+    var off = SUB_OFFSET[n.sub];
+    if (off == null) off = n.type === "equation" || n.type === "part" ? -0.05 : 0;
+    return base + off;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 外枠
+  // ---------------------------------------------------------------------------
+
+  var SKELETON_HTML = "" +
+    '<div class="ks-frame" role="dialog" aria-modal="true">' +
+      '<div class="ks-strip">' +
+        '<span class="ks-strip-title"></span>' +
+        '<span class="ks-strip-hint"></span>' +
+        '<button type="button" class="ks-close"></button>' +
+      "</div>" +
+      '<div class="ks-main">' +
+        '<div class="ks-stage">' +
+          '<div class="ks-nav">' +
+            '<div class="ks-trail"></div>' +
+            '<button type="button" class="ks-chip ks-unfocus" data-ui-anchor="knowledge-space.unfocus" hidden></button>' +
+            '<div class="ks-status" aria-live="polite"></div>' +
+          "</div>" +
+          '<div class="ks-view">' +
+            '<canvas class="ks-canvas" data-ui-anchor="knowledge-space.canvas"></canvas>' +
+            '<div class="ks-axis-note"></div>' +
+            '<div class="ks-tip"></div>' +
+          "</div>" +
+          '<div class="ks-dock"><div class="ks-legend"></div></div>' +
+        "</div>" +
+        '<div class="ks-side">' +
+          '<aside class="ks-panel" data-ui-anchor="knowledge-space.list" aria-live="polite"></aside>' +
+          '<div class="ks-side-foot">' +
+            '<button type="button" class="ks-bot-btn" data-ui-anchor="knowledge-space.talk" aria-expanded="false">' +
+              '<svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true"><path d="M7 20 15 8l8 9-9 5z" stroke="#7fb7ff" stroke-opacity=".55" stroke-width="1"/><path d="M15 8 14 22" stroke="#7fb7ff" stroke-opacity=".35" stroke-width="1" stroke-dasharray="2 2"/><circle cx="15" cy="8" r="2.6" fill="#7fb7ff"/><circle cx="7" cy="20" r="2" fill="#6fe0c0"/><circle cx="23" cy="17" r="2" fill="#ffb86b"/><circle cx="14" cy="22" r="1.8" fill="none" stroke="#e9e9f2" stroke-dasharray="1.6 1.6"/></svg>' +
+            "</button>" +
+          "</div>" +
+        "</div>" +
+      "</div>" +
+      '<section class="ks-bot" hidden>' +
+        '<header class="ks-bot-head"><strong></strong></header>' +
+        '<div class="ks-bot-log" aria-live="polite"></div>' +
+        '<form class="ks-bot-form">' +
+          '<input type="text" class="ks-bot-input" autocomplete="off">' +
+          '<button type="submit" class="ks-bot-send"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+        "</form>" +
+      "</section>" +
+    "</div>";
+
+  function ensureOverlay() {
+    var ov = document.getElementById("knowledge-space-overlay");
+    if (ov) return ov;
+    ov = document.createElement("div");
+    ov.id = "knowledge-space-overlay";
+    ov.className = "ks-overlay";
+    ov.hidden = true;
+    ov.innerHTML = SKELETON_HTML;
+    ov.querySelector(".ks-frame").setAttribute("aria-label", T.title);
+    ov.querySelector(".ks-strip-title").textContent = T.title;
+    ov.querySelector(".ks-strip-hint").textContent = T.hint;
+    ov.querySelector(".ks-close").textContent = T.close;
+    ov.querySelector(".ks-unfocus").textContent = T.unfocus;
+    ov.querySelector(".ks-canvas").setAttribute("aria-label", T.canvasLabel);
+    ov.querySelector(".ks-canvas").setAttribute("role", "img");
+    var botBtn = ov.querySelector(".ks-bot-btn");
+    botBtn.setAttribute("title", T.talk);
+    botBtn.setAttribute("aria-label", T.talk);
+    ov.querySelector(".ks-bot").setAttribute("aria-label", T.talk);
+    ov.querySelector(".ks-bot-head strong").textContent = T.talk;
+    var input = ov.querySelector(".ks-bot-input");
+    input.setAttribute("placeholder", T.talkPlaceholder);
+    input.setAttribute("aria-label", T.talk);
+    var send = ov.querySelector(".ks-bot-send");
+    send.setAttribute("aria-label", T.talkSend);
+    send.setAttribute("title", T.talkSend);
+    document.body.appendChild(ov);
+    return ov;
+  }
+
+  function q(sel) { var ov = document.getElementById("knowledge-space-overlay"); return ov ? ov.querySelector(sel) : null; }
+
+  // ---------------------------------------------------------------------------
+  // 開く・閉じる
+  // ---------------------------------------------------------------------------
+
+  function open(opts) {
+    opts = opts || {};
+    var ref = str(opts.node);
+    if (!deps.apiFetch || !ref) return;
+    if (st) close();
+    st = freshState();
+    st.title = str(opts.title);
+    st.returnTo = opts.returnTo || null;
+    st.reduce = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    var ov = ensureOverlay();
+    ov.querySelector(".ks-strip-title").textContent = st.title ? T.title + " — " + st.title : T.title;
+    ov.querySelector(".ks-bot").hidden = true;
+    ov.querySelector(".ks-bot-btn").setAttribute("aria-expanded", "false");
+    ov.querySelector(".ks-bot-log").textContent = "";
+    ov.querySelector(".ks-panel").textContent = "";
+    ov.querySelector(".ks-legend").textContent = "";
+    ov.querySelector(".ks-axis-note").textContent = "";
+    ov.querySelector(".ks-trail").textContent = "";
+    ov.querySelector(".ks-unfocus").hidden = true;
+    ov.hidden = false;
+    document.body.classList.add("ks-open");
+    bindEvents(ov);
+    resize();
+    setStatus(T.loading);
+    go(ref, { first: true });
+    var closeBtn = ov.querySelector(".ks-close");
+    if (closeBtn && closeBtn.focus) closeBtn.focus();
+  }
+
+  function close() {
+    var ov = document.getElementById("knowledge-space-overlay");
+    if (ov) {
+      ov.hidden = true;
+      var bot = ov.querySelector(".ks-bot");
+      if (bot) bot.hidden = true;
+    }
+    document.body.classList.remove("ks-open");
+    if (st) {
+      if (st.raf) window.cancelAnimationFrame(st.raf);
+      for (var i = 0; i < st.listeners.length; i++) {
+        var l = st.listeners[i];
+        l[0].removeEventListener(l[1], l[2], l[3]);
+      }
+    }
+    st = null; // キャッシュ・履歴・位置を捨てる
+  }
+
+  function setStatus(text) {
+    var s = q(".ks-status");
+    if (s) s.textContent = text || "";
+  }
+
+  // ---------------------------------------------------------------------------
+  // 移動
+  // ---------------------------------------------------------------------------
+
+  function fetchNeighborhood(ref) {
+    if (st.cache[ref]) return Promise.resolve({ ok: true, dto: st.cache[ref] });
+    return deps.apiFetch("/admin/knowledge-space/neighborhood?node=" + encodeURIComponent(ref))
+      .then(function (res) {
+        if (!res.ok) return { ok: false, status: res.status };
+        return res.json().then(function (dto) { return { ok: true, dto: dto }; });
+      });
+  }
+
+  // go(ref, {keepTrail, keepFocus, first})
+  function go(ref, o) {
+    o = o || {};
+    if (!st || !ref) return;
+    var seq = ++st.seq;
+    var s = st;
+    fetchNeighborhood(ref).then(function (r) {
+      if (s !== st || seq !== st.seq) return; // 閉じた・別の移動が始まった
+      if (!r.ok || !r.dto || !r.dto.center) {
+        setStatus(r.status === 404 ? T.openFailed : T.loadFailed);
+        if (o.first && !st.dto) renderPanelFact(r.status === 404 ? T.openFailed : T.loadFailed);
+        return;
+      }
+      if (!r.dto.center.ref) r.dto.center.ref = ref;
+      st.cache[ref] = r.dto;
+      if (r.dto.center.ref) st.cache[r.dto.center.ref] = r.dto;
+      applyDto(r.dto, o);
+    }).catch(function () {
+      if (s !== st || seq !== st.seq) return;
+      setStatus(T.loadFailed);
+      if (o.first && !st.dto) renderPanelFact(T.loadFailed);
+    });
+  }
+
+  function applyDto(dto, o) {
+    var newRef = str(dto.center.ref);
+    if (!o.keepFocus) st.focusKey = null;
+    if (st.dto && st.centerRef && newRef !== st.centerRef && !o.keepTrail) {
+      st.trail.push({ ref: st.centerRef, name: plainName(st.dto.center) });
+      if (st.trail.length > 7) st.trail.shift();
+    }
+    st.prev = st.cur ? { pos: currentPositions(), centerRef: st.centerRef } : null;
+    st.dto = dto;
+    st.centerRef = newRef;
+    st.cur = buildLayout(dto, st.focusKey);
+    st.hover = null;
+    setStatus("");
+    var unf = q(".ks-unfocus");
+    if (unf) unf.hidden = !st.focusKey;
+    renderLegend();
+    renderPanel();
+    renderTrail();
+    startAnim();
+  }
+
+  function spread(key) {
+    if (!st || !st.dto) return;
+    st.focusKey = key;
+    applyDto(st.dto, { keepTrail: true, keepFocus: true });
+  }
+
+  function unfocus() {
+    if (!st || !st.dto) return;
+    st.focusKey = null;
+    applyDto(st.dto, { keepTrail: true });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 配置（見本の layout の規則: 1 つ先は全体で 12 個まで・まとまりごとに枠を割り、超えた分は束 1 つ）
+  // ---------------------------------------------------------------------------
+
+  function nodeOf(n, extra) {
+    var o = {
+      ref: str(n.ref), type: str(n.type), sub: str(n.sub), name: str(n.name), label: str(n.label),
+      type_label: str(n.type_label), level: n.level, fill: Number(n.fill) || 0, solid: !!n.solid,
+      stacked: !!n.has_children
+    };
+    if (extra) for (var k in extra) if (extra.hasOwnProperty(k)) o[k] = extra[k];
+    return o;
+  }
+
+  function buildLayout(dto, focusKey) {
+    var nodes = {}, pos = {}, role = {}, ring = [], edges = [];
+    var c = nodeOf(dto.center);
+    nodes[c.ref] = c;
+    pos[c.ref] = [0, heightOf(c) * H, 0];
+    role[c.ref] = 0;
+    var groups = dto.groups || [];
+    var seen = {};
+    seen[c.ref] = 1;
+
+    function entry(g, item) {
+      var n = item.node || {};
+      var ref = str(n.ref);
+      if (!ref || seen[ref]) return null;
+      seen[ref] = 1;
+      nodes[ref] = nodeOf(n, { stacked: !!n.has_children || !!item.folded });
+      return { ref: ref, sure: !!item.sure, groupKey: g.key, groupLabel: str(g.label), status: str(item.status_label), item: item };
+    }
+
+    var focusGroup = null;
+    if (focusKey) for (var fi = 0; fi < groups.length; fi++) if (groups[fi].key === focusKey) focusGroup = groups[fi];
+    if (focusGroup) {
+      var its = focusGroup.items || [];
+      for (var a = 0; a < its.length && ring.length < FOCUS_CAP; a++) {
+        var e0 = entry(focusGroup, its[a]);
+        if (e0) ring.push(e0);
+      }
+    } else {
+      var per = Math.max(2, Math.floor(CAP1 / Math.max(1, groups.length)));
+      for (var gi = 0; gi < groups.length; gi++) {
+        var g = groups[gi], items = g.items || [];
+        var fits = items.length <= per && !g.truncated;
+        var takeN = fits ? items.length : per - 1;
+        for (var ii = 0; ii < takeN; ii++) {
+          var e1 = entry(g, items[ii]);
+          if (e1) ring.push(e1);
+        }
+        if (!fits) {
+          var rest = items.slice(takeN), f = 0, t = rest.length ? str((rest[0].node || {}).type) : "";
+          for (var ri = 0; ri < rest.length; ri++) f = Math.max(f, Number((rest[ri].node || {}).fill) || 0);
+          var bid = "bundle:" + g.key;
+          var firstNode = rest.length ? rest[0].node || {} : {};
+          nodes[bid] = {
+            ref: bid, type: t, sub: "", name: str(g.label) + T.bundleSuffix, label: str(g.label) + T.bundleSuffix,
+            type_label: "", level: firstNode.level, fill: f, solid: true, stacked: true, bundle: g.key
+          };
+          seen[bid] = 1;
+          ring.push({ ref: bid, sure: true, groupKey: g.key, groupLabel: str(g.label), status: "", bundle: true });
+        }
+      }
+    }
+    ring.sort(function (x, y) {
+      return (heightOf(nodes[y.ref]) - heightOf(nodes[x.ref])) || ((x.bundle ? 1 : 0) - (y.bundle ? 1 : 0));
+    });
+    // 角度は段ごとに一周へ均等に割る。上下で離れた点は同じ角度に在っても重ならないので、
+    // 全部を 1 本の列で並べる（同じ段の点が狭い弧に固まる）より、名前が重なりにくい。
+    var bandCount = {}, bandSeen = {}, bandOrder = [];
+    for (var bi = 0; bi < ring.length; bi++) {
+      var lv = String(nodes[ring[bi].ref].level);
+      if (!(lv in bandCount)) { bandCount[lv] = 0; bandSeen[lv] = 0; bandOrder.push(lv); }
+      bandCount[lv]++;
+    }
+    for (var k = 0; k < ring.length; k++) {
+      var band = String(nodes[ring[k].ref].level);
+      var th = (bandSeen[band] / bandCount[band]) * Math.PI * 2 + 0.35 + bandOrder.indexOf(band) * 1.1;
+      bandSeen[band]++;
+      ring[k].th = th;
+      pos[ring[k].ref] = [Math.cos(th) * R1, heightOf(nodes[ring[k].ref]) * H, Math.sin(th) * R1];
+      role[ring[k].ref] = 1;
+      edges.push({ a: c.ref, b: ring[k].ref, sure: ring[k].sure, near: true });
+    }
+    // 2 つ先の予告（DTO の preview）。中心と 1 つ先に在る点は除く。
+    for (var p = 0; p < ring.length; p++) {
+      var r0 = ring[p];
+      if (r0.bundle || !r0.item) continue;
+      var outer = [], pv = r0.item.preview || [];
+      for (var j = 0; j < pv.length; j++) {
+        var pr = str(pv[j].ref);
+        if (pr && !(pr in pos)) outer.push(pv[j]);
+      }
+      outer = outer.slice(0, ring.length < 6 ? 6 : 3);
+      var step = (Math.PI * 2) / (Math.max(ring.length, 6) * 3.4);
+      for (var m = 0; m < outer.length; m++) {
+        var on = nodeOf(outer[m]);
+        if (on.ref in pos) continue;
+        nodes[on.ref] = on;
+        var th2 = r0.th + (m - (outer.length - 1) / 2) * step;
+        pos[on.ref] = [Math.cos(th2) * R2, heightOf(on) * H, Math.sin(th2) * R2];
+        role[on.ref] = 2;
+        edges.push({ a: r0.ref, b: on.ref, sure: true, near: false });
+      }
+    }
+    return { nodes: nodes, pos: pos, role: role, ring: ring, edges: edges, centerRef: c.ref };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 描画
+  // ---------------------------------------------------------------------------
+
+  function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function lerp(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+
+  function frameState() {
+    var t = ease(Math.min(1, st.animT)), out = {}, id, cur = st.cur, prev = st.prev;
+    var from = prev && prev.pos[st.centerRef] ? prev.pos[st.centerRef] : [0, 0, 0];
+    for (id in cur.pos) {
+      if (!cur.pos.hasOwnProperty(id)) continue;
+      var p0 = prev && prev.pos[id] ? prev.pos[id] : from;
+      var a0 = prev && prev.pos[id] ? 1 : 0;
+      out[id] = { p: lerp(p0, cur.pos[id], t), a: a0 + (1 - a0) * t, role: cur.role[id], node: cur.nodes[id] };
+    }
+    if (prev && t < 1) {
+      for (id in prev.pos) {
+        if (prev.pos.hasOwnProperty(id) && !(id in cur.pos) && prev.nodes && prev.nodes[id]) {
+          out[id] = { p: prev.pos[id], a: 1 - t, role: 2, node: prev.nodes[id], leaving: true };
+        }
+      }
+    }
+    return out;
+  }
+
+  function currentPositions() {
+    var s = frameState(), o = {};
+    for (var k in s) if (s.hasOwnProperty(k) && !s[k].leaving) o[k] = s[k].p;
+    // 去る点の描画に名前と形が要るので、いまの点の情報も控える
+    st._prevNodes = st.cur ? st.cur.nodes : null;
+    return o;
+  }
+
+  function startAnim() {
+    if (st.prev) st.prev.nodes = st._prevNodes;
+    st.animStart = window.performance && window.performance.now ? window.performance.now() : Date.now();
+    st.animT = st.reduce || !st.prev ? 1 : 0;
+    if (st.raf) window.cancelAnimationFrame(st.raf);
+    if (st.animT >= 1) { st.prev = null; draw(); return; }
+    st.raf = window.requestAnimationFrame(tick);
+  }
+
+  function tick(now) {
+    if (!st) return;
+    st.animT = st.reduce ? 1 : (now - st.animStart) / DUR;
+    draw();
+    if (st.animT < 1) st.raf = window.requestAnimationFrame(tick);
+    else { st.animT = 1; st.prev = null; st.raf = 0; draw(); }
+  }
+
+  function canvasCtx() {
+    var cv = q(".ks-canvas");
+    return cv ? cv.getContext("2d") : null;
+  }
+
+  function resize() {
+    if (!st) return;
+    var view = q(".ks-view"), cv = q(".ks-canvas"), ctx = canvasCtx();
+    if (!view || !cv || !ctx) return;
+    st.DPR = window.devicePixelRatio || 1;
+    st.W = view.clientWidth;
+    st.HGT = view.clientHeight;
+    cv.width = Math.round(st.W * st.DPR);
+    cv.height = Math.round(st.HGT * st.DPR);
+    ctx.setTransform(st.DPR, 0, 0, st.DPR, 0, 0);
+    draw();
+  }
+
+  function project(p, target) {
+    var cam = st.cam;
+    var x = p[0] - target[0], y = p[1] - target[1], z = p[2] - target[2];
+    var cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    var x1 = x * cy - z * sy, z1 = x * sy + z * cy;
+    var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    var y2 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
+    // 上下の範囲が広いときは、その分だけ引いて全体を収める（利用者の寄り引きはその上に重なる）。
+    var d = z2 + cam.dist + Math.max(0, (st.fitSpan || 0) - 2.6) * 1.5;
+    if (d < 0.6) d = 0.6;
+    var f = Math.min(st.W, st.HGT * 1.25) * 0.95;
+    return { x: st.W / 2 + x1 * f / d, y: st.HGT * 0.46 - y2 * f / d, s: f / d / 90, d: d };
+  }
+
+  function shapePath(ctx, shape, x, y, r) {
+    ctx.beginPath();
+    if (shape === "square") {
+      var qq = r * 0.86, c = r * 0.28;
+      ctx.moveTo(x - qq + c, y - qq);
+      ctx.arcTo(x + qq, y - qq, x + qq, y + qq, c);
+      ctx.arcTo(x + qq, y + qq, x - qq, y + qq, c);
+      ctx.arcTo(x - qq, y + qq, x - qq, y - qq, c);
+      ctx.arcTo(x - qq, y - qq, x + qq, y - qq, c);
+    } else if (shape === "diamond") {
+      var m = r * 1.18;
+      ctx.moveTo(x, y - m); ctx.lineTo(x + m, y); ctx.lineTo(x, y + m); ctx.lineTo(x - m, y);
+    } else if (shape === "hex") {
+      for (var i = 0; i < 6; i++) {
+        var a = Math.PI / 6 + i * Math.PI / 3;
+        if (i) ctx.lineTo(x + Math.cos(a) * r * 1.1, y + Math.sin(a) * r * 1.1);
+        else ctx.moveTo(x + Math.cos(a) * r * 1.1, y + Math.sin(a) * r * 1.1);
+      }
+    } else {
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+    }
+    ctx.closePath();
+  }
+
+  function draw() {
+    if (!st || !st.cur || !st.W || !st.HGT) return;
+    var ctx = canvasCtx();
+    if (!ctx) return;
+    var W = st.W, HGT = st.HGT;
+    ctx.clearRect(0, 0, W, HGT);
+    var S = frameState();
+    if (!S[st.centerRef]) return;
+    // 視点の高さは、中心と 1 つ先の点の上下の範囲の真ん中に合わせる（論文に立つと 1 つ先は上の段にしか無い。
+    // 中心だけに合わせると上の段が画面の外へ出る）。位置は移動の途中の値なので、視点も一緒に滑らかに動く。
+    var c0 = S[st.centerRef].p, id, P = {}, yMin = c0[1], yMax = c0[1];
+    for (id in S) {
+      if (!S.hasOwnProperty(id) || S[id].leaving || S[id].role > 1) continue;
+      if (S[id].p[1] < yMin) yMin = S[id].p[1];
+      if (S[id].p[1] > yMax) yMax = S[id].p[1];
+    }
+    var target = [c0[0], (yMin + yMax) / 2, c0[2]];
+    st.fitSpan = yMax - yMin;
+    for (id in S) if (S.hasOwnProperty(id)) P[id] = project(S[id].p, target);
+
+    // 上下の意味を示す 3 枚の輪
+    for (var li = 0; li < RING_LEVELS.length; li++) {
+      ctx.beginPath();
+      for (var i = 0; i <= 72; i++) {
+        var a = i / 72 * Math.PI * 2;
+        var qp = project([Math.cos(a) * (R2 + 0.9), RING_LEVELS[li] * H, Math.sin(a) * (R2 + 0.9)], [0, target[1], 0]);
+        if (i) ctx.lineTo(qp.x, qp.y); else ctx.moveTo(qp.x, qp.y);
+      }
+      ctx.strokeStyle = "rgba(127,150,200,.13)"; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.stroke();
+    }
+
+    // 線: DTO の sure が真なら実線、偽なら点線。
+    // 2 つ先の予告への線は確かめの状態を持たないので、ごく薄く細く引く。
+    var hover = st.hover;
+    for (var ei = 0; ei < st.cur.edges.length; ei++) {
+      var e = st.cur.edges[ei];
+      if (!(e.a in S) || !(e.b in S)) continue;
+      var hot = hover && (hover === e.b || (e.near && hover === e.a));
+      var alpha = e.near ? 0.62 * S[e.b].a : 0.16 * Math.min(S[e.a].a, S[e.b].a);
+      ctx.beginPath(); ctx.moveTo(P[e.a].x, P[e.a].y); ctx.lineTo(P[e.b].x, P[e.b].y);
+      ctx.strokeStyle = "rgba(190,205,235," + (hot && e.near ? 0.95 : alpha) + ")";
+      ctx.lineWidth = hot && e.near ? 1.8 : e.near ? 1.2 : 0.8;
+      ctx.setLineDash(e.sure ? [] : [4, 4]); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // 点: 遠いものから
+    var order = [];
+    for (id in S) if (S.hasOwnProperty(id)) order.push(id);
+    order.sort(function (x, y) { return P[y].d - P[x].d; });
+    var drawn = [], labels = [];
+    for (var oi = 0; oi < order.length; oi++) {
+      var key = order[oi], s = S[key], n = s.node, qd = P[key], ty = styleOf(n.type);
+      var base = s.role === 0 ? 22 : s.role === 1 ? 14 : 7;
+      var r = Math.max(2.2, base * qd.s), vis = s.a * (s.role === 2 ? 0.5 : 1);
+      var fog = Math.max(0.35, Math.min(1, 1.5 - (qd.d - st.cam.dist - Math.max(0, (st.fitSpan || 0) - 2.6) * 1.5 + 3) / 9));
+      vis *= fog;
+      var fill = Math.max(0, Math.min(3, n.fill || 0));
+      shapePath(ctx, ty.shape, qd.x, qd.y, r);
+      if (fill > 0) {
+        if (fill === 3 && s.role < 2) { ctx.shadowColor = rgba(ty.color, 0.75 * vis); ctx.shadowBlur = 16; }
+        var gr = ctx.createRadialGradient(qd.x - r * 0.35, qd.y - r * 0.4, r * 0.1, qd.x, qd.y, r * 1.15);
+        gr.addColorStop(0, rgba(ty.color, FILL_ALPHA[fill] * vis));
+        gr.addColorStop(1, rgba(ty.color, FILL_ALPHA[fill] * vis * 0.55));
+        ctx.fillStyle = gr; ctx.fill(); ctx.shadowBlur = 0;
+      } else {
+        ctx.fillStyle = rgba(ty.color, 0.05 * vis); ctx.fill();
+      }
+      ctx.lineWidth = s.role === 0 ? 2.2 : 1.3;
+      ctx.setLineDash(n.solid ? [] : [3, 3]);
+      ctx.strokeStyle = rgba(ty.color, (fill ? 0.95 : 0.78) * vis); ctx.stroke(); ctx.setLineDash([]);
+      if (key === hover || s.role === 0) {
+        shapePath(ctx, ty.shape, qd.x, qd.y, r + 5);
+        ctx.strokeStyle = "rgba(255,255,255," + (0.5 * vis) + ")"; ctx.lineWidth = 1; ctx.stroke();
+      }
+      if (s.role === 1 && n.stacked) {
+        shapePath(ctx, ty.shape, qd.x + r * 0.34, qd.y - r * 0.34, r);
+        ctx.strokeStyle = rgba(ty.color, 0.55 * vis); ctx.lineWidth = 1; ctx.stroke();
+      }
+      if (!s.leaving) drawn.push({ id: key, x: qd.x, y: qd.y, r: r, role: s.role });
+      if (s.role < 2 || key === hover) labels.push({ i: key, q: qd, r: r, vis: vis, role: s.role, fill: fill, text: plainName(n) });
+    }
+    st.drawn = drawn;
+
+    // 名前: 重なるものは出さない（中心とホバー中の点は必ず出す）
+    var placed = [];
+    labels.sort(function (x, y) {
+      return (x.i === hover ? -1 : y.i === hover ? 1 : 0) || (x.role - y.role) || (x.q.d - y.q.d);
+    });
+    var font = " -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif";
+    for (var lb = 0; lb < labels.length; lb++) {
+      var L = labels[lb], txt = short(L.text, L.role === 0 ? 26 : 13);
+      ctx.font = (L.role === 0 ? "600 14px" : "12px") + font;
+      var tw = ctx.measureText(txt).width;
+      var box = [L.q.x - tw / 2 - 4, L.q.y + L.r + 3, L.q.x + tw / 2 + 4, L.q.y + L.r + 22];
+      if (L.i !== hover && L.role !== 0 && overlaps(placed, box)) continue;
+      placed.push(box);
+      ctx.textAlign = "center"; ctx.textBaseline = "top";
+      ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(10,15,28," + (0.92 * L.vis) + ")";
+      ctx.strokeText(txt, L.q.x, L.q.y + L.r + 5);
+      ctx.fillStyle = "rgba(232,236,246," + ((L.fill ? 0.96 : 0.74) * Math.min(1, L.vis + 0.15)) + ")";
+      ctx.fillText(txt, L.q.x, L.q.y + L.r + 5);
+    }
+  }
+
+  function overlaps(placed, box) {
+    for (var i = 0; i < placed.length; i++) {
+      var b = placed[i];
+      if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 右の一覧（空間と同じ内容。キーボードでもたどれる）
+  // ---------------------------------------------------------------------------
+
+  function renderPanelFact(text) {
+    var panel = q(".ks-panel");
+    if (!panel) return;
+    panel.textContent = "";
+    panel.appendChild(el("div", "ks-fact", text));
+  }
+
+  function dot(n) {
+    var d = el("span", "ks-dot");
+    var ty = styleOf(n.type);
+    d.style.background = n.fill ? ty.color : "transparent";
+    d.style.border = "1px " + (n.solid ? "solid " : "dashed ") + ty.color;
+    return d;
+  }
+
+  function renderPanel() {
+    var panel = q(".ks-panel"), dto = st.dto;
+    if (!panel || !dto) return;
+    var c = dto.center;
+    panel.textContent = "";
+    var kind = el("div", "ks-kind");
+    kind.appendChild(dot({ type: c.type, fill: 3, solid: true }));
+    kind.appendChild(el("span", "", typeLabel(c)));
+    panel.appendChild(kind);
+    var h = el("div", "ks-name");
+    setMath(h, c.name || c.label);
+    panel.appendChild(h);
+    if (str(c.provenance_label)) panel.appendChild(el("span", "ks-prov" + (c.solid ? " ks-ok" : ""), c.provenance_label));
+    if (str(c.line)) { var ln = el("p", "ks-line"); setMath(ln, c.line); panel.appendChild(ln); }
+    var extra = c.extra || [];
+    for (var xi = 0; xi < extra.length; xi++) { var xp = el("p", "ks-line"); setMath(xp, extra[xi]); panel.appendChild(xp); }
+    var facts = c.facts || [];
+    for (var fi = 0; fi < facts.length; fi++) panel.appendChild(el("div", "ks-fact", str(facts[fi])));
+
+    var groups = dto.groups || [];
+    for (var gi = 0; gi < groups.length; gi++) panel.appendChild(groupBlock(groups[gi]));
+
+    renderActions(panel, c);
+  }
+
+  function groupBlock(g) {
+    var box = el("div", "ks-grp");
+    var h = el("div", "ks-grp-title", str(g.label));
+    var items = g.items || [];
+    if (items.length > 2) {
+      var sp = button("ks-spread", T.spread);
+      sp.setAttribute("data-ui-anchor", "knowledge-space.spread");
+      sp.addEventListener("click", function () { spread(g.key); });
+      h.appendChild(sp);
+    }
+    box.appendChild(h);
+    var ul = el("ul", "ks-list");
+    for (var i = 0; i < items.length; i++) ul.appendChild(itemRow(items[i]));
+    box.appendChild(ul);
+    if (g.truncated) box.appendChild(el("div", "ks-more", T.more));
+    return box;
+  }
+
+  function itemRow(item) {
+    var n = item.node || {};
+    var li = el("li");
+    var b = button("ks-go");
+    b.appendChild(dot({ type: n.type, fill: Number(n.fill) || 0, solid: !!n.solid }));
+    var nm = el("span", "ks-nm");
+    setMath(nm, n.name || n.label);
+    b.appendChild(nm);
+    // 同じ名前の別物（種類だけが違う点）があるので、種類の名前を添える
+    var tl = typeLabel(n);
+    if (tl) b.appendChild(el("span", "ks-ty", tl));
+    if (str(item.status_label)) b.appendChild(el("span", "ks-st", item.status_label));
+    b.addEventListener("click", function () { go(str(n.ref)); });
+    li.appendChild(b);
+    if (str(item.note)) li.appendChild(el("div", "ks-quote", "「" + item.note + "」"));
+    return li;
+  }
+
+  function renderActions(panel, c) {
+    var target = c.open;
+    if (!target || !target.kind) return;
+    var acts = el("div", "ks-acts");
+    var said = el("div", "ks-said");
+    var label = target.kind === "graph_review" ? T.openGraph
+      : target.kind === "method_card" || target.kind === "strategy_card" ? T.openCard
+      : target.kind === "library_entry" ? T.openLibrary
+      : target.kind === "atlas" ? T.openAtlas : "";
+    if (!label) return;
+    var b = button("ks-act", label);
+    b.setAttribute("data-ui-anchor", "knowledge-space.open-target");
+    b.addEventListener("click", function () { openTarget(target, said); });
+    acts.appendChild(b);
+    acts.appendChild(said);
+    panel.appendChild(acts);
+  }
+
+  function openTarget(target, said) {
+    var kind = target.kind;
+    if (kind === "graph_review") {
+      var docId = str(target.document_id);
+      var rt = st && st.returnTo;
+      var gr = document.getElementById("graph-review-modal");
+      var sameOpen = rt && rt.kind === "graph_review" && str(rt.document_id) === docId && gr && !gr.hidden;
+      var title = str(target.title);
+      close();
+      if (!sameOpen && window.GraphReview && docId) window.GraphReview.open(docId, title);
+      return;
+    }
+    if (kind === "method_card" && window.MethodCard && str(target.card_key)) {
+      window.MethodCard.open({ card_key: str(target.card_key) }, {});
+      return;
+    }
+    if (kind === "strategy_card" && window.MethodCard) {
+      var key = str(target.strategy_key || target.card_key);
+      if (key) {
+        if (key.indexOf("strategy:") !== 0) key = "strategy:" + key;
+        window.MethodCard.open({ card_key: key }, {});
+        return;
+      }
+      said.textContent = T.strategyNote;
+      return;
+    }
+    if (kind === "library_entry") { said.textContent = T.libraryNote; return; }
+    if (kind === "atlas") { said.textContent = T.atlasNote; return; }
+  }
+
+  function renderTrail() {
+    var t = q(".ks-trail");
+    if (!t) return;
+    t.textContent = "";
+    if (!st.trail.length) return;
+    t.setAttribute("aria-label", T.trail);
+    t.appendChild(el("span", "ks-trail-head", T.trail));
+    for (var i = 0; i < st.trail.length; i++) {
+      (function (idx) {
+        var stop = st.trail[idx];
+        var b = button("ks-trail-btn", short(stop.name, 14));
+        b.addEventListener("click", function () {
+          st.trail = st.trail.slice(0, idx);
+          go(stop.ref, { keepTrail: true });
+        });
+        t.appendChild(b);
+        if (idx < st.trail.length - 1) t.appendChild(el("span", "ks-trail-sep", "›"));
+      })(i);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 凡例（DTO の legend だけを描く。図の下に置く）
+  // ---------------------------------------------------------------------------
+
+  var SVGNS = "http://www.w3.org/2000/svg";
+
+  function swatch(shape, color, fillOpacity, dash) {
+    var svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("width", "16"); svg.setAttribute("height", "16");
+    svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true");
+    var body;
+    if (shape === "square") {
+      body = document.createElementNS(SVGNS, "rect");
+      body.setAttribute("x", "2.5"); body.setAttribute("y", "2.5");
+      body.setAttribute("width", "11"); body.setAttribute("height", "11"); body.setAttribute("rx", "3");
+    } else if (shape === "diamond" || shape === "hex") {
+      body = document.createElementNS(SVGNS, "path");
+      body.setAttribute("d", shape === "diamond" ? "M8 1.5 14.5 8 8 14.5 1.5 8Z" : "M8 1.5 13.6 4.8V11.2L8 14.5 2.4 11.2V4.8Z");
+    } else {
+      body = document.createElementNS(SVGNS, "circle");
+      body.setAttribute("cx", "8"); body.setAttribute("cy", "8"); body.setAttribute("r", "6");
+    }
+    body.setAttribute("fill", color); body.setAttribute("fill-opacity", String(fillOpacity));
+    body.setAttribute("stroke", color); body.setAttribute("stroke-width", "1.3");
+    if (dash) body.setAttribute("stroke-dasharray", "2 2");
+    svg.appendChild(body);
+    return svg;
+  }
+
+  function stackedSwatch() {
+    var svg = document.createElementNS(SVGNS, "svg");
+    svg.setAttribute("width", "18"); svg.setAttribute("height", "16");
+    svg.setAttribute("viewBox", "0 0 18 16"); svg.setAttribute("aria-hidden", "true");
+    var a = document.createElementNS(SVGNS, "circle");
+    a.setAttribute("cx", "10.5"); a.setAttribute("cy", "6"); a.setAttribute("r", "5");
+    a.setAttribute("fill", "none"); a.setAttribute("stroke", "#9aa6c0");
+    var b = document.createElementNS(SVGNS, "circle");
+    b.setAttribute("cx", "7.5"); b.setAttribute("cy", "9"); b.setAttribute("r", "5");
+    b.setAttribute("fill", "#0c1220"); b.setAttribute("stroke", "#9aa6c0");
+    svg.appendChild(a); svg.appendChild(b);
+    return svg;
+  }
+
+  function legendRow(sw, text) {
+    var row = el("div", "ks-lg-row");
+    row.appendChild(sw);
+    row.appendChild(el("span", "", str(text)));
+    return row;
+  }
+
+  function legendGroup(title) {
+    var g = el("div", "ks-lg-grp");
+    if (str(title)) g.appendChild(el("span", "ks-lg-title", title));
+    return g;
+  }
+
+  function renderLegend() {
+    var lg = q(".ks-legend"), axis = q(".ks-axis-note");
+    var legend = (st.dto && st.dto.legend) || {};
+    var titles = legend.titles || {};
+    if (lg) {
+      lg.textContent = "";
+      var types = legend.types || [];
+      if (types.length) {
+        var g1 = legendGroup(titles.types);
+        for (var i = 0; i < types.length; i++) {
+          var ty = styleOf(types[i].type);
+          g1.appendChild(legendRow(swatch(ty.shape, ty.color, 0.8, false), types[i].label));
+        }
+        lg.appendChild(g1);
+      }
+      var fills = legend.fills || [];
+      if (fills.length) {
+        var g2 = legendGroup(titles.fills);
+        for (var f = 0; f < fills.length; f++) {
+          g2.appendChild(legendRow(swatch("circle", "#6fe0c0", FILL_ALPHA[Math.min(3, f)], false), fills[f]));
+        }
+        lg.appendChild(g2);
+      }
+      var lines = legend.lines || {};
+      if (lines.sure || lines.unsure || lines.stacked) {
+        var g3 = legendGroup(titles.lines);
+        if (lines.sure) g3.appendChild(legendRow(swatch("circle", "#9aa6c0", 0, false), lines.sure));
+        if (lines.unsure) g3.appendChild(legendRow(swatch("circle", "#9aa6c0", 0, true), lines.unsure));
+        if (lines.stacked) g3.appendChild(legendRow(stackedSwatch(), lines.stacked));
+        lg.appendChild(g3);
+      }
+    }
+    if (axis) {
+      axis.textContent = "";
+      if (str(titles.axis)) axis.appendChild(el("b", "", titles.axis));
+      var ax = legend.axis || [];
+      for (var a = 0; a < ax.length; a++) axis.appendChild(el("div", "", str(ax[a])));
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 対話の窓
+  // ---------------------------------------------------------------------------
+
+  function say(who, text, opts) {
+    var log = q(".ks-bot-log");
+    if (!log) return null;
+    opts = opts || {};
+    var m = el("div", "ks-msg ks-msg-" + who);
+    if (opts.stance) m.appendChild(el("span", "ks-stance", opts.stance));
+    var body = el("span", "ks-msg-body");
+    setMath(body, text);
+    m.appendChild(body);
+    var chips = opts.chips || [];
+    if (chips.length) {
+      var box = el("div", "ks-chips");
+      for (var i = 0; i < chips.length; i++) {
+        (function (ch) {
+          var row = el("div", "ks-chip-row");
+          var b = button("ks-chip ks-chip-dest", ch.label);
+          if (ch.reason) b.setAttribute("title", ch.reason);
+          b.addEventListener("click", ch.run);
+          row.appendChild(b);
+          if (ch.reason) row.appendChild(el("span", "ks-chip-reason", ch.reason));
+          box.appendChild(row);
+        })(chips[i]);
+      }
+      m.appendChild(box);
+    }
+    log.appendChild(m);
+    log.scrollTop = log.scrollHeight;
+    return m;
+  }
+
+  function nodeChip(n, reason) {
+    var tl = typeLabel(n);
+    return {
+      label: short(plainName(n), 18) + (tl ? " ／ " + tl : ""),
+      reason: str(reason),
+      run: function () { go(str(n.ref)); }
+    };
+  }
+
+  function nextChips() {
+    var out = [], groups = (st.dto && st.dto.groups) || [];
+    for (var i = 0; i < groups.length && out.length < 4; i++) {
+      (function (g) {
+        out.push({ label: str(g.label) + T.talkSpreadSuffix, reason: "", run: function () { spread(g.key); } });
+      })(groups[i]);
+    }
+    return out;
+  }
+
+  function toggleBot(force) {
+    var bot = q(".ks-bot"), btn = q(".ks-bot-btn");
+    if (!bot || !btn || !st) return;
+    var show = typeof force === "boolean" ? force : bot.hidden;
+    bot.hidden = !show;
+    btn.setAttribute("aria-expanded", String(show));
+    if (show) {
+      var log = q(".ks-bot-log");
+      if (log && !log.childNodes.length && st.dto) {
+        say("ai", T.talkWelcomeA + plainName(st.dto.center) + T.talkWelcomeB, { chips: nextChips() });
+      }
+      var input = q(".ks-bot-input");
+      if (input && input.focus) input.focus();
+    } else if (btn.focus) {
+      btn.focus();
+    }
+  }
+
+  function trimHistory() {
+    var max = TALK_HISTORY_TURNS * 2;
+    if (st.history.length > max) st.history = st.history.slice(st.history.length - max);
+  }
+
+  function sendTalk(message) {
+    if (!st || st.talkBusy || !message) return;
+    st.talkBusy = true;
+    var s = st;
+    var sendBtn = q(".ks-bot-send");
+    if (sendBtn) sendBtn.disabled = true;
+    say("me", message);
+    var waiting = say("ai", T.loading);
+    var body = { node: st.centerRef, message: message, history: st.history.slice() };
+    deps.apiFetch("/admin/knowledge-space/talk", { method: "POST", body: JSON.stringify(body) })
+      .then(function (res) {
+        return res.json().then(function (data) { return { res: res, data: data }; }, function () { return { res: res, data: null }; });
+      })
+      .then(function (r) {
+        if (s !== st) return;
+        removeNode(waiting);
+        if (r.res.status === 429) {
+          say("ai", str(r.data && r.data.detail) || T.talkFailed);
+          return;
+        }
+        if (!r.res.ok || !r.data) { talkFailed(message); return; }
+        var d = r.data;
+        var dests = d.destinations || [], chips = [];
+        // 行き先は {node, reason} の形で返る（点の DTO は node の中）。
+        for (var i = 0; i < dests.length; i++) {
+          if (dests[i] && dests[i].node && str(dests[i].node.ref)) chips.push(nodeChip(dests[i].node, dests[i].reason));
+        }
+        say("ai", str(d.reply), { stance: str(d.stance_label), chips: chips });
+        st.history.push({ role: "user", content: message });
+        st.history.push({ role: "assistant", content: str(d.reply) });
+        trimHistory();
+        if (d.move_to && str(d.move_to.ref)) go(str(d.move_to.ref));
+      })
+      .catch(function () {
+        if (s !== st) return;
+        removeNode(waiting);
+        talkFailed(message);
+      })
+      .then(function () {
+        if (s !== st) return;
+        st.talkBusy = false;
+        if (sendBtn) sendBtn.disabled = false;
+      });
+  }
+
+  // 対話が使えないとき: 失敗の事実文を出し、決定論の検索（非LLM）の結果があれば行き先として添える。
+  function talkFailed(message) {
+    say("ai", T.talkFailed);
+    var s = st;
+    deps.apiFetch("/admin/knowledge-space/search?q=" + encodeURIComponent(message.slice(0, 200)))
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (s !== st || !data) return;
+        var results = data.results || [], chips = [];
+        for (var i = 0; i < results.length; i++) chips.push(nodeChip(results[i], ""));
+        if (chips.length) say("ai", T.talkSearchFound, { chips: chips });
+        else if (str(data.fact)) say("ai", data.fact);
+      })
+      .catch(function () { /* 検索も届かなければ失敗の文だけ */ });
+  }
+
+  function removeNode(n) { if (n && n.parentNode) n.parentNode.removeChild(n); }
+
+  // ---------------------------------------------------------------------------
+  // 操作
+  // ---------------------------------------------------------------------------
+
+  function pick(x, y) {
+    var best = null, bd = 1e9, drawn = st.drawn || [];
+    for (var i = 0; i < drawn.length; i++) {
+      var d = drawn[i], dd = Math.sqrt((d.x - x) * (d.x - x) + (d.y - y) * (d.y - y));
+      if (dd <= Math.max(d.r + 7, 12) && dd < bd) { bd = dd; best = d; }
+    }
+    return best;
+  }
+
+  function ringEntry(ref) {
+    var ring = (st.cur && st.cur.ring) || [];
+    for (var i = 0; i < ring.length; i++) if (ring[i].ref === ref) return ring[i];
+    return null;
+  }
+
+  function showTip(p, x, y) {
+    var tip = q(".ks-tip");
+    if (!tip) return;
+    if (!p) { tip.style.display = "none"; return; }
+    var n = st.cur.nodes[p.id];
+    tip.textContent = "";
+    tip.appendChild(el("span", "", plainName(n)));
+    var sub = typeLabel(n), re = p.id !== st.centerRef ? ringEntry(p.id) : null;
+    if (re && re.groupLabel) sub += (sub ? " ／ " : "") + re.groupLabel + (re.status ? "（" + re.status + "）" : "");
+    if (sub) tip.appendChild(el("small", "", sub));
+    tip.style.display = "block";
+    tip.style.left = Math.max(8, Math.min(x + 14, st.W - 290)) + "px";
+    tip.style.top = Math.max(8, y - 12) + "px";
+  }
+
+  function bindEvents(ov) {
+    var cv = ov.querySelector(".ks-canvas");
+    listen(ov.querySelector(".ks-close"), "click", function () { close(); });
+    listen(ov.querySelector(".ks-unfocus"), "click", unfocus);
+    listen(ov.querySelector(".ks-bot-btn"), "click", function () { toggleBot(); });
+    listen(ov.querySelector(".ks-bot-form"), "submit", function (ev) {
+      ev.preventDefault();
+      var input = ov.querySelector(".ks-bot-input"), msg = str(input.value).trim();
+      if (!msg) return;
+      input.value = "";
+      sendTalk(msg);
+    });
+    listen(window, "resize", resize);
+    listen(document, "keydown", function (e) {
+      if (!st || ov.hidden) return;
+      if (e.key !== "Escape" && e.keyCode !== 27) return;
+      var mc = document.getElementById("method-card-modal");
+      if (mc && !mc.hidden) return; // 手法のカードが上に開いていれば、そちらが閉じる
+      var bot = ov.querySelector(".ks-bot");
+      if (bot && !bot.hidden) toggleBot(false);
+      else close();
+    });
+    listen(cv, "pointerdown", function (e) {
+      st.drag = { x: e.clientX, y: e.clientY, moved: false };
+      if (cv.setPointerCapture) { try { cv.setPointerCapture(e.pointerId); } catch (err) { /* noop */ } }
+      cv.classList.add("ks-dragging");
+    });
+    listen(cv, "pointermove", function (e) {
+      if (!st || !st.cur) return;
+      var b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+      if (st.drag) {
+        var dx = e.clientX - st.drag.x, dy = e.clientY - st.drag.y;
+        if (Math.abs(dx) + Math.abs(dy) > 3) st.drag.moved = true;
+        st.cam.yaw += dx * 0.006;
+        st.cam.pitch = Math.max(-0.25, Math.min(1.1, st.cam.pitch + dy * 0.004));
+        st.drag.x = e.clientX; st.drag.y = e.clientY;
+        showTip(null);
+        draw();
+        return;
+      }
+      var p = pick(x, y), h = p ? p.id : null;
+      if (h !== st.hover) { st.hover = h; draw(); }
+      showTip(p, x, y);
+    });
+    listen(cv, "pointerup", function (e) {
+      if (!st || !st.cur) return;
+      var b = cv.getBoundingClientRect(), d = st.drag;
+      st.drag = null;
+      cv.classList.remove("ks-dragging");
+      if (!d || d.moved) return;
+      var p = pick(e.clientX - b.left, e.clientY - b.top);
+      if (!p || p.id === st.centerRef) return;
+      var n = st.cur.nodes[p.id];
+      if (n && n.bundle) spread(n.bundle);
+      else go(p.id);
+    });
+    listen(cv, "pointerleave", function () {
+      if (!st) return;
+      showTip(null);
+      if (st.hover) { st.hover = null; draw(); }
+    });
+    listen(cv, "wheel", function (e) {
+      e.preventDefault();
+      st.cam.dist = Math.max(6, Math.min(17, st.cam.dist + e.deltaY * 0.01));
+      draw();
+    }, { passive: false });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 公開 API
+  // ---------------------------------------------------------------------------
+
+  window.KnowledgeSpace = {
+    init: function (options) {
+      options = options || {};
+      deps.apiFetch = options.apiFetch || null;
+      deps.escHtml = options.escHtml || null;
+    },
+    open: open,
+    close: close,
+    // 画面の確認用（読み取りのみ）: いま描いている点の位置と大きさ。点の端を押す確認に使う。
+    drawnPoints: function () {
+      var out = [], drawn = st.drawn || [];
+      for (var i = 0; i < drawn.length; i++) {
+        out.push({ id: drawn[i].id, x: drawn[i].x, y: drawn[i].y, r: drawn[i].r, role: drawn[i].role });
+      }
+      return out;
+    }
+  };
+})();

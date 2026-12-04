@@ -1,0 +1,121 @@
+/* 知識の空間（docs/features/knowledge_space_design.md §6・見本 samples/knowledge_space.html）。
+ * 管理画面の全画面のオーバーレイ（暗い空間）。クラスは ks- 接頭辞。
+ * 重なり: グラフレビュー（1200）・Copilot の印（9999〜10060）より上、手法のカード（12000）より下。
+ * 「❓ 使い方」のツールチップと帯（1400）は、空間を開いている間だけ空間の上に出す。 */
+
+.ks-overlay {
+  --ks-bg: #0a0f1c; --ks-panel: #111829; --ks-line: #243049; --ks-text: #e8ecf6;
+  --ks-sub: #9aa6c0; --ks-faint: #5d6a86; --ks-accent: #7fb7ff;
+  position: fixed; inset: 0; z-index: 11000; background: var(--ks-bg); color: var(--ks-text);
+  font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+}
+.ks-overlay[hidden], .ks-overlay [hidden] { display: none !important; }
+.ks-overlay *, .ks-overlay *::before, .ks-overlay *::after { box-sizing: border-box; }
+.ks-overlay button { font: inherit; cursor: pointer; }
+body.ks-open .admin-inspect-tooltip, body.ks-open .admin-inspect-banner { z-index: 11050; }
+
+.ks-frame { display: flex; flex-direction: column; height: 100%; }
+.ks-strip { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px;
+  padding: 8px 16px; border-bottom: 1px solid var(--ks-line); font-size: 12.5px; color: var(--ks-sub); }
+.ks-strip-title { color: var(--ks-text); font-weight: 600; font-size: 14px; }
+.ks-strip-hint { flex: 1 1 auto; }
+.ks-close { background: #17223a; border: 1px solid var(--ks-line); color: var(--ks-text); border-radius: 8px; padding: 4px 12px; font-size: 13px; }
+.ks-close:hover { border-color: var(--ks-accent); }
+
+.ks-main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
+.ks-stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* 図の上の帯（通ってきた場所・まとめた表示に戻る）。図には重ねない。 */
+.ks-nav { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+  min-height: 34px; padding: 4px 14px; border-bottom: 1px solid rgba(36, 48, 73, .6); font-size: 12px; color: var(--ks-sub); }
+.ks-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; flex: 1 1 auto; min-width: 0; }
+.ks-trail-btn { background: none; border: 0; color: var(--ks-sub); padding: 0; text-decoration: underline; text-underline-offset: 3px; font-size: 12px; }
+.ks-trail-btn:hover, .ks-trail-btn:focus-visible { color: var(--ks-text); }
+.ks-status { color: #ffcf7a; font-size: 12px; }
+.ks-chip { background: rgba(17, 24, 41, .92); border: 1px solid var(--ks-line); color: var(--ks-text); border-radius: 999px; padding: 2px 10px; font-size: 12.5px; }
+.ks-chip:hover { border-color: var(--ks-accent); }
+
+.ks-view { position: relative; flex: 1 1 auto; min-height: 280px; overflow: hidden; }
+.ks-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.ks-canvas.ks-dragging { cursor: grabbing; }
+.ks-axis-note { position: absolute; left: 14px; top: 10px; font-size: 12px; color: var(--ks-sub); line-height: 1.7; pointer-events: none; }
+.ks-axis-note b { color: var(--ks-text); font-weight: 600; }
+.ks-tip { position: absolute; pointer-events: none; display: none; max-width: 280px; background: rgba(17, 24, 41, .96);
+  border: 1px solid var(--ks-line); border-radius: 8px; padding: 5px 9px; font-size: 12.5px; }
+.ks-tip small { display: block; color: var(--ks-sub); }
+
+.ks-dock { flex: 0 0 auto; border-top: 1px solid var(--ks-line); padding: 8px 14px 10px; background: #0c1220; }
+.ks-legend { display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 11.5px; color: var(--ks-sub); }
+.ks-lg-grp { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 10px; }
+.ks-lg-title { color: var(--ks-text); font-weight: 600; margin-right: 4px; }
+.ks-lg-row { display: flex; align-items: center; gap: 5px; margin: 1px 0; }
+.ks-lg-row svg { flex: 0 0 auto; }
+
+/* 右の列: 一覧（上・スクロール）と対話の印（下端）。対話の窓はこの列の上に開き、図には重ならない。 */
+.ks-side { display: flex; flex-direction: column; min-height: 0; background: var(--ks-panel); border-left: 1px solid var(--ks-line); }
+.ks-panel { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px 16px 20px; }
+.ks-side-foot { flex: 0 0 auto; display: flex; justify-content: flex-end; padding: 10px 16px 14px; border-top: 1px solid var(--ks-line); }
+.ks-kind { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ks-sub); }
+.ks-name { font-size: 17px; line-height: 1.45; margin: 4px 0 8px; font-weight: 650; }
+.ks-prov { display: inline-block; font-size: 11.5px; border-radius: 4px; padding: 0 6px; background: #3a2f12; color: #ffcf7a; }
+.ks-prov.ks-ok { background: #12352b; color: #7be0c3; }
+.ks-line { margin: 8px 0; color: #cfd6e6; }
+.ks-fact { background: #0d1322; border: 1px solid var(--ks-line); border-radius: 8px; padding: 8px 10px; color: var(--ks-sub); font-size: 13px; margin: 10px 0; }
+.ks-grp { margin-top: 14px; }
+.ks-grp-title { font-size: 12px; color: var(--ks-sub); font-weight: 600; margin: 0 0 4px; }
+.ks-spread { float: right; background: none; border: 0; color: var(--ks-accent); font-size: 11.5px; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+.ks-list { list-style: none; margin: 0; padding: 0; }
+.ks-list li { border-top: 1px dashed var(--ks-line); }
+.ks-list li:first-child { border-top: 0; }
+.ks-go { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; background: none; border: 0; color: var(--ks-text); padding: 6px 0; }
+.ks-go:hover .ks-nm, .ks-go:focus-visible .ks-nm { text-decoration: underline; text-underline-offset: 3px; }
+.ks-dot { flex: 0 0 9px; width: 9px; height: 9px; border-radius: 50%; display: inline-block; transform: translateY(1px); }
+.ks-nm { flex: 1 1 auto; min-width: 0; }
+.ks-ty { flex: 0 0 auto; font-size: 11px; color: var(--ks-sub); }
+.ks-st { flex: 0 0 auto; font-size: 11.5px; color: var(--ks-faint); }
+.ks-quote { font-size: 12px; color: var(--ks-sub); margin: -2px 0 6px 17px; }
+.ks-more { font-size: 12px; color: var(--ks-faint); padding: 4px 0; }
+.ks-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ks-act { background: #17223a; border: 1px solid var(--ks-line); color: var(--ks-text); border-radius: 8px; padding: 5px 11px; font-size: 13px; }
+.ks-act:hover { border-color: var(--ks-accent); }
+.ks-said { flex: 1 1 100%; font-size: 12px; color: var(--ks-sub); min-height: 18px; }
+
+/* 対話の印と窓（空間の点と同じ語彙: 細い縁・淡い光・透ける面） */
+.ks-bot-btn { width: 54px; height: 54px; border-radius: 50%; padding: 0; display: grid; place-items: center;
+  border: 1px solid rgba(127, 183, 255, .55); background: radial-gradient(circle at 35% 30%, rgba(127, 183, 255, .30), rgba(10, 15, 28, .92) 70%);
+  box-shadow: 0 0 0 5px rgba(127, 183, 255, .07), 0 0 22px rgba(127, 183, 255, .32); transition: box-shadow .2s; }
+.ks-bot-btn:hover, .ks-bot-btn[aria-expanded="true"] { box-shadow: 0 0 0 6px rgba(127, 183, 255, .12), 0 0 30px rgba(127, 183, 255, .5); }
+.ks-bot-btn:focus-visible { outline: 2px solid var(--ks-accent); outline-offset: 4px; }
+.ks-bot { position: fixed; right: 6px; bottom: 84px; width: 348px; max-width: calc(100vw - 24px); height: 440px; max-height: calc(100vh - 140px);
+  display: flex; flex-direction: column; border-radius: 16px; border: 1px solid rgba(127, 183, 255, .28);
+  background: linear-gradient(180deg, rgba(20, 30, 52, .94), rgba(10, 15, 28, .96));
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  box-shadow: 0 0 0 1px rgba(127, 183, 255, .05) inset, 0 18px 50px rgba(0, 0, 0, .6), 0 0 36px rgba(127, 183, 255, .10); }
+.ks-bot-head { padding: 11px 14px 9px; border-bottom: 1px solid rgba(127, 183, 255, .16); }
+.ks-bot-head strong { font-weight: 600; letter-spacing: .04em; display: flex; align-items: center; gap: 8px; }
+.ks-bot-head strong::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ks-accent); box-shadow: 0 0 8px var(--ks-accent); }
+.ks-bot-log { flex: 1 1 auto; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; }
+.ks-msg { max-width: 92%; padding: 7px 11px; font-size: 13px; line-height: 1.6; }
+.ks-msg-me { align-self: flex-end; border: 1px solid rgba(127, 183, 255, .45); background: rgba(127, 183, 255, .12); border-radius: 12px 12px 3px 12px; }
+.ks-msg-ai { align-self: flex-start; border-left: 2px solid rgba(127, 183, 255, .5); background: rgba(255, 255, 255, .03); border-radius: 3px 12px 12px 3px; color: #d6deee; }
+.ks-stance { display: inline-block; margin-right: 6px; font-size: 11px; border-radius: 4px; padding: 0 6px; background: #3a2f12; color: #ffcf7a; }
+.ks-chips { display: flex; flex-direction: column; gap: 5px; margin-top: 7px; }
+.ks-chip-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.ks-chip-dest { background: transparent; border: 1px dashed rgba(127, 183, 255, .5); color: #cfe2ff; }
+.ks-chip-dest:hover { border-style: solid; background: rgba(127, 183, 255, .10); }
+.ks-chip-reason { font-size: 11.5px; color: var(--ks-sub); }
+.ks-bot-form { display: flex; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid rgba(127, 183, 255, .16); }
+.ks-bot-input { flex: 1 1 auto; min-width: 0; background: rgba(6, 10, 20, .6); border: 1px solid rgba(127, 183, 255, .25); border-radius: 999px; color: var(--ks-text); padding: 7px 14px; font: inherit; }
+.ks-bot-input:focus { outline: none; border-color: var(--ks-accent); box-shadow: 0 0 0 3px rgba(127, 183, 255, .15); }
+.ks-bot-send { width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%; border: 1px solid rgba(127, 183, 255, .6); background: rgba(127, 183, 255, .14); color: var(--ks-accent); display: grid; place-items: center; padding: 0; }
+.ks-bot-send:disabled { opacity: .5; cursor: default; }
+
+.ks-overlay .katex { color: inherit; }
+
+@media (max-width: 860px) {
+  .ks-main { grid-template-columns: 1fr; grid-template-rows: minmax(360px, 1fr) auto; overflow: auto; }
+  .ks-side { border-left: 0; border-top: 1px solid var(--ks-line); max-height: 50vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ks-bot-btn { transition: none; }
+}

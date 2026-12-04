@@ -248,6 +248,8 @@ PDF アップロード（ファイル / URL 指定 / arXiv ディスカバリー
 - [認証・権限・開示範囲](features/auth-visibility.md)
   ／[アカウントライフサイクル管理（一覧・停止・削除・リセット・利用実績照会）](features/account_lifecycle_management_design.md)
   ／[研究者ロール（研究の面を使えて、教える面と学習者の集約には届かないロール。ロールは「できること」の束として 1 か所に宣言。**実装済み**・RC-O1〜O3 は裁定待ち）](features/researcher_role_design.md)
+  ／[画面の全体構成（道具のタブをやめ、対象（論文・コース・部品）のページに面として置く。上の帯を 3 ページで共通にし、出し分けは権能の応答から。**設計中**・PG-O1 / PG-O2 は裁定待ち）](features/screen_structure_design.md)
+  ／[知識の空間（いま立っている部品の周りを、種類をまたいでたどる画面。グラフレビューから切り替える。読み取り専用・視点起点・対話で行き先を探す。**実装済み（v1）**）](features/knowledge_space_design.md)
   ／[オブジェクトスコープ権限是正（Security Phase 3）指示書](features/security_and_context_phase3_implementation_directive.md)
   ・[完了報告](features/security_and_context_phase3_completion_report.md)
 - [URL指定による教材取得（取得先ドメイン許可リスト + SSRF ガード）](features/url_material_upload_design.md)

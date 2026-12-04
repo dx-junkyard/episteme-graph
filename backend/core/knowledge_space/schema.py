@@ -1,0 +1,334 @@
+"""知識の空間 — 語彙・参照・定数の正本（``docs/features/knowledge_space_design.md`` §3 / §4 / §5）。
+
+- 種類・関係・濃さの段・出所・凡例の文はここが正本（KS5）。画面は DTO の ``legend`` を描くだけ。
+- 既存の語彙表にあるもの（ライブラリの種別の日本語名）は ``core.library.schema`` から引く。
+- 分野の濃さの段の境目はここの定数（画面と DTO に出さない — KS4）。
+
+FastAPI / sqlalchemy / LLM を import しない純データ。
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+# ---------------------------------------------------------------------------
+# 点の種類と上下の段（§3.1・KS7）
+# ---------------------------------------------------------------------------
+
+TYPE_PAPER = "paper"
+TYPE_FIELD = "field"
+TYPE_STRATEGY = "strategy"
+TYPE_METHOD = "method"
+TYPE_EQUATION = "equation"
+TYPE_PART = "part"
+
+TYPES: tuple[str, ...] = (TYPE_FIELD, TYPE_STRATEGY, TYPE_METHOD, TYPE_EQUATION, TYPE_PART, TYPE_PAPER)
+
+#: 上下の段（0 = 下・4 = 上）。画面はこれを高さに写す。
+LEVELS: dict[str, int] = {
+    TYPE_PAPER: 0,
+    TYPE_METHOD: 2,
+    TYPE_EQUATION: 2,
+    TYPE_PART: 2,
+    TYPE_STRATEGY: 3,
+    TYPE_FIELD: 4,
+}
+
+#: 種類の名前（ライブラリの種別に無い呼び名だけをここに置く。part はライブラリの種別の日本語名）。
+TYPE_LABELS: dict[str, str] = {
+    TYPE_FIELD: "分野",
+    TYPE_STRATEGY: "攻略の型",
+    TYPE_METHOD: "手法",
+    TYPE_EQUATION: "式の形",
+    TYPE_PART: "そのほかの部品",
+    TYPE_PAPER: "論文",
+}
+
+SUB_REGION = "region"
+SUB_CONCEPT = "concept"
+SUB_FAMILY = "family"
+SUB_KIND = "kind"
+SUB_NAMED = "named"
+
+#: 同じ種類の中の段の呼び名（``type_label`` に括弧で添える）。
+SUB_LABELS: dict[tuple[str, str], str] = {
+    (TYPE_FIELD, SUB_REGION): "領域",
+    (TYPE_FIELD, SUB_CONCEPT): "概念",
+    (TYPE_METHOD, SUB_FAMILY): "族",
+    (TYPE_METHOD, SUB_KIND): "型",
+    (TYPE_METHOD, SUB_NAMED): "名前のある手法",
+}
+
+
+def type_label(node_type: str, sub: str = "", entry_type: str = "") -> str:
+    """点の種類の日本語名（sub を反映。part はライブラリの種別の日本語名）。"""
+    if node_type == TYPE_PART and entry_type:
+        from core.library.schema import entry_type_label
+
+        return entry_type_label(entry_type)
+    base = TYPE_LABELS.get(node_type, "")
+    sub_label = SUB_LABELS.get((node_type, sub))
+    return f"{base}（{sub_label}）" if sub_label else base
+
+
+# ---------------------------------------------------------------------------
+# 参照（§3.1）
+# ---------------------------------------------------------------------------
+
+REF_PAPER = "paper"
+REF_FIELD = "field"
+REF_ENTRY = "entry"
+
+REF_MAX_CHARS = 400
+_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def paper_ref(document_id: Any) -> str:
+    return f"{REF_PAPER}:{str(document_id or '').strip().lower()}"
+
+
+def entry_ref(entry_id: Any) -> str:
+    return f"{REF_ENTRY}:{str(entry_id or '').strip().lower()}"
+
+
+def field_ref(domain_key: Any, node_id: Any) -> str:
+    return f"{REF_FIELD}:{str(domain_key or '').strip()}:{str(node_id or '').strip()}"
+
+
+def parse_ref(ref: Any) -> tuple[str, tuple[str, ...]] | None:
+    """参照 → ``(kind, parts)``。形が違えば ``None``（route は 404 に写す）。
+
+    ``paper:{uuid}`` → ``("paper", (uuid,))`` / ``entry:{uuid}`` → ``("entry", (uuid,))`` /
+    ``field:{domain_key}:{node_id}`` → ``("field", (domain_key, node_id))``（node_id 側のコロンは保つ）。
+    """
+    text = str(ref or "").strip()
+    if not text or len(text) > REF_MAX_CHARS:
+        return None
+    kind, sep, rest = text.partition(":")
+    if not sep or not rest:
+        return None
+    if kind in (REF_PAPER, REF_ENTRY):
+        return (kind, (rest.lower(),)) if _UUID_RE.match(rest) else None
+    if kind == REF_FIELD:
+        domain_key, sep2, node_id = rest.partition(":")
+        if not sep2 or not domain_key.strip() or not node_id.strip():
+            return None
+        return kind, (domain_key.strip(), node_id.strip())
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 関係（§3.2）
+# ---------------------------------------------------------------------------
+
+REL_PLACED = "placed"
+REL_APPEARS = "appears"
+REL_SERVES = "serves"
+REL_FAMILY = "family"
+REL_CONTAINS = "contains"
+
+#: まとまりの順（§4.1）。
+REL_ORDER: tuple[str, ...] = (REL_PLACED, REL_APPEARS, REL_SERVES, REL_FAMILY, REL_CONTAINS)
+
+DIR_OUT = "out"  # 中心が線の a 側
+DIR_IN = "in"  # 中心が線の b 側
+
+#: 関係の名前（向きごと）。``out`` = a から見た b、``in`` = b から見た a。
+REL_LABELS: dict[str, dict[str, str]] = {
+    REL_PLACED: {DIR_OUT: "ここに位置づく論文", DIR_IN: "この論文が位置づく分野"},
+    REL_APPEARS: {DIR_OUT: "現れる論文", DIR_IN: "この論文に現れる部品"},
+    REL_SERVES: {DIR_OUT: "この攻略を実現する手法", DIR_IN: "この手法が仕える攻略の型"},
+    REL_FAMILY: {DIR_OUT: "下の段（型・名前のある手法）", DIR_IN: "上の段"},
+    REL_CONTAINS: {DIR_OUT: "含む概念", DIR_IN: "含まれる領域"},
+}
+
+
+#: 論文から見た「現れる部品」は種類ごとのまとまりに分ける（攻略の型・手法・式の形・そのほか）。
+#: 1 つのまとまりに全部を入れると、図では大半が束 1 つに隠れ、分野・手法へたどる入口が見えなくなる。
+APPEARS_IN_SPLIT_ORDER: tuple[str, ...] = (TYPE_STRATEGY, TYPE_METHOD, TYPE_EQUATION, TYPE_PART)
+APPEARS_IN_SPLIT_LABELS: dict[str, str] = {
+    TYPE_STRATEGY: "この論文の攻略の型",
+    TYPE_METHOD: "この論文の手法",
+    TYPE_EQUATION: "この論文に現れる式の形",
+    TYPE_PART: "この論文に現れるそのほかの部品",
+}
+
+
+def split_for(rel: str, direction: str, node_type: str) -> str:
+    """まとまりを種類で分けるときの種類（分けない関係は空文字）。"""
+    if rel == REL_APPEARS and direction == DIR_IN and node_type in APPEARS_IN_SPLIT_LABELS:
+        return node_type
+    return ""
+
+
+def group_key(rel: str, direction: str, split: str = "") -> str:
+    return f"{rel}:{direction}:{split}" if split else f"{rel}:{direction}"
+
+
+def group_label(rel: str, direction: str, split: str = "") -> str:
+    if split:
+        return APPEARS_IN_SPLIT_LABELS[split]
+    return REL_LABELS[rel][direction]
+
+
+def group_sort_key(rel: str, direction: str, split: str = "") -> tuple[int, int, int]:
+    index = REL_ORDER.index(rel) if rel in REL_ORDER else len(REL_ORDER)
+    order = APPEARS_IN_SPLIT_ORDER.index(split) if split in APPEARS_IN_SPLIT_ORDER else 0
+    return index, 0 if direction == DIR_IN else 1, order
+
+
+# ---------------------------------------------------------------------------
+# 線の状態の文（§3.2・KS6）
+# ---------------------------------------------------------------------------
+
+STATUS_LABEL_CONFIRMED = "確定"
+STATUS_LABEL_CANDIDATE = "候補（未確認）"
+STATUS_LABEL_INFERRED = "AI による推定（未確認）"
+STATUS_LABEL_AI_DRAFT = "AI の原案（未確認）"
+STATUS_LABEL_DEFINITION = "定義による"
+
+
+def status_label(rel: str, sure: bool) -> str:
+    if rel in (REL_FAMILY, REL_CONTAINS):
+        return STATUS_LABEL_DEFINITION
+    if rel == REL_SERVES:
+        return STATUS_LABEL_AI_DRAFT
+    if sure:
+        return STATUS_LABEL_CONFIRMED
+    if rel == REL_PLACED:
+        return STATUS_LABEL_INFERRED
+    return STATUS_LABEL_CANDIDATE
+
+
+# ---------------------------------------------------------------------------
+# 出所（KS6）
+# ---------------------------------------------------------------------------
+
+PROVENANCE_FROZEN_MAP = "frozen_map"
+PROVENANCE_CONFIRMED = "teacher_confirmed"
+PROVENANCE_AI_DRAFT = "ai_draft"
+PROVENANCE_PAPER = "paper"
+
+PROVENANCE_LABELS: dict[str, str] = {
+    PROVENANCE_FROZEN_MAP: "教員が凍結した地図",
+    PROVENANCE_CONFIRMED: "教員確認済み",
+    PROVENANCE_AI_DRAFT: "AI の原案（未確認）",
+    PROVENANCE_PAPER: "取り込み済みの論文",
+}
+
+# ---------------------------------------------------------------------------
+# 濃さの段（§3.3・KS4）
+# ---------------------------------------------------------------------------
+
+FILL_LABELS: tuple[str, ...] = (
+    "見立てのみ",
+    "候補の結びつきがある",
+    "論文 1 本に現れる",
+    "別の論文 2 本以上に現れる",
+)
+
+#: 分野の濃さの境目（位置づく論文の本数。画面・DTO に出さない）。
+FIELD_FILL_THIN_MAX = 1  # 1 本 → 薄い（1）
+FIELD_FILL_MID_MAX = 3  # 2〜3 本 → 中（2）・4 本以上 → 厚い（3）
+
+
+def entry_fill(confirmed_papers: int, candidate_papers: int) -> int:
+    if confirmed_papers >= 2:
+        return 3
+    if confirmed_papers == 1:
+        return 2
+    return 1 if candidate_papers > 0 else 0
+
+
+def field_fill(papers: int) -> int:
+    if papers <= 0:
+        return 0
+    if papers <= FIELD_FILL_THIN_MAX:
+        return 1
+    if papers <= FIELD_FILL_MID_MAX:
+        return 2
+    return 3
+
+
+PAPER_FILL = 3
+
+# ---------------------------------------------------------------------------
+# 事実文・付記（閉世界 — KS6）
+# ---------------------------------------------------------------------------
+
+FACT_ENTRY_NO_EXAMPLE = "このコーパスの中では例がありません。"
+FACT_FIELD_NO_PAPER = "このコーパスの中では、ここに位置づく論文がありません。"
+FACT_SEARCH_NONE = "語の重なる部品が見つかりませんでした。"
+FACT_FIELD_RETIRED = "この分野の地図は使用を終えています（読むことはできます）。"
+UNTITLED_PAPER = "（題のない論文）"
+
+EXTRA_DOMAIN = "分野: {name}"
+EXTRA_REGION = "領域: {name}"
+EXTRA_CONCESSION = "手放すもの: {name}"
+EXTRA_CONCESSION_VARIES = "手放すもの: 論文によって変わる"
+EXTRA_OBSTACLES = "扱う妨げ: {names}"
+
+# ---------------------------------------------------------------------------
+# 上限（§4.1 / §4.2）
+# ---------------------------------------------------------------------------
+
+GROUP_LIMIT = 40
+PREVIEW_LIMIT = 3
+SEARCH_LIMIT = 8
+QUERY_MAX_CHARS = 200
+NOTE_MAX_CHARS = 160
+LINE_MAX_CHARS = 160
+
+#: 名前の先頭の段の印（``[T1] ``）。表示から外す。
+TIER_PREFIX_RE = re.compile(r"^\s*\[T\d+\]\s*")
+
+
+def display_name(name: Any) -> str:
+    return TIER_PREFIX_RE.sub("", str(name or "")).strip()
+
+
+def clip(text: Any, limit: int) -> str:
+    value = " ".join(str(text or "").split())
+    return value if len(value) <= limit else value[: limit - 1].rstrip() + "…"
+
+
+# ---------------------------------------------------------------------------
+# 凡例（§4.1・KS5）
+# ---------------------------------------------------------------------------
+
+LEGEND_LINES: dict[str, str] = {
+    "sure": "実線: 人が確かめた・定義による",
+    "unsure": "点線: AI の原案・推定（未確認）",
+    "stacked": "二重: 下にまとまりがある（寄ると出る）",
+}
+
+LEGEND_AXIS: tuple[str, ...] = (
+    "上: 分野・攻略の型（広い）",
+    "中: 部品（手法・式の形）",
+    "下: 論文（具体例）",
+    "左右と奥行きに意味はありません",
+)
+
+LEGEND_TITLES: dict[str, str] = {
+    "types": "形 = 種類",
+    "fills": "濃さ = このコーパスでの現れ方",
+    "lines": "線と縁",
+    "axis": "上下の意味",
+}
+
+
+def legend() -> dict:
+    return {
+        "types": [{"type": t, "label": TYPE_LABELS[t]} for t in TYPES],
+        "subs": [
+            {"type": t, "sub": s, "label": type_label(t, s)} for (t, s) in SUB_LABELS
+        ],
+        "fills": list(FILL_LABELS),
+        "lines": dict(LEGEND_LINES),
+        "axis": list(LEGEND_AXIS),
+        "titles": dict(LEGEND_TITLES),
+    }
+
+
+__all__ = [name for name in dir() if not name.startswith("_") and name not in ("annotations", "re", "Any")]

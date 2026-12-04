@@ -120,6 +120,10 @@ ROUTE_CAPABILITIES: dict[str, str] = {
     "attack_patterns.patch_attack_reading": C,
     # --- 論文の比較・ゼミ前ブリーフ（学習者からの引き継ぎの区画は関数内で落とす） ----------
     "paper_compare.get_paper_comparison": R,
+    # --- 知識の空間（読み取り専用・knowledge_space_design.md §4） ---------------------------
+    "knowledge_space.get_knowledge_space_neighborhood": R,
+    "knowledge_space.search_knowledge_space": R,
+    "knowledge_space.talk_knowledge_space": R,
     "seminar_brief.get_seminar_brief": R,
     # --- 深く検討（W層）・グラフ全体対話・図 --------------------------------------------
     "deliberation.get_document_element_inventory": R,

@@ -68,6 +68,8 @@ SCENE_WORKBENCH = "workbench"
 SCENE_METHOD_CARDS = "method_cards"
 #: 攻略の型のライブラリ: 論文の攻略の読み取り（attack_pattern_library_design.md §7.4）。
 SCENE_ATTACK_PATTERNS = "attack_patterns"
+#: 知識の空間: 行き先を選ぶ対話（knowledge_space_design.md §4.3）。
+SCENE_KNOWLEDGE_SPACE = "knowledge_space"
 
 _SCENE_LABELS: dict[str, str] = {
     SCENE_PIPELINE: "教材の解析",
@@ -89,6 +91,7 @@ _SCENE_LABELS: dict[str, str] = {
     SCENE_WORKBENCH: "作業台の反例役・対立する枠",
     SCENE_METHOD_CARDS: "手法の型の読み取り・名前のある手法の原案",
     SCENE_ATTACK_PATTERNS: "論文の攻略の読み取り",
+    SCENE_KNOWLEDGE_SPACE: "知識の空間の対話",
 }
 
 
@@ -211,6 +214,9 @@ def scene_for_feature(feature: str) -> str | None:
     if feature == "admin:attack_readings":
         # 攻略の型のライブラリ: 論文の攻略の読み取り（§7.4）。text・vision 不要。
         return SCENE_ATTACK_PATTERNS
+    if feature == "admin:knowledge_space_talk":
+        # 知識の空間の対話（knowledge_space_design.md §4.3）。text・vision 不要。
+        return SCENE_KNOWLEDGE_SPACE
     if feature.startswith("workbench:"):
         # 作業台（workbench_design.md §7）。反例役と対立する枠は利用者から見て同じ場面。
         return SCENE_WORKBENCH
@@ -322,6 +328,7 @@ _SCENE_REPRESENTATIVE_FEATURE: dict[str, str] = {
     SCENE_WORKBENCH: "workbench:counterexample",
     SCENE_METHOD_CARDS: "admin:method_kinds",
     SCENE_ATTACK_PATTERNS: "admin:attack_readings",
+    SCENE_KNOWLEDGE_SPACE: "admin:knowledge_space_talk",
 }
 
 
@@ -473,6 +480,8 @@ _FEATURE_ENV_SETTINGS: dict[str, tuple[str, str]] = {
     # 作業台（workbench_design.md §7）: 反例役と対立する枠で同一の設定キーを共有する（空は fast tier）。
     "workbench:counterexample": ("workbench_llm_model", "fast"),
     "workbench:rival_frame": ("workbench_llm_model", "fast"),
+    # 知識の空間の対話（knowledge_space_design.md §4.3）（空は fast tier）。
+    "admin:knowledge_space_talk": ("knowledge_space_llm_model", "fast"),
 }
 
 # 特例: Settings に専用フィールドが無く、呼び出し元が os.getenv で直接読んでいる feature

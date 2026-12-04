@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>論文のページの見本 — 画面の全体構成</title>
+<!--
+  画面の全体構成（docs/features/screen_structure_design.md §5）の見本。静的な 1 ファイルで、サーバへは何も送らない。
+  内容は取り込み済みの論文 1 本（arXiv:2407.01221）の 2026-12-04 時点の解析成果から写した。
+  立場による出し分けの表（下の ROLE_VIEW）は見本のためだけに持つ。実装では GET /api/me/capabilities の応答を描く（PG2）。
+-->
+<style>
+  :root {
+    --bg: #f5f5f7; --panel: #ffffff; --line: #e5e5ea; --line2: #d2d2d7;
+    --text: #1d1d1f; --sub: #6e6e73; --faint: #aeaeb2;
+    --info: #378add; --info-bg: #eef4fb; --ok: #2f9e7a; --ok-bg: rgba(93,202,165,.14);
+    --warn: #b8791a; --warn-bg: #fdf4e3; --danger: #e24b4a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.65 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif; }
+  button { font: inherit; cursor: pointer; }
+
+  /* 見本の帯（実装には無い） */
+  .mock-strip { background: #2b2b30; color: #f2f2f4; padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; font-size: 13px; }
+  .mock-strip strong { font-weight: 600; }
+  .mock-strip .seg { display: inline-flex; border: 1px solid #5a5a62; border-radius: 8px; overflow: hidden; }
+  .mock-strip .seg button { background: transparent; color: #d8d8dc; border: 0; padding: 5px 12px; border-right: 1px solid #5a5a62; }
+  .mock-strip .seg button:last-child { border-right: 0; }
+  .mock-strip .seg button[aria-pressed="true"] { background: #f2f2f4; color: #1d1d1f; font-weight: 600; }
+  .mock-strip label { display: inline-flex; gap: 6px; align-items: center; color: #d8d8dc; }
+
+  /* 上の帯（全ページ共通） */
+  .band { background: var(--panel); border-bottom: 1px solid var(--line); padding: 0 20px; display: flex; align-items: stretch; gap: 4px; min-height: 48px; flex-wrap: wrap; }
+  .band .logo { font-weight: 700; align-self: center; margin-right: 14px; letter-spacing: .01em; }
+  .band .entry { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0 14px; min-height: 46px; color: var(--sub); font-size: 14px; }
+  .band .entry[aria-current="page"] { color: var(--text); border-bottom-color: var(--info); font-weight: 600; }
+  .band .spacer { flex: 1 1 auto; }
+  .band .tool { background: none; border: 0; color: var(--sub); font-size: 12.5px; padding: 0 8px; min-height: 40px; align-self: center; white-space: nowrap; }
+  .band .who { align-self: center; font-size: 12.5px; color: var(--sub); padding-left: 8px; border-left: 1px solid var(--line); margin-left: 6px; white-space: nowrap; }
+
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 18px 20px 60px; }
+  .crumb { font-size: 12.5px; color: var(--sub); margin-bottom: 8px; }
+  .crumb a { color: var(--info); text-decoration: none; }
+
+  .paper-head { background: var(--panel); border: 1px solid var(--line); border-radius: 12px 12px 0 0; padding: 18px 22px 0; }
+  .paper-head h1 { font-size: 20px; line-height: 1.4; margin: 0 0 8px; font-weight: 650; text-wrap: balance; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .chip { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--bg); color: var(--sub); border: 1px solid var(--line); }
+  .chip.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .chip.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+
+  .faces { display: flex; gap: 2px; flex-wrap: wrap; margin: 0 -6px; }
+  .faces button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 9px 13px; color: var(--sub); }
+  .faces button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--info); font-weight: 600; }
+
+  .face { background: var(--panel); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; padding: 20px 22px 24px; }
+  .face h2 { font-size: 15px; margin: 0 0 4px; }
+  .face .lead { color: var(--sub); margin: 0 0 16px; font-size: 13px; }
+  .block { border-top: 1px solid var(--line); padding: 14px 0 4px; }
+  .block:first-of-type { border-top: 0; padding-top: 0; }
+  .block h3 { font-size: 13px; margin: 0 0 6px; color: var(--sub); font-weight: 600; }
+  .block p { margin: 0 0 8px; }
+  .prov { display: inline-block; font-size: 11.5px; color: var(--warn); background: var(--warn-bg); border-radius: 4px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
+  .prov.ok { color: var(--ok); background: var(--ok-bg); }
+  ul.plain { list-style: none; margin: 0 0 8px; padding: 0; }
+  ul.plain li { padding: 5px 0; border-bottom: 1px dashed var(--line); }
+  ul.plain li:last-child { border-bottom: 0; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .tag { font-size: 12.5px; padding: 3px 9px; border: 1px solid var(--line2); border-radius: 6px; background: #fff; }
+  table.rows { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+  table.rows th { text-align: left; font-size: 12px; color: var(--sub); font-weight: 600; padding: 4px 8px 6px 0; border-bottom: 1px solid var(--line); }
+  table.rows td { padding: 7px 8px 7px 0; border-bottom: 1px dashed var(--line); vertical-align: top; }
+  .muted { color: var(--sub); }
+  .fact { background: var(--bg); border-radius: 8px; padding: 9px 12px; color: var(--sub); font-size: 13px; margin: 0 0 8px; }
+
+  .acts { display: flex; flex-wrap: wrap; gap: 10px 12px; margin: 10px 0 8px; }
+  .act { display: inline-flex; flex-direction: column; gap: 3px; max-width: 320px; }
+  .act button { align-self: flex-start; background: #fff; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 13px; color: var(--text); }
+  .act button.primary { background: var(--info); border-color: var(--info); color: #fff; }
+  .act button.danger { color: var(--danger); border-color: #f0b9b8; }
+  .act button:disabled { color: var(--faint); background: var(--bg); border-color: var(--line); cursor: not-allowed; }
+  .act .why { font-size: 12px; color: var(--sub); }
+  .act .was { font-size: 11.5px; color: var(--faint); display: none; }
+  body.show-was .act .was { display: block; }
+
+  .aside-note { margin-top: 26px; }
+  .aside-note h2 { font-size: 15px; margin: 0 0 4px; }
+  .aside-note p { color: var(--sub); font-size: 13px; margin: 0 0 10px; }
+  .list { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .list .row { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .list .row:last-child { border-bottom: 0; }
+  .list .row .t { flex: 1 1 auto; min-width: 0; }
+  .list .row .open { background: #fff; border: 1px solid var(--line2); border-radius: 8px; padding: 4px 14px; white-space: nowrap; }
+  .list .row.here { background: var(--info-bg); }
+  [hidden] { display: none !important; }
+  @media (max-width: 720px) { .band .tool.opt { display: none; } .wrap { padding: 14px 12px 40px; } .paper-head, .face { padding-left: 14px; padding-right: 14px; } }
+</style>
+</head>
+<body>
+
+<div class="mock-strip">
+  <span><strong>見本</strong>（静的・何も保存しません）— 論文のページを、取り込み済みの論文 1 本の実物の内容で描いたもの</span>
+  <span>見る立場:
+    <span class="seg" id="role-seg">
+      <button type="button" data-role="student" aria-pressed="false">学生</button>
+      <button type="button" data-role="researcher" aria-pressed="true">研究者</button>
+      <button type="button" data-role="teacher" aria-pressed="false">教員</button>
+      <button type="button" data-role="admin" aria-pressed="false">システム管理者</button>
+    </span>
+  </span>
+  <label><input type="checkbox" id="was-toggle"> いまの画面での場所を添える</label>
+</div>
+
+<!-- 上の帯: 学習画面・管理画面・作業台で同じ並び -->
+<div class="band" id="band">
+  <span class="logo">Episteme Graph</span>
+  <button class="entry" type="button" data-entry="courses">コース</button>
+  <button class="entry" type="button" data-entry="papers" aria-current="page">論文</button>
+  <button class="entry" type="button" data-entry="workbench">作業台</button>
+  <button class="entry" type="button" data-entry="foundation" id="entry-foundation">ライブラリと地図</button>
+  <span class="spacer"></span>
+  <button class="tool opt" type="button" data-tool="next">📋 次にやること</button>
+  <button class="tool opt" type="button" data-tool="inbox">🔔 通知</button>
+  <button class="tool" type="button">❓ 使い方</button>
+  <button class="tool" type="button" data-tool="operate">⚙ 運用</button>
+  <span class="who" id="who">👤 研究者 ▾</span>
+</div>
+
+<div class="wrap">
+  <div class="crumb"><a href="#list">論文</a> › この論文</div>
+
+  <div class="paper-head">
+    <h1>Kurtosis consistency relation in large-scale structure as a probe of gravity theories</h1>
+    <div class="chips">
+      <span class="chip ok">解析済み</span>
+      <span class="chip">TeX から取り込み</span>
+      <span class="chip">arXiv:2407.01221</span>
+      <span class="chip" data-roles="researcher teacher admin">閲覧: 本人のみ</span>
+      <span class="chip warn" data-roles="researcher teacher admin">未レビューの要素あり</span>
+    </div>
+    <div class="faces" role="tablist" id="faces">
+      <button type="button" role="tab" data-face="summary" aria-selected="true">要点</button>
+      <button type="button" role="tab" data-face="structure" aria-selected="false" data-roles="researcher teacher admin">構造</button>
+      <button type="button" role="tab" data-face="attack" aria-selected="false">攻略と手法</button>
+      <button type="button" role="tab" data-face="position" aria-selected="false">位置づけ</button>
+      <button type="button" role="tab" data-face="verify" aria-selected="false" data-roles="researcher teacher admin">検証</button>
+      <button type="button" role="tab" data-face="discuss" aria-selected="false">議論する</button>
+      <button type="button" role="tab" data-face="state" aria-selected="false" data-roles="researcher teacher admin">解析と共有</button>
+    </div>
+  </div>
+
+  <!-- 要点 -->
+  <section class="face" data-face="summary">
+    <h2>要点</h2>
+    <p class="lead">この論文が何を問い、何を導いたか。</p>
+    <div class="block">
+      <h3>問い <span class="prov">AI による読み取り（未確認）</span></h3>
+      <p>物質密度揺らぎの高次統計量、特に skewness と kurtosis から、非線形銀河バイアスの影響を消去または制御した重力理論依存の整合関係を導出し、DHOST を含む修正重力理論の観測的検証に使えるか。</p>
+    </div>
+    <div class="block">
+      <h3>導いたこと <span class="prov">AI による読み取り（未確認）</span></h3>
+      <p>第三次までの物質密度摂動論と local bias model に基づき、銀河数密度揺らぎの skewness・kurtosis から非線形バイアスを消去した 3 本の consistency relations（skewness 1 本、kurtosis 2 本）を構成でき、それらは DHOST を含む基礎重力理論の情報を符号化するため、修正重力の観測的診断と制約に使える。</p>
+    </div>
+    <div class="block">
+      <h3>図で見る <span class="prov ok">教員確認済み</span></h3>
+      <ul class="plain">
+        <li>高次統計量の整合関係に重力理論の情報が残る</li>
+        <li>重力理論の情報は銀河への写像と平滑化を経て統計量に届く</li>
+        <li>非線形バイアスの消去後に歪度 1 本と尖度 2 本の関係が残る</li>
+        <li>整合関係の適用範囲はバイアス模型と摂動近似に依存する</li>
+      </ul>
+      <div class="acts">
+        <div class="act"><button type="button" class="primary">▶ 音声解説つきで再生</button><span class="was">いま: 学習画面 → 議論の開幕 →「図で見る」</span></div>
+        <div class="act" data-roles="researcher teacher admin" data-need="teach"><button type="button">図解を直す・承認する</button><span class="why"></span><span class="was">いま: 教材管理 → 行の「⋯」→「図解…」</span></div>
+        <div class="act" data-roles="researcher teacher admin"><button type="button">図・画像</button><span class="was">いま: 教材管理 → 行の「⋯」→「図・画像」</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 構造 -->
+  <section class="face" data-face="structure" hidden>
+    <h2>構造</h2>
+    <p class="lead">式と主張がどう組まれているか。</p>
+    <div class="block">
+      <h3>理論の部品 <span class="prov">AI による原案（未確認）</span></h3>
+      <div class="tags">
+        <span class="tag">密度揺らぎのフーリエ定義</span><span class="tag">ガウス平滑化窓</span><span class="tag">摂動核のモード結合関数</span>
+        <span class="tag">銀河バイアス核の関係式</span><span class="tag">歪度・尖度の木構造関係</span><span class="tag">二次核の補助係数</span><span class="tag">…</span>
+      </div>
+      <p class="muted">共通に使う式: 局所銀河バイアス展開 / 銀河尖度の一般関係式 / 尖度のバイアス依存形 ほか</p>
+      <div class="acts">
+        <div class="act"><button type="button" class="primary">構成図で見る（理論モジュール）</button><span class="was">いま: 教材管理 → 行のグラフのアイコン → 層「理論モジュール」</span></div>
+        <div class="act"><button type="button">主グラフで見る</button><span class="was">いま: 教材管理 → 行のグラフのアイコン</span></div>
+        <div class="act"><button type="button">論文の順で見る</button><span class="was">いま: 教材管理 → 行のグラフのアイコン → 表示「論文の順」</span></div>
+        <div class="act"><button type="button">検出要素</button><span class="was">いま: 教材管理 → 行の「⋯」→「検出要素」</span></div>
+      </div>
+    </div>
+    <div class="block">
+      <h3>確かめる</h3>
+      <p>部品と根拠の主張に、教員・研究者がまだ確かめていないものがあります。</p>
+      <div class="acts">
+        <div class="act" data-need="research.confirm"><button type="button">次の未レビューへ</button><span class="why"></span><span class="was">いま: グラフレビューの中の「次の未レビューへ」</span></div>
+        <div class="act"><button type="button">AI と確かめる</button><span class="was">いま: グラフレビューの中のチャット</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 攻略と手法 -->
+  <section class="face" data-face="attack" hidden>
+    <h2>攻略と手法</h2>
+    <p class="lead">この論文が何に阻まれ、何を手放して先へ進んだか。</p>
+    <div class="block">
+      <h3>この論文の攻略 <span class="prov ok">確定済みの読み取り</span></h3>
+      <table class="rows">
+        <thead><tr><th>妨げ</th><th data-roles="researcher teacher admin">攻略の型 <span class="prov">カードは未確認</span></th></tr></thead>
+        <tbody>
+          <tr><td>候補・自由度が広すぎる</td><td data-roles="researcher teacher admin">少数の成分に絞る</td></tr>
+          <tr><td>分からない部分がある</td><td data-roles="researcher teacher admin">組み合わせて打ち消す（適用範囲を手放す）／外の値を借りる</td></tr>
+          <tr><td>小さい比がある</td><td data-roles="researcher teacher admin">小さい量のべきで展開して止める／1 つだけ変えて切り分ける／模擬データで見積もる</td></tr>
+          <tr><td>測り方の形が邪魔をする</td><td data-roles="researcher teacher admin">範囲を限る</td></tr>
+          <tr><td>データが有限</td><td data-roles="researcher teacher admin"><span class="muted">攻略の型は未選択</span></td></tr>
+        </tbody>
+      </table>
+      <p class="fact" data-roles="student">攻略の型の名前とカードは、教員が確かめた後に表示されます。いまは、妨げの種類と論文の該当の文を読めます。</p>
+      <div class="acts">
+        <div class="act"><button type="button" class="primary">論文の文と並べて読む</button><span class="was">いま: グラフレビュー →「この論文の攻略」／学習画面 →「この論文の攻め方」</span></div>
+        <div class="act" data-roles="researcher teacher admin"><button type="button">攻略の表で見る</button><span class="was">いま: 手法のカード →「攻略の表で見る」</span></div>
+        <div class="act" data-roles="researcher teacher admin"><button type="button">攻略を読み取る</button><span class="was">いま: グラフレビュー →「攻略を読み取る」</span></div>
+      </div>
+    </div>
+    <div class="block" data-roles="researcher teacher admin">
+      <h3>手法の型</h3>
+      <p>手順ごとの手法の型に、AI の読み取りのまま確かめていないものがあります。</p>
+      <div class="acts">
+        <div class="act"><button type="button">手法の型を確かめる</button><span class="was">いま: グラフレビュー → 層「理論モジュール」→ 手順 → 手法のカード</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 位置づけ -->
+  <section class="face" data-face="position" hidden>
+    <h2>位置づけ</h2>
+    <p class="lead">分野のどこにあり、何と近いか。</p>
+    <div class="block">
+      <h3>分野の地図での位置 <span class="prov">AI による推定（未確認）</span></h3>
+      <div class="tags">
+        <span class="tag">宇宙論・大規模構造</span><span class="tag">大規模構造形成</span><span class="tag">基礎物理・重力・素粒子宇宙</span><span class="tag">統計推論</span>
+      </div>
+      <div class="acts">
+        <div class="act"><button type="button">地図で見る</button><span class="was">いま: 学習画面 →「地図」→「論文の位置」</span></div>
+        <div class="act" data-roles="researcher teacher admin"><button type="button">位置づけを確かめる</button><span class="was">いま: 教材管理 → 行の「⋯」→「位置づけ（分野マップ）…」</span></div>
+      </div>
+    </div>
+    <div class="block" data-roles="researcher teacher admin">
+      <h3>ほかの論文との関係</h3>
+      <div class="acts">
+        <div class="act"><button type="button" class="primary">近い論文を探す</button><span class="was">いま: 教材管理 → 行の 📡</span></div>
+        <div class="act"><button type="button">ほかの論文と並べて比べる</button><span class="was">いま: 教材管理 → 行の「⋯」→「ほかの論文と並べて比べる…」</span></div>
+      </div>
+    </div>
+    <div class="block" data-roles="student">
+      <p class="fact">この論文を自分の枠に置いて確かめるには「作業台」を開きます。</p>
+    </div>
+  </section>
+
+  <!-- 検証 -->
+  <section class="face" data-face="verify" hidden>
+    <h2>検証</h2>
+    <p class="lead">どこが確かめられていて、どこが一点で支えられているか。</p>
+    <div class="block">
+      <h3>検証の記録</h3>
+      <p class="fact">このコーパスの中では検証記録がありません。</p>
+      <div class="acts">
+        <div class="act"><button type="button" class="primary">ゼミ前ブリーフ</button><span class="was">いま: 教材管理 → 行の「⋯」→「ゼミ前ブリーフ…」</span></div>
+      </div>
+    </div>
+    <div class="block">
+      <h3>動かして確かめる</h3>
+      <p>この論文の理論モジュールから作ったプログラムがあります。</p>
+      <div class="acts">
+        <div class="act"><button type="button">検証シミュレーション</button><span class="was">いま: 教材管理 → 行の「⋯」→「検証シミュレーション…」</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 議論する -->
+  <section class="face" data-face="discuss" hidden>
+    <h2>議論する</h2>
+    <p class="lead">この論文について AI と話します。話した内容はあなたにだけ表示されます。</p>
+    <div class="block">
+      <div class="acts">
+        <div class="act"><button type="button" class="primary">この論文と議論する</button><span class="was">いま: 学習画面 → サイドバー「🌊 論文の海」→ 論文を選ぶ</span></div>
+        <div class="act" data-roles="researcher teacher admin"><button type="button">グラフを見ながら AI と確かめる</button><span class="was">いま: グラフレビューの中のチャット「グラフ全体」</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 解析と共有 -->
+  <section class="face" data-face="state" hidden>
+    <h2>解析と共有</h2>
+    <p class="lead">解析がどこまで済み、誰に見えるか。</p>
+    <div class="block">
+      <h3>解析</h3>
+      <p>解析は完了しています。生成の言語は日本語、図の画像の読み取りは使っていません。</p>
+      <div class="acts">
+        <div class="act"><button type="button">パイプラインを実行 ▼</button><span class="was">いま: 教材管理 → 行の「パイプラインを実行 ▼」</span></div>
+        <div class="act"><button type="button">参照の整合を確認</button><span class="was">いま: 行の「⋯」→「参照の整合を確認…」</span></div>
+        <div class="act"><button type="button">解析コスト見積り</button><span class="was">いま: 行の「⋯」→「解析コスト見積り…」</span></div>
+        <div class="act"><button type="button">PDF再アップロード</button><span class="was">いま: 行の「⋯」</span></div>
+        <div class="act"><button type="button">束を取り込む</button><span class="was">いま: 行の「⋯」→「束を取り込む…」</span></div>
+      </div>
+    </div>
+    <div class="block">
+      <h3>共有</h3>
+      <p>いまは本人だけが閲覧できます。</p>
+      <div class="acts">
+        <div class="act"><button type="button">グループに共有する</button><span class="was">いま: 行の「⋯」→「共有設定…」</span></div>
+        <div class="act" data-need="teach"><button type="button">公開にする</button><span class="why"></span><span class="was">いま: 行の「⋯」→「共有設定…」</span></div>
+        <div class="act"><button type="button">版の管理</button><span class="was">いま: 行の「⋯」→「版の管理…」</span></div>
+      </div>
+    </div>
+    <div class="block">
+      <h3>削除</h3>
+      <div class="acts">
+        <div class="act"><button type="button" class="danger">削除…</button><span class="was">いま: 行の「⋯」→「削除…」</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 一覧の行 -->
+  <div class="aside-note" id="list">
+    <h2>論文の一覧の行</h2>
+    <p>行には題と状態と「開く」だけを置きます。いまの行にある 19 種の操作は、開いた先の面に分かれます。</p>
+    <div class="list">
+      <div class="row here"><div class="t">Kurtosis consistency relation in large-scale structure as a probe of gravity theories</div><span class="chip ok">解析済み</span><button class="open" type="button">開く</button></div>
+      <div class="row"><div class="t">Can Fingers of God be Resummed?</div><span class="chip ok">解析済み</span><button class="open" type="button">開く</button></div>
+      <div class="row"><div class="t">Kinetic Theory of the EFTofLSS: A Halo-based Approach</div><span class="chip ok">解析済み</span><button class="open" type="button">開く</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  // 見本のためだけの表。実装では GET /api/me/capabilities の応答（出す入口・出す面・押せない操作と理由）を描く。
+  var ROLE_VIEW = {
+    student:    { who: "学生",           caps: [],                                                   foundation: "地図" },
+    researcher: { who: "研究者",         caps: ["research.read", "research.work", "research.confirm"], foundation: "ライブラリと地図" },
+    teacher:    { who: "教員",           caps: ["research.read", "research.work", "research.confirm", "teach"], foundation: "ライブラリと地図" },
+    admin:      { who: "システム管理者", caps: ["research.read", "research.work", "research.confirm", "teach", "operate"], foundation: "ライブラリと地図" }
+  };
+  // 押せない理由の文は core/role_policy.py の denied_text と同じ文言。
+  var DENIED = {
+    "teach": "この操作は教員のアカウントで行います。",
+    "research.confirm": "この操作は研究者・教員のアカウントで行います。"
+  };
+  var role = "researcher";
+  var face = "summary";
+
+  function each(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), fn); }
+  function allowed(el) {
+    var roles = el.getAttribute("data-roles");
+    return !roles || roles.split(" ").indexOf(role) !== -1;
+  }
+
+  function render() {
+    var view = ROLE_VIEW[role];
+    each("#role-seg button", function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-role") === role)); });
+    document.getElementById("who").textContent = "👤 " + view.who + " ▾";
+    document.getElementById("entry-foundation").textContent = view.foundation;
+    each('[data-tool="operate"]', function (b) { b.hidden = view.caps.indexOf("operate") === -1; });
+    each('[data-tool="next"], [data-tool="inbox"]', function (b) { b.hidden = view.caps.indexOf("research.read") === -1; });
+
+    each("[data-roles]", function (el) { el.hidden = !allowed(el); });
+    // いま選んでいる面がこの立場に無ければ「要点」に戻す
+    var tab = document.querySelector('#faces [data-face="' + face + '"]');
+    if (!tab || tab.hidden) face = "summary";
+    each("#faces button", function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-face") === face)); });
+    each("section.face", function (s) { s.hidden = s.getAttribute("data-face") !== face; });
+
+    each(".act[data-need]", function (act) {
+      var need = act.getAttribute("data-need");
+      var ok = view.caps.indexOf(need) !== -1;
+      act.querySelector("button").disabled = !ok;
+      act.querySelector(".why").textContent = ok ? "" : DENIED[need];
+    });
+  }
+
+  document.getElementById("role-seg").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-role]");
+    if (!b) return;
+    role = b.getAttribute("data-role");
+    render();
+  });
+  document.getElementById("faces").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-face]");
+    if (!b) return;
+    face = b.getAttribute("data-face");
+    render();
+  });
+  document.getElementById("was-toggle").addEventListener("change", function () {
+    document.body.classList.toggle("show-was", this.checked);
+  });
+  render();
+})();
+</script>
+</body>
+</html>

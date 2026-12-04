@@ -172,6 +172,9 @@ KNOWN_FEATURES = (
     # 反例役（枠にはみ出す論文の指摘）と対立する枠（丸ごとの別案）。各 1 コール・本人キーの日次上限。
     "workbench:counterexample",
     "workbench:rival_frame",
+    # --- 知識の空間（正本 docs/features/knowledge_space_design.md §4.3）---
+    # 行き先を持ち手で選ぶ対話。1 往復 = 1 コール・本人キーの日次上限。
+    "admin:knowledge_space_talk",
     # --- 埋め込み ---
     "embedding:chunks",
     "embedding:library_search",

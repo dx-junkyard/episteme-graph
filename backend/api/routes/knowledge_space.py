@@ -1,0 +1,189 @@
+"""知識の空間 — 研究の面を読む人向けの API（``docs/features/knowledge_space_design.md`` §4）。
+
+- ``GET /api/admin/knowledge-space/neighborhood?node={ref}``  1 つの点と 1 つ先（と予告）。
+  参照の形が違う・点が無い・論文が読めない は同じ 404。
+- ``GET /api/admin/knowledge-space/search?q={text}``  決定論の検索（非LLM・8 件まで）。空・200 字超は 422。
+- ``POST /api/admin/knowledge-space/talk``  行き先を持ち手で選ぶ対話（§4.3・KS8）。1 往復 = LLM 1 コール。
+  検査（422 / 404）の後に日次の上限を消費（超過は 429・数の無い事実文）。失敗は ``degraded`` の 200。
+  履歴は ``window_history`` を通すだけで保存しない。
+
+読み取り専用（書き込み・保存・埋め込み呼び出しなし = KS1。LLM を呼ぶのは talk の 1 本だけ）。権能は ``research.read``
+（``core/route_capabilities.py`` に宣言・判定は ``_require_teacher`` が表を引く）。論文の可視性は
+``list_visible_document_ids`` を route で引き、core の読み取りに ``allowed_document_ids=`` で渡す（KS3）。
+ルーター自身が ``/api/admin`` プレフィックスを持ち、``main.py`` から直接 include する（Tier 3-17c）。
+教員向けの表示投影は ``TeacherDisplayRoute``（DP7）。
+"""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from dependencies import _require_teacher
+from display_route import TeacherDisplayRoute
+from quota import consume_daily_quota
+from services import list_visible_document_ids
+
+from core.config import get_settings
+from core.llm import generate_conversation_turn
+from core.llm_worker.chat_turn import build_turn_messages, structured_turn
+from core.llm_worker.cost_gate import CostGate
+from core.llm_worker.history import window_history
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/admin", tags=["knowledge-space"], route_class=TeacherDisplayRoute)
+
+NOT_FOUND_DETAIL = "この点は見つかりません。"
+UNAVAILABLE_DETAIL = "知識の空間を読み込めませんでした。時間をおいて開き直してください。"
+QUERY_DETAIL = "探す言葉を 1〜200 字で入れてください。"
+TALK_MESSAGE_DETAIL = "尋ねる文を 1〜600 字で入れてください。"
+TALK_LIMIT_DETAIL = "きょうの対話の上限に達しました。明日もう一度お試しください。検索はこのまま使えます。"
+
+#: 対話の日次上限（本人キー。プロセスローカルの in-memory カウンタ）。
+_talk_gate = CostGate()
+
+
+def visible_document_ids(current_user: dict) -> set[str]:
+    """本人が読める論文の ID（読めなければ空集合 = 何も見えない）。"""
+    try:
+        return {str(d).lower() for d in list_visible_document_ids(str(current_user.get("id") or "")) or ()}
+    except Exception:  # noqa: BLE001
+        logger.warning("knowledge_space: visibility lookup failed", exc_info=True)
+        return set()
+
+
+def load_index(allowed_document_ids: set[str]) -> dict:
+    """読める論文の中で索引を組む（talk からも使う間接層。テストはこれを差し替える）。"""
+    from core.knowledge_space import builder, sources
+    from core.postgres import get_session
+
+    session = get_session()
+    try:
+        material = sources.load_space_material(session, allowed_document_ids=allowed_document_ids)
+    finally:
+        session.close()
+    return builder.build_index(material)
+
+
+def index_for_user(current_user: dict) -> dict:
+    """``current_user`` の読める論文で組んだ索引。読み込みに失敗したら 503（事実文）。"""
+    try:
+        return load_index(visible_document_ids(current_user))
+    except Exception:  # noqa: BLE001
+        logger.warning("knowledge_space: failed to load index", exc_info=True)
+        raise HTTPException(status_code=503, detail=UNAVAILABLE_DETAIL)
+
+
+def resolve_center(node: str, current_user: dict) -> tuple[dict, str]:
+    """参照を検査して ``(index, ref)`` を返す。形が違う・読めない論文・無い点は同じ 404。"""
+    from core.knowledge_space import schema
+
+    parsed = schema.parse_ref(node)
+    if parsed is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    kind, parts = parsed
+    if kind == schema.REF_PAPER:
+        visible = visible_document_ids(current_user)
+        if parts[0] not in visible:
+            raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+        ref = schema.paper_ref(parts[0])
+    elif kind == schema.REF_ENTRY:
+        ref = schema.entry_ref(parts[0])
+    else:
+        ref = schema.field_ref(*parts)
+    index = index_for_user(current_user)
+    if ref not in (index.get("nodes") or {}):
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    return index, ref
+
+
+@router.get("/knowledge-space/neighborhood", response_model=None)
+def get_knowledge_space_neighborhood(
+    node: str = Query(..., min_length=1, max_length=400),
+    current_user: dict = Depends(_require_teacher),
+) -> dict:
+    """1 つの点と、その 1 つ先（まとまりごと）と、2 つ先の予告（§4.1）。"""
+    from core.knowledge_space import builder
+
+    index, ref = resolve_center(node, current_user)
+    dto = builder.build_neighborhood(index, ref)
+    if dto is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    return dto
+
+
+@router.get("/knowledge-space/search", response_model=None)
+def search_knowledge_space(
+    q: str = Query(""),
+    current_user: dict = Depends(_require_teacher),
+) -> dict:
+    """名前・別名・1 行の説明・論文の題に対する決定論の検索（§4.2）。"""
+    from core.knowledge_space import schema, search
+
+    text = str(q or "").strip()
+    if not text or len(text) > schema.QUERY_MAX_CHARS:
+        raise HTTPException(status_code=422, detail=QUERY_DETAIL)
+    return search.search(index_for_user(current_user), text)
+
+
+class TalkRequest(BaseModel):
+    node: str = Field(..., min_length=1, max_length=400)
+    message: str = ""
+    history: list[dict] = Field(default_factory=list, max_length=200)
+
+
+def _talk_turn(user_id: str):
+    """core の ``run_talk`` に渡す 1 往復（共通骨格 ``structured_turn`` で 1 回だけ呼ぶ）。"""
+    from core import llm_policy
+    from core.knowledge_space import talk
+
+    def turn(*, header, grounding_text, message, prior_messages, output_model, degraded_reply, stance_label):
+        messages = build_turn_messages(
+            prior_messages, message, header=header, grounding_text=grounding_text, inject="current_user",
+        )
+        return structured_turn(
+            messages,
+            output_model,
+            feature=talk.FEATURE_TALK,
+            degraded_reply=degraded_reply,
+            model=lambda: llm_policy.resolve_scene_model(talk.FEATURE_TALK).model,
+            user_id=user_id or None,
+            stance_label=stance_label,
+            empty_reply_fallback=None,
+            call=generate_conversation_turn,
+            log_label="knowledge_space talk",
+        )
+
+    return turn
+
+
+@router.post("/knowledge-space/talk", response_model=None)
+def talk_knowledge_space(
+    body: TalkRequest,
+    current_user: dict = Depends(_require_teacher),
+) -> dict:
+    """行き先を持ち手で選ぶ対話（§4.3）。保存しない・1 往復 = LLM 1 コール。"""
+    from core.knowledge_space import talk
+
+    message = str(body.message or "").strip()
+    if not message or len(message) > talk.MESSAGE_MAX_CHARS:
+        raise HTTPException(status_code=422, detail=TALK_MESSAGE_DETAIL)
+    index, ref = resolve_center(body.node, current_user)
+    user_id = str(current_user.get("id") or "")
+    # 上限の消費は 422 / 404 の検査の後（拒否された要求を数えない）。
+    consume_daily_quota(
+        _talk_gate,
+        user_id=user_id,
+        limit=int(getattr(get_settings(), "knowledge_space_talk_max_calls_per_day", 60) or 0),
+        message=TALK_LIMIT_DETAIL,
+    )
+    prior = window_history(
+        body.history,
+        max_messages=talk.HISTORY_MAX_MESSAGES,
+        max_chars=talk.HISTORY_MAX_CHARS,
+        current_message=message,
+    )
+    return talk.run_talk(index, ref, message, prior_messages=prior, turn=_talk_turn(user_id))

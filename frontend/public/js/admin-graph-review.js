@@ -563,6 +563,11 @@
             '<button type="button" id="graph-review-attack-propose" class="admin-action-btn" data-ui-anchor="graph-review.attack-propose">' + esc(ATTACK_PROPOSE_LABEL) + '</button>' +
             '<button type="button" id="graph-review-reset-layout" class="admin-action-btn" data-ui-anchor="graph-review.reset-layout">配置を元に戻す</button>' +
             '<span class="graph-review-layout-hint">ノードはドラッグで動かせます（位置はこの端末に保存されます）</span>' +
+            // 知識の空間（knowledge_space_design.md §6）: いまの論文を中心に、種類をまたぐ近傍を開く。
+            // 空間はこの画面の上に重なり、閉じるとこの画面に戻る。モジュールが無ければ出さない。
+            (window.KnowledgeSpace
+              ? '<button type="button" id="graph-review-knowledge-space" class="admin-action-btn" data-ui-anchor="graph-review.open-knowledge-space">知識の空間で見る</button>'
+              : "") +
             '<button type="button" id="graph-review-close" class="admin-action-btn">閉じる</button>' +
           '</div>' +
         '</div>' +
@@ -625,6 +630,8 @@
       );
     }
     modal.querySelector("#graph-review-close").addEventListener("click", close);
+    var ksBtn = modal.querySelector("#graph-review-knowledge-space");
+    if (ksBtn) ksBtn.addEventListener("click", openKnowledgeSpace);
     modal.addEventListener("click", function (e) {
       if (e.target === modal) close();
       // 式の項・論文の順の式チップの「共通の部品に結ぶ…」（IK-1277・描き直しに強い委譲）。
@@ -1033,6 +1040,16 @@
   // 結んだ後は論文層（shared_parts）を読み直し、詳細の「共通ライブラリ」区画に反映する。
   function reloadSharedParts() {
     if (state.documentId) loadPaperLayer(state.documentId);
+  }
+
+  // 知識の空間（knowledge_space_design.md §6）へ。グラフレビューは閉じず、空間をこの上に重ねる。
+  function openKnowledgeSpace() {
+    if (!window.KnowledgeSpace || !state.documentId) return;
+    window.KnowledgeSpace.open({
+      node: "paper:" + state.documentId,
+      title: state.title,
+      returnTo: { kind: "graph_review", document_id: state.documentId }
+    });
   }
 
   function close() {

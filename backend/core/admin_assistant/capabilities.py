@@ -1415,6 +1415,27 @@ _REGISTRY: list[Capability] = [
                   precondition="material_menu_open"),
         ),
     ),
+    # 知識の空間（knowledge_space_design.md §6）: 読み取り専用の近傍の画面で道案内のみ（KS1）。
+    Capability(
+        id="materials.knowledge_space",
+        screen="materials",
+        title="論文の周りの部品を、種類をまたいでたどる（知識の空間）",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/materials.md#knowledge-space",
+        description="グラフレビューの上の帯の「知識の空間で見る」から、いま開いている論文を中心に、分野での位置・"
+                    "攻略の型・手法・式の形・共通部品の候補を 1 つ先まで見て、点を押してたどる。読むだけの画面で、"
+                    "確定や承認は着いた先の画面（グラフレビュー・カード・ナレッジライブラリ・分野の地図）で行う。"
+                    "件数・数値は出さず、上下だけに意味がある（左右と奥行きに意味は無い）。右下の対話の窓に関心を"
+                    "書くと、AI が検索の結果と周りの点の中から行き先を選ぶ（対話の記録は保存しない）。",
+        api={"method": "GET", "path": "/api/admin/knowledge-space/neighborhood"},
+        locate_steps=(
+            _step("materials", "material_row:{material_id}", "対象の教材の行を選びます"),
+            _step("materials", "material_graph_review_button",
+                  "行のグラフのアイコン（グラフレビュー）を押し、上の帯の「知識の空間で見る」を押します",
+                  precondition="material_selected"),
+        ),
+    ),
     # 論文の図解（paper_visual_explainer_design.md §10.1）: 道案内のみ。図の生成は LLM を 2 回呼び、
     # 承認は教員の明示ボタンなので Copilot の代行に載せない（PV1）。
     Capability(
@@ -1552,6 +1573,7 @@ _RESEARCH_CAPABILITY_OVERRIDES: dict[str, str] = {
     "materials.review_landscape": _role_policy.CAP_RESEARCH_READ,
     "materials.paper_radar": _role_policy.CAP_RESEARCH_READ,
     "materials.paper_compare": _role_policy.CAP_RESEARCH_READ,
+    "materials.knowledge_space": _role_policy.CAP_RESEARCH_READ,
     "materials.seminar_brief": _role_policy.CAP_RESEARCH_READ,
     "materials.simulation_bridge": _role_policy.CAP_RESEARCH_READ,
     "materials.manage_shared_version": _role_policy.CAP_RESEARCH_READ,

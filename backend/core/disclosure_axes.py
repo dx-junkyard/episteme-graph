@@ -877,6 +877,11 @@ _SPECS: tuple[DisclosureSpec, ...] = (
                 sends="論文の主張の文（問題・動機・限界・不確かさ・近似・仮定）・式の手順の操作の語と解析による要約・攻略の型の一覧",
                 feature="admin:attack_readings",
             ),
+            AiTouchpoint(
+                operation="知識の空間で行き先を尋ねる対話",
+                sends="尋ねた文・直前の会話・いまの場所と行き先の候補の名前と 1 行の説明",
+                feature="admin:knowledge_space_talk",
+            ),
         ),
         without_ai=(
             "開示範囲の変更・承認・却下・版の発行は、外部の AI を通りません。",

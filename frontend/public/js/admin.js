@@ -14378,6 +14378,10 @@
       if (window.PaperCompare) {
         window.PaperCompare.init({ apiFetch: apiFetch, escHtml: escHtml });
       }
+      // 知識の空間（knowledge_space_design.md §6）— グラフレビューの「知識の空間で見る」から開く。
+      if (window.KnowledgeSpace) {
+        window.KnowledgeSpace.init({ apiFetch: apiFetch, escHtml: escHtml });
+      }
       // 論文の図解（paper_visual_explainer_design.md §10.1）— 教材行の ⋯ メニューと説明レビューキューから開く。
       if (window.VisualExplainer) {
         window.VisualExplainer.init({ apiFetch: apiFetch });

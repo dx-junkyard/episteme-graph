@@ -3596,6 +3596,50 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
 `admin-paper-compare.js`（ES5・`window.PaperCompare.open(a, b)`・数式は `window.EGMath`）で、教材行「⋯」から開く。
 共通ライブラリへの候補化は既存 API（library entries + identity-links）を呼ぶだけで、確定はライブラリ。
 
+### 知識の空間（Knowledge Space — いま立っている部品の周りを、種類をまたいでたどる, migration なし, 2026-12-04）
+
+グラフレビューの「知識の空間で見る」から開く全画面の図。論文 1 本を中心に、近い分野・攻略の型・手法・式の形・ほかの論文へ
+点を押してたどり、右下の窓で対話しながら行き先を探す。正本は `docs/features/knowledge_space_design.md`（KS1〜KS10・§12 実装記録と
+確かめていない範囲）。見本は `docs/features/samples/knowledge_space.html`。親は `docs/features/screen_structure_design.md` §13。
+
+- **不変条項の要点**: KS1 読み取り専用（書き込み・保存・migration なし）/ **KS2 視点起点 — 返すのは 1 つの点とその 1 つ先（と予告）だけで、
+  全体を返す API を作らない**（横断設計原則 6）/ KS3 論文の可視性は fail-closed（route が `list_visible_document_ids` を引き、core の読み取りは
+  `allowed_document_ids` が必須のキーワード引数・空集合は SQL を出さない・読めない論文と無い点は同じ 404・濃さも読める論文の中で数える）/
+  KS4 数を出さない（濃さは 4 段の語・溢れは「ほかにもあります」）/ **KS5 語彙はサーバ**（種類・関係・濃さ・出所・凡例・上下の意味の文は
+  `core/knowledge_space/schema.py` が正本で DTO の `legend` / `groups[].label` / `type_label` / `provenance_label` から描く。JS が持つのは
+  操作の文と、種類ごとの色と形の表だけ）/ KS6 出所を点と線ごとに持つ / KS7 意味を持つのは上下だけ（`level` 0〜4。左右と奥行きは意味なし =
+  表示原則 ①′）/ **KS8 AI は候補の中から持ち手で行き先を選ぶだけ**（1 往復 1 コール・候補は決定論・候補に無い持ち手は捨てる・失敗は
+  degraded の 200）/ KS9 A層非改変・既存の読み手を呼ぶ / KS10 学習者には出さない（`research.read`）。
+- **点と線**: 参照は `paper:{document_id}` / `field:{domain_key}:{node_id}` / `entry:{library_entry_id}`。関係は `placed`（分野 → 論文・
+  現行の凍結版へ読み替えたノードだけ）/ `appears`（エントリ → 論文 = 同一性リンク・手法の型の読み取り・攻略の読み取り）/ `serves`
+  （攻略の型 → 手法・常に未確認）/ `family`（族 → 型 → 名前のある手法）/ `contains`（領域 → 概念）。名前のある手法は親の型に畳み、
+  親に立ったときだけ出す。**論文から見た「現れる部品」は種類ごとのまとまりに分けて返す**（`appears:in:strategy` 等。まとまりの `key` は
+  画面にとって不透明）。
+- **core**（`backend/core/knowledge_space/`・FastAPI / LLM 非 import・SELECT のみ）: `sources.py`（表ごとに 1 文・N+1 なし）→
+  `builder.build_index` → `build_neighborhood(index, ref)` / `search.find_candidates` / `talk.run_talk(..., turn=)`（1 往復の呼び出しは
+  route が注入）。カードの解釈・手法 → 攻略の解決・地図の読み替えは既存の正本（`method_cards` / `attack_patterns.resolve` /
+  `atlas_store` / `atlas_correspondence`）を呼ぶ。索引は要求のたびに組み、応答には載せない。
+- **API**（`routes/knowledge_space.py`・`TeacherDisplayRoute`・main.py 直接登録・3 本とも `research.read`）:
+  `GET /api/admin/knowledge-space/neighborhood?node=` / `GET .../search?q=`（非LLM・8 件・空と 200 字超は 422）/
+  `POST .../talk`（`{node, message, history}` → `{reply, stance_label, destinations[{node, reason}], move_to, degraded}`。
+  上限の消費は 422・404 の検査の後・429 は数値なしの事実文・履歴は保存しない）。scene `knowledge_space`・feature
+  `admin:knowledge_space_talk`・env `KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY`（60）/ `KNOWLEDGE_SPACE_LLM_MODEL`。
+- **画面**: `frontend/public/js/knowledge-space.js`（ES5・`window.KnowledgeSpace = {init, open({node, title, returnTo}), close, drawnPoints}`）+
+  `css/knowledge-space.css`。Canvas 2D と自前の透視投影（描画ライブラリなし）。移動のたびに neighborhood を 1 回だけ取る・ポーリングなし・
+  閉じたらキャッシュと履歴を捨てる。1 つ先は全体で十数個、まとまりごとに枠を割り、溢れは束 1 つ（「図で広げる」でそのまとまりだけ広げる）。
+  視点の高さは中心と 1 つ先の上下の範囲に合わせる。**図の上に操作の部品を重ねない**（凡例は図の下・通ってきた場所は図の上の帯・
+  対話の窓は右の列の上）。着いた先は既存の画面で開く（論文 = グラフレビュー / 手法・攻略の型 = 手法のカード。空間より上に出る）。
+  対話の窓は空間の中の専用の窓で、既存の Copilot とは別（Copilot は操作の説明と道案内）。`drawnPoints()` は画面の確認用（点の端を押す確認）。
+- アンカーは `graph-review.open-knowledge-space` と `knowledge-space.{canvas,list,spread,unfocus,open-target,talk}`（件数の正本は
+  `test_admin_help_ui_anchors.py`）+ `docs/manual/teacher/30-admin-knowledge-space.md`（`RESEARCHER_TEACHER_FILES` に宣言）+
+  Copilot capability `materials.knowledge_space`（道案内のみ）。
+- **画面と API を別々に作るときは、画面を自作の偽の応答ではなく本物の応答で確かめる**（対話の行き先の形のずれは実機で見つかった —
+  IK-1310）。**図の配置とまとめ方は実物のデータで各段を中心に開いて確かめる**（IK-1311）。
+- ガードレール: `test_knowledge_space_{core,api,guardrails,talk,talk_api,ui_static}.py`。
+- **非スコープ（v1）**: 自分の見立てを点として置く / 「この部品を扱う論文を探す」 / 論文の中の部品（理論モジュール・主グラフのノード）を
+  空間の点にする / 学習者向け / モデルが生成した「あるはず」の点 / 全体を一望する表示 / 対話の履歴の保存・音声。オーナー判断
+  PG-O3 / PG-O4（`screen_structure_design.md` §13.6）は推奨どおりに実装した状態で裁定待ち。
+
 ### 理論の構成図（Theory Architecture Diagram — 理論モジュールをアイコンと構成図の文法で見せる, migration なし, 2026-11-23）
 
 グラフレビューの「理論モジュール」層を、文字だけの箱の図から**工程の型のアイコン・段階の区画・共通に使う式の母線・

@@ -499,6 +499,14 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "paper-compare.open-graph",
         "paper-compare.partner-select",
         "paper-compare.attacks",
+        # 知識の空間（knowledge_space_design.md §6）: グラフレビューからの入口・図・一覧・広げる/戻す・着いた先・対話。
+        "graph-review.open-knowledge-space",
+        "knowledge-space.canvas",
+        "knowledge-space.list",
+        "knowledge-space.spread",
+        "knowledge-space.unfocus",
+        "knowledge-space.open-target",
+        "knowledge-space.talk",
         "simulation.generate",
         "simulation.ledger-candidate",
         "simulation.ledger-candidate-decide",
@@ -882,6 +890,15 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "paper-compare.attacks": "teacher/29-admin-paper-compare.md#paper-compare-attacks",
     "paper-compare.open-graph": "teacher/29-admin-paper-compare.md#paper-compare-open-graph",
     "paper-compare.library-propose": "teacher/29-admin-paper-compare.md#paper-compare-library-propose",
+
+    # --- knowledge-space.* — 知識の空間（knowledge_space_design.md §6） ----------------
+    "graph-review.open-knowledge-space": "teacher/26-admin-graph-review.md#open-knowledge-space",
+    "knowledge-space.canvas": "teacher/30-admin-knowledge-space.md#knowledge-space-canvas",
+    "knowledge-space.list": "teacher/30-admin-knowledge-space.md#knowledge-space-list",
+    "knowledge-space.spread": "teacher/30-admin-knowledge-space.md#knowledge-space-spread",
+    "knowledge-space.unfocus": "teacher/30-admin-knowledge-space.md#knowledge-space-unfocus",
+    "knowledge-space.open-target": "teacher/30-admin-knowledge-space.md#knowledge-space-open-target",
+    "knowledge-space.talk": "teacher/30-admin-knowledge-space.md#knowledge-space-talk",
 
     # --- simulation.* — 検証シミュレーション（simulation_bridge_design.md §7） ----------
     "simulation.generate": "teacher/27-admin-simulation-bridge.md#simulation-generate",
