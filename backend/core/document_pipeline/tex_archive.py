@@ -1866,11 +1866,17 @@ def _unwrap_ensuremath(latex: str) -> str:
         if match is None:
             break
         body, end = _read_balanced_braced(out, match.end())
-        if body is None:
-            out = out[: match.start()] + out[match.end():]
-        else:
-            out = out[: match.start()] + body + out[end:]
+        head = out[: match.start()]
+        tail = out[match.end():] if body is None else body + out[end:]
+        # 包みを外した継ぎ目で、前の制御語と後ろの英字が詰まって別の制御語にならないよう空白を残す
+        # （``k\\leq\\ensuremath{k_{UV}}`` → ``k\\leq k_{UV}``。詰まると ``\\leqk`` になり描けない — IK-1335）。
+        if _TRAILING_CONTROL_WORD_RE.search(head) and tail[:1].isalpha():
+            tail = " " + tail
+        out = head + tail
     return out
+
+
+_TRAILING_CONTROL_WORD_RE = re.compile(r"\\[A-Za-z@]+$")
 _MATH_MARKER_RE = re.compile(r"[_^]|\\[A-Za-z]+")
 
 

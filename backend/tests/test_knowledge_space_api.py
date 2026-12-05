@@ -217,3 +217,22 @@ def test_research_visibility_fails_closed(monkeypatch):
 
     monkeypatch.setattr(services, "_pg_session", boom)
     assert services.list_research_visible_document_ids("u1") == set()
+
+
+class TestHiddenPapersFact:
+    """Q1 の裁定: 開けない論文は点にせず、攻略の型の点に事実の 1 行だけ（題・数なし）。"""
+
+    def test_route_uses_the_attack_layer_check_and_sentence(self):
+        import inspect
+        from api.routes import knowledge_space as route
+
+        src = inspect.getsource(route._add_hidden_papers_fact)
+        assert "confirmed_outside_exists" in src and "FACT_HIDDEN_PAPERS" in src
+        assert "TYPE_STRATEGY" in src
+
+    def test_non_strategy_center_gets_no_fact(self):
+        from api.routes import knowledge_space as route
+
+        dto = {"center": {"type": "paper", "facts": []}}
+        route._add_hidden_papers_fact(dto, "paper:00000000-0000-0000-0000-000000000001", {"id": "u"})
+        assert dto["center"]["facts"] == []

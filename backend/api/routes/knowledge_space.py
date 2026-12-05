@@ -105,6 +105,37 @@ def resolve_center(node: str, current_user: dict) -> tuple[dict, str]:
     return index, ref
 
 
+def _add_hidden_papers_fact(dto: dict, ref: str, current_user: dict) -> None:
+    """攻略の型に立っているとき、開けない論文に確定した読み取りがあれば事実の 1 行を足す（Q1 の裁定・設計書 §13.6）。
+
+    題も数も出さず、点にもしない・濃さにも数えない。判定と文は攻略の型の層の正本
+    （``readings_store.confirmed_outside_exists`` / ``schema.FACT_HIDDEN_PAPERS``）をそのまま使う。読めなければ足さない。
+    """
+    from core.knowledge_space import schema
+
+    center = dto.get("center") if isinstance(dto, dict) else None
+    if not isinstance(center, dict) or center.get("type") != schema.TYPE_STRATEGY:
+        return
+    parsed = schema.parse_ref(ref)
+    if not parsed or parsed[0] != schema.REF_ENTRY:
+        return
+    try:
+        from core.attack_patterns import readings_store, schema as attack_schema
+        from core.postgres import get_session
+
+        session = get_session()
+        try:
+            hidden = readings_store.confirmed_outside_exists(
+                session, visible_document_ids=visible_document_ids(current_user), strategy_entry_id=parsed[1][0])
+        finally:
+            session.close()
+    except Exception:  # noqa: BLE001 — 事実の 1 行が出ないだけ（fail-soft）
+        logger.warning("knowledge_space: hidden papers check failed", exc_info=True)
+        return
+    if hidden:
+        center.setdefault("facts", []).append(attack_schema.FACT_HIDDEN_PAPERS)
+
+
 @router.get("/knowledge-space/neighborhood", response_model=None)
 def get_knowledge_space_neighborhood(
     node: str = Query(..., min_length=1, max_length=400),
@@ -130,6 +161,7 @@ def get_knowledge_space_neighborhood(
     dto = builder.build_neighborhood(index, ref, origin=origin)
     if dto is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    _add_hidden_papers_fact(dto, ref, current_user)
     return dto
 
 

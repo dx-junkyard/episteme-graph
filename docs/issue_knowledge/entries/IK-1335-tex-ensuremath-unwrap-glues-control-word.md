@@ -1,9 +1,9 @@
 ---
 id: IK-1335
 title: "TeX の取り込みで、マクロの \\ensuremath を外すと直前の制御語と英字が詰まり（\\leq\\kmax → \\leqk_{\\rm UV}）、数式が描けなくなる"
-status: open
+status: resolved
 recorded_at: 2026-12-04
-resolved_at: null
+resolved_at: 2026-12-05
 sources:
   - "docs/features/knowledge_space_design.md"
 feature_context:
@@ -35,10 +35,16 @@ discovery:
   perspective: [symptom_report, trace_walk]
   note: "第 2 周の再演（P1 N6）の k\\leqk_UV を、開発 DB のチャンク → MinIO の元の TeX → _expand_simple_macros の再現まで辿った。"
 resolution:
-  perspective: [pending]
-  note: "知識の空間の持ち場の外（tex_archive.py）。_unwrap_ensuremath で、外した位置の直前が制御語で終わり中身が英字で始まるときに空白を残す 1 箇所の修正が要る。保存済みの文は再解析まで直らない。表示側での推測の補修はしない（逐語を書き換えることになる）。"
+  perspective: [single_point_fix]
+  note: "_unwrap_ensuremath で、包みを外した継ぎ目の直前が制御語で終わり、後ろが英字で始まるときに空白を残す。保存済みの文（チャンク・主張・逐語）は再解析まで元のまま。表示側での推測の補修はしない（逐語を書き換えることになる）。"
   principles: []
-  landed_in: []
+  landed_in:
+    - "backend/core/document_pipeline/tex_archive.py"
+    - "backend/tests/test_latex_display.py"
+  verification:
+    methods: [guardrail]
+    unverified:
+      - "当の論文の再解析はしていない（保存済みの文は元のまま）"
 related: []
 view_of: []
 history: []

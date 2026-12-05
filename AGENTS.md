@@ -3644,8 +3644,9 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
   線（中心との結び付き）を分けて言う。
   **新しい読み取りの面で「読める論文」を決めるときは、着いた先の画面が使う権限と同じ関数を使う**（空間に出るのに開けない論文があった — IK-1313）。
   **引用の札・「」を付ける面では、その文が逐語かどうかを出典の行で確かめる**（解析の文に論文の札が付いていた）。
-  オーナー判断 Q1（研究・管理の面の「読める論文」にコース経由の開示を含めるか・推奨「含めない」・実装済み）/ Q2（日本語の言葉から英語の部品へ届く橋の
-  置き場・未実装）は裁定待ち（設計書 §13.6）。
+  **裁定済み（2026-12-05・設計書 §13.6）**: Q1 = 研究・管理の面の「読める論文」にコース経由の開示は含めない。開けない論文は点にも題にもせず、
+  攻略の型の点に事実の 1 行だけ出す（判定と文は `readings_store.confirmed_outside_exists` / `attack_patterns.schema.FACT_HIDDEN_PAPERS`・濃さに数えない）。
+  Q2 = 日本語の言葉から英語の部品への橋は、検索 0 件の事実文で別名の登録（ナレッジライブラリの「別名・隠しラベル」）へ案内する。AI の言い換えは使わない。
 - アンカーは `graph-review.open-knowledge-space` と `knowledge-space.{canvas,list,spread,unfocus,open-target,talk,search,compare}`（件数の正本は
   `test_admin_help_ui_anchors.py`）+ `docs/manual/teacher/30-admin-knowledge-space.md`（`RESEARCHER_TEACHER_FILES` に宣言）+
   Copilot capability `materials.knowledge_space`（道案内のみ）。
