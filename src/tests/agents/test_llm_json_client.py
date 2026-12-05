@@ -83,6 +83,76 @@ def test_default_model_is_delegated_to_core_settings(monkeypatch):
     assert client.model is None
 
 
+@pytest.mark.parametrize(
+    "assembly,request_override,wall_override,expected_request,expected_wall",
+    [
+        (False, None, None, 300.0, 330.0),
+        (True, None, None, 600.0, 660.0),
+        (True, "12", None, 12.0, 42.0),
+        (True, None, "20", 600.0, 20.0),
+        (True, "12", "20", 12.0, 20.0),
+    ],
+)
+def test_stage_timeout_defaults_and_deployment_precedence(
+    monkeypatch, assembly, request_override, wall_override, expected_request, expected_wall,
+):
+    from episteme_graph.agents.component_assembly.llm_client import ComponentAssemblyLLMClient
+
+    for key, value in (
+        ("AGENT_LLM_TIMEOUT_SECONDS", request_override),
+        ("AGENT_LLM_WALL_TIMEOUT_SECONDS", wall_override),
+    ):
+        if value is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, value)
+    calls = []
+    llm_mod = ModuleType("core.llm")
+    llm_mod.generate_text = lambda **kwargs: calls.append(kwargs) or '{"ok": true}'
+    monkeypatch.setitem(sys.modules, "core", ModuleType("core"))
+    monkeypatch.setitem(sys.modules, "core.llm", llm_mod)
+    walls = []
+
+    def invoke(func, wall, **kwargs):
+        walls.append(wall)
+        return func(**kwargs)
+
+    monkeypatch.setattr("episteme_graph.agents.llm_json_client._call_with_wall_timeout", invoke)
+    client = ComponentAssemblyLLMClient() if assembly else ProviderJSONLLMClient()
+    assert client.generate([]) == {"ok": True}
+    assert len(calls) == 1  # No retry or additional call is introduced.
+    assert calls[0]["timeout"] == expected_request
+    assert walls == [expected_wall]
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, float("inf"), float("nan")])
+@pytest.mark.parametrize("argument", ["timeout_seconds", "wall_timeout_seconds"])
+def test_constructor_timeout_must_be_finite_and_positive(argument, value):
+    with pytest.raises(ValueError, match="finite and positive"):
+        ProviderJSONLLMClient(**{argument: value})
+
+
+def test_explicit_client_timeouts_and_timeout_error_do_not_retry(monkeypatch):
+    monkeypatch.delenv("AGENT_LLM_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("AGENT_LLM_WALL_TIMEOUT_SECONDS", raising=False)
+    llm_mod = ModuleType("core.llm")
+    llm_mod.generate_text = lambda **kwargs: "{}"
+    monkeypatch.setitem(sys.modules, "core", ModuleType("core"))
+    monkeypatch.setitem(sys.modules, "core.llm", llm_mod)
+    calls = []
+
+    def expire(func, wall, **kwargs):
+        calls.append((wall, kwargs["timeout"]))
+        raise TimeoutError("worker may still be running")
+
+    monkeypatch.setattr("episteme_graph.agents.llm_json_client._call_with_wall_timeout", expire)
+    client = ProviderJSONLLMClient(timeout_seconds=80, wall_timeout_seconds=100)
+    with pytest.raises(TimeoutError):
+        client.generate([])
+    assert calls == [(100, 80)]
+    assert client.calls == 1
+
+
 # --- truncated-JSON recovery (max_tokens cutoff) ----------------------------
 
 

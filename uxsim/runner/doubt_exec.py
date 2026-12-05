@@ -48,7 +48,7 @@ CHALLENGE_STATUS_LABELS = {"open": "未対応", "answered": "対応済み", "wit
                            "led_to_verification": "検証提案へ昇格済み"}
 CHALLENGE_MODE_LABELS = {"direct": "主張そのものへ", "undercut": "主張と根拠のつながりへ"}
 EVIDENCE_LINE_KIND_LABELS = {"observation": "観測", "derivation": "導出", "external_reference": "外部文献",
-                             "consistency": "整合性"}
+                             "consistency": "整合性", "external_verification": "外部検証"}
 FALSIFICATION_KIND_LABELS = {"observation_value": "観測値そのもの",
                              "auxiliary_hypothesis": "較正・装置などの補助仮説",
                              "not_formulable": "反証条件を定式化できないという記帳"}
@@ -132,6 +132,7 @@ MISSING_WHAT = {
     "course_id": "前提の地図タブでコースを選んでいない",
     "ledger_target": "台帳を開ける点・行（散布図の点・未検証合意リストの行・確定した前提）が画面に無い",
     "supporting_claim": "［この主張の台帳を開く］が出ている支える主張が台帳に無い",
+    "sim_claim_ledger": "［台帳を開く］が出ている主張（共有された実行の台帳の候補・観測系の主張の一覧）が検証シミュレーションの画面に無い",
     "assumption_candidate": "指した前提候補のカードが画面に無い",
     "assumption_ledger": "［台帳を開く］が出ている前提のカードが画面に無い（確定済みで論文に結ばれた前提だけに出る）",
     "scope_candidate": "指したスコープの候補が台帳に無い",
@@ -599,6 +600,16 @@ def evidence_line_lines(entry: Optional[dict], off: str = "") -> list[str]:
     for r in rows:
         kind = r.get("line_kind_label") or EVIDENCE_LINE_KIND_LABELS.get(str(r.get("line_kind")), str(r.get("line_kind") or ""))
         lines.append(f"- {kind}" + (f" — {r['reason']}" if r.get("reason") else ""))
+        if r.get("line_kind") == "external_verification":
+            # doubt-atlas.js externalVerificationHtml: 道具 · 実行の参照（リンク）/ 条件 / 結果
+            ext = r.get("external_ref") if isinstance(r.get("external_ref"), dict) else {}
+            run_ref = str(ext.get("run_ref") or "") + (f"（リンク: {ext['url']}）" if ext.get("url") else "")
+            lines.append(f"  {ext.get('tool') or ''} · {run_ref}"
+                         + (f"（実行: {ext['executed_at']}）" if ext.get("executed_at") else ""))
+            if ext.get("conditions"):
+                lines.append(f"  条件: {ext['conditions']}")
+            if ext.get("result_summary"):
+                lines.append(f"  結果: {ext['result_summary']}")
         ids = [f"{name}: {', '.join(str(x) for x in r.get(key) or [])}"
                for name, key in (("根拠", "evidence_ids"), ("主張", "claim_ids"), ("式", "equation_ids")) if r.get(key)]
         if ids:
@@ -1200,6 +1211,52 @@ def scope_record(ctx) -> None:
     if _status_ok(status):
         t = ctx.session.scratch.get("doubt_target") or {}
         ctx.session.scratch.setdefault("doubt_written", []).append({**t, "what": "scope"})
+
+
+#: sim-sandbox E-0012: doubt-atlas.js bindEvidenceLineForm（根拠の線。人間の記帳専用・AI 候補の区画なし）
+EVIDENCE_LINE_422_FALLBACK = "種類・理由と、いずれかのIDが必要です"
+EVIDENCE_LINE_SELF_TOKENS = ("この主張", "この対象", "self")
+EVIDENCE_LINE_SELF_NOTE = ("ハーネス: 「{field}」の欄の「{token}」は、開いている台帳の対象の ID を写したもの（画面の台帳は対象の ID を"
+                           "表示していない。教員が ID をどこから得るかは画面からは分からない）。これは画面の文ではない")
+_EVIDENCE_ID_FIELDS = (("evidence_ids", "根拠のID"), ("claim_ids", "主張のID"), ("equation_ids", "式のID"))
+#: 外部検証の線の欄（backend core/doubt/schema.py::EXTERNAL_REF_KEYS と同じ順）
+EXTERNAL_REF_FIELDS = ("tool", "run_ref", "url", "conditions", "result_summary", "executed_at")
+
+
+def evidence_id_list(value: Any) -> list[str]:
+    """``splitIdList``（カンマ区切り・空白除去・空を捨てる）。列も受ける。純関数。"""
+    items = value if isinstance(value, list) else str(value or "").replace("、", ",").split(",")
+    return [str(x).strip() for x in items if str(x or "").strip()]
+
+
+def evidence_line_record(ctx) -> None:
+    t = _need_target(ctx)
+    if not t:
+        return
+    # 画面の select は既定で先頭の選択肢（観測）
+    # 「検証」「実行」は「外部」より先に見る（外部検証を外部文献へ写さない）
+    kind = _word(ctx.args.get("line_kind"), EVIDENCE_LINE_KIND_LABELS,
+                 {"検証": "external_verification", "実行": "external_verification",
+                  "外部": "external_reference", "文献": "external_reference", "導出": "derivation", "整合": "consistency"}) \
+        or "observation"
+    body: dict[str, Any] = {"line_kind": kind, "reason": str(ctx.args.get("reason") or "").strip()}
+    for field, word in _EVIDENCE_ID_FIELDS:
+        ids = []
+        for x in evidence_id_list(ctx.args.get(field)):
+            if x in EVIDENCE_LINE_SELF_TOKENS:
+                ids.append(str(t.get("target_id") or ""))
+                ctx.session.scratch.setdefault("observation_notes", []).append(
+                    EVIDENCE_LINE_SELF_NOTE.format(field=word, token=x))
+            else:
+                ids.append(x)
+        body[field] = [i for i in ids if i]
+    if kind == "external_verification":
+        # 外部検証を選んだときだけ出る欄（bindEvidenceLineForm の ext_*）。空でも画面は送る。
+        body["external_ref"] = {k: str(ctx.args.get(k) or "").strip() for k in EXTERNAL_REF_FIELDS}
+    note_scenario_material(ctx.session, body)
+    status, _ = _ledger_post(ctx, "POST", "/evidence-lines", body, EVIDENCE_LINE_422_FALLBACK)
+    if _status_ok(status):
+        ctx.session.scratch.setdefault("doubt_written", []).append({**t, "what": "evidence_line", "line_kind": kind})
 
 
 def scope_candidate_decide(ctx) -> None:
@@ -1821,6 +1878,11 @@ def _learner_line(ctx, target_type: str, target_id: str) -> Optional[str]:
         if data.get("target_label"):
             # app.js _ledgerTargetLabelCache（第 3 波・IK-0901）: 行の主語はサーバの表示名（同じ鍵）
             s.scratch.setdefault("ledger_target_label_cache", {})[key] = str(data["target_label"])
+        if data.get("evidence_lines_fact"):
+            # app.js _ledgerEvidenceLineCache（IK-1184）: 根拠の線の一行（外部検証を含む）を同じ鍵で控える
+            s.scratch.setdefault("ledger_evidence_line_cache", {})[key] = str(data["evidence_lines_fact"])
+        # app.js _ledgerRecordedCache（IK-1188 追補）: 記録のある行か（サーバの recorded。exists では選ばない）
+        s.scratch.setdefault("ledger_recorded_cache", {})[key] = data.get("recorded") is True
     cache[key] = text
     return text
 
@@ -1834,6 +1896,28 @@ def learner_ledger_target_label(session: PersonaSession, target_type: str, targe
     return str((session.scratch.get("ledger_target_label_cache") or {}).get(key) or "")
 
 
+#: IK-1188: app.js SOURCE_CARD_LEDGER_WHERE / SOURCE_CARD_LEDGER_MAX_REFS と同じ。
+SOURCE_CARD_LEDGER_WHERE = "source_card_ledger"
+SOURCE_CARD_LEDGER_MAX_REFS = 3
+
+
+def _learner_ledger_recorded(session: PersonaSession, target_type: str, target_id: str) -> bool:
+    from uxsim.runner.state import learner_focus_params
+
+    focus = learner_focus_params(session)
+    key = f"{session.course_id}|{target_type}|{target_id}|" + "&".join(f"{k}={v}" for k, v in focus.items())
+    return bool((session.scratch.get("ledger_recorded_cache") or {}).get(key))
+
+
+def learner_ledger_evidence_line(session: PersonaSession, target_type: str, target_id: str) -> str:
+    """app.js ``learnerLedgerEvidenceLine``（IK-1184）: ``_learner_line`` が控えた根拠の線の一行（無ければ空）。"""
+    from uxsim.runner.state import learner_focus_params
+
+    focus = learner_focus_params(session)
+    key = f"{session.course_id}|{target_type}|{target_id}|" + "&".join(f"{k}={v}" for k, v in focus.items())
+    return str((session.scratch.get("ledger_evidence_line_cache") or {}).get(key) or "")
+
+
 _FORMULA_PLACEHOLDER = re.compile(r"^\[\[FORMULA_\d+\]\]$")
 
 
@@ -1845,6 +1929,10 @@ def sources_tab(ctx) -> None:
         return _missing(ctx, "answer_sources")
     out = ["出典タブ「参照した根拠」:"]
     seen_chunks: set[str] = set()
+    # IK-1188（app.js noteSourceCardLedgerRef）: 記帳のある一行を描いた対象の参照（種別・ID だけ・上限 3）。次の問いの
+    # screen_context.visible_entities に where=source_card_ledger で載せる（actions_exec._chat）
+    refs: list[dict] = []
+    s.scratch["source_card_ledger_refs"] = refs
     for no, chunk in sources.items():
         if not chunk or chunk in seen_chunks:
             continue
@@ -1881,7 +1969,19 @@ def sources_tab(ctx) -> None:
             named = f"{prefix}{subject}" if subject else ""
             if named and named not in group["subjects"]:
                 group["subjects"].append(named)
-        shown = [("・".join(g["subjects"]) + " — " + g["text"]) if g["subjects"] else g["text"] for g in groups]
+            if _learner_ledger_recorded(s, kind, tid) and len(refs) < SOURCE_CARD_LEDGER_MAX_REFS \
+                    and not any(r["type"] == kind and r["id"] == tid for r in refs):
+                refs.append({"type": kind, "id": tid, "where": SOURCE_CARD_LEDGER_WHERE})
+            # IK-1184（app.js annotateOneSourceCardLedger）: 根拠の線の一行は対象ごとの文なので、事実の一行の次に対象を添えて並べる
+            evidence = learner_ledger_evidence_line(s, kind, tid)
+            if evidence:
+                ev_line = f"{named} — {evidence}" if named else evidence
+                if ev_line not in group.setdefault("evidence", []):
+                    group["evidence"].append(ev_line)
+        shown = []
+        for g in groups:
+            shown.append(("・".join(g["subjects"]) + " — " + g["text"]) if g["subjects"] else g["text"])
+            shown += g.get("evidence") or []
         out.append(f"- 出典{no} のカード:")
         out += [f"  {ln}" for ln in shown] if shown else [f"  {LEARNER_NO_LINE_OUTSIDE if outside else LEARNER_NO_LINE}"]
     s.scratch["ledger_lines_shown"] = out[1:]
@@ -2274,6 +2374,7 @@ HANDLERS: dict[str, Callable[[Any], None]] = {
     "admin.doubt.scope_record": scope_record,
     "admin.doubt.scope_record_raw": scope_record_raw,  # 第 25 周 H30（画面を経ない確認）
     "admin.doubt.scope_record_raw_incomplete": scope_record_raw_incomplete,  # 第 25 周 第 7 周 H43
+    "admin.doubt.evidence_line_record": evidence_line_record,  # sim-sandbox E-0012
     "admin.doubt.scope_candidate_decide": scope_candidate_decide,
     "admin.doubt.verification_status": verification_status,
     "admin.doubt.challenge_record": challenge_record,

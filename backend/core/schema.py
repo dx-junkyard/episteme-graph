@@ -560,6 +560,15 @@ AUDIT_ENTITY_IMPORT = "import"
 # target_id。action は core/simulation_bridge/schema.py::AUDIT_ACTIONS。生成コード本文・
 # 数値は監査に載せない。
 AUDIT_ENTITY_SIMULATION = "simulation"
+#: 作業台（workbench_design.md）。本人の枠・部品を共通ライブラリの候補に出した操作の記帳。
+AUDIT_ENTITY_WORKBENCH = "workbench"
+#: 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）。生成・確定・見送り・直し・手で付けた操作の記帳。
+AUDIT_ENTITY_THEORY_PART_NAME = "theory_part_name"
+#: 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.4）。読み取りの操作・確定・見送り・手での付与の記帳。
+AUDIT_ENTITY_METHOD_STEP_KIND = "method_step_kind"
+#: 攻略の型のライブラリ: 論文の攻略の読み取り（attack_pattern_library_design.md §7・§9）。読み取りの操作・確定・
+#: 見送り・付け替え・手での作成の記帳（手法の型の読み取りとは対象が違うので定数を分ける）。
+AUDIT_ENTITY_ATTACK_READING = "attack_reading"
 
 # カタログ本体（新規 entity_type はここへの追記が必須。ガードレールテスト対象）。
 AUDIT_ENTITY_TYPES = (
@@ -611,6 +620,10 @@ AUDIT_ENTITY_TYPES = (
     AUDIT_ENTITY_KNOWLEDGE_OBJECT,
     AUDIT_ENTITY_IMPORT,
     AUDIT_ENTITY_SIMULATION,
+    AUDIT_ENTITY_WORKBENCH,
+    AUDIT_ENTITY_THEORY_PART_NAME,
+    AUDIT_ENTITY_METHOD_STEP_KIND,
+    AUDIT_ENTITY_ATTACK_READING,
 )
 
 
@@ -740,6 +753,10 @@ LIBRARY_ENTRY_TYPES: tuple[str, ...] = (
     "observable", "assumption", "quantity", "process",
     # 検証シミュレーション層の実験機部品（simulation_bridge_design.md §4.1・migration 088）。
     "instrument_model", "noise_source", "signal_processing",
+    # 共通ライブラリの「式」の層（shared_library_vision_design.md §4.3・migration 101）。
+    "equation",
+    # 攻略の型のライブラリ（attack_pattern_library_design.md §5.1・migration 107）。画面の名前は「攻略の型」。
+    "strategy",
 )
 
 #: library_entry_labels.kind（SKOS の prefLabel / altLabel / hiddenLabel）。
@@ -751,6 +768,9 @@ CONCEPT_LABEL_KINDS: tuple[str, ...] = ("preferred", "alternate", "hidden")
 #: コード側（core/library/registry.py）が強制する。
 CONCEPT_RELATION_KINDS: tuple[str, ...] = (
     "broader", "related", "exact_match", "close_match",
+    # 手法のカード Phase 4（method_cards_design.md §9.2・migration 109）: 有向の「先に知っておくこと」
+    # （subject = カード / object = 前提）。broader と同じく端点を並べ替えない。
+    "requires",
 )
 
 #: 「なぜ同じと言えたか」の語彙（KR4）。候補・確定の書き込みは必ずこれを伴う。
@@ -761,6 +781,8 @@ MAPPING_JUSTIFICATIONS: tuple[str, ...] = (
     "cartridge_declared", "corpus_cooccurrence", "llm_candidate",
     # 理論モジュールの構造の指紋の完全一致（theory_module_layer_design.md §13.8・migration 086）。
     "structural_match",
+    # 式の骨格（記号をプレースホルダに置き換えた形）の一致（shared_library_vision_design.md §4.3・migration 101）。
+    "skeleton_match",
 )
 
 

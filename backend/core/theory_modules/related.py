@@ -25,6 +25,8 @@
 
 from __future__ import annotations
 
+import re
+
 from typing import Any, Callable, Mapping
 
 from core.element_vocab import operation_label as _vocab_operation_label
@@ -75,9 +77,12 @@ NEAR_STRUCTURE_MAX_PAIRS = 5
 NEAR_STRUCTURE_MIN_SHARED_KINDS = 2
 #: 近い構造の区画の読み方（表示専用・同一性の候補ではない — TM13）。
 FACT_NEAR_STRUCTURE_NOTE = (
-    "工程の形が完全には一致しないが、汎用でない工程の型を 2 種類以上共有するモジュールの組です。"
-    "照合は工程の型だけで、記号・概念の対応は見ていません。同じ部品の候補にはしていません。"
+    "工程の形が完全には一致しないが、汎用でない工程の型を 2 種類以上共有し、さらに同じ記号か"
+    "同じ形の式を少なくとも 1 つ共有するモジュールの組です。記号の意味が同じかは確かめていません。"
+    "同じ部品の候補にはしていません。"
 )
+#: 近い構造の対に添える「共有する記号」の上限（数は出さない。超えた分は列挙しない）。
+NEAR_STRUCTURE_SHARED_SYMBOLS_MAX = 4
 
 #: タイトルが空の教材を列挙するときの表示（空文字で黙って欠かさない）。
 UNTITLED_DOCUMENT_LABEL = "題名のない教材"
@@ -237,10 +242,27 @@ def _display_label(row: Mapping[str, Any]) -> str:
     ``visual_label`` を同じ関数に通す（プレーンの文字列には何もしない）。
     """
     for key in ("label", "visual_label"):
-        label = plain_math(str(row.get(key) or "").strip())
+        label = plain_math(_symbol_for_synthesized_sentence(str(row.get(key) or "").strip()))
         if label and not contains_internal_id(label):
             return label
     return ""
+
+
+_SYNTHESIZED_SENTENCE_RE = re.compile(
+    r"(?:In (?:an )?equation(?: of this paper| \([^)]*\))|Equation \([^)]*\)|An equation of this paper)[^。]*?\.",
+    re.IGNORECASE,
+)
+
+
+def _symbol_for_synthesized_sentence(label: str) -> str:
+    """旧い保存行のラベルに残った合成主張の英語の定型文（``An equation of this paper defines FoM.``）を、
+    その対象の記号に置き換える（IK-1295・読み時のみ・保存行は書き換えない）。記号が取れなければ消す。"""
+    from .builder import _symbol_of_synthesized
+
+    def repl(match: "re.Match[str]") -> str:
+        return _symbol_of_synthesized(match.group(0))
+
+    return re.sub(r"\s{2,}", " ", _SYNTHESIZED_SENTENCE_RE.sub(repl, label)).strip(" :：、")
 
 
 def _operation_label(operation: str) -> str:
@@ -269,6 +291,21 @@ def _process_kinds(row: Mapping[str, Any]) -> dict[str, list[str]]:
         if label and label not in labels:
             labels.append(label)
     return kinds
+
+
+def _anchors(row: Mapping[str, Any]) -> tuple[dict[str, str], frozenset[str]]:
+    """行の照合の手がかり（IK-1247）: ``({記号の照合キー: 表示名}, {式の骨格の digest})``。
+
+    値は ``core.library.structural_matches.attach_anchor_features`` が保存行に付ける（記号は
+    成員の式が定義する記号のうちコーパスでありふれていないもの・骨格は自明でも一般形でもない
+    式だけ）。付いていない行は手がかりなし = 近い構造に出さない（工程の型だけでは結ばない）。
+    """
+    symbols = row.get("anchor_symbols")
+    forms = row.get("anchor_forms")
+    return (
+        dict(symbols) if isinstance(symbols, Mapping) else {},
+        frozenset(forms) if isinstance(forms, (set, frozenset, list, tuple)) else frozenset(),
+    )
 
 
 def _near_pairs(
@@ -332,6 +369,13 @@ def _near_pairs(
                         labels.append(label)
             if not labels:
                 continue  # 訳語の無い型だけの共有は言わない（生の型名を出さない）
+            # IK-1247: 工程の型の重なりだけでは結ばない。同じ記号か同じ形の式を 1 つ以上要求する。
+            seed_symbols, seed_forms = _anchors(row)
+            peer_symbols, peer_forms = _anchors(peer)
+            shared_symbols = [seed_symbols[key] for key in seed_symbols if key in peer_symbols]
+            shared_form = bool(seed_forms & peer_forms)
+            if not shared_symbols and not shared_form:
+                continue
             pair_key = (seed_label, other, peer_label)
             if pair_key in seen:
                 continue
@@ -339,7 +383,7 @@ def _near_pairs(
             rarity = sum(1.0 / max(1, len(kind_documents.get(edge_type, ()))) for edge_type in shared)
             pairs.append((
                 -len(shared), -round(rarity, 9), own_index, other, seed_label, peer_label, labels,
-                str(row.get("agent_module_key") or ""),
+                str(row.get("agent_module_key") or ""), shared_symbols, shared_form,
             ))
     return pairs
 
@@ -375,7 +419,10 @@ def build_near_structure(
     """
     notes = title_notes or {}
     rows: list[tuple] = []
-    for neg_shared, neg_rarity, own_index, other, seed_label, peer_label, labels, module_key in _near_pairs(
+    for (
+        neg_shared, neg_rarity, own_index, other, seed_label, peer_label, labels, module_key,
+        shared_symbols, shared_form,
+    ) in _near_pairs(
         own_rows, peer_outer_rows, document_id=document_id, rule_version=rule_version
     ):
         if not can_view(other):
@@ -388,14 +435,19 @@ def build_near_structure(
             "peer_module_label": peer_label,
             "peer_document_title": title,
             "shared_operation_labels": labels,
+            # 結んだ手がかり（IK-1247）: 共有する記号（表示名・$…$）と、同じ形の式を共有するか。
+            "shared_symbol_labels": [f"${sym}$" for sym in shared_symbols[:NEAR_STRUCTURE_SHARED_SYMBOLS_MAX]],
+            "shares_equation_form": shared_form,
         }
         note = str(notes.get(other) or "").strip()
         if note:
             pair["peer_document_title_note"] = note
         # 並び: 共有する汎用でない型の数 → 型の珍しさ → 題名 → 起点の順 → 相手のラベル（決定論）。
-        rows.append((neg_shared, neg_rarity, title, own_index, peer_label, pair))
-    rows.sort(key=lambda item: item[:5])
-    return [item[5] for item in rows[:NEAR_STRUCTURE_MAX_PAIRS]]
+        # 結んだ手がかりの強さ（同じ形の式 > 共有する記号の数）を先に並べる（IK-1247）。
+        neg_anchor = -(len(shared_symbols) + (2 if shared_form else 0))
+        rows.append((neg_anchor, neg_shared, neg_rarity, title, own_index, peer_label, pair))
+    rows.sort(key=lambda item: item[:6])
+    return [item[6] for item in rows[:NEAR_STRUCTURE_MAX_PAIRS]]
 
 
 def _unavailable(document_id: str, fact: str) -> dict:

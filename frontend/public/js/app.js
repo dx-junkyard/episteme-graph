@@ -964,7 +964,7 @@
     // Render KaTeX for any remaining raw LaTeX (fallback)
     if (window.renderMathInElement) {
       try {
-        window.renderMathInElement(ca, {
+        const autoRenderOpts = {
           delimiters: [
             { left: "$$", right: "$$", display: true },
             { left: "\\[", right: "\\]", display: true },
@@ -972,7 +972,8 @@
             { left: "$", right: "$", display: false },
           ],
           throwOnError: false,
-        });
+        };
+        window.renderMathInElement(ca, window.EGMath ? window.EGMath.autoRenderOptions(autoRenderOpts) : autoRenderOpts);
       } catch (e) { /* KaTeX not yet loaded */ }
     }
 
@@ -1851,34 +1852,10 @@
       text = shaped.body;
       closingHtml = '<div class="closing-question">' + renderAiContent(shaped.question, { sources: (msg && msg.sources) || [] }) + "</div>";
     }
-    // Preserve LaTeX expressions before HTML escaping
-    var latexBlocks = [];
-    var preserved = text || "";
-
-    // Preserve display math $$...$$ first
-    preserved = preserved.replace(/\$\$([\s\S]+?)\$\$/g, function (m, expr) {
-      var idx = latexBlocks.length;
-      latexBlocks.push({ display: true, expr: expr });
-      return "\x00LATEX_BLOCK_" + idx + "\x00";
-    });
-    // Preserve display math \[...\]
-    preserved = preserved.replace(/\\\[([\s\S]+?)\\\]/g, function (m, expr) {
-      var idx = latexBlocks.length;
-      latexBlocks.push({ display: true, expr: expr });
-      return "\x00LATEX_BLOCK_" + idx + "\x00";
-    });
-    // Preserve inline math \(...\)
-    preserved = preserved.replace(/\\\(([\s\S]+?)\\\)/g, function (m, expr) {
-      var idx = latexBlocks.length;
-      latexBlocks.push({ display: false, expr: expr });
-      return "\x00LATEX_BLOCK_" + idx + "\x00";
-    });
-    // Preserve inline math $...$
-    preserved = preserved.replace(/\$([^\$\n]+?)\$/g, function (m, expr) {
-      var idx = latexBlocks.length;
-      latexBlocks.push({ display: false, expr: expr });
-      return "\x00LATEX_BLOCK_" + idx + "\x00";
-    });
+    // Preserve LaTeX expressions before HTML escaping（正本は preserveLatexBlocks — IK-1255）
+    var preservedLatex = preserveLatexBlocks(text);
+    var latexBlocks = preservedLatex.blocks;
+    var preserved = preservedLatex.text;
 
     // Click targets are delivered exclusively via the structured `next_actions`
     // contract (normalized server-side). Here we only strip leftover inline
@@ -1898,27 +1875,12 @@
 
     // Escape HTML
     var html = escHtml(preserved);
-    // Inline formatting (applied per-line below): bold / inline code
-    function inlineMd(s) {
-      s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
-      return s;
-    }
     // Block-level markdown: headings (#..######), ordered/unordered lists,
     // and paragraphs. Operates on already-escaped text so markers survive.
-    html = mdBlocksToHtml(html, inlineMd);
+    html = mdBlocksToHtml(html, inlineMarkdown);
 
     // Restore LaTeX blocks
-    html = html.replace(/\x00LATEX_BLOCK_(\d+)\x00/g, function (_, idx) {
-      var block = latexBlocks[parseInt(idx)];
-      try {
-        return window.katex
-          ? window.katex.renderToString(normalizeKatexFormula(block.expr, block.display), { displayMode: block.display, throwOnError: false })
-          : (block.display ? "$$" + block.expr + "$$" : "$" + block.expr + "$");
-      } catch (e) {
-        return block.display ? "$$" + escHtml(block.expr) + "$$" : "$" + escHtml(block.expr) + "$";
-      }
-    });
+    html = restoreLatexBlocks(html, latexBlocks);
 
     // Render next-step buttons — single source: the structured next_actions
     // contract. Each button carries a typed support-action + an explicit
@@ -1937,7 +1899,9 @@
     // アシスタント応答の直後にのみ出す（discuss モード限定・設計 §3.4）。
     // 開幕の立場質問を置いただけのターン（discuss_prompt）には出さない — 学習者に
     // 求めているのは立場の表明なので、深掘り／横展開へ逃がす導線を並べない。
-    if (isDiscussMode() && window.Discuss && !(msg && msg.discuss_prompt)) {
+    // 論文の海の document 直付け議論（surface="document"）は会話欄が別なので出さない。
+    var docSurface = !!(msg && msg.surface === "document");
+    if (isDiscussMode() && !docSurface && window.Discuss && !(msg && msg.discuss_prompt)) {
       html += window.Discuss.renderBranchChips();
     }
 
@@ -1974,6 +1938,92 @@
     // 本文中の連番出典 [出典N] を、該当チャンクをポップアップ表示できる span に変換する。
     return linkifyCitations(html, msg) + closingHtml;
   }
+
+  // ── 学習画面の文章レンダラ（数式・強調）の正本（IK-1255）────────────────────────
+  // 学習チャットの応答・論文の海の議論（corpus-sea.js）・discuss 開幕画面（discuss.js）が
+  // 同じ規則で $…$ / $$…$$ / \(…\) / \[…\] と **強調** を描く。画面ごとに描画を
+  // 書き写さない（書き写すと片方だけ生の LaTeX が残る — 論文の海で起きた）。
+  function preserveLatexBlocks(text) {
+    var blocks = [];
+    var out = String(text || "");
+    function keep(display) {
+      return function (m, expr) {
+        var idx = blocks.length;
+        blocks.push({ display: display, expr: expr });
+        return "\x00LATEX_BLOCK_" + idx + "\x00";
+      };
+    }
+    out = out.replace(/\$\$([\s\S]+?)\$\$/g, keep(true));
+    out = out.replace(/\\\[([\s\S]+?)\\\]/g, keep(true));
+    out = out.replace(/\\\(([\s\S]+?)\\\)/g, keep(false));
+    out = out.replace(/\$([^\$\n]+?)\$/g, keep(false));
+    return { text: out, blocks: blocks };
+  }
+
+  function restoreLatexBlocks(html, blocks) {
+    return html.replace(/\x00LATEX_BLOCK_(\d+)\x00/g, function (_, idx) {
+      var block = blocks[parseInt(idx)];
+      try {
+        return window.katex && window.EGMath
+          ? window.EGMath.renderToString(normalizeKatexFormula(block.expr, block.display), { displayMode: block.display, throwOnError: false })
+          : (block.display ? "$$" + escHtml(block.expr) + "$$" : "$" + escHtml(block.expr) + "$");
+      } catch (e) {
+        return block.display ? "$$" + escHtml(block.expr) + "$$" : "$" + escHtml(block.expr) + "$";
+      }
+    });
+  }
+
+  // Inline formatting: bold / inline code（エスケープ済みの文字列に掛ける）。
+  function inlineMarkdown(s) {
+    s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    return s;
+  }
+
+  // 1 行ぶんの文（ラベル・チップ・短い本文）を数式と強調つきで描く。段落は作らない。
+  function renderInlineRich(text) {
+    var p = preserveLatexBlocks(text);
+    return restoreLatexBlocks(inlineMarkdown(escHtml(p.text)), p.blocks);
+  }
+
+  var RICH_TEXT_PATTERN = /\$|\\\(|\\\[|\*\*/;
+  var RICH_TEXT_SKIP_TAGS = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, INPUT: 1, CODE: 1, PRE: 1, SVG: 1 };
+
+  // 既に描いた区画（innerHTML 済み）の中の文字ノードを、上と同じ規則で描き直す。
+  // 開幕画面のように esc() で組み立てた HTML に後から掛けるための口。属性値（送信する問い
+  // など）は触らない。KaTeX 描画済みの中には入らない（二重に描かない）。
+  function typesetRichText(rootEl) {
+    if (!rootEl || !document.createTreeWalker) return;
+    var walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (node) {
+        if (!node.nodeValue || !RICH_TEXT_PATTERN.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+        for (var el = node.parentNode; el && el !== rootEl.parentNode; el = el.parentNode) {
+          if (el.nodeType !== 1) continue;
+          if (RICH_TEXT_SKIP_TAGS[String(el.tagName || "").toUpperCase()]) return NodeFilter.FILTER_REJECT;
+          if (el.classList && (el.classList.contains("katex") || el.classList.contains("rich-inline"))) {
+            return NodeFilter.FILTER_REJECT;
+          }
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    var targets = [];
+    while (walker.nextNode()) targets.push(walker.currentNode);
+    targets.forEach(function (node) {
+      var html = renderInlineRich(node.nodeValue);
+      if (html === escHtml(node.nodeValue)) return;
+      var span = document.createElement("span");
+      span.className = "rich-inline";
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    });
+  }
+
+  window.LearnRender = {
+    renderAiContent: function (text, msg) { return renderAiContent(text, msg); },
+    renderInline: renderInlineRich,
+    typeset: typesetRichText,
+  };
 
   // [出典N] → クリック可能な出典チップ（対応する根拠が無ければそのまま素通し）。
   function linkifyCitations(html, msg) {
@@ -2152,6 +2202,20 @@
   var _ledgerFactLineCache = {};
   // IK-0901: 台帳の対象の表示名（サーバの target_label。fetchLearnerLedgerFactLine と同じキー）。
   var _ledgerTargetLabelCache = {};
+  // IK-1184: 根拠の線の一行（evidence_lines_fact。外部検証の「研究室の外の実行による確認があります（…）」を含む）。
+  // サーバの学習者向け投影の文をそのまま描く（記帳者・ID・件数は投影が既に落としている — KT7）。キーが無ければ描かない。
+  var _ledgerEvidenceLineCache = {};
+  // IK-1188: 記録のある一行か（サーバの recorded。行があっても記録の無い「まだありません」の行は偽。
+  // exists では選ばない — 状態 unknown・スコープ 0 の行が上限 3 を埋めた）。fetchLearnerLedgerFactLine と同じキー。
+  var _ledgerRecordedCache = {};
+  function learnerLedgerRecorded(targetType, targetId) {
+    var key = state.courseId + "|" + targetType + "|" + targetId + "|" + focusQuerySuffix("?");
+    return _ledgerRecordedCache[key] === true;
+  }
+  function learnerLedgerEvidenceLine(targetType, targetId) {
+    var key = state.courseId + "|" + targetType + "|" + targetId + "|" + focusQuerySuffix("?");
+    return _ledgerEvidenceLineCache[key] || "";
+  }
   function learnerLedgerTargetLabel(targetType, targetId) {
     var key = state.courseId + "|" + targetType + "|" + targetId + "|" + focusQuerySuffix("?");
     return _ledgerTargetLabelCache[key] || "";
@@ -2181,6 +2245,8 @@
           if (axes.length > 1) text += "（記録された検証スコープ: " + axes.join("；") + "）";
           // IK-0855: 部品を理論操作グラフの段へ写して引いた記録なら、どの段の記録かを添える
           if (data.target_note) text += " " + data.target_note;
+          if (data.evidence_lines_fact) _ledgerEvidenceLineCache[cacheKey] = String(data.evidence_lines_fact);
+          _ledgerRecordedCache[cacheKey] = data.recorded === true;
         }
       }
     } catch (_) { /* fail-closed */ }
@@ -2206,6 +2272,9 @@
     if (!container) return;
     var text = await fetchLearnerLedgerFactLine(targetType, targetId);
     if (text) container.appendChild(makeLedgerLineDiv(text));
+    // IK-1184: fact_line の次の行に根拠の線の一行（外部検証を含む）
+    var evidence = text ? learnerLedgerEvidenceLine(targetType, targetId) : "";
+    if (evidence) container.appendChild(makeLedgerLineDiv(evidence));
   }
 
   // ── 分野の地図: 学習パス提案カード (Issue C-3, 仕様書 §8) ─────────────
@@ -3312,7 +3381,23 @@
   // （fail-closed: 台帳未記帳コースでは表示が一切変わらない）。数値は出さない。
   var _chunkEquationIdsCache = {};
   var _chunkClaimIdsCache = {};
+  // IK-1188: 最新の回答の出典カードに、記帳のある台帳の一行を描いた対象の参照（種別と ID だけ・上限 3 = SA1）。
+  // 次の問いの screen_context.visible_entities に where:"source_card_ledger" で載せ、文はサーバが台帳の投影から引く。
+  const SOURCE_CARD_LEDGER_WHERE = "source_card_ledger";
+  const SOURCE_CARD_LEDGER_MAX_REFS = 3;
+  var _sourceCardLedgerRefs = [];
+  var _sourceCardLedgerGen = 0;
+  function noteSourceCardLedgerRef(gen, kind, id) {
+    if (gen !== _sourceCardLedgerGen || !id) return;
+    if (_sourceCardLedgerRefs.length >= SOURCE_CARD_LEDGER_MAX_REFS) return;
+    for (var i = 0; i < _sourceCardLedgerRefs.length; i++) {
+      if (_sourceCardLedgerRefs[i].type === kind && _sourceCardLedgerRefs[i].id === id) return;
+    }
+    _sourceCardLedgerRefs.push({ type: kind, id: String(id) });
+  }
   function annotateSourceCardsWithLedger(root) {
+    _sourceCardLedgerRefs = [];
+    var gen = ++_sourceCardLedgerGen;
     if (!root || !state.courseId) return;
     var cards = root.querySelectorAll("[data-lx-ledger-chunk]");
     var seen = {};
@@ -3320,11 +3405,11 @@
       var chunkId = card.getAttribute("data-lx-ledger-chunk");
       if (!chunkId || seen[chunkId]) return; // 同一チャンクの重複カードは最初の1枚だけ
       seen[chunkId] = true;
-      annotateOneSourceCardLedger(card, chunkId);
+      annotateOneSourceCardLedger(card, chunkId, gen);
     });
   }
 
-  async function annotateOneSourceCardLedger(card, chunkId) {
+  async function annotateOneSourceCardLedger(card, chunkId, gen) {
     try {
       var entries = _chunkEquationIdsCache[chunkId];
       if (!entries) {
@@ -3390,10 +3475,24 @@
         }
         var named = subject ? (combined[i].prefix + subject) : "";
         if (named && group.subjects.indexOf(named) < 0) group.subjects.push(named);
+        // IK-1188: 記帳のある一行を描いた対象だけ、次の問いの画面文脈へ参照を渡す
+        if (learnerLedgerRecorded(combined[i].kind, combined[i].id)) {
+          noteSourceCardLedgerRef(gen, combined[i].kind, combined[i].id);
+        }
+        // IK-1184: 根拠の線の一行は対象ごとの文なので、事実の一行の次に対象を添えて並べる
+        var evidence = learnerLedgerEvidenceLine(combined[i].kind, combined[i].id);
+        if (evidence) {
+          if (!group.evidence) group.evidence = [];
+          var evLine = named ? (named + " — " + evidence) : evidence;
+          if (group.evidence.indexOf(evLine) < 0) group.evidence.push(evLine);
+        }
       }
       groups.forEach(function (g) {
         var line = g.subjects.length ? (g.subjects.join("・") + " — " + g.text) : g.text;
         if (card.isConnected) card.appendChild(makeLedgerLineDiv(line));
+        (g.evidence || []).forEach(function (ev) {
+          if (card.isConnected) card.appendChild(makeLedgerLineDiv(ev));
+        });
       });
     } catch (_) { /* fail-closed */ }
   }
@@ -4595,6 +4694,10 @@
     const chunks = state.topicMaterial || [];
     const seen = {};
     const entities = [];
+    // IK-1188: 出典カードに記帳のある台帳の一行を描いた対象（参照だけ・上限 3）を先に載せる（⚓ で 20 件が埋まっても落ちない）。
+    _sourceCardLedgerRefs.slice(0, SOURCE_CARD_LEDGER_MAX_REFS).forEach(function (ref) {
+      entities.push({ type: ref.type, id: ref.id, where: SOURCE_CARD_LEDGER_WHERE });
+    });
     chunks.forEach(function (chunk) {
       ((chunk && chunk.evidence_items) || []).forEach(function (item) {
         if (entities.length >= SCREEN_CONTEXT_MAX_ENTITIES) return;
@@ -4674,6 +4777,15 @@
       const simulationRunId = (window.SimulationLab && typeof window.SimulationLab.getSelectedRunId === "function")
         ? String(window.SimulationLab.getSelectedRunId() || "") : "";
       if (simulationRunId) selection.simulation_run_id = simulationRunId;
+      // 手法のカード Phase 4（§8.2）: いま開いているカード、または「このカードについて尋ねる」の直後の
+      // 1 往復だけ、カードのキー（参照）を載せる。本文・DTO は送らない（SA1）。
+      if (window.MethodCard && typeof window.MethodCard.currentCardKey === "function") {
+        const openCardKey = String(window.MethodCard.currentCardKey() || "");
+        const askedCardKey = typeof window.MethodCard.takeAskCardKey === "function"
+          ? String(window.MethodCard.takeAskCardKey() || "") : "";
+        const methodCardKey = openCardKey || askedCardKey;
+        if (methodCardKey) selection.method_card_key = methodCardKey.slice(0, 160);
+      }
       // 第 25 周 第 10 波（IK-1113）: 「わたしの地図」で見ている場所の参照（パネルが開いているときだけ）。
       const pmRefs = (window.PersonalMapHome && typeof window.PersonalMapHome.getScreenContext === "function")
         ? window.PersonalMapHome.getScreenContext() : null;
@@ -6913,21 +7025,29 @@
     var usernameEl = document.getElementById("username");
     if (usernameEl) usernameEl.textContent = state.username || "";
 
-    // Show admin link for TEACHER / SYSTEM_ADMIN
-    if (state.role === "TEACHER" || state.role === "SYSTEM_ADMIN") {
-      var topbarR = document.querySelector(".topbar-r");
-      if (topbarR && !document.getElementById("admin-link")) {
-        var adminLink = document.createElement("a");
-        adminLink.id = "admin-link";
-        adminLink.href = "/admin.html";
-        adminLink.textContent = "管理画面へ";
-        adminLink.style.cssText = "color:var(--color-text-info);text-decoration:none;font-size:12px";
-        var sep = document.createElement("span");
-        sep.style.opacity = ".3";
-        sep.textContent = "|";
-        topbarR.insertBefore(sep, topbarR.firstChild);
-        topbarR.insertBefore(adminLink, topbarR.firstChild);
-      }
+    // 管理画面へのリンクは「研究の面を読める」人に出す（研究者ロール §9.3）。
+    // 判定はサーバの応答（GET /api/me/capabilities）。ロール名 → できること の表を画面に持たない。
+    // 学生はこの問い合わせをしない（リンクは出ない）。取得に失敗したら出さない。
+    if (state.role && state.role !== "STUDENT" && !document.getElementById("admin-link")) {
+      apiFetch("/me/capabilities")
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) {
+          var held = (data && Array.isArray(data.capabilities)) ? data.capabilities : [];
+          if (held.indexOf("research.read") === -1) return;
+          var topbarR = document.querySelector(".topbar-r");
+          if (!topbarR || document.getElementById("admin-link")) return;
+          var adminLink = document.createElement("a");
+          adminLink.id = "admin-link";
+          adminLink.href = "/admin.html";
+          adminLink.textContent = held.indexOf("teach") === -1 ? "研究の画面へ" : "管理画面へ";
+          adminLink.style.cssText = "color:var(--color-text-info);text-decoration:none;font-size:12px";
+          var sep = document.createElement("span");
+          sep.style.opacity = ".3";
+          sep.textContent = "|";
+          topbarR.insertBefore(sep, topbarR.firstChild);
+          topbarR.insertBefore(adminLink, topbarR.firstChild);
+        })
+        .catch(function () {});
     }
   }
 
@@ -9145,7 +9265,33 @@
         if (!item) return;
         const row = document.createElement("div");
         row.className = "descent-reveal-row";
-        addLine(row, "descent-reveal-op", item.operation_label);
+        // 手法のカード Phase 4（method_cards_design.md §8.2）: 参照（method_card）があるときだけ、
+        // 操作のラベルを押すとカードが開く（自動で開かない = MC8）。無ければ従来どおりの 1 行（MC11）。
+        const mcRef = item.method_card;
+        if (mcRef && mcRef.card_key && item.operation_label && window.MethodCard &&
+            typeof window.MethodCard.open === "function") {
+          const opBtn = document.createElement("button");
+          opBtn.type = "button";
+          opBtn.className = "descent-reveal-op mc-descent-open";
+          opBtn.setAttribute("data-ui-anchor", "material.method-card");
+          opBtn.title = "手法のカードを開く";
+          opBtn.textContent = String(item.operation_label);
+          opBtn.addEventListener("click", () => {
+            // 「この論文での使われ方」: 参照に番地（document_id / step_ref）があるときだけ渡す。
+            const mcCtx = { mode: "learner", course_id: String(state.courseId || "") };
+            if (mcRef.document_id && mcRef.step_ref) {
+              mcCtx.document_id = String(mcRef.document_id);
+              mcCtx.step = String(mcRef.step_ref);
+            }
+            window.MethodCard.open(
+              { card_key: mcRef.card_key, level: mcRef.level, name: mcRef.name, mark: mcRef.mark },
+              mcCtx
+            );
+          });
+          row.appendChild(opBtn);
+        } else {
+          addLine(row, "descent-reveal-op", item.operation_label);
+        }
         addLine(row, "descent-rung-text", item.reason);
         const inputs = Array.isArray(item.input_labels) ? item.input_labels.filter(Boolean) : [];
         const outputs = Array.isArray(item.output_labels) ? item.output_labels.filter(Boolean) : [];
@@ -9510,9 +9656,9 @@
     var formula = normalizeKatexFormula(expr, display);
     if (!formula) return "";
     var cls = display ? "lecture-formula-block visible" : "lecture-formula visible";
-    if (window.katex) {
+    if (window.katex && window.EGMath) {
       try {
-        return '<span class="' + cls + '">' + window.katex.renderToString(formula, {
+        return '<span class="' + cls + '">' + window.EGMath.renderToString(formula, {
           displayMode: !!display,
           throwOnError: false,
           strict: "ignore",
@@ -10009,6 +10155,17 @@
     initDiscussUI();
     // 動かして確かめる（検証シミュレーション v1.1, docs/features/simulation_bridge_design.md §14.4）:
     // 本人が押したときだけ開く。文脈は DI で読む（document_id はトピック教材の焦点論文）。
+    // 手法のカード Phase 4（method_cards_design.md §8.2 / §9）: 学習者モードでも同じ部品を使う。
+    // 開くのは本人が押したときだけ（降下路の操作のラベル）。「尋ねる」は対話欄へフォーカスを戻す。
+    if (window.MethodCard && window.MethodCard.init) {
+      window.MethodCard.init({
+        apiFetch: apiFetch,
+        focusComposer: function () {
+          const input = document.getElementById("chat-input");
+          if (input) input.focus();
+        },
+      });
+    }
     if (window.SimulationLab && window.SimulationLab.init) {
       window.SimulationLab.init({
         apiFetch: apiFetch,

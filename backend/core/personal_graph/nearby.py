@@ -61,6 +61,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from core.element_vocab import theory_stage_key, theory_stage_label
+from core.discuss.context import is_document_context, parse_document_context
 from core.focus_document import resolve_focus_document
 from core.label_vocab import VERIFICATION_STATUS_LABELS_LEDGER, learner_atlas_wording
 from core.personal_graph import queries
@@ -153,6 +154,20 @@ FACT_DISCUSS_SHARPEN = (
     "1点に絞り込まれます。"
 )
 
+#: コース外の論文議論（センチネル ``_doc:``）由来の痕跡の出口案内（IK-1257）。着地画面・
+#: 帰属カードはコース外には無い（corpus_roaming_design.md §5.4）ので勧めない。開幕画面の
+#: 式から押した問いは、押した式に結びつく（経路A・本人の明示。discuss.js が式だけ添える）。
+FACT_DOCUMENT_DISCUSS_SHARPEN = (
+    "議論の開幕画面で式のボタンから質問すると、その問いは押した式に結びつき、"
+    "1点に絞り込まれます。"
+)
+
+#: コース外の論文議論の痕跡の範囲表示（IK-1257）。対象は議論した 1 論文に決まっている。
+FACT_RANGE_DOCUMENT_DISCUSSION = (
+    "この記録は、コース外でこの論文と議論したときのものです。"
+    "論文の中のどこについてかは記録されていないため、この論文の理論構成全体を表示しています。"
+)
+
 #: 焦点（この問いへの回答が引用した論文）にグラフが1つも無いとき、コース全体へ黙って
 #: 広げずに止める notice（第 17 周 D2: 無関係な論文が並ぶのを防ぐ。件数なし）。
 NOTICE_CITED_DOCUMENTS_NO_GRAPH = (
@@ -195,6 +210,8 @@ def sharpen_fact_for(node: PersonalNode | None) -> str:
     - それ以外（トピック縮退など）→ テキスト選択か帰属カード
     """
     if node is not None and is_discussion_node(node):
+        if is_document_context(getattr(node, "course_id", None)):
+            return FACT_DOCUMENT_DISCUSS_SHARPEN
         return FACT_DISCUSS_SHARPEN
     anchor = getattr(node, "anchor", None) if node is not None else None
     if str(getattr(anchor, "anchor_type", "") or "") in _SELECTED_TEXT_ANCHOR_TYPES:
@@ -227,6 +244,10 @@ _MAX_NO_GRAPH_FACTS = 3
 
 #: 装置2（共通部品の糸）の事実文テンプレート。
 _SHARED_PART_FACT_TEMPLATE = "共通部品『{name}』は、論文『{title}』にも現れます。"
+#: 範囲ビューの論文単位の糸（IK-1257）。主語は論文で、この記録の位置は主張しない。
+_DOCUMENT_SHARED_PART_FACT_TEMPLATE = (
+    "論文『{own}』の中には共通部品『{name}』があり、論文『{title}』にも現れます。"
+)
 
 #: 装置3（検証の晴れ間の近接提示）の事実文の接頭辞（閉世界語彙 SL1）。
 FACT_FOG_NEARBY_PREFIX = "この近くには、このコーパスの中では検証記録がない場所があります："
@@ -587,37 +608,31 @@ def _link_matches_node(link: dict, node: dict) -> bool:
     return False
 
 
-def _shared_part_thread_facts(
-    center_node: dict,
-    *,
+def _shared_part_pairs(
     document_id: str,
+    *,
+    center_node: dict | None,
     can_view_document: Callable[[str, str], bool] | None,
     user_id: str,
-) -> list[str]:
-    """装置2（共通部品の糸）: 中心ノードのみが対象の点ビュー専用の事実文（最大3行）。
+) -> list[tuple[str, str, str]]:
+    """confirmed 同一性リンク → active な共通部品 → 他の閲覧可能な論文の組を返す。
 
-    ``journey.py`` の [2][3] 区間（confirmed 同一性リンク → active な library_entry →
-    他 document への confirmed リンク）と同じ規則を鏡写しにする:
-
-    - confirmed 同一性リンクのみを辿る（PN-6。candidate/rejected は使わない）。
-    - active でない/名前が引けない library_entry はその糸ごと生成しない（journey と
-      同じ「generic フォールバックしない」原則。``fetch_library_entry_names`` が
-      既に active のみを返す）。
-    - 他 document は現在の document を除外したうえで ``can_view_document`` で
-      fail-closed に絞り込む。``can_view_document`` が callable でなければ
-      糸を一切出さない（journey より厳格 — journey は省略時に判定をスキップする
-      後方互換動作を持つが、この糸は新しい導線なので後方互換を優先しない）。
-
-    (part_name, title) の組で重複除去し、決定論順（辞書順）でソートしたうえで
-    最大 ``MAX_SHARED_PART_THREADS`` 行だけ返す（4件目以降は黙って切る — 件数に
-    言及すると PN-4 に反するため）。例外はすべて握って空リストへ倒す（fail-soft、
-    ``fetch_center_support_fact_line`` と同じ精神）。
+    戻り値は ``(部品名, 相手の論文タイトル, 相手の document_id)`` の辞書順リスト（上限
+    ``MAX_SHARED_PART_THREADS``）。``center_node`` を渡すとそのノードを束ねる要素の
+    リンクだけ（装置2・点ビュー）、``None`` なら論文の中のリンク全部（範囲ビュー・論文
+    単位の対応 — IK-1257）。規則は旅の [2][3] と同じ（PN-6 confirmed のみ・active の
+    部品のみ・相手は ``can_view_document`` で fail-closed）。``can_view_document`` が
+    callable でなければ空。例外はすべて空へ倒す（fail-soft）。
     """
     if not document_id or not callable(can_view_document):
         return []
     try:
         raw_links = queries.fetch_confirmed_identity_links(document_id)
-        matched = [link for link in raw_links if _link_matches_node(link, center_node)]
+        matched = (
+            list(raw_links)
+            if center_node is None
+            else [link for link in raw_links if _link_matches_node(link, center_node)]
+        )
         if not matched:
             return []
 
@@ -656,21 +671,68 @@ def _shared_part_thread_facts(
             return []
 
         titles = queries.fetch_document_titles(sorted(viewable))
-        pairs: set[tuple[str, str]] = set()
+        triples: set[tuple[str, str, str]] = set()
         for shared_part_id, docs in doc_ids_by_part.items():
             name = names.get(shared_part_id, "")
             for doc_id in docs:
                 if doc_id not in viewable:
                     continue
-                title = titles.get(doc_id) or "別の教材"
-                pairs.add((name, title))
-
-        if not pairs:
-            return []
-        ordered = sorted(pairs)[:MAX_SHARED_PART_THREADS]
-        return [_SHARED_PART_FACT_TEMPLATE.format(name=name, title=title) for name, title in ordered]
+                triples.add((name, titles.get(doc_id) or "別の教材", doc_id))
+        return sorted(triples)[:MAX_SHARED_PART_THREADS]
     except Exception:
         return []
+
+
+def _shared_part_thread_facts(
+    center_node: dict,
+    *,
+    document_id: str,
+    can_view_document: Callable[[str, str], bool] | None,
+    user_id: str,
+) -> list[str]:
+    """装置2（共通部品の糸）: 中心ノードのみが対象の点ビュー専用の事実文（最大3行）。
+
+    ``journey.py`` の [2][3] 区間（confirmed 同一性リンク → active な library_entry →
+    他 document への confirmed リンク）と同じ規則を鏡写しにする（実体は
+    :func:`_shared_part_pairs`）。``can_view_document`` が callable でなければ糸を一切
+    出さない。(part_name, title) の組で重複除去し辞書順・最大 ``MAX_SHARED_PART_THREADS``
+    行（件数に言及しない = PN-4）。
+    """
+    pairs = _shared_part_pairs(
+        document_id, center_node=center_node, can_view_document=can_view_document, user_id=user_id
+    )
+    seen: list[tuple[str, str]] = []
+    for name, title, _doc in pairs:
+        if (name, title) not in seen:
+            seen.append((name, title))
+    return [_SHARED_PART_FACT_TEMPLATE.format(name=name, title=title) for name, title in seen]
+
+
+def document_shared_part_facts(
+    documents: list[dict],
+    *,
+    can_view_document: Callable[[str, str], bool] | None,
+    user_id: str,
+) -> list[str]:
+    """範囲ビューの論文ごとの「共通部品で別の論文とつながっている」事実文（IK-1257）。
+
+    ``documents`` は ``[{"document_id", "title"}]``。論文の中の confirmed 同一性リンク
+    全部を論文単位で見る — どのノード・この記録のどこに当たるかは主張しない（主語は論文。
+    推測辺は描かない）。全体で最大 ``MAX_SHARED_PART_THREADS`` 行・件数なし。
+    """
+    out: list[str] = []
+    for doc in documents:
+        document_id = str(doc.get("document_id") or "")
+        own_title = str(doc.get("title") or "") or "この論文"
+        for name, title, _other in _shared_part_pairs(
+            document_id, center_node=None, can_view_document=can_view_document, user_id=user_id
+        ):
+            line = _DOCUMENT_SHARED_PART_FACT_TEMPLATE.format(own=own_title, name=name, title=title)
+            if line not in out:
+                out.append(line)
+            if len(out) >= MAX_SHARED_PART_THREADS:
+                return out
+    return out
 
 
 def build_nearby(
@@ -820,6 +882,7 @@ def build_topic_range(
     claim_summaries: dict[str, dict] | None = None,
     missing_graph_titles: list[str] | None = None,
     sharpen_fact: str = FACT_RANGE_SHARPEN,
+    paper_shared_part_fact_lines: list[str] | None = None,
 ) -> dict:
     """範囲モード（topic アンカーの事実ベース粗表示）の DTO を組み立てる（純関数）。
 
@@ -903,6 +966,11 @@ def build_topic_range(
         facts.append(_FACT_RANGE_NO_GRAPH_TEMPLATE.format(title=title))
     if verification_suppressed:
         facts.append(FACT_NO_VERIFICATION_RECORDS)
+    # 論文単位の共通部品の糸（IK-1257。呼び出し側が document_shared_part_facts で解決）。
+    # 点ビューの装置2（ノード単位の糸）とは別物で、主語は論文（範囲ビューにノード単位の糸は出さない）。
+    for line in (paper_shared_part_fact_lines or [])[:MAX_SHARED_PART_THREADS]:
+        if line and line not in facts:
+            facts.append(line)
     facts.append(sharpen_fact or FACT_RANGE_SHARPEN)
 
     if atlas_concept_context:
@@ -1117,11 +1185,18 @@ def _nearby_for_topic_anchor(
             )
         return None
 
-    binding = queries.fetch_topic_claim_binding(
-        str(start.course_id), topic_id=start.anchor.anchor_id
-    )
-    claim_ids = binding.get("claim_ids") or []
-    topic_label = str(binding.get("topic_label") or "")
+    sentinel_document_id = parse_document_context(start.course_id)
+    if sentinel_document_id:
+        # コース外の論文議論: 対象は議論した 1 論文に決まっている（トピック⇄claim の
+        # 対応はそもそも無い）。その論文の理論構成を範囲として見せる（IK-1257）。
+        claim_ids: list = []
+        topic_label = ""
+    else:
+        binding = queries.fetch_topic_claim_binding(
+            str(start.course_id), topic_id=start.anchor.anchor_id
+        )
+        claim_ids = binding.get("claim_ids") or []
+        topic_label = str(binding.get("topic_label") or "")
 
     doc_to_claims: dict[str, set[str]] = {}
     for claim_id in claim_ids:
@@ -1157,6 +1232,35 @@ def _nearby_for_topic_anchor(
     missing_graph_ids: list[str] = [d for d in document_ids if d not in doc_to_claims or not any(
         doc["document_id"] == d for doc in documents
     )]
+    if not documents and sentinel_document_id:
+        if can_view_document is None or can_view_document(user_id, sentinel_document_id):
+            graph = queries.fetch_component_graph(sentinel_document_id)
+            if graph:
+                fallback_fact = FACT_RANGE_DOCUMENT_DISCUSSION
+                all_main_ids.extend(
+                    str(n.get("component_id") or "") for n in main_nodes(graph)
+                )
+                documents.append(
+                    {
+                        "document_id": sentinel_document_id,
+                        "graph": graph,
+                        "touched_claim_ids": set(),
+                    }
+                )
+            else:
+                missing_graph_ids = [sentinel_document_id]
+    if not documents and sentinel_document_id:
+        titles = queries.fetch_document_titles(missing_graph_ids) if missing_graph_ids else {}
+        return unavailable(
+            mode,
+            NOTICE_CITED_DOCUMENTS_NO_GRAPH,
+            facts=[
+                _FACT_RANGE_NO_GRAPH_TEMPLATE.format(title=titles.get(d, ""))
+                for d in missing_graph_ids
+                if titles.get(d)
+            ]
+            + [sharpen],
+        )
     if not documents:
         # 焦点論文の「直前の引用」段（FD1）: コース全体へ広げる前に、この問いへの回答が
         # 引用した論文（コース sources ∩ 閲覧可能）に絞る。引けなければコース範囲。
@@ -1238,6 +1342,9 @@ def _nearby_for_topic_anchor(
     claim_summaries = _claim_summaries_for_graphs(
         [(doc["document_id"], doc["graph"]) for doc in documents]
     )
+    paper_shared_part_fact_lines = document_shared_part_facts(
+        documents, can_view_document=can_view_document, user_id=user_id
+    )
     return build_topic_range(
         documents,
         personal_nodes=network.nodes,
@@ -1248,6 +1355,7 @@ def _nearby_for_topic_anchor(
         claim_summaries=claim_summaries,
         missing_graph_titles=missing_graph_titles,
         sharpen_fact=sharpen,
+        paper_shared_part_fact_lines=paper_shared_part_fact_lines,
     )
 
 

@@ -404,6 +404,7 @@ _SPECS: tuple[DisclosureSpec, ...] = (
             "あなただけが読み返せます（担当教員が会話の本文を開く画面はありません）。"
             "例外は1つで、教材から答えられなかった質問だけは、担当教員の画面に"
             "あなたの表示名と質問の文面がそのまま並びます。"
+            "研究だけをするアカウント（研究者）には、会話の本文も、この質問の一覧も表示されません。"
         ),
         name_disclosure=(
             "会話の本文に名前は付きません。教材から答えられなかった質問として"
@@ -536,6 +537,7 @@ _SPECS: tuple[DisclosureSpec, ...] = (
         audience=(
             "あなただけが読めます（「わたしの記録」「わたしの地図」「問いの軌跡」）。"
             "担当教員には、誰の記録かがわからない形の集計としてだけ届きます。"
+            "研究だけをするアカウント（研究者）には、個々の記録も集計も表示されません。"
             "「動かして確かめる」の実行記録は、あなたが「共有する」を押したものだけが、"
             "あなたの表示名とともに担当教員に表示されます。"
         ),
@@ -553,6 +555,8 @@ _SPECS: tuple[DisclosureSpec, ...] = (
             "「地図に反映しない」で地図から外せ、進捗タブの「問いの軌跡」の"
             "「地図に戻す」で戻せます。AI の候補は「違う」で見送れますが、見送った候補を"
             "戻す操作はありません。どちらも記録を消すのではなく状態を変える扱いです。"
+            # 手法のカード Phase 4（method_cards_design.md §9.1）: 「まだ分からない」の取り消し（dismissed 遷移）。
+            "手法のカードの「まだ分からない」は、押したあとで取り消せます（取り消した分は集計に数えません）。"
         ),
         retention=(
             "行を削除せず、状態を変えて残します。アカウントが削除されるときは"
@@ -569,6 +573,7 @@ _SPECS: tuple[DisclosureSpec, ...] = (
             "backend/core/trace_registry.py",
             "backend/core/privacy.py::K_ANONYMITY",
             "backend/api/services.py::aggregate_interest_dashboard",
+            "backend/core/method_cards/unclear.py::aggregate_unclear",
             "backend/core/tension/input_builder.py",
             "backend/core/account_lifecycle.py::PURGE_TABLES",
         ),
@@ -600,6 +605,85 @@ _SPECS: tuple[DisclosureSpec, ...] = (
             "「動かして確かめる」で自分で書いたコードの検査・実行と、結果と予想の並置は、"
             "外部の AI を通りません。",
             "「わたしの地図」の描画と、そこから辿る道筋の計算も外部の AI を通りません。",
+        ),
+    ),
+    DisclosureSpec(
+        data_kind="workbench",
+        label="作業台の枠と部品",
+        what=(
+            "作業台で立てた枠（問い・軸・領域・概念）、論文の置き方と当てはまりの記録、"
+            "自分の部品とその現れ方、自分で置いた論文の攻略の読みです。"
+        ),
+        note=(
+            "当てはまりを計算するとき、枠のノードの名前と説明が外部の AI プロバイダ（{provider}）に"
+            "送られ、論文と比べるための数値の列に変えられます。AI に反例を探させるときと"
+            "対立する枠を作らせるときは、枠の問いとノード、範囲の論文の題と中心命題も送られます。"
+        ),
+        audience=(
+            "あなただけが読めます。担当教員にも、ほかの利用者にも表示されません。"
+            "部品を「共通ライブラリの候補に出す」を押したときだけ、その部品の名前・説明・"
+            "入出力の欄が、あなたが出したことと一緒に教員の確認待ちの候補になります。"
+            "攻略の読みは候補に出せず、教員が確認した読み取りと並べて見るのもあなたの画面の中だけです。"
+        ),
+        name_disclosure=(
+            "作業台の中のものに名前は出ません。共通ライブラリの候補に出した部品には、"
+            "出したのがあなたであることが記録されます。"
+        ),
+        reuse="候補に出した部品だけが、教員が確かめたあと共通ライブラリとして他の人に使われます。",
+        evaluation_use=(
+            "成績評価・順位付け・自動的な判定には使いません。置けた数・はみ出した数は"
+            "あなたの画面にだけ出ます。"
+        ),
+        external_transfer=(
+            "送られます。当てはまりの計算のために、枠のノードの名前と説明が外部の AI "
+            "プロバイダに送られ、数値の列に変えられます。論文の本文はこのとき送りません"
+            "（論文の側は取り込んだときに作られた数値の列を使います）。"
+            "AI に反例を探させるとき・対立する枠を作らせるときは、枠の問いとノードの名前と説明、"
+            "範囲の論文の題・中心の問い・中心命題、論文のいまの置き方が送られます"
+            "（論文の本文の全体は送りません）。"
+        ),
+        withdrawal=(
+            "枠は「しまう」、ノードと部品は「退かせる」で外せます。どれも記録を消すのではなく"
+            "状態を変える扱いです。候補に出した部品を取り下げる操作はまだありません。"
+        ),
+        retention=(
+            "行を削除せず、状態を変えて残します。当てはまりの記録は計算のたびに追記します。"
+            "取り込んだ論文を削除すると、その論文の置き方と現れ方は一緒に消えます。"
+        ),
+        aggregation="担当教員に届く集計には入りません。",
+        portability="持ち出しの操作はまだありません。",
+        source="workbench_frames / workbench_parts ほか作業台の表（backend/db/102_workbench.sql）",
+        basis=(
+            "backend/core/workbench/store.py",
+            "backend/core/workbench/fit.py::FEATURE_WORKBENCH_FIT",
+            "backend/core/workbench/share.py::share_part",
+            "backend/core/workbench/material.py::build_material",
+            "backend/core/workbench/challenger.py::FEATURE_COUNTEREXAMPLE",
+            "backend/core/workbench/rival.py::FEATURE_RIVAL_FRAME",
+            "backend/api/routes/workbench.py",
+        ),
+        design_doc="docs/features/workbench_design.md",
+        ai_touchpoints=(
+            AiTouchpoint(
+                operation="作業台の当てはまりの計算",
+                sends="枠のノード（領域・概念）の名前と説明",
+                feature="embedding:workbench_fit",
+            ),
+            AiTouchpoint(
+                operation="作業台で AI に反例を探させる",
+                sends="枠の問いとノードの名前・説明、範囲の論文の題・中心の問い・中心命題・いまの置き方",
+                feature="workbench:counterexample",
+            ),
+            AiTouchpoint(
+                operation="作業台で AI に対立する枠を作らせる",
+                sends="枠の問いとノードの名前・説明、範囲の論文の題・中心の問い・中心命題",
+                feature="workbench:rival_frame",
+            ),
+        ),
+        without_ai=(
+            "枠とノードを作る・直す、論文を自分で置く・外す、部品を作る・現れ方を結ぶ操作は、"
+            "外部の AI を通りません。",
+            "2 つの枠の比べ合わせと、前回の当てはまりとの差の計算も外部の AI を通りません。",
         ),
     ),
     DisclosureSpec(
@@ -673,7 +757,8 @@ _SPECS: tuple[DisclosureSpec, ...] = (
             "（{provider}）に送られます。"
         ),
         audience=(
-            "登録した教員が決めた開示範囲（本人のみ / 指定グループ / 全体）に従います。"
+            "登録した教員・研究者が決めた開示範囲（本人のみ / 指定グループ / 全体）に従います。"
+            "全体への公開を選べるのは教員だけです。"
             "受講しているコースの資料は、そのコースの受講者が読めます。"
         ),
         name_disclosure=(
@@ -751,6 +836,51 @@ _SPECS: tuple[DisclosureSpec, ...] = (
                 operation="実験機の配線の改訂提案",
                 sends="比較結果の事実文・現在の配線・部品の目録",
                 feature="simulation:revision",
+            ),
+            AiTouchpoint(
+                operation="論文の図解の生成",
+                sends="論文の骨格・中心命題・式・節の見出しと本文の抜粋",
+                feature="admin:visual_explainer",
+            ),
+            AiTouchpoint(
+                operation="論文の図解の照合",
+                sends="作った図の文言と、論文の骨格・中心命題・式・節の本文の抜粋",
+                feature="admin:visual_explainer_verify",
+            ),
+            AiTouchpoint(
+                operation="論文の図解の読み上げ",
+                sends="図の読み上げ原稿（教員が確認した文）",
+                feature="admin:visual_explainer_tts",
+            ),
+            AiTouchpoint(
+                operation="論文の図解の動画の演出",
+                sends="図に書いてある文字と、図の読み上げ原稿（教員が確認した文）",
+                feature="admin:visual_explainer_direction",
+            ),
+            AiTouchpoint(
+                operation="理論モジュールの部品の名前の候補",
+                sends="部品の説明の最初の 1 文・工程の言葉・記号・論文の中心の問いと結論の文",
+                feature="admin:theory_part_names",
+            ),
+            AiTouchpoint(
+                operation="式の手順の手法の型の読み取り",
+                sends="手順の操作の語・解析による要約・前提の文・入力と出力の式・原文の根拠の抜粋",
+                feature="admin:method_kinds",
+            ),
+            AiTouchpoint(
+                operation="式の手順の名前のある手法の原案",
+                sends="手順の操作の語・解析による要約・前提の文・入力と出力の式・原文の根拠の抜粋・名前のある手法の一覧",
+                feature="admin:method_names",
+            ),
+            AiTouchpoint(
+                operation="論文の攻略の読み取り",
+                sends="論文の主張の文（問題・動機・限界・不確かさ・近似・仮定）・式の手順の操作の語と解析による要約・攻略の型の一覧",
+                feature="admin:attack_readings",
+            ),
+            AiTouchpoint(
+                operation="知識の空間で行き先を尋ねる対話",
+                sends="尋ねた文・直前の会話・いまの場所と行き先の候補の名前と 1 行の説明",
+                feature="admin:knowledge_space_talk",
             ),
         ),
         without_ai=(

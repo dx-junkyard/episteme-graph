@@ -38,6 +38,7 @@ from dataclasses import replace
 
 from episteme_graph.agents.component_assembly.schema import ComponentAssemblyResult
 from episteme_graph.agents.derivation_chain.schema import DerivationChainResult
+from episteme_graph.agents.component_graph.edge_folding import step_signature
 
 from .schema import (
     EQUATION_OPERATION_NODE,
@@ -830,15 +831,41 @@ def _detail_edges_from_records(
     records: list[dict],
     claim_index: dict[str, dict],
 ) -> list[ComponentGraphEdge]:
+    """Per-step data-flow edges in the equation_detail layer.
+
+    An edge runs from a preceding step whose outputs (equations / claims) feed
+    the target's inputs. Derivation chains repeat the same step (same operation
+    and the same inputs / outputs) once per chain, so connecting *every* earlier
+    producer made the edge count grow with (duplicates × consumers) — tens of
+    thousands of edges for one paper (IK-1207). Of the producers that share a
+    step signature only the nearest one before the target is connected
+    (``edge_folding``: same-meaning duplicates are folded; producers of a
+    different signature are all kept).
+    """
     edges: list[ComponentGraphEdge] = []
     seen: set[tuple[str, str, str]] = set()
-    for j, target in enumerate(records):
+    # item -> {step signature -> latest producing record (so far)}
+    latest_eq: dict[str, dict[tuple, dict]] = {}
+    latest_claim: dict[str, dict[tuple, dict]] = {}
+    for target in records:
         target_inputs = set(target["inputs"])
         target_input_claims = set(target.get("input_claims", []))
         target_input_claims.update(target.get("required_claims", []))
-        if not target_inputs and not target_input_claims:
-            continue
-        for source in records[:j]:
+        candidates: dict[str, dict] = {}
+        for eq in target_inputs:
+            for rec in latest_eq.get(eq, {}).values():
+                candidates[rec["detail_id"]] = rec
+        for cid in target_input_claims:
+            for rec in latest_claim.get(cid, {}).values():
+                candidates[rec["detail_id"]] = rec
+        # The newest producer per signature among the candidates (a candidate
+        # reached through one item may be an older duplicate of another).
+        nearest: dict[tuple, dict] = {}
+        for rec in candidates.values():
+            sig = _record_signature(rec)
+            if sig not in nearest or rec["order"] > nearest[sig]["order"]:
+                nearest[sig] = rec
+        for source in sorted(nearest.values(), key=lambda rec: rec["order"]):
             eq_overlap = [eq for eq in source["outputs"] if eq in target_inputs]
             claim_overlap = [
                 cid for cid in source.get("output_claims", [])
@@ -894,7 +921,23 @@ def _detail_edges_from_records(
                 review_reasons=review_reasons,
                 graph_layer=_detail_edge_layer(source, target),
             ))
+        signature = _record_signature(target)
+        for eq in target["outputs"]:
+            latest_eq.setdefault(eq, {})[signature] = target
+        for cid in target.get("output_claims", []):
+            latest_claim.setdefault(cid, {})[signature] = target
     return edges
+
+
+def _record_signature(rec: dict) -> tuple:
+    return step_signature(
+        operation=rec.get("operation"),
+        inputs=rec.get("inputs"),
+        outputs=rec.get("outputs"),
+        input_claims=rec.get("input_claims"),
+        required_claims=rec.get("required_claims"),
+        output_claims=rec.get("output_claims"),
+    )
 
 
 def _detail_edge_layer(source: dict, target: dict) -> str:

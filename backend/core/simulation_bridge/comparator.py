@@ -15,17 +15,32 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from core import label_vocab
 
 from . import schema
 
-__all__ = ["EPSILON", "compare", "comparison_statement", "scalar"]
+__all__ = [
+    "EPSILON",
+    "STATEMENT_AXIS_AGREEMENT",
+    "STATEMENT_AXIS_REFERENCE",
+    "compare",
+    "comparison_statement",
+    "module_label_of",
+    "scalar",
+    "statement_axis",
+    "statement_fact",
+]
 
 #: 相対差の分母の下限（理論の出力が 0 のとき）。
 EPSILON = 1e-12
 # 理論の出力がゼロの記号の事実文は ``schema.zero_theory_fact``（第 21 周 R6: 記号を名指しする）。
+
+#: statement / 台帳候補の level が言う軸（:func:`statement_axis`）。
+STATEMENT_AXIS_AGREEMENT = "agreement"
+STATEMENT_AXIS_REFERENCE = "reference"
 
 _REFERENCE_SENTENCES: tuple[tuple[str, str], ...] = (
     (schema.AGREEMENT_LEVEL_MATCH, "論文の記載値と一致しています。"),
@@ -211,17 +226,70 @@ def compare(
     )
 
 
-def comparison_statement(comparison: Any, *, module_label: str, wiring_name: str) -> str:
-    """台帳候補の ``statement`` に使う閉世界の 1 文（数値なし）。"""
+def _levels_of(comparison: Any) -> tuple[str, str]:
+    """``(agreement_level, reference_level)``（Comparison / dict / それ以外 = 未測定）。"""
+    unmeasured = schema.AGREEMENT_LEVEL_UNMEASURED
     if isinstance(comparison, schema.Comparison):
-        level = comparison.agreement_level
+        agreement, reference = comparison.agreement_level, comparison.reference_level
     elif isinstance(comparison, dict):
-        level = str(comparison.get("agreement_level") or schema.AGREEMENT_LEVEL_UNMEASURED)
+        agreement = str(comparison.get("agreement_level") or unmeasured)
+        reference = str(comparison.get("reference_level") or unmeasured)
     else:
-        level = schema.AGREEMENT_LEVEL_UNMEASURED
-    if level not in schema.AGREEMENT_FACTS:
-        level = schema.AGREEMENT_LEVEL_UNMEASURED
+        agreement, reference = unmeasured, unmeasured
+    if agreement not in schema.AGREEMENT_FACTS:
+        agreement = unmeasured
+    if reference not in schema.AGREEMENT_FACTS:
+        reference = unmeasured
+    return agreement, reference
+
+
+def statement_axis(comparison: Any) -> tuple[str, str]:
+    """statement と台帳候補の ``level`` が言う軸と段階 ``(axis, level)``。
+
+    一致（理論の出力と模擬観測）の軸が測れていればその軸。測れず、記載値との一致の軸が測れていれば
+    記載値の軸（配線なしで記載値と比べた実行 — sim-sandbox E-0011。共有はこの軸で候補を作るのに、
+    候補の文と段階が「一致の度合いは測れませんでした / unmeasured」になっていた）。どちらも測れなければ
+    一致の軸の未測定。
+    """
+    agreement, reference = _levels_of(comparison)
+    unmeasured = schema.AGREEMENT_LEVEL_UNMEASURED
+    if agreement == unmeasured and reference != unmeasured:
+        return STATEMENT_AXIS_REFERENCE, reference
+    return STATEMENT_AXIS_AGREEMENT, agreement
+
+
+def _axis_sentence(axis: str, level: str) -> str:
+    if axis == STATEMENT_AXIS_REFERENCE:
+        return "模擬観測は" + dict(_REFERENCE_SENTENCES)[level]
+    return schema.AGREEMENT_FACTS[level]
+
+
+def statement_fact(comparison: Any, *, wiring_name: str) -> str:
+    """statement が言っている比較の事実文（facts から同じ文を 1 つに畳むための照合用・閉世界）。"""
+    axis, level = statement_axis(comparison)
+    return schema.closed_world(_axis_sentence(axis, level), wiring_name=wiring_name)
+
+
+def comparison_statement(comparison: Any, *, module_label: str, wiring_name: str) -> str:
+    """台帳候補の ``statement`` に使う閉世界の 1 文（数値なし = SB1）。
+
+    言う軸は :func:`statement_axis`（一致の軸が未測定で記載値の軸が測れていれば記載値との一致）。
+    """
+    axis, level = statement_axis(comparison)
     label = (module_label or "").strip()
-    fact = schema.AGREEMENT_FACTS[level]
+    fact = _axis_sentence(axis, level)
     sentence = f"理論モジュール『{label}』について、{fact}" if label else fact
     return schema.closed_world(sentence, wiring_name=wiring_name)
+
+
+_MODULE_LABEL_PATTERN = re.compile(r"理論モジュール『(.+?)』について、")
+
+
+def module_label_of(statement: Any) -> str:
+    """:func:`comparison_statement` が前置きした理論モジュール名を取り出す（無ければ空文字）。
+
+    run の結果はモジュール名を別に持たないので、台帳候補の ``module_label``（確定スコープの
+    ``domain`` 軸・IK-1164 ③）は保存済みの statement から読む（旧 run にも効く）。
+    """
+    match = _MODULE_LABEL_PATTERN.search(str(statement or ""))
+    return match.group(1).strip() if match else ""

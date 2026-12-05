@@ -7,6 +7,7 @@ import logging
 import re
 import uuid
 from dataclasses import asdict, is_dataclass
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import text as sa_text
@@ -503,24 +504,71 @@ def _upsert_run_artifacts(session, run_id: str, artifacts: Any) -> None:
         )
 
 
-def load_run_artifacts(session, run_ids: list[str]) -> dict[str, dict]:
+#: 読み時に「payload を読まない」既定の候補になる巨大な生成ログ（IK-1207）。
+#: 理論操作グラフ（``component_graph``）の payload は保存済みグラフ
+#: （``theory_component_graphs.graph_json``）と同じ内容の生成ログで、式の多い論文では
+#: 数百メガバイトになる。グラフの読み手（論文層・理論モジュール・根拠索引）と一覧は
+#: ``exclude_stages=GRAPH_LOG_STAGES`` で読まない。
+GRAPH_LOG_STAGES: tuple[str, ...] = ("component_graph",)
+
+
+def _stage_filter(
+    stages: Iterable[str] | None, exclude_stages: Iterable[str] | None
+) -> tuple[list[str] | None, list[str]]:
+    """``(include, exclude)`` を正規化する。``include`` が None なら全 stage。"""
+    include = None if stages is None else [_text(s) for s in stages if _text(s)]
+    exclude = [_text(s) for s in (exclude_stages or ()) if _text(s)]
+    return include, exclude
+
+
+def _filter_stage_dict(
+    artifacts: dict, include: list[str] | None, exclude: list[str]
+) -> dict:
+    return {
+        stage: payload
+        for stage, payload in artifacts.items()
+        if (include is None or stage in include) and stage not in exclude
+    }
+
+
+def load_run_artifacts(
+    session,
+    run_ids: list[str],
+    *,
+    stages: Iterable[str] | None = None,
+    exclude_stages: Iterable[str] | None = None,
+) -> dict[str, dict]:
     """``{run_id: {stage: payload}}`` を生成ログ表から読む（§6）。
 
     旧 blob（``stage_outputs._artifacts``）が残る run では、呼び出し側が blob を
     下敷きにしてこの表の値を上書きする（表が勝つ）。
+
+    ``stages`` を渡すとその stage だけを、``exclude_stages`` を渡すとそれ以外を
+    **SQL 側で**絞って読む（巨大な payload をメモリに載せない — IK-1207）。
+    既定（どちらも未指定）は従来どおり全 stage。``stages`` が空なら SQL を投げない。
     """
     ids = [_text(rid) for rid in (run_ids or []) if _text(rid)]
     if not ids:
         return {}
+    include, exclude = _stage_filter(stages, exclude_stages)
+    if include is not None and not include:
+        return {}
     placeholders = ", ".join(f"CAST(:run_{i} AS uuid)" for i in range(len(ids)))
     params = {f"run_{i}": rid for i, rid in enumerate(ids)}
+    stage_sql = ""
+    if include is not None:
+        stage_sql += " AND stage IN (" + ", ".join(f":inc_{i}" for i in range(len(include))) + ")"
+        params.update({f"inc_{i}": s for i, s in enumerate(include)})
+    if exclude:
+        stage_sql += " AND stage NOT IN (" + ", ".join(f":exc_{i}" for i in range(len(exclude))) + ")"
+        params.update({f"exc_{i}": s for i, s in enumerate(exclude)})
     try:
         rows = session.execute(
             sa_text(
                 f"""
                 SELECT run_id::text, stage, payload
                 FROM {TABLE_ARTIFACTS}
-                WHERE run_id IN ({placeholders})
+                WHERE run_id IN ({placeholders}){stage_sql}
                 """
             ),
             params,
@@ -588,6 +636,9 @@ def claim_span_key(block_id: Any, span_id: Any) -> str:
     DB 行の逆引きが 9-way に曖昧だった）。``block_id`` は DocumentStructure が採番する
     文書内一意 ID なので、両者の組は文書内で一意になる。片方でも欠ける場合は
     「一意キーは作れない」意味で空文字を返す（推測でキーを作らない）。
+
+    IK-1178（2026-11-07）以降の span_id はシステムが ``span_{start}_{end}_{block_id}`` と
+    位置から振るので単独でも文書内一意だが、``span_001`` 形の旧行のためにこのキーは残す。
     """
     block = str(block_id or "").strip()
     span = str(span_id or "").strip()
@@ -874,6 +925,10 @@ def persist_source_chunks(
                     sa_text(
                         """
                         UPDATE chunks SET
+                            -- IK-1191: 本文が変わった行の日本語の要約は外す（段 source_summary_ja が
+                            -- 作り直す）。SET の右辺の text は更新前の値。
+                            summary_ja = CASE WHEN text IS DISTINCT FROM :text THEN NULL ELSE summary_ja END,
+                            embedding_ja = CASE WHEN text IS DISTINCT FROM :text THEN NULL ELSE embedding_ja END,
                             text = :text,
                             embedding = :embedding,
                             display_text = :display_text,
@@ -2716,31 +2771,14 @@ def load_stored_component_graph_json(document_id: str) -> dict:
     同じ fixture で両経路の ``module_key`` 集合が一致することは
     ``test_theory_module_store.py`` が固定する）。行が無い・JSON でないときは ``{}``。
     """
+    # 読み出しの正本（辺は同じ工程の重複を畳み、DB 側で流しながら読む — IK-1207）。
+    from core.component_graph_read import load_latest_component_graph
+
     session = _pg_session()
     try:
-        row = session.execute(
-            sa_text(
-                """
-                SELECT graph_json
-                FROM theory_component_graphs
-                WHERE document_id = :document_id
-                ORDER BY updated_at DESC
-                LIMIT 1
-                """
-            ),
-            {"document_id": document_id},
-        ).fetchone()
+        return load_latest_component_graph(document_id, session)
     finally:
         session.close()
-    if not row:
-        return {}
-    graph = row[0]
-    if isinstance(graph, str):
-        try:
-            graph = json.loads(graph)
-        except (TypeError, ValueError):
-            return {}
-    return graph if isinstance(graph, dict) else {}
 
 
 def sync_theory_modules(
@@ -3799,7 +3837,12 @@ def _check_artifact_run_policy(policy: str) -> str:
 
 
 def resolve_artifact_runs(
-    session, document_ids: list[str], *, policy: str = "adopted"
+    session,
+    document_ids: list[str],
+    *,
+    policy: str = "adopted",
+    stages: Iterable[str] | None = None,
+    exclude_stages: Iterable[str] | None = None,
 ) -> dict[str, dict]:
     """Resolve the *artifact* run per document, using a caller session.
 
@@ -3854,15 +3897,28 @@ def resolve_artifact_runs(
         }
     # artifact は生成ログ表が正本（§6 / KO6）。旧 blob が残る run では blob を
     # 下敷きにして表の値が勝つ（読み手の契約は不変）。
-    stored = load_run_artifacts(
-        session, [entry["run_id"] for entry in out.values() if entry.get("run_id")]
-    )
+    # ``stages`` / ``exclude_stages`` は表の SQL と旧 blob の両方に効かせる（IK-1207）。
+    include, exclude = _stage_filter(stages, exclude_stages)
+    filtered = include is not None or bool(exclude)
+    if include is not None and not include:
+        stored: dict[str, dict] = {}
+    else:
+        stored = load_run_artifacts(
+            session,
+            [entry["run_id"] for entry in out.values() if entry.get("run_id")],
+            **({"stages": include, "exclude_stages": exclude} if filtered else {}),
+        )
     for entry in out.values():
         artifacts = stored.get(str(entry.get("run_id") or ""))
+        stage_outputs = entry.get("stage_outputs") or {}
+        blob = stage_outputs.get(ARTIFACTS_KEY)
+        if filtered and isinstance(blob, dict):
+            stage_outputs = dict(stage_outputs)
+            stage_outputs[ARTIFACTS_KEY] = blob = _filter_stage_dict(blob, include, exclude)
+            entry["stage_outputs"] = stage_outputs
         if not artifacts:
             continue
-        stage_outputs = dict(entry.get("stage_outputs") or {})
-        blob = stage_outputs.get(ARTIFACTS_KEY)
+        stage_outputs = dict(stage_outputs)
         stage_outputs[ARTIFACTS_KEY] = {
             **(blob if isinstance(blob, dict) else {}), **artifacts,
         }
@@ -3871,7 +3927,12 @@ def resolve_artifact_runs(
 
 
 def document_run_artifacts(
-    document_id: str, *, policy: str = "adopted", session: Any = None
+    document_id: str,
+    *,
+    policy: str = "adopted",
+    session: Any = None,
+    stages: Iterable[str] | None = None,
+    exclude_stages: Iterable[str] | None = None,
 ) -> dict:
     """1 document の ``stage_outputs._artifacts`` を返す（成果物参照の正本・#408 / C-8）。
 
@@ -3888,12 +3949,18 @@ def document_run_artifacts(
     doc_id = str(document_id or "").strip()
     if not doc_id:
         return {}
+    # stage を絞るときだけ引数を渡す（既定の呼び出し形は従来どおり）。
+    filters: dict = {}
+    if stages is not None:
+        filters["stages"] = stages
+    if exclude_stages:
+        filters["exclude_stages"] = exclude_stages
     if session is not None:
-        resolved = resolve_artifact_runs(session, [doc_id], policy=policy)
+        resolved = resolve_artifact_runs(session, [doc_id], policy=policy, **filters)
     else:
         own = _pg_session()
         try:
-            resolved = resolve_artifact_runs(own, [doc_id], policy=policy)
+            resolved = resolve_artifact_runs(own, [doc_id], policy=policy, **filters)
         finally:
             own.close()
     stage_outputs = (resolved.get(doc_id) or {}).get("stage_outputs") or {}

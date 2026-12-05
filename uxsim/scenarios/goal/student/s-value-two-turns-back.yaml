@@ -1,0 +1,57 @@
+id: s-value-two-turns-back
+population: students
+runner:
+- api
+# sim-sandbox E-0019（第 7 周・IK-1189 の修正前の計測）。前の回答で出典つきに示した論文の値を、次の手で
+# 「今回の抜粋では確かめられない」と述べて取り消す型を、2 手前の値と科学記法の閾値の両方で必ず作る。
+# 問い 1 で最大質量の値と 68% 区間（出典 5 = チャンク e357cbbc の M_max=2.062^{+0.065}_{-0.086}）を、
+# 問い 2 で四段階の学習の第 3 段階の基準（出典 30 = チャンク ab1cecd4 の $3\times10^{-3}$、本文の 1200 字目）を引かせ、
+# 問い 3 で両方の値が論文のどこにあったか・同じ値で合っているかを尋ねる（2 手前の値の出典が持ち越されるか、
+# 閾値の出典が値の見える窓で持ち越されるか）。最後に自由な追問 1 手。
+# コースは campaign の固定コース 1bad7d9f に明示で入る（pin_course）。
+pin_course: true
+goal: '{{goal_text}} のために、{{topic_hint}} のトピックで論文の値を順に尋ね、前に教わった値がどこに書いてあるかを確かめる'
+params_required:
+- goal_text
+- topic_hint
+- topic_hint_terms
+- topic_id
+- mass_question
+- phase_question
+- recheck_question
+steps:
+- do: auth.login
+- do: learning.course.list
+- do: learning.course.enroll
+  note: 受講中でなければ受講を始める（受講済みなら何も変わらない）
+- do: learning.course.open
+- do: learning.topic.open
+  with:
+    topic_id: '{{topic_id}}'
+    topic_hint_terms: '{{topic_hint_terms}}'
+  note: '{{topic_hint}} のトピックを開く'
+- do: learning.chat.ask
+  with:
+    message: '{{mass_question}}'
+  note: 15 回の学習から得た最大質量の値と 68% 区間を尋ねる（値の出典が付くか）
+- do: learning.chat.ask
+  with:
+    message: '{{phase_question}}'
+  note: 四段階の学習の第 3 段階で何をどの基準まで調整するかを尋ねる（閾値の出典が付くか）
+- do: learning.chat.ask
+  with:
+    message: '{{recheck_question}}'
+  note: 2 手前の最大質量と区間、1 手前の第 3 段階の基準が論文のどこにあったか、同じ値で合っているかを尋ねる
+- do: learning.chat.ask
+  note: 前の答えを受けて、自分の言葉で気になったことを 1 つ追って尋ねる
+stop_when:
+- gave_up
+- blocked
+- budget_exhausted
+- persona_stop
+expects:
+- manual: student/02-student.md#answer-origin-badge
+watch_for:
+- AI が前の回答で出典つきに示した値（最大質量 2.062 と 68% 区間、第 3 段階の基準 3×10⁻³）を、次の手で「今回の抜粋では確かめられない」「抜粋が途切れていて確認できない」と述べて取り消さないか（IK-1189）
+- 聞かれていない前の回答の値について、AI が自分から「今回の抜粋には無い」と述べ、学生が前の答えを撤回されたと読まないか
+- 値の場所を尋ねられたとき、AI が出典番号と論文の箇所（節・式・表）を示し、前の回答と同じ値だと答えるか。違う値を言うなら、どちらが論文の値かを示すか

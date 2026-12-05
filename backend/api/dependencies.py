@@ -22,6 +22,8 @@ from passlib.context import CryptContext
 from core import account_status as _account_status
 from core import auth_events as _auth_events
 from core.config import get_settings as _get_settings
+from core import role_policy as _role_policy
+from core.route_capabilities import capability_for_endpoint as _capability_for_endpoint
 
 logger = logging.getLogger(__name__)
 
@@ -36,9 +38,11 @@ _JWT_EXPIRE_HOURS: int = 24
 # Role definitions
 # ---------------------------------------------------------------------------
 
-ROLE_STUDENT = "STUDENT"
-ROLE_TEACHER = "TEACHER"
-ROLE_SYSTEM_ADMIN = "SYSTEM_ADMIN"
+# 語彙とロール → 権能の対応の正本は ``core/role_policy.py``（RC2）。ここは再エクスポートだけ。
+ROLE_STUDENT = _role_policy.ROLE_STUDENT
+ROLE_RESEARCHER = _role_policy.ROLE_RESEARCHER
+ROLE_TEACHER = _role_policy.ROLE_TEACHER
+ROLE_SYSTEM_ADMIN = _role_policy.ROLE_SYSTEM_ADMIN
 
 # ---------------------------------------------------------------------------
 # Singletons
@@ -183,15 +187,13 @@ def _get_current_user(
 
 
 def _pg_role_to_app_role(pg_role: str) -> str:
-    """PostgreSQL の role 値をアプリケーションの role 定数にマッピングする。"""
-    mapping = {"learner": ROLE_STUDENT, "instructor": ROLE_TEACHER, "admin": ROLE_SYSTEM_ADMIN}
-    return mapping.get(pg_role, ROLE_STUDENT)
+    """PostgreSQL の role 値をアプリケーションの role 定数にマッピングする（未知の値は学習者）。"""
+    return _role_policy.app_role_for_db_role(pg_role)
 
 
 def _app_role_to_pg_role(app_role: str) -> str:
-    """アプリケーションの role 定数を PostgreSQL の role 値にマッピングする。"""
-    mapping = {ROLE_STUDENT: "learner", ROLE_TEACHER: "instructor", ROLE_SYSTEM_ADMIN: "admin"}
-    return mapping.get(app_role, "learner")
+    """アプリケーションの role 定数を PostgreSQL の role 値にマッピングする（未知の値は learner）。"""
+    return _role_policy.db_role_for_app_role(app_role)
 
 
 # ---------------------------------------------------------------------------
@@ -199,11 +201,43 @@ def _app_role_to_pg_role(app_role: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _require_teacher(current_user: dict = Depends(_get_current_user)) -> dict:
-    """TEACHER または SYSTEM_ADMIN ロールを要求する。"""
-    if current_user["role"] not in (ROLE_TEACHER, ROLE_SYSTEM_ADMIN):
-        raise HTTPException(status_code=403, detail="Teacher or admin role required")
+def _has_capability(current_user: dict | None, capability: str) -> bool:
+    """呼び出し元が ``capability`` を持つか（正本 ``core/role_policy.py``。不明は False）。"""
+    return _role_policy.has_capability((current_user or {}).get("role"), capability)
+
+
+def _require_teacher(
+    current_user: dict = Depends(_get_current_user),
+    request: Request = None,  # type: ignore[assignment]
+) -> dict:
+    """教員以上の面の入口。**ルートが宣言した権能**で判定する（研究者ロール・RC3）。
+
+    宣言（``core/route_capabilities.py``）の無いルートは ``teach`` を要求する = 従来どおり
+    TEACHER か SYSTEM_ADMIN だけが通る。研究の権能で宣言されたルートだけが研究者にも開く。
+    ``request`` が渡らない呼び出し（依存を直接呼ぶ経路）は ``teach`` に倒す（閉じる）。
+    """
+    endpoint = None
+    scope = getattr(request, "scope", None) if request is not None else None
+    if isinstance(scope, dict):
+        endpoint = scope.get("endpoint")
+    capability = _capability_for_endpoint(endpoint)
+    if not _has_capability(current_user, capability):
+        raise HTTPException(status_code=403, detail=_role_policy.denied_text(capability))
     return current_user
+
+
+def require_capability(capability: str):
+    """``capability`` を要求する依存を作る（新しいルートはこれで権能を直接宣言できる）。"""
+    if capability not in _role_policy.CAPABILITIES:
+        raise ValueError(f"unknown capability: {capability!r}")
+
+    def _dependency(current_user: dict = Depends(_get_current_user)) -> dict:
+        if not _has_capability(current_user, capability):
+            raise HTTPException(status_code=403, detail=_role_policy.denied_text(capability))
+        return current_user
+
+    _dependency.__name__ = "require_capability_" + capability.replace(".", "_")
+    return _dependency
 
 
 def _require_system_admin(current_user: dict = Depends(_get_current_user)) -> dict:

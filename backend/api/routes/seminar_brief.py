@@ -19,7 +19,8 @@ import logging
 
 from fastapi import APIRouter, Depends
 
-from dependencies import _require_teacher
+from core.role_policy import CAP_LEARNER_INSIGHT
+from dependencies import _has_capability, _require_teacher
 from display_route import TeacherDisplayRoute
 from routes.theory_components import _ensure_document_viewable
 from core.doubt.seminar_brief import build_seminar_brief
@@ -50,6 +51,10 @@ def get_seminar_brief(
     _ensure_document_viewable(document_ref, current_user)
     session = _pg_session()
     try:
-        return build_seminar_brief(session, document_ref)
+        return build_seminar_brief(
+            session,
+            document_ref,
+            include_learner_signals=_has_capability(current_user, CAP_LEARNER_INSIGHT),
+        )
     finally:
         session.close()

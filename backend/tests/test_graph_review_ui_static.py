@@ -93,6 +93,15 @@ class TestAdminWiring:
 
 
 class TestGraphViewDelegation:
+    def test_empty_graph_does_not_assume_analysis_is_running(self):
+        # 完了済みでもグラフが空になり得る。再度待つだけの案内にしない。
+        start = JS_SRC.index("var EMPTY_GRAPH_TEXT")
+        empty_state = JS_SRC[start:JS_SRC.index("function afterTheoryModulesArrived", start)]
+        assert "表示できる理論操作グラフがありません" in empty_state
+        assert "解析が完了していてもグラフが生成されない場合があります" in empty_state
+        assert "教材行の「⋯」→「検出要素」" in empty_state
+        assert "解析パイプラインの完了後に開き直してください" not in JS_SRC
+
     def test_uses_lecture_studio_graph_view(self):
         assert "window.LectureStudio && window.LectureStudio.graphView" in JS_SRC
         for api in ("filterByLayer", "layerOptions", "layoutPositions", "displayEdges",
@@ -914,7 +923,7 @@ class TestPaperLayer:
         # PL3: 位置を推定せず、特定できない事実をそのまま出す。
         assert "論文上の位置を特定できませんでした（式・根拠・claim へのリンクがありません）" in JS_SRC
         # PL8: 掛かっていない章・取得失敗の事実文。
-        assert "このフレームには掛かっていません" in JS_SRC
+        assert "この章は、図の部品と対応づけられていません。" in JS_SRC
         assert "論文層を取得できませんでした。" in JS_SRC
 
     def test_coverage_block_has_no_counts_or_warning(self):
@@ -987,7 +996,7 @@ class TestPaperLayer:
 
     def test_node_claims_rendered_with_labels_not_raw_codes(self):
         start = JS_SRC.index("var paperClaims = ")
-        block = JS_SRC[start: JS_SRC.index("var equations = entry.equations", start)]
+        block = JS_SRC[start: JS_SRC.index("var equations = paperEntryEquations(entry)", start)]
         assert "entry.claims" in JS_SRC[JS_SRC.index("function paperFacingHtml("):]
         assert "論文側の主張" in block
         # 生の status コード・resolution 値をそのまま描かない（既存のラベル関数を使う）。
@@ -1221,3 +1230,47 @@ class TestEdgeLayerFilter:
         assert 'if (!edgeLayer) return true;' in block
         assert 'if (filter === "main") return edgeLayer === "main";' in block
         assert 'edgeLayer === "equation_detail" || edgeLayer === "debug"' in block
+
+
+class TestGoalLoopR1PaperOrder:
+    """IK-1245〜1252: 論文の順の骨組み・共通ライブラリ・空グラフでも構成図・式の表。"""
+
+    def test_paper_section_folds_ops_and_shows_skeleton(self):
+        body = JS_SRC[JS_SRC.index("function paperSectionHtml("):JS_SRC.index("function paperSectionSharedHtml(")]
+        assert "paperSectionSkeleton(detailIds)" in body
+        assert "graph-review-paper-ops" in body
+        assert "isSynthesizedClaim(claim)" in body
+
+    def test_shared_parts_read_from_paper_layer_only(self):
+        assert "data.shared_parts" in JS_SRC
+        assert "sharedPartsHtml(moduleEquationIds(module))" in JS_SRC
+
+    def test_module_view_is_reachable_with_empty_graph(self):
+        assert "!graphNodes().length && !state.moduleView" in JS_SRC
+        assert "EMPTY_GRAPH_WITH_MODULES_TEXT" in JS_SRC
+
+    def test_equations_read_from_top_level_table(self):
+        assert "function paperEntryEquations(" in JS_SRC
+        assert "var equations = entry.equations" not in JS_SRC
+
+    def test_identifier_like_dsl_values_hidden_and_english_summaries_dropped(self):
+        assert "looksLikeIdentifier(value)" in JS_SRC
+        assert "hasJapaneseText(item.summary)" in JS_SRC
+
+
+def test_open_at_public_entry():
+    assert "openAt: openAt" in JS_SRC
+    assert "function applyPendingOpenAt(" in JS_SRC
+
+
+def test_link_shared_part_uses_existing_apis_only():
+    """IK-1277: 式を共通の部品に結ぶ画面の経路は既存の同一性リンク API を呼ぶだけ。"""
+    block = JS_SRC[JS_SRC.index("function openLinkDialog("):JS_SRC.index("function linkEntryForm(")]
+    assert "/admin/deliberation/identity-links" in block
+    assert '"/confirm"' in block and "window.confirm(" in block
+    # IK-1278: 人が作った候補も探す（機械が立てた候補・見送り済みは除く）・候補を起こす 2 段も既存 API。
+    assert "include_candidates=true" in block
+    assert '"manual_curation"' in block
+    assert "as_candidate: true" in block and '"/admin/library/entries"' in block
+    assert "LINK_REASON_REQUIRED_TEXT" in block and "reloadSharedParts()" in block
+    assert 'data-ui-anchor="graph-review.link-shared-part-submit"' in block

@@ -1,0 +1,12 @@
+# videorenderer/Dockerfile 専用（BuildKit が <Dockerfile>.dockerignore として読む）。
+# ビルドコンテキストはリポジトリのルートなので、要るものだけを通す。
+*
+!videorenderer/server.py
+!videorenderer/stage/
+!frontend/public/js/math-macros.js
+!frontend/public/js/paper-plates.js
+!frontend/public/js/paper-plates-chart.js
+!frontend/public/js/paper-plates-space.js
+!frontend/public/js/paper-plates-matter.js
+!frontend/public/css/paper-plates.css
+**/__pycache__

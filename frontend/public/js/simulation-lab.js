@@ -110,9 +110,10 @@
     const text = str(s);
     if (!text) return "";
     const k = window.katex;
-    if (k && typeof k.renderToString === "function") {
+    const m = window.EGMath; // 数式描画の共有の口（math-macros.js・IK-1220）
+    if (k && m && typeof k.renderToString === "function") {
       try {
-        return '<span class="sim-lab-sym">' + k.renderToString(text, { throwOnError: false }) + "</span>";
+        return '<span class="sim-lab-sym">' + m.renderToString(text, { throwOnError: false }) + "</span>";
       } catch (_) { /* 下の <code> に縮退 */ }
     }
     return "<code>" + esc(text) + "</code>";
@@ -121,10 +122,11 @@
   function mathText(s) {
     const text = str(s);
     const k = window.katex;
-    if (!text || text.indexOf("$") < 0 || !k || typeof k.renderToString !== "function") return esc(text);
+    const m = window.EGMath;
+    if (!text || text.indexOf("$") < 0 || !k || !m || typeof k.renderToString !== "function") return esc(text);
     return text.split(/(\$[^$]+\$)/).map((part) => {
       if (part.length > 2 && part.charAt(0) === "$" && part.charAt(part.length - 1) === "$") {
-        try { return k.renderToString(part.slice(1, -1), { throwOnError: false }); } catch (_) { return esc(part); }
+        try { return m.renderToString(part.slice(1, -1), { throwOnError: false }); } catch (_) { return esc(part); }
       }
       return esc(part);
     }).join("");
@@ -157,6 +159,18 @@
   function symOf(item) {
     const o = obj(item);
     return str(o.symbol || o.name);
+  }
+  // 記号どうしの同一判定の鍵（正本は backend core/simulation_bridge/quantity.quantity_key — 同じ規則）。
+  const GREEK_NAMES = [["varepsilon", "ε"], ["epsilon", "ε"], ["lambda", "λ"], ["alpha", "α"], ["gamma", "γ"],
+    ["delta", "δ"], ["sigma", "σ"], ["omega", "ω"], ["beta", "β"], ["theta", "θ"], ["rho", "ρ"], ["tau", "τ"],
+    ["chi", "χ"], ["phi", "φ"], ["mu", "μ"], ["nu", "ν"]];
+  function quantityKey(symbol) {
+    let key = str(symbol).replace(/\\(?:mathrm|rm|text|mathit|operatorname|textrm)\b/g, "")
+      .replace(/[\\{}_^$\s]/g, "").toLowerCase();
+    for (const [name, letter] of GREEK_NAMES) {
+      if (key.indexOf(name) === 0) return letter + key.slice(name.length);
+    }
+    return key;
   }
   function ctxIds() {
     return {
@@ -628,11 +642,21 @@
             ' <label>出典の覚え書き <input type="text" data-sl-ref="' + esc(s) + '" data-sl-ref-field="source_note"></label></div>';
         }).join("") + "</div></details>";
     }
-    const targets = arr(ov().observation_targets);
+    // IK-1164 ①: 結果の文（identified_via=result_claim）は、開いているプログラムの出力の記号に当たるものだけ出す
+    // （記号の鍵は backend の quantity.quantity_key と同じ規則）。観測の記録（A〜C 段）は全部出す。
+    const outKeys = outs.map((o) => quantityKey(symOf(o))).filter(Boolean);
+    const targets = arr(ov().observation_targets).filter((t) => {
+      const to = obj(t);
+      if (str(to.identified_via) !== "result_claim") return true;
+      // IK-1181: 出力の記号が未登録のプログラムでは、サーバーが過去の実行の記号で絞った結果の文をそのまま出す。
+      if (!outKeys.length) return true;
+      return arr(to.result_quantities).some((q) => outKeys.indexOf(quantityKey(q)) >= 0);
+    });
     if (targets.length) {
-      html += '<div class="sim-lab-sub">関係する主張（観測）</div><div class="sim-lab-claims">' + targets.map((t) => {
+      html += '<div class="sim-lab-sub">関係する主張（観測・結果の文）</div><div class="sim-lab-claims">' + targets.map((t) => {
         const to = obj(t);
-        return '<label class="sim-lab-claim"><input type="checkbox" data-sl-claim="' + esc(to.claim_id) + '"> ' + esc(to.label) + "</label>";
+        return '<label class="sim-lab-claim"><input type="checkbox" data-sl-claim="' + esc(to.claim_id) + '"> ' + esc(to.label) +
+          (to.note ? ' <span class="sim-lab-muted">— ' + esc(to.note) + "</span>" : "") + "</label>";
       }).join("") + "</div>";
     }
     html += '<label class="sim-lab-param">乱数の種（任意） <input type="number" step="1" id="sim-lab-seed"></label>';

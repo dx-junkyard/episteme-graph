@@ -25,7 +25,7 @@ from sqlalchemy import text as sa_text
 
 from core import display_projection
 from core.label_vocab import SIMULATION_AGREEMENT_LABELS, SIMULATION_AXIS_LABELS, SIMULATION_SEPARATION_LABELS
-from core.simulation_bridge import ast_guard, codegen, comparator, instrument, schema, suitability
+from core.simulation_bridge import ast_guard, codegen, comparator, instrument, quantity, schema, suitability
 
 logger = logging.getLogger(__name__)
 
@@ -521,10 +521,8 @@ def run_pipeline(
         theory_outputs, observed, reference=dict(reference) if reference else None, wiring_name=wiring_name
     )
     statement = comparator.comparison_statement(comparison, module_label=module_label, wiring_name=wiring_name)
-    # 第 21 周 R5: statement は一致の文を含むので、facts 側の同じ一致の文を 1 つに畳む。
-    agreement_fact = schema.closed_world(
-        schema.AGREEMENT_FACTS[comparison.agreement_level], wiring_name=wiring_name
-    )
+    # 第 21 周 R5: statement は比較の文（一致、一致が未測定なら記載値との一致）を含むので、facts 側の同じ文を 1 つに畳む。
+    agreement_fact = comparator.statement_fact(comparison, wiring_name=wiring_name)
     comparison_dict = comparison.to_dict()
     comparison_dict["facts"] = without_statement_duplicate(comparison_dict["facts"], statement, agreement_fact)
     facts = list(comparison_dict["facts"])
@@ -611,9 +609,182 @@ def readable_observation_targets(targets: Sequence[Any]) -> list[dict]:
     ]
 
 
+#: 観測系の主張の一覧の identified_via のうち、出力の記号で絞る段（IK-1164 ①・core/doubt/observation_targets の D段）。
+RESULT_CLAIM_VIA = "result_claim"
+
+
+def program_output_symbols(program: Mapping[str, Any] | None) -> list[str]:
+    """採用したプログラムの出力の記号（``io_contract.outputs``・実行前の絞り込みに使う）。"""
+    contract = (program or {}).get("io_contract")
+    contract = contract if isinstance(contract, Mapping) else {}
+    out: list[str] = []
+    for item in contract.get("outputs") or []:
+        name = item.get("symbol") if isinstance(item, Mapping) else item
+        name = str(name or "").strip()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def run_quantity_symbols(run: Mapping[str, Any] | None) -> list[str]:
+    """run が比べた記号（``compared``）と理論の出力の記号（共有時の記帳先の絞り込みに使う）。"""
+    run = run or {}
+    out = quantity.compared_symbols(quantity.compared_quantities(run))
+    result = run.get("result") if isinstance(run.get("result"), Mapping) else {}
+    outputs = result.get("theory_outputs") if isinstance(result.get("theory_outputs"), Mapping) else {}
+    for name in sorted(outputs, key=str):
+        if str(name) not in out:
+            out.append(str(name))
+    return out
+
+
+def entry_symbols(value: Any) -> list[str]:
+    """``{sym: ...}`` か ``[{symbol, ...}]`` から記号の列（重複なし・出現順）。記載値・予想の記号に使う。"""
+    names: list[str] = []
+    if isinstance(value, Mapping):
+        items = [str(k) for k in value]
+    elif isinstance(value, (list, tuple)):
+        items = [str((v.get("symbol") or v.get("name") or "") if isinstance(v, Mapping) else v) for v in value]
+    else:
+        items = []
+    for name in items:
+        name = name.strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def request_quantity_symbols(
+    program: Mapping[str, Any] | None, *, reference: Any = None, prediction: Any = None
+) -> list[str]:
+    """実行前の絞り込みの記号: プログラムの出力 ∪ 要求の記載値 ∪ 予想（IK-1181 — 出力の記号が空のプログラムでも
+    学習者が記載値・予想に書いた記号で論文の結果の文を選べるように）。"""
+    out = program_output_symbols(program)
+    for name in entry_symbols(reference) + entry_symbols(prediction):
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def history_quantity_symbols(programs: Sequence[Any], runs: Sequence[Any]) -> list[str]:
+    """一覧の絞り込みの記号: 全プログラムの出力 ∪ 過去の run の理論の出力・記載値・予想の記号（IK-1181）。"""
+    out: list[str] = []
+
+    def _add(names: Sequence[str]) -> None:
+        for name in names:
+            if name not in out:
+                out.append(name)
+
+    for program in programs or []:
+        if isinstance(program, Mapping):
+            _add(program_output_symbols(program))
+    for run in runs or []:
+        if not isinstance(run, Mapping):
+            continue
+        result = run.get("result") if isinstance(run.get("result"), Mapping) else {}
+        inputs = run.get("inputs") if isinstance(run.get("inputs"), Mapping) else {}
+        _add(entry_symbols(result.get("theory_outputs")))
+        _add(entry_symbols(inputs.get("reference")))
+        _add(entry_symbols(run.get("prediction")))
+    return out
+
+
+def targets_for_symbols(targets: Sequence[Any], symbols: Sequence[str] | None) -> list[dict]:
+    """観測系の主張の一覧を、出力の記号で絞る（IK-1164 ①）。
+
+    A〜C 段（観測の記録）はそのまま全部残す。D 段（結果の文）は ``result_quantities`` のどれかが
+    ``symbols`` のどれかと同じ量（``quantity.same_quantity``）のものだけ残し、``note`` に
+    「この論文の結果の文（M_max）」を添える（当たった記号だけを名指しする）。
+    """
+    wanted = [str(s) for s in symbols or [] if str(s or "").strip()]
+    out: list[dict] = []
+    for item in targets or []:
+        if not isinstance(item, Mapping):
+            continue
+        if str(item.get("identified_via") or "") != RESULT_CLAIM_VIA:
+            out.append(dict(item))
+            continue
+        quantities = [str(q) for q in item.get("result_quantities") or []]
+        hits = [q for q in quantities if any(quantity.same_quantity(s, [q]) for s in wanted)]
+        if hits:
+            out.append({**dict(item), "note": quantity.result_claim_note(hits)})
+    return out
+
+
+def annotate_result_claims(targets: Sequence[Any]) -> list[dict]:
+    """教員の一覧の観測系の主張（IK-1183）。D 段（結果の文）を絞らずに全部残し、学習者側と同じ ``note``
+    （「この論文の結果の文（M_max）」— 名指しするのはその文の ``result_quantities`` 全部）を添える。
+
+    学習者の選択肢は出力の記号で D を絞る（:func:`targets_for_symbols`・設計書 §4.5 ①）が、教員の画面は
+    共有された run の候補の主張の名前を引く一覧でもあり、学習者がどの記号で選んだかを教員の側では知らない。
+    絞ると共有 run の結果の文が一覧から消え、候補の見出しが読めなくなる（sim-sandbox E-0013）。
+    """
+    out: list[dict] = []
+    for item in targets or []:
+        if not isinstance(item, Mapping):
+            continue
+        row = dict(item)
+        if str(row.get("identified_via") or "") == RESULT_CLAIM_VIA:
+            row["note"] = quantity.result_claim_note([str(q) for q in row.get("result_quantities") or []])
+        out.append(row)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 台帳候補（SB1 / SB13）
 # ---------------------------------------------------------------------------
+
+
+def candidate_statement(result: Mapping[str, Any]) -> str:
+    """台帳候補の文（run の ``statement``。一致が未測定で記載値が測れている旧形式の文は記載値の文に直す）。
+
+    修正前（sim-sandbox E-0011）の run は statement が「…について、一致の度合いは測れませんでした。」で保存されている。
+    共有はその後でも起きるので、文末の未測定の一致の文を記載値の文に置き換える（理論モジュール名・配線名の前置きはそのまま）。
+    """
+    statement = str(result.get("statement") or "")
+    comparison = dict(result.get("comparison") or {})
+    axis, level = comparator.statement_axis(comparison)
+    unmeasured_fact = schema.AGREEMENT_FACTS[schema.AGREEMENT_LEVEL_UNMEASURED]
+    if axis == comparator.STATEMENT_AXIS_REFERENCE and statement.endswith(unmeasured_fact):
+        reference_fact = comparator.statement_fact(comparison, wiring_name="")
+        sentence = reference_fact[len(schema.FACT_CLOSED_WORLD_PREFIX):]
+        return statement[: -len(unmeasured_fact)] + sentence
+    return statement
+
+
+def claim_texts(session: Any, claim_ids: Sequence[str]) -> dict[str, dict]:
+    """主張の本文・正規化文・概念（``{claim_id: {"text", "normalized_text", "concepts"}}``・SELECT のみ）。
+
+    比べた量と主張の対応の検査（IK-1164 ②）の材料。読めなければ空（検査を飛ばす = 事実文を出さない）。
+    """
+    ids = sorted({str(c).strip() for c in claim_ids or [] if str(c or "").strip()})
+    if not ids:
+        return {}
+    try:
+        rows = session.execute(
+            sa_text(
+                """
+                SELECT id::text, COALESCE(text, ''), COALESCE(normalized_text, ''), concepts
+                  FROM theory_claims_live
+                 WHERE id::text = ANY(:ids)
+                """
+            ),
+            {"ids": ids},
+        ).fetchall()
+    except Exception:  # noqa: BLE001 — 対応の検査は付帯の事実文（共有を止めない）
+        logger.debug("simulation: claim texts unavailable", exc_info=True)
+        rollback_quietly(session)
+        return {}
+    out: dict[str, dict] = {}
+    for row in rows or []:
+        if len(row) < 4:
+            continue
+        out[str(row[0])] = {
+            "text": str(row[1] or ""),
+            "normalized_text": str(row[2] or ""),
+            "concepts": loads(row[3], []),
+        }
+    return out
 
 
 def ledger_candidates_for_run(
@@ -624,11 +795,17 @@ def ledger_candidates_for_run(
     created_by: str,
     store_module: Any,
     record_audit: Callable[..., Any] | None = None,
+    share_facts: list[str] | None = None,
 ) -> list[dict]:
     """成功した run の比較結果を、観測系 claim ごとに台帳の候補として 1 件ずつ追記する。
 
     確定は教員（SB1・SB13）。``created_by`` は候補を出した人（v1.1 では共有した学習者もありうる）。
     run に最初の候補 ID を刻印する。``claim_ids`` が空なら何もしない（呼び出し側が事実文を返す）。
+
+    各候補は比べた量（``compared``）を運ぶ（IK-1164 ③）。比べた記号が主張の本文・正規化文・概念名の
+    どれにも現れなければ、候補の ``facts`` の先頭に「比べた量（…）はこの主張の本文に現れません。」を置き、
+    ``share_facts`` を渡されていれば主張の本文の先頭で名指しした同じ事実文を足す（IK-1164 ②）。
+    共有も候補の追記も止めない（対応の判断は教員の確定）。
 
     Raises:
         store_module.SimulationStateError: 候補の組み立て・追記ができない。
@@ -638,18 +815,33 @@ def ledger_candidates_for_run(
         return []
     result = dict(run.get("result") or {})
     comparison = dict(result.get("comparison") or {})
-    statement = str(result.get("statement") or "")
-    level = str(comparison.get("agreement_level") or schema.AGREEMENT_LEVEL_UNMEASURED)
+    statement = candidate_statement(result)
+    axis, level = comparator.statement_axis(comparison)
+    compared = quantity.compared_quantities(run)
+    texts = claim_texts(session, ids) if compared else {}
     candidates = []
     for claim_id in ids:
+        claim = texts.get(claim_id)
+        absent = quantity.absent_symbols(compared, claim)
+        facts = list(comparison.get("facts") or [])
+        if absent:
+            facts.insert(0, quantity.quantity_absent_fact(absent))
+            if share_facts is not None:
+                label = (claim or {}).get("normalized_text") or (claim or {}).get("text") or ""
+                label = str(label) if is_readable_target_label(label) else ""
+                share_facts.append(quantity.quantity_absent_fact(absent, label=label))
         candidate = store_module.build_ledger_candidate(
             run=run,
             statement=statement,
             level=level,
-            facts=list(comparison.get("facts") or []),
+            facts=facts,
             reconstructed_inputs=bool(result.get("reconstructed_inputs")),
             created_by=created_by,
             wiring_name=str(result.get("wiring_name") or ""),
+            level_axis=axis,
+            compared=compared,
+            module_label=comparator.module_label_of(statement),
+            compared_absent=absent,
         )
         candidates.append(
             store_module.append_ledger_candidate(
@@ -739,6 +931,7 @@ __all__ = [
     "is_unmeasured_run",
     "observed_from_theory",
     "readable_observation_targets",
+    "annotate_result_claims",
     "without_statement_duplicate",
     "check_source",
     "rollback_quietly",
@@ -749,7 +942,15 @@ __all__ = [
     "has_text",
     "is_reconstructed",
     "latest_by_module",
+    "candidate_statement",
+    "claim_texts",
     "ledger_candidates_for_run",
+    "entry_symbols",
+    "history_quantity_symbols",
+    "program_output_symbols",
+    "request_quantity_symbols",
+    "run_quantity_symbols",
+    "targets_for_symbols",
     "loads",
     "metrics_by_symbol_list",
     "module_equation_ids",

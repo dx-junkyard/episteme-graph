@@ -170,7 +170,7 @@ export の `ro-crate-metadata.json` は同じ語（`prov:wasRevisionOf` を run 
 | 表 | 追加 | 語彙（正本） |
 |---|---|---|
 | `challenges` | `challenge_mode TEXT NOT NULL DEFAULT 'direct'`（CHECK）+ `target_element_ref JSONB NOT NULL DEFAULT '{}'` | `core/doubt/schema.py::CHALLENGE_MODES = ("direct", "undercut")`（direct = 主張そのものへ / undercut = 主張と根拠のつながりへ）。`target_element_ref` は `{element_type, element_id, document_id}`（グラフ上の位置・任意） |
-| `epistemic_ledger` | `evidence_lines JSONB NOT NULL DEFAULT '[]'` | `EvidenceLine`（`line_id / line_kind / evidence_ids[] / claim_ids[] / equation_ids[] / recorded_by / reason / recorded_at`）。`EVIDENCE_LINE_KINDS = ("observation", "derivation", "external_reference", "consistency")`。**人間の記帳専用**（worker・ledger_builder は書かない = SL3 同型）。`support_paths` の計算結果は記帳しない（PN-2） |
+| `epistemic_ledger` | `evidence_lines JSONB NOT NULL DEFAULT '[]'` | `EvidenceLine`（`line_id / line_kind / evidence_ids[] / claim_ids[] / equation_ids[] / recorded_by / reason / recorded_at`）。`EVIDENCE_LINE_KINDS = ("observation", "derivation", "external_reference", "consistency", "external_verification")`（5 番目は §8.1）。**人間の記帳専用**（worker・ledger_builder は書かない = SL3 同型）。`support_paths` の計算結果は記帳しない（PN-2） |
 | `component_citations` | `citation_intent TEXT`（NULL 可・CHECK） | `core/schema.py::CITATION_INTENTS = ("uses_as_evidence", "extends", "qualifies", "contrasts_with", "cites_for_background")`。既存行 NULL = 記録なし |
 
 - **API**: `POST /challenges` body に optional `challenge_mode`（既定 direct）/ `target_element_ref`。`POST|PATCH /ledger/{t}/{id}/evidence-lines[/{line_id}]`
@@ -181,6 +181,29 @@ export の `ro-crate-metadata.json` は同じ語（`prov:wasRevisionOf` を run 
 - **UI（第2波）**: `doubt-atlas.js` 疑義フォームに「疑義の向き」select、台帳パネルに「根拠の線」区画（一覧 + 追加）、原稿スタジオの引用に「引用の意図」select（任意）。
   アンカー 3 点セット。
 - **監査**: 既存 `AUDIT_ENTITY_CHALLENGE` / `AUDIT_ENTITY_LEDGER` / `AUDIT_ENTITY_CITATION`（新 entity_type なし）。
+
+### 8.1 外部検証（`external_verification`）— コーパスの外での実行結果を根拠の線にする
+
+- **なぜ**: sim-sandbox 第 2 周（2026-11-06）で、コーパスの外で道具を実行して得た結果（probe-agent の Experiment・
+  学習者自身の numpy の実行など）を台帳に残す先が scope の `evidence_quote` しか無く、論文の引用と見分けが付かないことが
+  分かった。外部文献（`external_reference` = 外の文献の引用）と、外部での実行による確認は根拠の経路として別物である。
+- **決めたこと（案 1）**: `EVIDENCE_LINE_KINDS` に 5 番目の種別 `external_verification`（ラベル「外部検証」）を足し、
+  線の要素に構造化した参照 `external_ref`（既定 `{}`）を足す。キーは
+  `tool / run_ref（例 "experiment:2"）/ url（任意・http(s)）/ conditions / result_summary / executed_at（任意・ISO）`
+  （正本 `core/doubt/schema.py::EXTERNAL_REF_KEYS`）。列は増やさず JSONB 要素の形だけを足す（migration 083 はコメントのみ更新）。
+- **検証（API 層）**: 外部検証では `tool / run_ref / conditions / result_summary` が必須（空なら 422・欠けたキーを名指し）で、
+  `external_ref` が根拠 ID の代わりになる（3 系統の ID はすべて空でもよい）。他の種別で `external_ref` を持たせるのは 422
+  （「external_ref は外部検証の線でだけ使えます」）。想定外のキーは 422。PATCH で種別を外部検証へ変えるときは `external_ref`
+  を必須とし、外部検証から外すときは `{}` で外すことを求める（古い参照を別の種別の線に残さない）。
+- **人間の記帳専用のまま**: 道具の結果を自動で根拠の線にする橋は作らない（probe-agent の結果を見て、教員が自分で記帳する）。
+  SL3 同型の分離と、`evidence_lines` を書かないガードレールはそのまま。
+- **学習者向け**: 種別の事実文（「根拠の線が記帳されています（種類: …）」）は変えず、外部検証の線があれば記帳順に 1 本ずつ
+  「研究室の外の実行による確認があります（{tool}: {result_summary の先頭 1 文・最大 120 字}）。」を後ろに足す（IK-1185:
+  条件 `conditions` は学習者に出さない。全文は教員の台帳に残る。定数は `core/doubt/schema.py`）。実行の参照（`run_ref`）・
+  リンク（`url`）・記帳者・`line_id` は出さない（KT7）。
+- **UI**: `doubt-atlas.js` の追加フォームは「外部検証」を選んだときだけ参照の欄を出し `external_ref` を送る。一覧では種別の札に続けて
+  「道具 · 実行の参照」（リンクがあれば別タブ）・条件・結果を出し、外部文献の線と見分けられるようにする。アンカーは既存の
+  `doubt-atlas.evidence-lines` / `evidence-line-add` のまま（新設なし）。
 
 ## 9. 権限・監査・数値（横断）
 

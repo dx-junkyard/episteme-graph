@@ -474,7 +474,7 @@ class TestDocumentDiscussReusesCourseDiscussUi:
     def test_edit_and_delete_use_truncate_semantics(self):
         """書き直し・削除はコース版と同じ truncate セマンティクス。"""
         js = _read(CORPUS_JS)
-        send = _extract_function_body(js, "async function sendDiscussMessage(text) {")
+        send = _extract_function_body(js, "async function sendDiscussMessage(text, anchor) {")
         assert "replace_message_id" in send
         delete_block = _extract_function_body(js, "async function deleteFrom(msgId) {")
         assert 'method: "DELETE"' in delete_block

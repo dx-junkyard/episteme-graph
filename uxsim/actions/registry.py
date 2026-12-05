@@ -393,9 +393,10 @@ _ADMIN: list[Action] = [
        precondition="要素を選んでいる", manual=_TE + "24-admin-deliberation.md#decomposition",
        note="§18.2 の deliberation.open は data-ui-anchor に無いので、overview が描く内訳区画に寄せた"),
     _a("admin.graph_review.approve_claim", "根拠の主張を承認する", "admin", "graph-review.claim-approve",
-       ("POST", "/api/admin/claims/{claim_id}/review"), args={"claim_id": "str?", "review_status": "str?"},
+       ("POST", "/api/admin/claims/{claim_id}/review"), args={"claim_id": "str?", "review_status": "str?", "claim_hint": "str?"},
        precondition="グラフレビューでノードの根拠を見ている", manual=_TE + "26-admin-graph-review.md#claim-approve",
-       note="review_status は teacher_approved（既定）| rejected | needs_revision | teacher_review_required"),
+       note="review_status は teacher_approved（既定）| rejected | needs_revision | teacher_review_required。"
+            "claim_hint（sim-sandbox E-0012）は検証シミュレーションの観測系の主張か直前に開いた主張の台帳のラベルの部分一致"),
     _a("admin.seminar_brief.view", "ゼミ前ブリーフを開く", "admin", "materials.row-seminar-brief",
        ("GET", "/api/admin/documents/{document_ref}/seminar-brief"), args={"document_ref": "str?", "material_hint": "str?"},
        manual=_TE + "11-admin-materials.md#seminar-brief-open"),
@@ -423,7 +424,8 @@ _SIMLAB: list[Action] = [
        args={"module_hint": "str?"}, precondition="理論モジュールを選んでいる", llm_cost="product", manual=_SLM + "-steps"),
     _a("learning.simlab.edit", "自分で書き直す", "learning", _SL,
        ("POST", "/api/learning/simulation/programs/{program_id}/edit"),
-       args={"source_code": "str"}, precondition="コードが表示されている", manual=_SLM + "-steps"),
+       args={"source_code": "str?", "source_code_path": "str?"}, precondition="コードが表示されている", manual=_SLM + "-steps",
+       note="source_code_path は手元で書いた自分のコードのファイル（.py・相対はリポジトリ根から）。あれば全文を貼り付け、source_code より優先する"),
     _a("learning.simlab.adopt", "採用する", "learning", _SL,
        ("POST", "/api/learning/simulation/programs/{program_id}/adopt"),
        precondition="コードが表示されている", manual=_SLM + "-steps"),
@@ -478,6 +480,14 @@ _ADMIN_SIM: list[Action] = [
        manual=_TS + "simulation-ledger-candidate-decide",
        extra_api=(("GET", "/api/admin/doubt/ledger/{target_type}/{target_id}"),),
        note="理由は必須（画面は理由が空のあいだ「見送る」が押せない）。見送りは配列内の status 遷移で、候補は消えない"),
+    # IK-1182 / IK-1172（sim-sandbox E-0012〜E-0014）: 主張の台帳を検証シミュレーションの画面から開く
+    _a("admin.simulation.open_claim_ledger", "主張の台帳を開く", "admin", "simulation.open-claim-ledger",
+       ("GET", "/api/admin/doubt/ledger/{target_type}/{target_id}"), args={"claim_hint": "str?"},
+       precondition="検証シミュレーションを開いている", manual=_TS + "simulation-open-claim-ledger",
+       note="画面は区画 4 の共有された実行の候補の主張ごとの［この主張の台帳を開く］と、区画 3 の観測系の主張の各行の"
+            "［台帳を開く］。claim_hint は主張のラベルの部分一致か 1 始まりの番号（番号は、共有された実行を見ているときは"
+            "その実行の主張 → 続けて観測系の主張の一覧の順）。開いた台帳は前提の地図と同じ区画で、続けて admin.doubt.*"
+            "（根拠の線・スコープ・検証状態の記帳など）がこの主張に対して使える"),
 ]
 
 REGISTRY: dict[str, Action] = {a.id: a for a in _LEARNING + _ADMIN + _SIMLAB + _ADMIN_SIM}

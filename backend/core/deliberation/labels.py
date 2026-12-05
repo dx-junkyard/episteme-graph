@@ -739,12 +739,14 @@ def symbol_display_text(record: dict[str, Any] | None) -> str:
     canonical = _text(data.get("canonical_symbol"))
     if canonical and "\\" not in canonical:
         return canonical
-    canonical_key = normalize_symbol(canonical)
+    # 保存済みのキーは旧規則（空白を全削除した ``\\bmx``）と新規則（命令語の境界を残す ``\\bm x`` —
+    # IK-1222）が混在するので、照合は空白を除いて比べる。
+    canonical_key = re.sub(r"\s+", "", normalize_symbol(canonical))
     for raw in _list(data.get("notation_variants")):
         variant = _text(raw).strip("$").strip()
         if not variant or not _braces_balanced(variant):
             continue
-        if normalize_symbol(variant) == canonical_key:
+        if re.sub(r"\s+", "", normalize_symbol(variant)) == canonical_key:
             return variant
     return canonical
 

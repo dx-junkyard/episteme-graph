@@ -54,7 +54,9 @@
     stage: "理論ステージ",
     part: "パーツ",
     // 理論モジュール（theory_module_layer_design.md §13.9）。同一性候補のリンク行に出す。
-    theory_module: "理論モジュール"
+    theory_module: "理論モジュール",
+    // 式の手順（method_cards_design.md §22.2）。名前のある手法へ結ぶ同一性リンクの行に出す。
+    derivation_step: "式の手順"
   };
 
   // 関係・役割の裏付け状態（context_lens ITEM の relation_status /

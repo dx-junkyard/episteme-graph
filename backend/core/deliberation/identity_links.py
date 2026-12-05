@@ -608,12 +608,17 @@ INSTANCE_TYPE_DISPLAY: dict[str, str] = {
     "figure": "図",
     "symbol": "記号",
     "theory_module": "理論モジュール",
+    # 手法のカード Phase 3（method_cards_design.md §22.2）。
+    "derivation_step": "式の手順",
 }
 
 #: AI・決定論の照合が作った行（確信度の段階に意味がある行）。手で作った行・人が判断した
 #: 行には確信度の段階を付けない（IK-0916: 「暫定」と「確定」が並んで矛盾して読める）。
 MACHINE_JUSTIFICATIONS = frozenset(
-    {"llm_candidate", "vector_similarity", "lexical_match", "structural_match", "corpus_cooccurrence"}
+    {
+        "llm_candidate", "vector_similarity", "lexical_match", "structural_match",
+        "skeleton_match", "corpus_cooccurrence",
+    }
 )
 
 #: 行の出所（人の判断の状態）の事実語。確信度の段階とは別の位置に描く。
@@ -669,6 +674,46 @@ def _io_texts(value: Any) -> list[str]:
         if len(texts) >= _IO_LIMIT:
             break
     return texts
+
+
+def _derivation_step_label(session: Any, document_id: str, operation: Any, output_ids: Any) -> str:
+    """式の手順の表示名（操作の日本語名 + 出力の式の印字番号）。取れない部分は落とす（fail-soft）。"""
+    try:
+        from core.theory_modules.builder import operation_display_label
+
+        verb = operation_display_label(str(operation or ""))
+    except Exception:  # noqa: BLE001
+        verb = ""
+    ids = output_ids
+    if isinstance(ids, str):
+        try:
+            ids = json.loads(ids)
+        except ValueError:
+            ids = []
+    first = next((str(x) for x in (ids if isinstance(ids, list) else []) if str(x or "").strip()), "")
+    equation = ""
+    if first and document_id:
+        try:
+            from core.library.locations import UNNUMBERED_EQUATION_LABEL, printed_equation_label
+
+            eq_row = session.execute(
+                sa_text(
+                    "SELECT agent_payload, COALESCE(label, '') FROM knowledge_equations_live "
+                    "WHERE document_id = CAST(:doc AS uuid) AND agent_equation_id = :eq LIMIT 1"
+                ),
+                {"doc": document_id, "eq": first},
+            ).fetchone()
+            if eq_row:
+                payload = eq_row[0] if isinstance(eq_row[0], dict) else {}
+                if not payload.get("label") and eq_row[1]:
+                    payload = {**payload, "label": eq_row[1]}
+                label = printed_equation_label(payload)
+                equation = "" if label == UNNUMBERED_EQUATION_LABEL else label
+        except Exception:  # noqa: BLE001
+            equation = ""
+    if verb and equation:
+        return f"{verb}（{equation} を導く）"
+    return verb or equation
 
 
 def describe_instance(link: dict) -> dict[str, Any]:
@@ -777,6 +822,22 @@ def describe_instance(link: dict) -> dict[str, Any]:
                 out["instance_label"] = str(row[0] or "")
             else:
                 # IK-1076: 理論モジュールも component と同じく、置き換わった行の記録は事実文で言う。
+                from core.knowledge_objects.remap import STRANDED_RECORD_NOTE
+
+                out["instance_stranded_note"] = STRANDED_RECORD_NOTE
+        elif element_type == "derivation_step":
+            # 手法のカード Phase 3（§22.2）: 式の手順は操作の日本語名と、出力の式の印字番号で読む。
+            # live でない（再解析で置き換わった）手順は判断の対象にしない（置き換わりの事実文）。
+            row = session.execute(
+                sa_text(
+                    "SELECT operation, output_equation_ids FROM knowledge_derivation_steps "
+                    "WHERE id = CAST(:id AS uuid) AND superseded_at IS NULL LIMIT 1"
+                ),
+                {"id": element_id},
+            ).fetchone()
+            if row:
+                out["instance_label"] = _derivation_step_label(session, document_id, row[0], row[1])
+            else:
                 from core.knowledge_objects.remap import STRANDED_RECORD_NOTE
 
                 out["instance_stranded_note"] = STRANDED_RECORD_NOTE
@@ -1083,7 +1144,7 @@ def decision_outcome_fact(status: Any, line: str, *, instance_element_type: Any 
 
 # ── 判断の対象にできるか（IK-1076・第 9 波）──────────────────────────────────────────
 #: 再解析で行が置き換わり得る要素型（live ビューに無ければ「置き換わった部品」）。
-STRANDED_ELEMENT_TYPES = ("theory_component", "theory_module")
+STRANDED_ELEMENT_TYPES = ("theory_component", "theory_module", "derivation_step")
 
 
 def instance_is_live(
@@ -1091,10 +1152,12 @@ def instance_is_live(
     element_id: Any,
     live_component_ids: set[str] | None,
     live_module_ids: set[str] | None = None,
+    live_step_ids: set[str] | None = None,
 ) -> bool:
     """リンクのインスタンス側が live に実在するか（一覧と詳細が共有する判断可否の述語）。
 
-    component / 理論モジュール以外の要素型はそのまま True（置き換わりの概念を持たない）。
+    component / 理論モジュール / 式の手順（手法のカード §22.2）以外の要素型はそのまま True
+    （置き換わりの概念を持たない）。
     """
     kind = str(element_type or "")
     key = str(element_id or "")
@@ -1102,6 +1165,8 @@ def instance_is_live(
         return key in (live_component_ids or set())
     if kind == "theory_module":
         return key in (live_module_ids or set())
+    if kind == "derivation_step":
+        return key in (live_step_ids or set())
     return True
 
 

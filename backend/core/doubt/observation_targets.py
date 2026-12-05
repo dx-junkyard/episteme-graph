@@ -1,8 +1,8 @@
 """観測系 claim の多段同定（SL-2, 非LLM・決定論的・読み時）。
 
 正本: docs/features/stakes_ledger_design.md §4.1。単一の抽出手段に賭けず、
-3段の縮退で観測系 claim を同定する。どの経路で同定したかを ``identified_via``
-として保持する（P4: 情報を落とさない）。
+3段の縮退（と求められたときだけ第 4 段 D）で観測系 claim を同定する。どの経路で同定したかを
+``identified_via`` として保持する（P4: 情報を落とさない）。
 
   A. DSL 述語（第一）: ``graph_json.dsl.edges[]`` の ``predicate == "MEASURES"``
      → ``evidence_refs.claim_ids``。DSL node id は component 層と別体系のため
@@ -14,9 +14,18 @@
   C. claim 型（第三の縮退）: ``theory_claims.claim_type ∈
      {observable_definition, diagnostic_claim}``。
 
+  D. 結果の量の文（IK-1164 ①・``include_result_claims=True`` のときだけ）:
+     ``claim_type ∈ {result, main_result, result_claim, comparison}`` で、本文が
+     「記号 = 数値」（TeX 形式を含む）を含む主張。本文から取り出した記号の列を
+     ``result_quantities`` に持つ。atomic の子（``parent_claim_id`` で親を指す主張）が
+     あるときは親を外す（同じ結果の文を 2 度並べない）。D は一覧を膨らませるので、
+     検証シミュレーションの呼び出し側は run / プログラムの出力の記号で絞って出す
+     （``core/simulation_bridge/service.targets_for_symbols``）。支持線（SL-3）・既定の
+     呼び出しは D を含めない（結果の文は支持される側で、観測の記録ではない）。
+
 ``dsl`` ブロックが空の旧 run では A が空になるだけで B/C が生きる（fail-soft）。
 同一 claim が複数経路で見つかった場合は最初（優先度の高い）経路の
-``identified_via`` を保持する（A > B > C）。
+``identified_via`` を保持する（A > B > C > D）。
 
 FastAPI 非 import・LLM 非 import（core/doubt/dependency.py と同じ非LLM層）。
 """
@@ -25,6 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 from sqlalchemy import text as sa_text
@@ -58,6 +68,30 @@ _STAGE_PROXY_EXCLUDED_CLAIM_TYPES = ("prior_work", "method_choice")
 _IDENTIFIED_VIA_DSL = "dsl_measures"
 _IDENTIFIED_VIA_STAGE = "theory_stage"
 _IDENTIFIED_VIA_CLAIM_TYPE = "claim_type"
+IDENTIFIED_VIA_RESULT_CLAIM = "result_claim"
+
+# D段（IK-1164 ①）で結果の文とみなす claim_type
+_RESULT_CLAIM_TYPES = ("result", "main_result", "result_claim", "comparison")
+
+# 「記号 = 数値」: 記号（英字列か TeX 命令かギリシャ文字 + 任意の下付き・上付き）→ 関係 → 数値。
+_RELATION = r"(?:=|\\approx|\\simeq|\\sim|\\lesssim|\\gtrsim|\\leq|\\geq|<|>|≈|≃|~)"
+_SUBSCRIPT = r"(?:_(?:\{(?:[^{}]|\{[^{}]*\})*\}|\\[A-Za-z]+\{[^{}]*\}|[A-Za-z0-9.]+))?"
+_SUPERSCRIPT = r"(?:\^(?:\{[^{}]*\}|[A-Za-z0-9]+))?"
+_RESULT_QUANTITY_RE = re.compile(
+    r"(?<![A-Za-z0-9\\Α-Ωα-ω])(\\?[A-Za-z]+|[Α-Ωα-ω][A-Za-z]*)" + _SUBSCRIPT + _SUPERSCRIPT
+    + r"\s*" + _RELATION + r"\s*\{?\s*([-+]?\d+(?:\.\d+)?)"
+)
+# 記号として数えない TeX 命令（書体・括弧・空白）
+_NOT_SYMBOL_COMMANDS = frozenset({
+    "mathrm", "mathcal", "mathit", "mathbf", "rm", "text", "textrm", "operatorname", "left", "right",
+    "quad", "qquad", "approx", "sim", "simeq", "lesssim", "gtrsim", "leq", "geq", "pm", "times", "cdot",
+})
+_GREEK_COMMANDS = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε", "rho": "ρ",
+    "sigma": "σ", "tau": "τ", "lambda": "λ", "mu": "μ", "nu": "ν", "omega": "ω", "chi": "χ", "phi": "φ",
+    "Lambda": "Λ", "Gamma": "Γ", "Delta": "Δ", "Omega": "Ω", "Sigma": "Σ", "Phi": "Φ",
+}
+_RESULT_QUANTITIES_MAX = 6
 
 _LABEL_MAX_CHARS = 160
 
@@ -206,19 +240,91 @@ def _counts_as_observation(kind, identified_via: str) -> bool:
     return True
 
 
+def _symbol_display(base: str, subscript: str) -> str:
+    """取り出した記号を照合と表示の形にする（``M_\\mathrm{max}`` → ``M_max``・``\\Lambda_{1.4}`` → ``Λ_1.4``）。"""
+    name = base.lstrip("\\")
+    name = _GREEK_COMMANDS.get(name, name)
+    sub = re.sub(r"\\(?:mathrm|rm|text|mathit|textrm|operatorname)\b", "", subscript or "")
+    sub = re.sub(r"[\\{}\s]", "", sub).lstrip("_")
+    return f"{name}_{sub}" if sub else name
+
+
+def result_quantities_of(text: Any) -> list[str]:
+    """本文の「記号 = 数値」から記号の列を取り出す（D段・決定論・重複なし・出現順・上限付き）。
+
+    書体・括弧の TeX 命令は記号に数えない。下付きの無い 1 文字の記号が整数と結ばれたもの
+    （``N=15``・``z=0`` — 件数や添字）は結果の量として数えない。
+    """
+    out: list[str] = []
+    for match in _RESULT_QUANTITY_RE.finditer(str(text or "")):
+        base = match.group(1)
+        if base.lstrip("\\") in _NOT_SYMBOL_COMMANDS:
+            continue
+        whole = match.group(0)
+        relation_at = re.search(_RELATION, whole[len(base):])
+        head = whole[len(base): len(base) + (relation_at.start() if relation_at else 0)]
+        subscript = head.split("^", 1)[0].strip()
+        value = match.group(2)
+        plain = base.lstrip("\\")
+        if len(plain) == 1 and not subscript and "." not in value:
+            continue
+        symbol = _symbol_display(base, subscript)
+        if symbol and symbol not in out:
+            out.append(symbol)
+        if len(out) >= _RESULT_QUANTITIES_MAX:
+            break
+    return out
+
+
+def _result_claim_rows(session, doc_ids: list[str]) -> list[tuple[str, str, list[str]]]:
+    """D段: 結果の文の ``(claim_id, document_id, result_quantities)``（親子の重複を除く）。"""
+    if not doc_ids:
+        return []
+    try:
+        rows = session.execute(
+            sa_text("""
+                SELECT id::text, document_id::text, COALESCE(text, ''), COALESCE(parent_claim_id::text, ''),
+                       COALESCE(claim_type, '')
+                FROM theory_claims_live
+                WHERE document_id::text = ANY(CAST(:docs AS text[]))
+                  AND (claim_type::text = ANY(CAST(:result_types AS text[])) OR parent_claim_id IS NOT NULL)
+            """),
+            {"docs": doc_ids, "result_types": list(_RESULT_CLAIM_TYPES)},
+        ).fetchall()
+    except Exception:
+        logger.warning("observation target result claim lookup failed", exc_info=True)
+        return []
+    parents_with_children = {str(r[3]) for r in rows if len(r) > 3 and r[3]}
+    out: list[tuple[str, str, list[str]]] = []
+    for row in rows:
+        if len(row) < 5:
+            continue
+        cid, doc, text, _parent, claim_type = (str(v or "") for v in row[:5])
+        if claim_type not in _RESULT_CLAIM_TYPES or cid in parents_with_children:
+            continue
+        quantities = result_quantities_of(text)
+        if quantities:
+            out.append((cid, doc, quantities))
+    return out
+
+
 def observation_claim_targets(
     session,
     *,
     document_ids,
+    include_result_claims: bool = False,
 ) -> list[dict]:
     """観測系 claim の一覧を3段の縮退で同定する（非LLM・読み時・決定論的）。
 
     範囲は ``document_ids``（必須・IK-0852）。空集合なら SQL を出さずに空を返す。
 
+    ``include_result_claims=True`` のときだけ第 4 段 D（結果の量の文・IK-1164 ①）を足す。
+
     Returns:
-        ``[{"claim_id", "label", "identified_via"}]``。claim_id 昇順・重複なし。
-        identified_via の優先順位は dsl_measures > theory_stage > claim_type
-        （同一 claim が複数経路で見つかったら最初の経路を保持する）。
+        ``[{"claim_id", "label", "identified_via", "document_id"}]``。claim_id 昇順・重複なし。
+        identified_via の優先順位は dsl_measures > theory_stage > claim_type > result_claim
+        （同一 claim が複数経路で見つかったら最初の経路を保持する）。D段の項目だけ
+        ``result_quantities``（本文から取り出した記号の列）を持つ。
     """
     document_ids = normalize_document_ids(document_ids)
     if not document_ids:
@@ -264,6 +370,17 @@ def observation_claim_targets(
         except Exception:
             logger.warning("observation target claim_type lookup failed", exc_info=True)
 
+    # --- D: 結果の量の文（IK-1164 ①・求められたときだけ） -----------------------
+    result_quantities: dict[str, list[str]] = {}
+    if include_result_claims and doc_ids:
+        for cid, doc, quantities in _result_claim_rows(session, doc_ids):
+            if cid in identified_via:
+                continue
+            identified_via[cid] = IDENTIFIED_VIA_RESULT_CLAIM
+            result_quantities[cid] = quantities
+            if doc:
+                claim_documents.setdefault(cid, doc)
+
     labels = _claim_labels(session, set(identified_via.keys()))
     from core.doubt.target_labels import UNNAMED_TARGET_LABEL
     from core.knowledge_objects.claim_refs import ClaimRefResolvers
@@ -290,6 +407,8 @@ def observation_claim_targets(
             "identified_via": via,
             "document_id": doc,
         }
+        if via == IDENTIFIED_VIA_RESULT_CLAIM:
+            merged[canonical]["result_quantities"] = list(result_quantities.get(cid) or [])
     kinds = _claim_kinds(session, set(merged.keys()))
     items = [
         item for item in merged.values()

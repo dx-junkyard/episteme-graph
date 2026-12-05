@@ -70,6 +70,10 @@ _NOT_FOUND = "対象が見つかりません。"
 _PROGRAM_NOT_FOUND = "理論プログラムが見つかりません。"
 _WIRING_NOT_FOUND = "配線が見つかりません。"
 _RUN_NOT_FOUND = "実行記録が見つかりません。"
+# 共有の本文で run に無い観測系の主張を指定したとき（IK-1174）。
+_SHARE_CLAIMS_NOT_IN_RUN = (
+    "共有で選べる観測系の主張は、この実行のときに選んだものだけです。別の主張で確かめるには、その主張を選んで実行し直してください。"
+)
 _SOURCE_MAX_CHARS = 40_000
 
 
@@ -404,18 +408,32 @@ def _consume_quota(user_id: str) -> None:
     )
 
 
-def _targets(session: Any, document_id: str) -> list[dict]:
+def _targets(session: Any, document_id: str, symbols: Any = ()) -> list[dict]:
+    """観測系の主張の選択肢。結果の文（D段・IK-1164 ①）は ``symbols``（出力の記号）に当たるものだけ。
+
+    各項目は ``identified_via`` を持ち、D段は ``note``（「この論文の結果の文（M_max）」）と
+    ``result_quantities``（画面が開いているプログラムの出力でさらに絞るため）を持つ。
+    """
     try:
-        rows = observation_claim_targets(session, document_ids=[document_id])
+        rows = observation_claim_targets(session, document_ids=[document_id], include_result_claims=True)
     except Exception:  # noqa: BLE001
         logger.debug("simulation lab: observation targets unavailable", exc_info=True)
         service.rollback_quietly(session)
         rows = []
     # 第 21 周 R16: 本文の読めない・内部 ID 形のラベルは候補から外す（判定は service の 1 関数）。
-    return [
-        {"claim_id": str(t.get("claim_id") or ""), "label": t.get("label") or ""}
-        for t in service.readable_observation_targets(rows or [])
-    ]
+    readable = service.targets_for_symbols(service.readable_observation_targets(rows or []), list(symbols or ()))
+    out = []
+    for t in readable:
+        item = {
+            "claim_id": str(t.get("claim_id") or ""),
+            "label": t.get("label") or "",
+            "identified_via": str(t.get("identified_via") or ""),
+        }
+        if t.get("note"):
+            item["note"] = str(t.get("note"))
+            item["result_quantities"] = [str(q) for q in t.get("result_quantities") or []]
+        out.append(item)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -652,7 +670,11 @@ def get_simulation_lab_overview(
         decisions = _decisions_for(session, runs)
         if not catalog_rows:
             facts.append(schema.FACT_NO_PARTS_CATALOG)
-        targets = _targets(session, doc)
+        # D段（結果の文）は本人のプログラムの出力・過去の run の出力 / 記載値 / 予想の記号に当たるものだけ
+        # （IK-1181: 出力の記号が未登録のプログラムでも、実行の記号で結果の文を選べる。画面はさらに絞る）。
+        targets = _targets(session, doc, service.history_quantity_symbols(programs, runs))
+        if any(not service.program_output_symbols(p) for p in programs):
+            facts.append(schema.FACT_RESULT_CLAIMS_BY_RUN_SYMBOLS)
         if not targets:
             facts.append(schema.FACT_NO_OBSERVATION_TARGETS)
         return {
@@ -959,7 +981,9 @@ def create_simulation_lab_run(
             if wiring.get("review_status") != schema.WIRING_STATUS_CONFIRMED:
                 raise HTTPException(status_code=422, detail="採用した配線だけを実行に使えます。")
             _rows, catalog = _load_catalog(session)
-        known_claims = {t["claim_id"] for t in _targets(session, doc)}
+        # IK-1181: 出力の記号 ∪ 要求の記載値・予想の記号（io_contract.outputs が空のプログラムでも結果の文を選べる）。
+        run_symbols = service.request_quantity_symbols(program, reference=reference, prediction=prediction)
+        known_claims = {t["claim_id"] for t in _targets(session, doc, run_symbols)}
         claim_ids = [str(c).strip() for c in body.observation_claim_ids if str(c or "").strip()]
         unknown = [c for c in claim_ids if c not in known_claims]
         if unknown:
@@ -1081,6 +1105,15 @@ def share_simulation_lab_run(
     try:
         run = _own_or_404(_get_or_none(store.get_run, session, run_id), uid, _RUN_NOT_FOUND)
         _require_scope(uid, run, _RUN_NOT_FOUND)
+        run_claims = [str(c).strip() for c in (run.get("observation_claim_ids") or []) if str(c or "").strip()]
+        requested = body.claim_ids if body is not None and body.claim_ids is not None else None
+        if requested is not None:
+            # 観測系の主張は実行のときに決まる（run は append-only で後書きは候補 ID だけ）。run に無い主張を
+            # 共有の本文で足すと、候補は台帳に立つが教員の画面（run の observation_claim_ids を引く）から
+            # 見えない孤立候補になる（IK-1174）。run の主張の部分集合だけを受ける。
+            outside = [c for c in (str(x or "").strip() for x in requested) if c and c not in run_claims]
+            if outside:
+                raise HTTPException(status_code=422, detail=_SHARE_CLAIMS_NOT_IN_RUN)
         already = bool(run.get("shared_at"))
         try:
             shared = store.set_run_shared(session, run_id=str(run.get("id")), owner_user_id=uid)
@@ -1097,11 +1130,15 @@ def share_simulation_lab_run(
                 # 比較の 3 軸がすべて未測定なら、台帳に載せる中身が無い（SB13 の読み替え・§14.1）。
                 facts.append(schema.FACT_SHARED_UNMEASURED)
             else:
-                requested = body.claim_ids if body is not None and body.claim_ids is not None else None
-                known = {t["claim_id"] for t in _targets(session, str(run.get("document_id") or ""))}
-                source = requested if requested is not None else run.get("observation_claim_ids") or []
+                known = {
+                    t["claim_id"]
+                    for t in _targets(session, str(run.get("document_id") or ""), service.run_quantity_symbols(run))
+                }
+                source = requested if requested is not None else run_claims
                 claim_ids = [str(c).strip() for c in source if str(c or "").strip() in known]
                 if claim_ids:
+                    # IK-1164 ②: 比べた量が主張の本文に現れないときの事実文（共有は止めない・判断は教員）。
+                    quantity_facts: list[str] = []
                     try:
                         service.ledger_candidates_for_run(
                             session,
@@ -1110,11 +1147,13 @@ def share_simulation_lab_run(
                             created_by=uid,
                             store_module=store,
                             record_audit=None,
+                            share_facts=quantity_facts,
                         )
                     except store.SimulationStateError as exc:
                         session.rollback()
                         raise HTTPException(status_code=422, detail=str(exc)) from exc
                     facts.append(schema.FACT_SHARED_LEDGER)
+                    facts.extend(quantity_facts)
                 else:
                     facts.append(schema.FACT_SHARED_NO_LEDGER)
         session.commit()

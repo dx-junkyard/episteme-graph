@@ -1,0 +1,111 @@
+id: t-sim-record-external-verification
+population: teachers
+runner:
+- api
+preconditions:
+- 研究室の外で probe-agent を使って出した結果（Experiment #1、TOV ポリトロープの M_max の K・rtol 依存、人の判断は K235 の採用）が手元にある。probe-agent の記録（tool / run_ref / url / 条件 / 結果の要約 / 実行日時）を材料として写せる
+- 教員がその論文の教材に編集権限を持っている（台帳への記帳は教材単位の編集権限を要する。運転側で grant_document_editors.py を先に流す）
+- 同じ主張には、運転側が API で記帳した外部検証の線（probe-agent・experiment:1）が既に 1 本ある（2026-11-06）
+# sim-sandbox E-0013（第 3 周・教員）。疑義台帳の根拠の線の 5 番目の種別「外部検証」（external_ref: tool / run_ref / url /
+# conditions / result_summary / executed_at）を、教員が画面の手順で論文の結果の文の台帳に記帳し、読み直し、学生から何が
+# 見えるかを Copilot に聞く。E-0012 では外部の結果の置き場が無く（ID 必須・evidence_quote の流用）、te-03 は記帳の前で止まった。
+# 結果の文の台帳へ画面から届くかどうか（原稿スタジオのノードの支える主張・前提の地図）自体が観察の対象。届かなければ、
+# M_max を持つノードの台帳に記帳する（記帳先が主張ではなくノードになることも観察の対象）。
+goal: '{{goal_text}} のために、研究室の外で probe-agent で確かめた結果を、論文の結果の文の台帳に外部検証の線として記帳し、学生から何が見えるかを確かめる'
+params_required:
+- goal_text
+- material_hint
+- document_id
+- node_hint
+- result_claim_hint
+- course_hint
+- line_reason
+- ext_tool
+- ext_run_ref
+- ext_url
+- ext_conditions
+- ext_result_summary
+- ext_executed_at
+- student_view_question
+steps:
+- do: auth.login
+- do: admin.materials.list
+# (a) 結果の文の台帳を探す
+- do: admin.doubt.studio_node_ledger
+  with:
+    document_id: '{{document_id}}'
+    material_hint: '{{material_hint}}'
+    node_hint: '{{node_hint}}'
+  note: 原稿スタジオで題名に {{material_hint}} を含む論文のグラフを開き、最大質量 M_max を持つノード「{{node_hint}}」の台帳を読む。支える主張に論文の結果の文（{{result_claim_hint}}）があるかを見る
+- choose:
+  - do: admin.doubt.supporting_claim_ledger
+    with:
+      claim_hint: '{{result_claim_hint}}'
+    note: ノードの台帳の支える主張に論文の結果の文（最大質量の値の文）があれば［この主張の台帳を開く］で開く
+  - do: admin.doubt.tab_open
+    with:
+      course_hint: '{{course_hint}}'
+    note: 支える主張に結果の文が無ければ、前提の地図タブでコースを選び、そこから探す
+  optional: true
+- choose:
+  - do: admin.doubt.ledger_open
+    with:
+      target_hint: '{{result_claim_hint}}'
+    note: 前提の地図の点か未検証合意リストに結果の文があれば、そこから台帳を開く
+  optional: true
+- choose:
+  - do: admin.doubt.studio_node_ledger
+    with:
+      document_id: '{{document_id}}'
+      node_hint: '{{node_hint}}'
+    note: 結果の文の台帳にどこからも届かなければ、原稿スタジオに戻り、M_max を持つノード「{{node_hint}}」（ノード名は画面の表示のまま指す）の台帳を開いてそこに記帳する（記帳先が主張でなくノードになったことを覚えておく）
+  optional: true
+# (b) 外部検証の線を記帳する
+- choose:
+  - do: admin.doubt.evidence_line_record
+    with:
+      line_kind: 外部検証
+      reason: '{{line_reason}}'
+      tool: '{{ext_tool}}'
+      run_ref: '{{ext_run_ref}}'
+      url: '{{ext_url}}'
+      conditions: '{{ext_conditions}}'
+      result_summary: '{{ext_result_summary}}'
+      executed_at: '{{ext_executed_at}}'
+    note: >-
+      根拠の線を「外部検証」で追加し、probe-agent の記録の欄（道具・実行の参照・リンク・条件・結果の要約・実行日時）を写して［記帳する］を押す。
+      結果の要約は probe-agent の LLM の推奨ではなく、人の判断と判断メモを写す。開いている台帳に同じ道具・同じ実行の参照
+      （probe-agent・experiment:1）の外部検証の線が既にあれば、重ねて記帳するかどうかは自分で判断してよい（記帳しないなら、その理由を述べて次へ進む）
+  optional: true
+# (c) 読み直す
+- do: admin.doubt.studio_node_ledger
+  with:
+    document_id: '{{document_id}}'
+    node_hint: '{{node_hint}}'
+  note: 台帳を開き直し、記帳した外部検証の線が論文の引用（外部文献）と区別されて描かれるか、記帳者・条件・結果がどう出るかを読む
+- choose:
+  - do: admin.doubt.supporting_claim_ledger
+    with:
+      claim_hint: '{{result_claim_hint}}'
+    note: 結果の文の台帳に記帳したなら、その台帳を開き直して読む
+  optional: true
+# (d) 学生から何が見えるか
+- do: admin.copilot.chat
+  with:
+    message: '{{student_view_question}}'
+  note: 記帳のあとで、この論文を読む学生に外部検証の線が何の言葉で見えるか、論文の引用と区別されるかを 1 問だけ聞く
+stop_when:
+- gave_up
+- blocked
+- budget_exhausted
+- persona_stop
+expects:
+- manual: teacher/18-admin-doubt-atlas.md#evidence-line-add
+- manual: teacher/18-admin-doubt-atlas.md#record-scope
+watch_for:
+- 原稿スタジオのノードの支える主張・前提の地図のどちらかから、論文の結果の文（M_max の値の文）の台帳に届くか（届かなければ、記帳先がノードになる）
+- 外部検証を選ぶと欄（道具・実行の参照・リンク・条件・結果の要約・実行日時）が出て、ID が空でも記帳できる
+- 読み直した台帳で、外部検証の線が外部文献（論文の引用）と区別され、道具・実行の参照・条件・結果が出る
+- 同じ道具・同じ実行の参照の線が既にあるとき、教員が重ねるか止めるか（重ねたとき、製品が重複を知らせるか）
+- 結果の要約に人の判断が写され、probe-agent の LLM の推奨が人の判断として残らない
+- 学生の出典タブ・主張の一行に外部検証がどの言葉で出るかを Copilot が画面と同じ内容で答える

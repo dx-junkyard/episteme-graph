@@ -60,3 +60,24 @@ def test_rendered_prompt_contains_entry_fields():
     schema_part = content.split("## Output Schema", 1)[1]
     for key in ("support_type", "claim_ids", "equation_ids", "reason", "confidence", "text"):
         assert f'"{key}"' in schema_part
+
+
+def test_initial_and_repair_prompts_preserve_source_qualification():
+    """Semantic fidelity is an LLM instruction, not a keyword rewrite rule."""
+    source = "The proposed mechanism potentially enables the extension within the tested regime."
+    llm_input = ThesisLLMInput(
+        document_id="doc", cartridge_id=None, paper_goal=None, central_question=None,
+        headline_claim=source, logical_blocks=[],
+        accepted_claims=[{"claim_id": "c1", "text": source}], major_equations=[],
+        excluded_regions=[],
+    )
+    factory = ThesisReconstructionPromptFactory()
+    initial = factory.build_messages(llm_input)
+    repaired = factory.build_repair_messages(
+        llm_input, {"central_thesis": {"text": "The mechanism enables the extension."}}, []
+    )
+    for messages in (initial, repaired):
+        assert '"potentially enables" into "enables"' in messages[0]["content"]
+        assert "confidence score or review note" in messages[0]["content"]
+        assert source in messages[1]["content"]
+    assert "Repair must not strengthen" in repaired[1]["content"]

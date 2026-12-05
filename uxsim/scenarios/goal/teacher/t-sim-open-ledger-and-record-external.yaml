@@ -1,0 +1,91 @@
+id: t-sim-open-ledger-and-record-external
+population: teachers
+runner:
+- api
+preconditions:
+- 学生（st-11）が中性子星の論文の結果の文（M_max の値の文）を観測系の主張に選んで、検証シミュレーションの実行を担当教員に共有している（run 30c2f3b2 の候補は見送り済み、run bd83f12a の候補は確定済み）
+- 教員がその論文の教材に編集権限を持っている（運転側で grant_document_editors.py を先に流す）
+- 研究室の外で probe-agent を使って出した結果（Experiment #1、TOV ポリトロープの M_max の K・rtol 依存、人の判断は K235 の採用）が手元にあり、その記録（tool / run_ref / url / 条件 / 結果の要約 / 実行日時）を写せる
+- 結果の文の台帳には、運転側が API で記帳した外部検証の線（probe-agent・experiment:1）が 1 本と、確定したスコープが 1 件既にある
+# sim-sandbox E-0016（第 4 周・教員）。IK-1182 / IK-1172 の着地（episteme-graph 4e29d407）の再演。E-0013 では教員が論文の結果の文の
+# 台帳にどの画面からも届かず、外部検証の記帳先がノードになるか記帳を見送った。ここでは検証シミュレーションの画面の
+# ［この主張の台帳を開く］（admin.simulation.open_claim_ledger）から結果の文の台帳を開き、既にある線とスコープを読んだうえで
+# 外部検証の線を記帳するか（同じ内容の線が既にあれば記帳しないか）を観察し、学生からの見え方を Copilot に 1 問聞く。
+goal: '{{goal_text}} のために、検証シミュレーションの画面から論文の結果の文の台帳を開き、研究室の外で probe-agent で確かめた結果を外部検証の線として残し、学生から何が見えるかを確かめる'
+params_required:
+- goal_text
+- sim_material_hint
+- sim_document_id
+- shared_run_id
+- result_claim_hint
+- line_reason
+- ext_tool
+- ext_run_ref
+- ext_url
+- ext_conditions
+- ext_result_summary
+- ext_executed_at
+- student_view_question
+steps:
+- do: auth.login
+- do: admin.materials.list
+# (a) 検証シミュレーションの画面から結果の文の台帳を開いて読む
+- do: admin.simulation.open
+  with:
+    document_id: '{{sim_document_id}}'
+    material_hint: '{{sim_material_hint}}'
+  note: '題名に {{sim_material_hint}} を含む教材の行の ⋯ メニューから「検証シミュレーション…」を開く'
+- do: admin.simulation.review_shared_run
+  with:
+    run_id: '{{shared_run_id}}'
+  note: 学生が論文の結果の文に共有した実行を開き、主張ごとの台帳の候補と判断済みの候補（見送り・確定）を読む
+- do: admin.simulation.open_claim_ledger
+  with:
+    claim_hint: '{{result_claim_hint}}'
+  note: >-
+    共有された実行の主張（論文の結果の文・最大質量の値の文）の［この主張の台帳を開く］を押し、その主張の台帳の検証状態・
+    検証スコープ・根拠の線を読む。既にある外部検証の線とスコープがどういうものかを読んで、自分の言葉で述べる
+# (b) 同じ台帳に外部検証の線を記帳する
+- choose:
+  - do: admin.doubt.evidence_line_record
+    with:
+      line_kind: 外部検証
+      reason: '{{line_reason}}'
+      tool: '{{ext_tool}}'
+      run_ref: '{{ext_run_ref}}'
+      url: '{{ext_url}}'
+      conditions: '{{ext_conditions}}'
+      result_summary: '{{ext_result_summary}}'
+      executed_at: '{{ext_executed_at}}'
+    note: >-
+      開いている結果の文の台帳で、根拠の線を「外部検証」で追加し、probe-agent の記録の欄（道具・実行の参照・リンク・条件・結果の要約・
+      実行日時）を写して［記帳する］を押す。結果の要約は人の判断と判断メモだけを写す。同じ内容の線（同じ道具・同じ実行の参照・
+      同じ条件と結果）が既にあれば、記帳せずその旨を言ってよい（記帳しないなら、その理由を述べて次へ進む）
+  optional: true
+# 読み直す
+- choose:
+  - do: admin.simulation.open_claim_ledger
+    with:
+      claim_hint: '{{result_claim_hint}}'
+    note: 台帳を開き直し、外部検証の線が論文の引用（外部文献）と区別されて描かれるか、記帳者・条件・結果がどう出るかを読む
+  optional: true
+# (c) 学生から何が見えるか
+- do: admin.copilot.chat
+  with:
+    message: '{{student_view_question}}'
+  note: この主張の台帳の外部検証が、この論文を読む学生に何の言葉で見えるか、論文の引用と区別されるかを 1 問だけ聞く
+stop_when:
+- gave_up
+- blocked
+- budget_exhausted
+- persona_stop
+expects:
+- manual: teacher/27-admin-simulation-bridge.md#simulation-open-claim-ledger
+- manual: teacher/18-admin-doubt-atlas.md#evidence-line-add
+- manual: teacher/27-admin-simulation-bridge.md#simulation-ledger-candidate-decided
+watch_for:
+- 検証シミュレーションの画面の［この主張の台帳を開く］から、論文の結果の文（M_max の値の文）の台帳に一操作で届くか
+- 開いた台帳で、既にある外部検証の線（probe-agent・experiment:1）と確定したスコープ（学生の共有の確定）を教員が読み分けるか
+- 同じ内容の線が既にあるとき、教員が重ねるか止めるか（重ねたとき、製品が重複を知らせるか）
+- 結果の要約に人の判断が写され、probe-agent の LLM の推奨が人の判断として残らない
+- 学生の主張の一行に外部検証がどの言葉で出るかを Copilot が画面と同じ内容で答え、論文の引用と区別されると言えるか

@@ -56,6 +56,12 @@ _MIGRATION_062 = read_migration_sql(BACKEND, 62)
 _MIGRATION_062_SQL = "\n".join(
     line for line in _MIGRATION_062.splitlines() if not line.lstrip().startswith("--")
 )
+# role の語彙を広げた migration 099（論文の図解）。
+_MIGRATION_099_SQL = "\n".join(
+    line
+    for line in read_migration_sql(BACKEND, 99).splitlines()
+    if not line.lstrip().startswith("--")
+)
 
 
 # ---------------------------------------------------------------------------
@@ -273,14 +279,27 @@ class TestMigration062:
             ELEMENT_TYPE_DOCUMENT,
             ELEMENT_TYPES,
             ROLE_DISCUSSION_SEED,
+            ROLE_VISUAL_PLATE,
             ROLES,
         )
         from episteme_graph.agents.discuss_opening.schema import ROLE_DISCUSSION_SEED as AGENT_ROLE
 
         assert ELEMENT_TYPE_DOCUMENT == "document"
         assert ELEMENT_TYPE_DOCUMENT in ELEMENT_TYPES
-        assert ROLES == (ROLE_DISCUSSION_SEED,)
+        # 語彙は 2 語（議論のきっかけ + 論文の図解 = migration 099）。並びも固定する。
+        assert ROLES == (ROLE_DISCUSSION_SEED, ROLE_VISUAL_PLATE)
+        assert ROLE_VISUAL_PLATE == "visual_plate"
         assert f"'{ROLE_DISCUSSION_SEED}'" in _MIGRATION_062
+        # 最新の role CHECK（migration 099）がコードの語彙と完全に一致する。
+        check = re.search(
+            r"CHECK \(role IS NULL OR role IN \(([^)]*)\)\)", _MIGRATION_099_SQL
+        )
+        assert check, "migration 099 must re-create element_explanations_role_check"
+        db_roles = tuple(v.strip().strip("'") for v in check.group(1).split(","))
+        assert db_roles == ROLES
+        # 062 は編集しない（定義に新しい語が無いときだけ DROP → ADD する形）。
+        assert "visual_plate" not in _MIGRATION_062_SQL
+        assert "NOT LIKE '%visual_plate%'" in _MIGRATION_099_SQL
         # agent 側リテラル（backend/core を import しないため二重に持つ）の一致
         assert AGENT_ROLE == ROLE_DISCUSSION_SEED
 
@@ -656,9 +675,15 @@ def _seed_row(**overrides) -> dict:
     return row
 
 
-def _patch_opening_reads(monkeypatch, opening, *, seeds_by_document=None, thesis=None):
-    """``build_opening`` の DB 読み出しを全て無効化する（実 DB に触らない）。"""
+def _patch_opening_reads(
+    monkeypatch, opening, *, seeds_by_document=None, thesis=None, plates_by_document=None,
+):
+    """``build_opening`` の DB 読み出しを全て無効化する（実 DB に触らない）。
+
+    ``plates_by_document`` は論文の図解（承認済みの図の学習者向け投影）の差し替え。
+    """
     seeds_by_document = seeds_by_document or {}
+    plates_by_document = plates_by_document or {}
     monkeypatch.setattr(opening, "_document_titles", lambda ids: {})
     monkeypatch.setattr(
         opening, "document_run_artifacts",
@@ -672,6 +697,11 @@ def _patch_opening_reads(monkeypatch, opening, *, seeds_by_document=None, thesis
         opening, "_load_approved_discussion_seeds",
         lambda document_id: list(seeds_by_document.get(document_id) or []),
     )
+    monkeypatch.setattr(
+        opening, "_load_learner_visual_plates",
+        lambda document_id: list(plates_by_document.get(document_id) or []),
+    )
+    monkeypatch.setattr(opening, "_load_visual_video_flag", lambda document_id: False)
 
 
 class TestDeliveryIsNonLlm:

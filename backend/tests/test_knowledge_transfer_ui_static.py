@@ -296,6 +296,24 @@ class TestDoubtLayerVocabUi:
         # 帰属はサーバが認証ユーザーから採る（フォームに記帳者欄を作らない）。
         assert "recorded_by" not in block
 
+    def test_external_verification_form_sends_external_ref_only_for_that_kind(self):
+        """外部検証（第 2 周・2026-11-06）: 選んだときだけ欄を出し、external_ref を送る。"""
+        block = _function_block(_read(DOUBT_JS), "bindEvidenceLineForm")
+        assert "data-doubt-evidence-line-external" in block
+        assert 'body.line_kind === "external_verification"' in block
+        assert "body.external_ref" in block
+        for key in ("tool", "run_ref", "url", "conditions", "result_summary", "executed_at"):
+            assert '"' + key + '"' in block, key
+
+    def test_external_verification_line_is_rendered_apart_from_citations(self):
+        """外部検証の線は「道具 · 実行の参照」+ 条件 + 結果で描き、外部文献と見分けられる。"""
+        section = _function_block(_read(DOUBT_JS), "evidenceLinesSectionHtml")
+        assert "externalVerificationHtml(line.external_ref)" in section
+        block = _function_block(_read(DOUBT_JS), "externalVerificationHtml")
+        assert 'target="_blank" rel="noopener"' in block
+        assert "escHtml(ref.conditions)" in block
+        assert "escHtml(ref.result_summary)" in block
+
     def test_evidence_lines_have_no_ai_candidate_path(self):
         """根拠の線は人間の記帳専用 — AI 候補の生成ボタンを作らない。"""
         block = _function_block(_read(DOUBT_JS), "evidenceLinesSectionHtml")
@@ -335,10 +353,14 @@ class TestLearningSideUntouched:
             "reference-health",
             "KnowledgeImport",
             "citation_intent",
-            "evidence_lines",
             "challenge_mode",
         ):
             assert token not in src, token
+        # IK-1184: 学習者向け投影の事実文 1 行（evidence_lines_fact）だけは出典カードに描く（KT7 の「事実文 1 行」）。
+        # 根拠の線の生の配列（evidence_lines）・記帳者・根拠 ID は学習画面に持ち込まない。
+        import re as _re
+
+        assert not _re.search(r"evidence_lines(?!_fact)", src), "evidence_lines（生の配列）"
 
 
 class TestSupersedePreviewIsShown:

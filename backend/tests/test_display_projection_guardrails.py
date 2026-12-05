@@ -35,7 +35,11 @@ from core import display_projection as dp  # noqa: E402
 LEARNER_PREFIXES = ("/api/learning", "/api/me", "/api/atlas")
 #: 学習者向けプレフィックスにあっても表示投影の対象外にするルート定義モジュール。
 #: 招待（groups）は運用操作で、別のガードレールがキーを検査している（設計書 §4）。
-EXCLUDED_ROUTE_MODULES = {"groups"}
+#: 作業台（workbench）はオーナー判断 WB-O4（docs/features/workbench_design.md §3 WB6）で
+#: 「置けた・はみ出した・前回からの増減の数を本人に見せる」ため対象外。表示投影は ``*_count`` 等の
+#: 数のキーを落とすので通せない。内部 ID は表示に使わず、論文は題・ノードは本人が付けた名前で返す
+#: （``tests/test_workbench_guardrails.py`` が別に固定する）。検査そのものは緩めない。
+EXCLUDED_ROUTE_MODULES = {"groups", "workbench"}
 
 #: 旧 4 系統（learner_context_common / deliberation.labels / theory_modules /
 #: graph_paper_layer）の見本 + 今回追加した形。

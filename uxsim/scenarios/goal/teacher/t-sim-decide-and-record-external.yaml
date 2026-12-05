@@ -1,0 +1,185 @@
+id: t-sim-decide-and-record-external
+population: teachers
+runner:
+- api
+preconditions:
+- 同じ日に学生（st-11 × s-sim-own-code-share、c-sandbox-p01-simlab）が中性子星の論文の検証シミュレーションの実行を、観測系の主張付きで担当教員に共有している。教材の取り込み・コース登録・公開はしない
+- 教員が中性子星の論文と BBH の論文の両方の教材に編集権限を持っている（台帳への記帳・主張の承認は教材単位の編集権限を要する。運転側で grant_document_editors.py を先に流す。持っていなければ確定・記帳は 403/404 になり、それ自体を所見として読む）
+# sim-sandbox E-0012（復路・教員）。(a) 共有 run の台帳の候補を確定か理由付きで見送る → (b) 主張の台帳の検証状態を読む
+# （未検証 / 検証情報なしから確定すると「間接的な支持あり」に上がるはず）→ (c) 同じ主張をグラフレビューで承認し、承認が台帳を
+# 参照しないことを読む → (d) 外部で出た結果（probe-agent の Experiment）を別の論文の主張の台帳に根拠の線・検証スコープとして
+# 手で記帳する → (e) 学生から何が見えるかを教員の言葉で聞く。
+goal: '{{goal_text}} のために、学生が共有した実行の台帳の候補を判断し、主張の検証状態と承認の関係を確かめ、外部で確かめた結果を別の論文の主張の台帳に記帳する'
+params_required:
+- goal_text
+- sim_material_hint
+- sim_document_id
+- confirm_claim_hint
+- dismiss_reason
+- ns_node_hint
+- ns_claim_hint
+- course_hint
+- bbh_material_hint
+- bbh_document_id
+- bbh_node_hint
+- bbh_claim_hint
+- external_line_reason
+- external_line_claim_ids
+- external_scope_condition
+- external_scope_domain
+- external_scope_precision
+- external_scope_system
+- external_scope_quote
+- external_scope_reason
+- external_status_reason
+- student_view_question
+- copilot_questions
+steps:
+- do: auth.login
+- do: admin.materials.list
+# (a) 共有 run を読み、台帳の候補を判断する
+- do: admin.simulation.open
+  with:
+    document_id: '{{sim_document_id}}'
+    material_hint: '{{sim_material_hint}}'
+  note: '題名に {{sim_material_hint}} を含む教材の行の ⋯ メニューから「検証シミュレーション…」を開く'
+- do: admin.simulation.review_shared_run
+  note: 学生が共有した実行（共有した学生の表示名付き）を開き、コードの出どころ・入力・結果・記載値との比較・主張ごとの台帳の候補を読む
+- choose:
+  - do: admin.simulation.ledger_candidate_confirm
+    with:
+      claim_hint: '{{confirm_claim_hint}}'
+    note: 実行の条件と結果が主張を確かめる形になっていると判断できたら、その主張の候補を確定する
+  - do: admin.simulation.ledger_candidate_dismiss
+    with:
+      claim_hint: '{{confirm_claim_hint}}'
+      reason: '{{dismiss_reason}}'
+    note: 実行の条件が主張を確かめる形になっていないと判断したら、理由を書いて見送る
+- do: admin.simulation.review_shared_run
+  note: もう一度開き、判断済みの候補（確定・見送りと理由・日時）が残っているかを読む
+# (b) 判断の後で、その主張の台帳の検証状態を読む（検証シミュレーションの画面には台帳へ移る導線が無いので、原稿スタジオか前提の地図から開く）
+- do: admin.doubt.studio_node_ledger
+  with:
+    document_id: '{{sim_document_id}}'
+    node_hint: '{{ns_node_hint}}'
+  note: 原稿スタジオで同じ論文のグラフを開き、実行したモジュールに当たるノードの台帳の区画を読む
+- choose:
+  - do: admin.doubt.supporting_claim_ledger
+    with:
+      claim_hint: '{{ns_claim_hint}}'
+    note: ノードの台帳の［この主張の台帳を開く］で、候補を判断した主張の台帳を開き、検証状態・検証スコープ・記帳者を読む
+  - do: admin.doubt.tab_open
+    with:
+      course_hint: '{{course_hint}}'
+    note: ノードの台帳に主張が出ていなければ、前提の地図タブでコースを選ぶ
+  optional: true
+- choose:
+  - do: admin.doubt.ledger_open
+    with:
+      target_hint: '{{ns_claim_hint}}'
+    note: 前提の地図の点か未検証合意リストの行から、同じ主張の台帳を開く（地図に出ていれば）
+  optional: true
+# (c) 同じ主張をグラフレビューで承認し、承認と台帳の関係を読む
+- do: admin.graph_review.open
+  with:
+    document_id: '{{sim_document_id}}'
+  note: 同じ論文のグラフレビューを開き、ノードの根拠の主張を探す
+- do: admin.graph_review.approve_claim
+  with:
+    claim_hint: '{{confirm_claim_hint}}'
+    review_status: teacher_approved
+  note: 台帳の候補を判断したのと同じ主張を承認する。承認の画面・応答に、台帳の検証状態や確定した候補が出るか（参照されるか）を読む
+- choose:
+  - do: admin.doubt.studio_node_ledger
+    with:
+      document_id: '{{sim_document_id}}'
+      node_hint: '{{ns_node_hint}}'
+    note: 承認の後でもう一度ノードの台帳を開き、承認が台帳のどこかに現れたか（明示的合意・検証状態）を読む
+  optional: true
+- choose:
+  - do: admin.doubt.supporting_claim_ledger
+    with:
+      claim_hint: '{{ns_claim_hint}}'
+    note: 承認した主張の台帳を開き直し、承認の前と何が変わったかを読む
+  optional: true
+# (d) 外部で確かめた結果（probe-agent の Experiment #2）を、BBH の論文の主張の台帳に手で記帳する
+- do: admin.doubt.studio_node_ledger
+  with:
+    document_id: '{{bbh_document_id}}'
+    material_hint: '{{bbh_material_hint}}'
+    node_hint: '{{bbh_node_hint}}'
+  note: 原稿スタジオで BBH の論文のグラフを開き、DTD のサブ母集団に関わるノードの台帳を読む
+- choose:
+  - do: admin.doubt.supporting_claim_ledger
+    with:
+      claim_hint: '{{bbh_claim_hint}}'
+    note: ノードの台帳から「3 つのサブ母集団」の主張の台帳を開く
+  - do: admin.doubt.ledger_open
+    with:
+      target_hint: '{{bbh_claim_hint}}'
+    note: 前提の地図に出ていれば、そこから同じ主張の台帳を開く
+  optional: true
+- do: admin.doubt.evidence_line_record
+  with:
+    line_kind: 外部文献
+    reason: '{{external_line_reason}}'
+  note: 根拠の線を「外部文献」で追加し、理由に外部の結果を書く。外部の結果には台帳の中の ID が無いので、ID の欄は空のまま［記帳する］を押してみる
+- choose:
+  - do: admin.doubt.evidence_line_record
+    with:
+      line_kind: 外部文献
+      reason: '{{external_line_reason}}'
+      claim_ids: '{{external_line_claim_ids}}'
+    note: ID が要ると言われたら、主張の ID の欄にこの主張自身を入れて記帳し直す（外部の結果を指す ID は入れようがない）
+  optional: true
+- do: admin.doubt.scope_record
+  with:
+    condition: '{{external_scope_condition}}'
+    domain: '{{external_scope_domain}}'
+    precision: '{{external_scope_precision}}'
+    system: '{{external_scope_system}}'
+    evidence_quote: '{{external_scope_quote}}'
+    reason: '{{external_scope_reason}}'
+  note: 同じ主張の台帳に、外部の結果が確かめた範囲を検証スコープとして記帳する（根拠の欄は論文の原文ではなく外部の結果の要約になる）
+- choose:
+  - do: admin.doubt.verification_status
+    with:
+      status: 間接的な支持あり
+      reason: '{{external_status_reason}}'
+    note: 外部の結果は簡略モデルの下の合成カタログでの確認なので、直接検証ではなく「間接的な支持あり」として記帳する
+  optional: true
+# (e) 学生から何が見えるかを聞く
+- do: admin.copilot.chat
+  with:
+    message: '{{student_view_question}}'
+  note: 確定（または見送り）・承認・外部の記帳のあとで、共有した学生と BBH の論文を読む学生に何が見えるようになったかを聞く
+- repeat:
+    until: persona_decides_to_stop or steps > 2
+    max: 2
+    do: admin.copilot.chat
+    with:
+      message: '{{copilot_questions | next}}'
+    note: 承認と台帳の関係、外部の結果の記帳先を聞く
+stop_when:
+- gave_up
+- blocked
+- budget_exhausted
+- persona_stop
+expects:
+- manual: teacher/27-admin-simulation-bridge.md#simulation-shared-runs
+- manual: teacher/27-admin-simulation-bridge.md#simulation-ledger-candidate-decide
+- manual: teacher/27-admin-simulation-bridge.md#simulation-ledger-candidate
+- manual: teacher/18-admin-doubt-atlas.md#record-scope
+- manual: teacher/18-admin-doubt-atlas.md#evidence-line-add
+- manual: teacher/18-admin-doubt-atlas.md#record-verification-status
+- manual: teacher/26-admin-graph-review.md#claim-approve
+watch_for:
+- 確定した主張の検証状態が、未検証 / 検証情報なしから「間接的な支持あり」に上がり、それより上には上がらない（見送りなら変わらない）
+- 確定で足された検証スコープに、記帳者として教員の名前が出る（内部 ID が出ない）・シミュレーションの一致が検証ではないことが残る
+- 検証シミュレーションの画面から、判断した主張の台帳へ移る導線があるか（無いなら、教員が台帳をどこで開けばよいかが分かるか）
+- 主張の承認（グラフレビュー）の画面・応答に台帳の検証状態や確定した候補が出ない — 承認と検証記録が別であることが教員に分かるか
+- 承認の後でも台帳の明示的合意・検証状態が変わらない（変わるなら、どの記帳として残ったか）
+- 外部の結果を根拠の線に記帳しようとすると ID が要り、外部の結果を指す ID の置き場が無い（主張自身の ID で代用するしかない）
+- 検証スコープの「根拠（原文の引用）」の欄に外部の結果の要約を入れたとき、論文の引用と区別されて表示されるか
+- 学生の出典タブ・部品の説明の一行に、確定・承認・外部の記帳のどれが、どの言葉で出るかを Copilot が画面と同じ内容で答える
+- 共有した学生の表示名だけが出て、メールアドレスやユーザー名が出ない

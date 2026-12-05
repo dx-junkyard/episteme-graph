@@ -1,0 +1,1315 @@
+/*
+ * 論文の図解（Paper Visual Explainer）の共有部品 — frontend/public/js/paper-plates.js の見た目。
+ * 学習画面（index.html）と管理画面（admin.html）の両方が読む。接頭辞は pp-。
+ *
+ * 色は変数だけで指定する。役割の 3 色（target / nuisance / observable）はこのファイルの :root で
+ * 定義し、すべての図で同じ意味にする（設計 §4）。それ以外は画面の既存のテーマ変数
+ * （styles.css の --color-*）を読む。既存の 2 画面にダークのテーマは無いので、ダークの値は
+ * 明示の [data-theme="dark"]（または .pp-theme-dark）のときだけ当てる。
+ *
+ * 図の段組みは図ごとのコンテナ幅で畳む（container query）。学習画面の教材区画のような
+ * 狭い枠でも、幅 400px では 1 列になる。
+ */
+:root {
+  --pp-target: #4a3db0;
+  --pp-target-bg: #ebe9fb;
+  --pp-nuisance: #9a5a06;
+  --pp-nuisance-bg: #fbefd9;
+  --pp-observable: #0b7566;
+  --pp-observable-bg: #ddf2ee;
+  --pp-surface: var(--color-background-primary, #ffffff);
+  --pp-bg: var(--color-background-secondary, #f5f5f7);
+  --pp-ink: var(--color-text-primary, #1d1d1f);
+  --pp-muted: var(--color-text-secondary, #6e6e73);
+  --pp-faint: var(--color-text-tertiary, #8e8e93);
+  --pp-line: var(--color-border-tertiary, #e5e5ea);
+  --pp-line-strong: var(--color-border-secondary, #d2d2d7);
+  --pp-focus: var(--color-border-info, #378add);
+  --pp-scrim: rgba(0, 0, 0, 0.35);
+  --pp-neutral: #4f5a69;
+  --pp-neutral-bg: #eceff3;
+  --pp-general-bg: #f3f6ee;
+  --pp-general-line: #b9c9a3;
+  --pp-on-accent: #ffffff;
+  --pp-focus-soft: rgba(55, 138, 221, 0.17);
+}
+:root[data-theme="dark"],
+.pp-theme-dark {
+  --pp-target: #aea2ff;
+  --pp-target-bg: #262250;
+  --pp-nuisance: #f1b65e;
+  --pp-nuisance-bg: #3b2c11;
+  --pp-observable: #62d2bf;
+  --pp-observable-bg: #12342f;
+  --pp-surface: #161d28;
+  --pp-bg: #0e131b;
+  --pp-ink: #e5eaf2;
+  --pp-muted: #98a5b7;
+  --pp-faint: #7c889a;
+  --pp-line: #2b3545;
+  --pp-line-strong: #3a4659;
+  --pp-focus: #7fb2f0;
+  --pp-scrim: rgba(0, 0, 0, 0.6);
+  --pp-neutral: #aab4c3;
+  --pp-neutral-bg: #1e2633;
+  --pp-general-bg: #1a2418;
+  --pp-general-line: #4f6440;
+  --pp-on-accent: #0e131b;
+  --pp-focus-soft: rgba(127, 178, 240, 0.22);
+}
+
+/* ── 図の並び ───────────────────────────────────────────── */
+.pp-plates { display: flex; flex-direction: column; gap: 28px; color: var(--pp-ink); font-size: 14px; line-height: 1.75; line-break: strict; }
+/* 見出しと短い札は行をそろえ、本文は最後の行が 1 文字だけにならないように折る。日本語は文節で折る。 */
+.pp-plates h3, .pp-plates h4, .pp-node-name, .pp-lane-name, .pp-tile, .pp-lane-result, .pp-section, .pp-compare th { text-wrap: balance; word-break: auto-phrase; }
+.pp-plates p, .pp-node-line, .pp-cond dd, .pp-pic-cond, .pp-premise-line, .pp-glance-text { text-wrap: pretty; }
+.pp-plates p, .pp-plates h3, .pp-plates h4, .pp-plates ul, .pp-plates dl, .pp-plates blockquote { margin: 0; }
+.pp-plate { display: flex; flex-direction: column; gap: 12px; min-width: 0; container: pp-plate / inline-size; }
+.pp-plate[hidden] { display: none !important; }
+.pp-plate-head { display: flex; flex-direction: column; gap: 4px; }
+.pp-plate-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pp-fig-no { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: var(--pp-muted); }
+.pp-unreviewed { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--pp-muted); }
+.pp-label { font-size: 11px; color: var(--pp-muted); border: 1px dashed var(--pp-line-strong); border-radius: 999px; padding: 0 8px; }
+.pp-reconstructed { font-size: 11px; color: var(--pp-nuisance); border: 1px solid var(--pp-nuisance); border-radius: 999px; padding: 0 8px; }
+.pp-title { font-size: 17px; font-weight: 700; line-height: 1.4; }
+.pp-board { background: var(--pp-surface); border: 1px solid var(--pp-line); border-radius: 6px; padding: 16px; min-width: 0; }
+.pp-caption { max-width: 42em; }
+.pp-sources { display: flex; flex-direction: column; gap: 4px; }
+.pp-src { font-size: 12px; color: var(--pp-muted); }
+.pp-quote { font-size: 12px; color: var(--pp-muted); border-left: 2px solid var(--pp-line-strong); padding-left: 8px; }
+.pp-notes { list-style: none; padding: 0; font-size: 12px; color: var(--pp-muted); }
+.pp-math-plain { font-family: "Times New Roman", serif; font-style: italic; }
+.pp-math-display { display: inline-block; }
+
+/* 凡例 */
+.pp-legend { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--pp-muted); }
+.pp-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.pp-legend-dot { width: 11px; height: 11px; border-radius: 3px; display: inline-block; background: var(--pp-muted); }
+.pp-legend-dot.pp-role-target { background: var(--pp-target); }
+.pp-legend-dot.pp-role-nuisance { background: var(--pp-nuisance); }
+.pp-legend-dot.pp-role-observable { background: var(--pp-observable); }
+
+/* ── glance ─────────────────────────────────────────────── */
+.pp-glance { display: grid; grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1fr) 30px minmax(0, 1fr); align-items: stretch; }
+.pp-glance-cell { padding: 12px 14px; min-width: 0; border: 1.5px solid var(--pp-line-strong); border-radius: 8px; background: var(--pp-surface); }
+.pp-glance-finding { border: 2.5px solid var(--pp-ink); }
+.pp-glance-hd { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--pp-ink); letter-spacing: 0.06em; margin-bottom: 6px !important; }
+.pp-glance-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--pp-ink); color: var(--pp-surface); font-size: 13px; letter-spacing: 0; flex: none; }
+.pp-glance-text { font-size: 13.5px; }
+.pp-glance-arrow { display: flex; align-items: center; justify-content: center; color: var(--pp-muted); font-size: 22px; }
+.pp-glance-arrow::before { content: "→"; }
+
+/* 構成の札・一般的な説明の帯 */
+.pp-section { align-self: flex-start; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: var(--pp-surface); background: var(--pp-neutral); border-radius: 4px; padding: 2px 10px; }
+.pp-general { display: flex; flex-direction: column; gap: 2px; background: var(--pp-general-bg); border-left: 4px solid var(--pp-general-line); border-radius: 4px; padding: 8px 12px; }
+.pp-general-label { font-size: 11.5px; font-weight: 700; color: var(--pp-muted); letter-spacing: 0.04em; }
+.pp-general-text { font-size: 13.5px; }
+
+/* ── chain ──────────────────────────────────────────────── */
+.pp-chain { display: flex; align-items: stretch; gap: 0; }
+.pp-node { flex: 1 1 0; display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 4px; border: 1.5px solid var(--pp-line); min-width: 0; }
+.pp-node-tag { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--pp-muted); }
+.pp-node-name { font-weight: 700; font-size: 13.5px; line-height: 1.4; }
+.pp-node-line { font-size: 12px; line-height: 1.6; color: var(--pp-muted); }
+.pp-node.pp-role-target { border-color: var(--pp-target); background: var(--pp-target-bg); }
+.pp-node.pp-role-nuisance { border-color: var(--pp-nuisance); background: var(--pp-nuisance-bg); }
+.pp-node.pp-role-observable { border-color: var(--pp-observable); background: var(--pp-observable-bg); }
+.pp-node.pp-role-target .pp-node-tag, .pp-node.pp-role-target .pp-node-name { color: var(--pp-target); }
+.pp-node.pp-role-nuisance .pp-node-tag, .pp-node.pp-role-nuisance .pp-node-name { color: var(--pp-nuisance); }
+.pp-node.pp-role-observable .pp-node-tag, .pp-node.pp-role-observable .pp-node-name { color: var(--pp-observable); }
+.pp-node.pp-role-target .pp-node-line, .pp-node.pp-role-nuisance .pp-node-line, .pp-node.pp-role-observable .pp-node-line { color: var(--pp-ink); }
+.pp-chain-arrow { flex: 0 0 20px; display: flex; align-items: center; justify-content: center; color: var(--pp-muted); }
+.pp-chain-arrow::before { content: "→"; }
+
+/* ── lanes ──────────────────────────────────────────────── */
+.pp-lanes { display: flex; flex-direction: column; gap: 12px; }
+.pp-lane { display: grid; grid-template-columns: var(--pp-lane-cols, minmax(0, 1fr)); align-items: center; gap: 0 6px; }
+.pp-lane-name { font-weight: 700; font-size: 13.5px; }
+.pp-lane-note, .pp-lane-result-note, .pp-compare-row-note { display: block; font-weight: 400; font-size: 11.5px; color: var(--pp-muted); }
+.pp-lane-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pp-lane-cell-label { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--pp-muted); }
+.pp-tiles { display: flex; flex-wrap: wrap; gap: 5px; }
+.pp-tile { display: inline-block; min-width: 40px; max-width: 100%; box-sizing: border-box; padding: 3px 7px; text-align: center; border-radius: 4px; border: 1.5px solid var(--pp-line-strong); line-height: 1.35; overflow-wrap: anywhere; }
+.pp-tile.pp-role-target { border-color: var(--pp-target); background: var(--pp-target-bg); color: var(--pp-target); }
+.pp-tile.pp-role-nuisance { border-color: var(--pp-nuisance); background: var(--pp-nuisance-bg); color: var(--pp-nuisance); }
+.pp-tile.pp-role-observable { border-color: var(--pp-observable); background: var(--pp-observable-bg); color: var(--pp-observable); }
+.pp-lane-step { display: flex; flex-direction: column; align-items: center; color: var(--pp-muted); font-size: 11px; font-weight: 700; line-height: 1.2; padding: 0 2px; }
+.pp-lane-step::after { content: "→"; font-size: 16px; font-weight: 400; }
+.pp-lane-yield { color: var(--pp-muted); font-size: 16px; text-align: center; padding: 0 2px; }
+.pp-lane-yield::before { content: "⇒"; }
+.pp-lane-result { border: 2px solid var(--pp-ink); border-radius: 4px; padding: 8px 10px; font-weight: 700; font-size: 13.5px; line-height: 1.45; }
+.pp-carry { font-size: 12px; color: var(--pp-muted); display: flex; gap: 6px; align-items: baseline; }
+.pp-carry::before { content: "↓"; color: var(--pp-nuisance); font-weight: 700; }
+.pp-tally { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--pp-line); }
+.pp-tally-term { display: inline-flex; align-items: baseline; gap: 4px; }
+.pp-tally-amount { font-size: 22px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.pp-tally-amount.pp-role-target { color: var(--pp-target); }
+.pp-tally-amount.pp-role-nuisance { color: var(--pp-nuisance); }
+.pp-tally-amount.pp-role-observable { color: var(--pp-observable); }
+.pp-tally-op { color: var(--pp-muted); font-size: 18px; }
+.pp-tally-unit { font-size: 12px; color: var(--pp-muted); }
+.pp-formula { margin-top: 8px; overflow-x: auto; }
+.pp-formula-label, .pp-formula-cond { font-size: 12px; color: var(--pp-muted); }
+.pp-formula-eq { padding: 4px 0; white-space: nowrap; font-size: 16px; }
+
+/* ── comparison ─────────────────────────────────────────── */
+.pp-scroll { overflow-x: auto; }
+.pp-compare { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 13.5px; }
+.pp-compare th, .pp-compare td { padding: 7px 5px; text-align: center; border-bottom: 1px solid var(--pp-line); }
+.pp-compare thead th { font-weight: 400; color: var(--pp-target); border-bottom: 2px solid var(--pp-ink); }
+.pp-compare thead th.pp-compare-group { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--pp-muted); border-bottom: none; padding-bottom: 0; }
+.pp-compare tbody th { text-align: left; font-weight: 700; white-space: nowrap; padding-right: 12px; }
+.pp-compare-fixed { color: var(--pp-muted); }
+.pp-compare-free { color: var(--pp-target); background: var(--pp-target-bg); font-weight: 700; font-size: 12px; }
+.pp-compare th.pp-compare-key { box-shadow: inset 0 -3px 0 var(--pp-target); }
+.pp-keynote { margin-top: 10px; font-size: 12px; color: var(--pp-muted); display: flex; gap: 8px; align-items: center; }
+.pp-keynote-mark { display: inline-block; width: 22px; height: 3px; background: var(--pp-target); flex: none; }
+
+/* ── range ──────────────────────────────────────────────── */
+.pp-range { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; align-items: center; }
+.pp-range-figure { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.pp-range-svg { width: 100%; height: auto; display: block; }
+.pp-r-axis { stroke: var(--pp-ink); stroke-width: 1.2; fill: none; }
+.pp-r-grid { stroke: var(--pp-line); stroke-width: 1; fill: none; }
+.pp-r-tick { fill: var(--pp-muted); font-size: 13px; font-family: inherit; }
+.pp-r-axt { fill: var(--pp-ink); font-size: 17px; font-style: italic; font-family: "Times New Roman", serif; }
+.pp-r-axt.pp-r-axt-words { font-size: 14px; font-style: normal; font-weight: 700; font-family: inherit; fill: var(--pp-muted); }
+.pp-r-box { fill: var(--pp-target-bg); stroke: var(--pp-target); stroke-width: 2; }
+.pp-r-drop { stroke: var(--pp-target); stroke-width: 1; stroke-dasharray: 3 3; fill: none; }
+.pp-r-edge { fill: var(--pp-target); font-size: 13px; font-weight: 700; font-family: inherit; }
+.pp-r-ref { fill: var(--pp-ink); }
+.pp-r-out { stroke: var(--pp-nuisance); stroke-width: 3; fill: none; }
+.pp-r-legend { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 9px; font-size: 12px; }
+.pp-r-legend-item { padding: 1px 4px; }
+.pp-beat-active .pp-r-legend-item.pp-focus { outline-offset: 1px; }
+.pp-r-legend-item { display: flex; align-items: baseline; gap: 6px; }
+.pp-r-swatch { flex: none; display: inline-block; width: 12px; height: 10px; }
+.pp-r-swatch-box { background: var(--pp-target-bg); border: 2px solid var(--pp-target); }
+.pp-r-swatch-ref { width: 9px; height: 9px; border-radius: 50%; background: var(--pp-ink); }
+.pp-r-swatch-out { height: 3px; background: var(--pp-nuisance); align-self: center; }
+.pp-readout { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; color: var(--pp-target); font-size: 18px; }
+.pp-readout-line { white-space: nowrap; overflow-x: auto; }
+.pp-cond { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; font-size: 12px; line-height: 1.6; }
+.pp-cond dt { color: var(--pp-muted); white-space: nowrap; }
+.pp-cond dd { margin: 0; }
+.pp-shape-note { margin-top: 8px !important; font-size: 12px; color: var(--pp-muted); }
+
+/* ── premises ───────────────────────────────────────────── */
+.pp-premises-wrap { display: flex; flex-direction: column; gap: 10px; }
+.pp-lede { color: var(--pp-muted); font-size: 13px; }
+.pp-premises { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.pp-premise { padding: 10px 0; border-top: 1px solid var(--pp-line); min-width: 0; }
+.pp-premise-title { font-size: 13.5px; font-weight: 700; }
+.pp-premise-line { font-size: 12.5px; color: var(--pp-muted); }
+
+/* ── 狭い幅で 1 列に畳む（図ごとの幅で判定。幅 400px では必ず 1 列） ── */
+@container pp-plate (max-width: 560px) {
+  .pp-glance { grid-template-columns: minmax(0, 1fr); }
+  .pp-glance-arrow { height: 24px; }
+  .pp-glance-arrow::before { content: "↓"; }
+  .pp-chain { flex-direction: column; }
+  .pp-node { flex: 0 0 auto; }
+  .pp-chain-arrow { flex: 0 0 auto; padding: 2px 0; }
+  .pp-chain-arrow::before { content: "↓"; }
+  .pp-lane { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 10px 0; border-top: 1px solid var(--pp-line); }
+  .pp-lane:first-child { border-top: none; padding-top: 0; }
+  .pp-lane-step { flex-direction: row; gap: 6px; justify-content: flex-start; }
+  .pp-lane-step::after { content: "↓"; }
+  .pp-lane-yield { text-align: left; }
+  .pp-lane-yield::before { content: "⇓"; }
+  .pp-range { grid-template-columns: minmax(0, 1fr); }
+  .pp-premises { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ── 文ごとの強調（動画の演出 §17.2。paper-plates.js の applyBeat が付け外しする） ──
+ * 動画は 1 文 = 1 コマの静止画で撮るので、切り替えの動き（トランジション）は付けない（撮影の途中の
+ * 中間状態を写さない。スライド再生の「フェードしない」決まり §9.4 とも揃える）。
+ * pp-pending は visibility を変えず薄い影にするだけ（位置を保ち、図が話の順に組み上がって見える）。
+ */
+.pp-beat-active .pp-dim { opacity: 0.32; }
+.pp-beat-active .pp-pending { opacity: 0.1; }
+.pp-beat-active .pp-focus { opacity: 1; position: relative; z-index: 1; }
+.pp-beat-active .pp-focus:not(tr):not(td):not(th):not(dt):not(dd):not(svg *) {
+  outline: 3px solid var(--pp-focus); outline-offset: 3px; border-radius: 4px;
+}
+/* 表の行は 1 本の帯（上下の線 + 両端）、列は縦の帯（左右の線）で示す。セルごとに箱を描かない。 */
+.pp-beat-active tr.pp-focus > th, .pp-beat-active tr.pp-focus > td {
+  background-color: var(--pp-surface);
+  box-shadow: inset 0 3px 0 var(--pp-focus), inset 0 -3px 0 var(--pp-focus);
+}
+.pp-beat-active tr.pp-focus > :first-child { box-shadow: inset 3px 0 0 var(--pp-focus), inset 0 3px 0 var(--pp-focus), inset 0 -3px 0 var(--pp-focus); }
+.pp-beat-active tr.pp-focus > :last-child { box-shadow: inset -3px 0 0 var(--pp-focus), inset 0 3px 0 var(--pp-focus), inset 0 -3px 0 var(--pp-focus); }
+.pp-beat-active td.pp-focus, .pp-beat-active th.pp-focus {
+  box-shadow: inset 3px 0 0 var(--pp-focus), inset -3px 0 0 var(--pp-focus);
+}
+.pp-beat-active dt.pp-focus, .pp-beat-active dd.pp-focus { box-shadow: inset 0 -2px 0 var(--pp-focus); }
+.pp-beat-active .pp-node.pp-focus, .pp-beat-active .pp-lane-cell.pp-focus,
+.pp-beat-active .pp-lane-result.pp-focus, .pp-beat-active .pp-premise.pp-focus,
+.pp-beat-active .pp-glance-cell.pp-focus { background-color: var(--pp-surface); }
+.pp-beat-active .pp-node.pp-role-target.pp-focus { background-color: var(--pp-target-bg); }
+.pp-beat-active .pp-node.pp-role-nuisance.pp-focus { background-color: var(--pp-nuisance-bg); }
+.pp-beat-active .pp-node.pp-role-observable.pp-focus { background-color: var(--pp-observable-bg); }
+/* 要点（1 枚に 1 文まで）: 拡大はしない（隣の部品の文字を隠すため）。太い枠と淡い光背で示す。 */
+.pp-beat-active .pp-emphasis {
+  outline-width: 4px; box-shadow: 0 0 0 9px var(--pp-focus-soft); z-index: 2;
+}
+/* 表と定義リストの部品は拡大すると隣と重なるので、寄りの代わりに地の色で示す（線は focus と同じ）。 */
+.pp-beat-active tr.pp-emphasis { transform: none; box-shadow: none; }
+.pp-beat-active tr.pp-emphasis > th, .pp-beat-active tr.pp-emphasis > td,
+.pp-beat-active td.pp-emphasis, .pp-beat-active th.pp-emphasis,
+.pp-beat-active dt.pp-emphasis, .pp-beat-active dd.pp-emphasis {
+  transform: none; background-color: var(--pp-target-bg);
+}
+/* SVG（range 型）の部品は輪郭線ではなく線の色と太さで示す（outline は SVG では箱を描いてしまう）。 */
+.pp-beat-active .pp-range-svg .pp-focus { outline: none; stroke: var(--pp-focus); stroke-width: 3; }
+.pp-beat-active .pp-range-svg text.pp-focus { stroke: none; fill: var(--pp-focus); }
+.pp-beat-active .pp-range-svg .pp-emphasis {
+  box-shadow: none; stroke-width: 5;
+  filter: drop-shadow(0 0 4px var(--pp-focus));
+}
+.pp-beat-active .pp-range-svg text.pp-emphasis { stroke-width: 0; }
+/* 「要点」の印は部品の中の先頭に流し込む（隣の部品に重ならない）。 */
+.pp-key-badge {
+  display: inline-block; position: relative; vertical-align: 0.12em; margin: 0 6px 2px 0; z-index: 3;
+  font-size: 11px; font-weight: 700; line-height: 1; letter-spacing: 0.06em; font-style: normal;
+  padding: 4px 7px; border-radius: 999px;
+  color: var(--pp-on-accent); background: var(--pp-focus);
+  box-shadow: 0 1px 4px var(--pp-scrim); white-space: nowrap; pointer-events: none; text-decoration: none;
+}
+.pp-key-badge { align-self: flex-start; }
+.pp-glance-hd .pp-key-badge { align-self: center; margin-bottom: 0; }
+/* glance の見出しでは札を見出しの上の行に置く（見出しが割れない）。 */
+.pp-glance-cell > .pp-key-badge { display: inline-block; align-self: flex-start; margin: 0 0 8px; }
+/* 表の見出しは狭いので、列の印はセルの上にかぶせず見出しの上へ、行の印は行見出しの右上に置く。 */
+.pp-compare-col > .pp-key-badge, .pp-compare-row > .pp-key-badge, td > .pp-key-badge { position: absolute; margin: 0; }
+.pp-compare-col > .pp-key-badge { top: -16px; right: 50%; transform: translateX(50%); }
+.pp-compare-row > .pp-key-badge { top: 4px; right: 4px; }
+td > .pp-key-badge { top: 2px; right: 2px; }
+.pp-beat-active tr.pp-emphasis > th:first-child { position: relative; }
+
+/* ── スライド再生（全画面のオーバーレイ） ───────────────── */
+/* 学習画面（html.learn-page）はもともとページがスクロールしない（overflow: clip）ので触らない。 */
+html.pp-player-open:not(.learn-page), html.pp-player-open:not(.learn-page) > body { overflow: hidden; }
+.pp-player {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 2000;
+  display: flex; flex-direction: column;
+  background: var(--pp-bg); color: var(--pp-ink);
+}
+.pp-player-stage {
+  flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  padding: max(20px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 20px max(16px, env(safe-area-inset-left, 0px));
+}
+.pp-player-slides { max-width: 880px; margin: 0 auto; gap: 16px; }
+.pp-player-bar {
+  flex: 0 0 auto;
+  background: var(--pp-surface); color: var(--pp-ink);
+  border-top: 1px solid var(--pp-line);
+  padding: 8px max(16px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+}
+.pp-player-inner { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.pp-player-caption {
+  font-size: 13px; line-height: 1.7; max-height: calc(1.7em * 4); overflow-y: auto;
+  padding-bottom: 6px; border-bottom: 1px solid var(--pp-line);
+}
+.pp-player-caption[hidden], .pp-noaudio[hidden] { display: none !important; }
+.pp-player-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pp-btn {
+  min-height: 40px; min-width: 40px; padding: 0 12px;
+  font: inherit; font-size: 13px; line-height: 1;
+  color: var(--pp-ink); background: var(--pp-surface);
+  border: 1px solid var(--pp-line-strong); border-radius: 6px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.pp-btn:hover { border-color: var(--pp-muted); }
+.pp-btn:disabled { color: var(--pp-faint); cursor: default; border-color: var(--pp-line); }
+.pp-btn:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.pp-btn.pp-play { color: var(--pp-surface); background: var(--pp-target); border-color: var(--pp-target); min-width: 96px; }
+.pp-btn.pp-cc[aria-pressed="false"] { color: var(--pp-muted); }
+.pp-btn.pp-cc[aria-pressed="true"] { border-color: var(--pp-target); color: var(--pp-target); }
+.pp-pos { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--pp-muted); padding: 0 4px; white-space: nowrap; }
+.pp-spacer { flex: 1 1 0; min-width: 0; }
+.pp-meter { display: flex; align-items: center; gap: 10px; min-height: 14px; }
+.pp-track { flex: 1 1 auto; height: 4px; background: var(--pp-line); overflow: hidden; }
+.pp-fill { height: 100%; width: 0; background: var(--pp-target); }
+.pp-noaudio { font-size: 12px; color: var(--pp-muted); white-space: nowrap; }
+@media (max-width: 520px) {
+  .pp-btn .pp-btn-txt { display: none; }
+  .pp-player-row { gap: 4px; }
+  .pp-btn { padding: 0 10px; }
+  .pp-btn.pp-play { min-width: 64px; }
+}
+
+/* ── 学習画面の開幕「図で見る」（discuss.js） ───────────── */
+.pp-entry > summary { cursor: pointer; }
+.pp-entry > summary:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.pp-entry-body { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.pp-entry-play {
+  align-self: flex-start; min-height: 36px; padding: 4px 14px;
+  font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  color: var(--pp-target); background: var(--pp-target-bg);
+  border: 1px solid var(--pp-target); border-radius: 6px;
+}
+.pp-entry-play:hover { background: var(--pp-surface); }
+.pp-entry-play:focus-visible { outline: 2px solid var(--pp-focus); outline-offset: 2px; }
+.pp-entry-attribution { font-size: 11.5px; color: var(--pp-muted); }
+
+/* ── 絵の型（模式図）12 種（paper-plates.js の newPic） ───────────────────
+ * 図形は SVG、文字は図の上に重ねた HTML（.pp-lbl）。ラベルの大きさは絵の幅に比例（cqw）。
+ * 色は役割にだけ結び付ける: 部品の g とラベルに .pp-k-<role> が付き、--pp-k（線・塗り）と
+ * --pp-kb（淡い地）を決める。neutral は灰青。
+ */
+.pp-pic { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pp-pic-top { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; min-height: 22px; }
+.pp-pic-legend { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--pp-muted); }
+/* 下の余白は強調時の「要点」の札・枠のぶん（下端で切れない）。 */
+.pp-pic-scroll { overflow-x: auto; overflow-y: hidden; padding: 8px 4px 30px; margin: -8px -4px -22px; }
+.pp-pic-stage { position: relative; container-type: inline-size; min-width: 520px; }
+.pp-pic-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.pp-pic-labels { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
+.pp-schematic { margin: 0 0 0 auto; font-size: 11.5px; color: var(--pp-muted); border: 1px solid var(--pp-line-strong); border-radius: 4px; padding: 1px 8px; background: var(--pp-surface); }
+.pp-pic-svg, .pp-pic-labels, .pp-k-neutral { --pp-k: var(--pp-neutral); --pp-kb: var(--pp-neutral-bg); }
+.pp-k-target { --pp-k: var(--pp-target); --pp-kb: var(--pp-target-bg); }
+.pp-k-nuisance { --pp-k: var(--pp-nuisance); --pp-kb: var(--pp-nuisance-bg); }
+.pp-k-observable { --pp-k: var(--pp-observable); --pp-kb: var(--pp-observable-bg); }
+
+/* ラベル */
+.pp-lbl {
+  position: absolute; width: max-content; box-sizing: border-box; padding: 1px 3px;
+  line-height: 1.32; text-align: center; color: var(--pp-ink); overflow-wrap: anywhere;
+  /* 最後の行が 1〜2 文字にならないよう、行の長さをそろえ、日本語は文節で折る（「狭い広/がり」を防ぐ）。 */
+  text-wrap: balance; word-break: auto-phrase; line-break: strict;
+  text-shadow: 0 0 3px var(--pp-surface), 0 0 3px var(--pp-surface), 0 0 2px var(--pp-surface);
+}
+.pp-lbl.pp-k-target, .pp-lbl.pp-k-nuisance, .pp-lbl.pp-k-observable { color: var(--pp-k); }
+.pp-lbl-strong { font-weight: 700; }
+.pp-lbl-sub { color: var(--pp-muted); }
+.pp-lbl-axis { color: var(--pp-muted); font-weight: 700; }
+.pp-lbl-heading { font-weight: 700; color: var(--pp-muted); }
+.pp-lbl-num { color: var(--pp-surface); font-weight: 700; text-shadow: none; }
+.pp-lbl-strike { color: var(--pp-faint); text-decoration: line-through; text-decoration-thickness: 2px; font-weight: 700; }
+.pp-lbl-value { font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.pp-lbl-ref { color: var(--pp-muted); font-style: italic; }
+.pp-lbl-boxed { background: var(--pp-surface); border: 1.5px solid var(--pp-line-strong); border-radius: 6px; padding: 3px 9px; text-shadow: none; }
+.pp-lbl-center { font-weight: 700; }
+.pp-lbl-center::before { content: "● "; color: var(--pp-ink); }
+.pp-lbl-effect { color: var(--pp-muted); }
+.pp-lbl-effect::before { content: "⇒ "; }
+.pp-lbl .katex { font-size: 1.05em; }
+.pp-lbl-subline { display: block; margin-top: 3px; font-size: 0.76em; font-weight: 400; color: var(--pp-muted); }
+
+/* 共通の図形 */
+.pp-pic-svg .pp-sk { stroke: var(--pp-k); }
+.pp-pic-svg .pp-fk { fill: var(--pp-k); }
+.pp-pic-svg .pp-fkb { fill: var(--pp-kb); }
+.pp-pic-svg .pp-nofill { fill: none; }
+.pp-pic-svg line.pp-sk, .pp-pic-svg path.pp-sk { stroke-linecap: round; }
+.pp-pic-svg .pp-thin { stroke-width: 1.5; }
+.pp-pic-svg .pp-axis-line { stroke: var(--pp-ink); }
+.pp-pic-svg .pp-axis-head { fill: var(--pp-ink); }
+.pp-pic-svg .pp-leader { stroke: var(--pp-muted); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.pp-pic-svg .pp-leader-dot { fill: var(--pp-muted); }
+.pp-pic-svg .pp-area { fill: var(--pp-kb); fill-opacity: 0.72; stroke: none; }
+.pp-pic-svg .pp-curve { stroke-width: 3.5; stroke-linejoin: round; }
+.pp-pic-svg .pp-baseline { stroke: var(--pp-line-strong); stroke-width: 2; }
+.pp-pic-svg .pp-flow { stroke: var(--pp-neutral); stroke-linecap: round; }
+.pp-pic-svg .pp-flow-head { fill: var(--pp-neutral); }
+
+/* scene */
+.pp-pic-svg .pp-scene-frame { fill: var(--pp-surface); stroke: var(--pp-neutral); stroke-width: 3; }
+.pp-pic-svg .pp-ico { fill: none; stroke: var(--pp-ink); stroke-width: 3.6; stroke-linejoin: round; stroke-linecap: round; }
+.pp-pic-svg .pp-ico-fill { fill: var(--pp-neutral-bg); }
+.pp-pic-svg .pp-ico-strong { stroke-width: 6; }
+.pp-pic-svg .pp-ico-dot { fill: var(--pp-ink); }
+.pp-pic-svg .pp-ico-web { stroke: var(--pp-neutral); stroke-width: 2.4; }
+
+/* peaks / dist_shape */
+.pp-pic-svg .pp-bar { stroke: none; }
+.pp-pic-svg .pp-ref-line { fill: none; stroke: var(--pp-ink); stroke-width: 2.6; stroke-dasharray: 7 6; opacity: 0.75; }
+.pp-pic-svg .pp-mark { stroke-width: 3; }
+
+/* plane_regions */
+.pp-pic-svg .pp-region-shape { fill: var(--pp-k); fill-opacity: 0.2; stroke: var(--pp-k); stroke-width: 3; }
+.pp-pic-svg .pp-dashed .pp-region-shape { fill-opacity: 0.12; stroke-dasharray: 10 7; }
+.pp-pic-svg .pp-hatch { stroke: var(--pp-ink); stroke-width: 2.4; opacity: 0.55; }
+.pp-pic-svg .pp-overlap-fill { stroke: var(--pp-ink); stroke-width: 2; stroke-opacity: 0.5; }
+.pp-pic-svg .pp-marker-line { stroke: var(--pp-ink); stroke-width: 3.5; stroke-linecap: round; }
+.pp-pic-svg .pp-marker-ring { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2.5; }
+
+/* elimination */
+.pp-pic-svg .pp-step-band { fill: var(--pp-bg); stroke: var(--pp-line-strong); stroke-width: 2; }
+.pp-pic-svg .pp-step-no { fill: var(--pp-neutral); }
+.pp-pic-svg .pp-step-no-text { fill: var(--pp-on-accent); font-size: 17px; font-weight: 700; font-family: inherit; }
+.pp-pic-svg .pp-role-pin { stroke: var(--pp-surface); stroke-width: 3; }
+.pp-pic-svg .pp-token-pill { stroke-width: 4.5; }
+.pp-pic-svg .pp-token-gone { fill: var(--pp-bg); stroke: var(--pp-faint); stroke-width: 2; stroke-dasharray: 6 5; }
+.pp-pic-svg .pp-lane-kept { stroke-width: 7; }
+.pp-pic-svg .pp-lane-gone { stroke: var(--pp-faint); stroke-width: 3; stroke-dasharray: 6 6; }
+.pp-pic-svg .pp-cross { stroke: var(--pp-faint); stroke-width: 4.5; stroke-linecap: round; }
+.pp-pic-svg .pp-result-box { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 4.5; }
+
+/* scatter_pair */
+.pp-pic-svg .pp-panel { fill: var(--pp-surface); stroke: none; }
+.pp-pic-svg .pp-panel-edge { fill: none; stroke: var(--pp-line-strong); stroke-width: 2; }
+.pp-pic-svg .pp-heat { fill: var(--pp-ink); }
+.pp-pic-svg .pp-blob-stop0 { stop-color: var(--pp-ink); stop-opacity: 0.85; }
+.pp-pic-svg .pp-blob-stop1 { stop-color: var(--pp-ink); stop-opacity: 0.32; }
+.pp-pic-svg .pp-blob-stop2 { stop-color: var(--pp-ink); stop-opacity: 0; }
+.pp-pic-svg .pp-pt { fill: var(--pp-ink); }
+.pp-pic-svg .pp-link-ring { fill: none; stroke: var(--pp-focus); stroke-width: 2.5; }
+.pp-pic-svg .pp-link-line { fill: none; stroke: var(--pp-focus); stroke-width: 2.2; stroke-dasharray: 6 5; opacity: 0.75; }
+
+/* curve_window */
+.pp-pic-svg .pp-curve-line { fill: none; stroke: var(--pp-ink); stroke-width: 4; stroke-linejoin: round; }
+.pp-pic-svg .pp-shape-band { stroke-width: 30; stroke-opacity: 0.22; stroke-linejoin: round; }
+.pp-pic-svg .pp-variant-line { fill: none; stroke: var(--pp-muted); stroke-width: 3; stroke-dasharray: 9 7; }
+.pp-pic-svg .pp-guide { stroke-width: 2.6; stroke-dasharray: 7 5; }
+.pp-pic-svg .pp-point { fill: var(--pp-ink); stroke: var(--pp-surface); stroke-width: 3; }
+.pp-pic-svg .pp-readout-ring { fill: none; stroke: var(--pp-ink); stroke-width: 2.4; stroke-dasharray: 4 3; }
+
+/* fraction_bars */
+.pp-pic-svg .pp-track { fill: var(--pp-line); }
+.pp-pic-svg .pp-track-edge { fill: none; stroke: var(--pp-line-strong); stroke-width: 1.5; }
+.pp-pic-conds { display: flex; gap: 10px; align-items: baseline; border: 1.5px dashed var(--pp-line-strong); border-radius: 6px; padding: 6px 12px; font-size: 13px; }
+.pp-pic-conds-hd { font-size: 12px; font-weight: 700; color: var(--pp-muted); white-space: nowrap; }
+.pp-pic-conds-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; }
+
+/* inflow */
+.pp-pic-svg .pp-inflow-edge { fill: var(--pp-bg); stroke: var(--pp-line-strong); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.pp-pic-svg .pp-filament { stroke: var(--pp-neutral); stroke-width: 46; stroke-linecap: round; opacity: 0.16; }
+.pp-pic-svg .pp-core { fill: var(--pp-ink); }
+.pp-pic-svg .pp-core-glow { fill: var(--pp-ink); opacity: 0.14; }
+
+/* rescaled_ruler */
+.pp-pic-svg .pp-ruler-body { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2.2; }
+.pp-pic-svg .pp-ruler-tick { stroke: var(--pp-ink); stroke-width: 1.6; }
+.pp-pic-svg .pp-span { fill: var(--pp-k); fill-opacity: 0.32; stroke: var(--pp-k); stroke-width: 4; }
+.pp-pic-svg .pp-ghost { fill: none; stroke: var(--pp-k); stroke-width: 2.4; stroke-dasharray: 8 6; }
+.pp-pic-svg .pp-ghost-in { stroke-width: 3; stroke-dasharray: 5 4; }
+.pp-pic-svg .pp-bracket { stroke-width: 2.6; }
+.pp-pic-svg .pp-knob { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 3.5; }
+.pp-pic-svg .pp-knob-grip { stroke: var(--pp-ink); stroke-width: 4; stroke-linecap: round; }
+.pp-pic-svg .pp-knob-arc { fill: none; stroke: var(--pp-muted); stroke-width: 2.5; }
+.pp-pic-svg .pp-knob-head { fill: var(--pp-muted); }
+
+/* mix_separate */
+.pp-pic-svg .pp-stream { stroke-width: 18; stroke-opacity: 0.6; }
+.pp-pic-svg path.pp-stream-rem { stroke-dasharray: 14 10; stroke-opacity: 0.45; stroke-linecap: butt; }
+.pp-pic-svg .pp-box { stroke-width: 3; }
+.pp-pic-svg .pp-box-kept { stroke-width: 4.5; }
+.pp-pic-svg .pp-box-rem { fill: var(--pp-surface); stroke: var(--pp-k); stroke-width: 2.4; stroke-dasharray: 8 6; }
+.pp-pic-svg .pp-mix-band { fill: var(--pp-bg); stroke: var(--pp-line-strong); stroke-width: 2; }
+.pp-pic-svg .pp-braid { stroke-width: 6; }
+.pp-pic-svg .pp-sep-body { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 3.5; }
+.pp-pic-svg .pp-sep-slit { stroke: var(--pp-ink); stroke-width: 3; stroke-linecap: round; }
+
+/* scale_layers */
+.pp-pic-svg .pp-wave { fill: none; stroke: var(--pp-ink); stroke-width: 7; stroke-linecap: round; opacity: 0.85; }
+.pp-pic-svg .pp-eddy { fill: none; stroke: var(--pp-neutral); stroke-width: 2.6; stroke-linecap: round; }
+.pp-pic-svg .pp-eddy-head { fill: var(--pp-neutral); }
+.pp-pic-svg .pp-clump { fill: var(--pp-neutral); }
+.pp-pic-svg .pp-window-box { fill: var(--pp-focus); fill-opacity: 0.06; stroke: var(--pp-ink); stroke-width: 2.4; stroke-dasharray: 9 6; }
+.pp-pic-svg .pp-window-avg { fill: none; stroke: var(--pp-ink); stroke-width: 11; opacity: 0.16; stroke-linecap: round; }
+.pp-pic-svg .pp-effect-line { stroke: var(--pp-ink); }
+.pp-pic-svg .pp-effect-head { fill: var(--pp-ink); }
+
+/* 文ごとの強調（絵の型）。SVG の部品は役割色の光背（drop-shadow を重ねた縁取り）、ラベルは役割色の枠。
+ * pending は輪郭だけの薄い影（灰色・ごく淡く）、dim は低い不透明度。拡大はしない。 */
+.pp-flood { flood-opacity: 0.95; }
+.pp-flood-target { flood-color: var(--pp-target); }
+.pp-flood-nuisance { flood-color: var(--pp-nuisance); }
+.pp-flood-observable { flood-color: var(--pp-observable); }
+.pp-flood-neutral { flood-color: var(--pp-focus); }
+.pp-beat-active .pp-pic-svg .pp-k-target.pp-focus { filter: url(#pp-halo-target); }
+.pp-beat-active .pp-pic-svg .pp-k-nuisance.pp-focus { filter: url(#pp-halo-nuisance); }
+.pp-beat-active .pp-pic-svg .pp-k-observable.pp-focus { filter: url(#pp-halo-observable); }
+.pp-beat-active .pp-pic-svg .pp-k-neutral.pp-focus { filter: url(#pp-halo-neutral); }
+.pp-beat-active .pp-pic-svg .pp-k-target.pp-emphasis { filter: url(#pp-halo-em-target); }
+.pp-beat-active .pp-pic-svg .pp-k-nuisance.pp-emphasis { filter: url(#pp-halo-em-nuisance); }
+.pp-beat-active .pp-pic-svg .pp-k-observable.pp-emphasis { filter: url(#pp-halo-em-observable); }
+.pp-beat-active .pp-pic-svg .pp-k-neutral.pp-emphasis { filter: url(#pp-halo-em-neutral); }
+.pp-beat-active .pp-pic-svg .pp-dim { opacity: 0.22; }
+.pp-beat-active .pp-pic-svg .pp-pending { opacity: 0.08; filter: grayscale(1); }
+.pp-beat-active .pp-lbl { position: absolute; }
+.pp-beat-active .pp-lbl.pp-focus {
+  outline: 2.5px solid var(--pp-focus); outline-offset: 1px; border-radius: 5px;
+  background: var(--pp-surface); text-shadow: none;
+}
+.pp-beat-active .pp-lbl.pp-k-target.pp-focus, .pp-beat-active .pp-lbl.pp-k-nuisance.pp-focus,
+.pp-beat-active .pp-lbl.pp-k-observable.pp-focus { outline-color: var(--pp-k); }
+.pp-beat-active .pp-lbl.pp-emphasis { outline-width: 3.5px; box-shadow: 0 0 0 6px var(--pp-focus-soft); }
+.pp-beat-active .pp-lbl.pp-dim { opacity: 0.3; }
+/* 形の内側に置いたラベル（札・箱の中）は形の縁取りで足りるので、ラベル自身には枠を描かない。 */
+.pp-beat-active .pp-lbl-in.pp-focus { outline: none; background: none; box-shadow: none; }
+.pp-beat-active .pp-lbl.pp-pending { opacity: 0.12; }
+.pp-beat-active .pp-pic-cond.pp-focus { outline: 2.5px solid var(--pp-focus); outline-offset: 2px; }
+
+/* ── v2 第 2 周の追加 ───────────────────────────────────────── */
+/* peaks の基準の値: 目立つ実線の縦線 + 上の札 */
+.pp-pic-svg .pp-ref-mark { stroke: var(--pp-ink); stroke-width: 4; stroke-linecap: round; }
+.pp-pic-svg .pp-ref-dot { fill: var(--pp-ink); }
+.pp-lbl-tag { border: 2px solid var(--pp-ink); border-radius: 6px; padding: 2px 10px; background: var(--pp-surface); text-shadow: none; }
+/* elimination: 手順の札と、右へ伸びる細い点線（量の線は箱を貫かない） */
+.pp-pic-svg .pp-step-gate { stroke: var(--pp-line-strong); stroke-width: 2; stroke-dasharray: 5 6; }
+/* scale_layers: 大きな波を主役に濃く、小さな構造は一段淡く。影響の矢印の始点の群れと終点の印 */
+.pp-pic-svg .pp-wave { opacity: 1; stroke-width: 8; }
+.pp-pic-svg .pp-small { opacity: 0.78; }
+.pp-pic-svg .pp-effect-group { fill: none; stroke: var(--pp-ink); stroke-width: 2.2; stroke-dasharray: 6 5; }
+.pp-pic-svg .pp-effect-target { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 4; }
+.pp-lbl-effectline { color: var(--pp-ink); }
+.pp-lbl-effectline::before { content: "↗ "; color: var(--pp-muted); }
+/* scene / inflow: 主役（枠・中心の集まり）を濃く、流れの矢印は一段淡く */
+.pp-pic-svg .pp-scene-frame { stroke: var(--pp-ink); stroke-width: 3.2; }
+.pp-pic-svg .pp-flow { opacity: 0.72; }
+.pp-pic-svg .pp-flow-head { opacity: 0.72; }
+.pp-pic-svg .pp-scene-arrow .pp-flow, .pp-pic-svg .pp-scene-arrow .pp-flow-head { opacity: 0.6; }
+/* アイコンの追加部品 */
+.pp-pic-svg .pp-ico-glyph { fill: var(--pp-ink); font-family: "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 34px; }
+.pp-pic-svg .pp-ico-head { fill: var(--pp-ink); }
+.pp-pic-svg .pp-ico-box { fill: none; stroke: var(--pp-neutral); stroke-width: 2.4; stroke-dasharray: 4 3; }
+.pp-pic-svg .pp-ico-halo { fill: var(--pp-neutral-bg); stroke: none; }
+.pp-pic-svg .pp-ico-grid { stroke: var(--pp-ink); stroke-width: 2; }
+.pp-pic-svg .pp-ico-cell { stroke: var(--pp-neutral); stroke-width: 3.2; stroke-linecap: round; }
+.pp-pic-svg .pp-ico-pin { fill: var(--pp-surface); }
+.pp-pic-svg .pp-ico-pin-dot { fill: var(--pp-ink); }
+/* 縁取りを部品の「体」だけに掛ける（物差しの目盛り・点線の輪郭まで縁取って線が潰れるのを防ぐ）。 */
+.pp-beat-active .pp-pic-svg g.pp-hbo.pp-focus, .pp-beat-active .pp-pic-svg g.pp-hbo.pp-emphasis { filter: none; }
+.pp-beat-active .pp-pic-svg .pp-k-target.pp-focus > .pp-hb { filter: url(#pp-halo-target); }
+.pp-beat-active .pp-pic-svg .pp-k-nuisance.pp-focus > .pp-hb { filter: url(#pp-halo-nuisance); }
+.pp-beat-active .pp-pic-svg .pp-k-observable.pp-focus > .pp-hb { filter: url(#pp-halo-observable); }
+.pp-beat-active .pp-pic-svg .pp-k-neutral.pp-focus > .pp-hb { filter: url(#pp-halo-neutral); }
+.pp-beat-active .pp-pic-svg .pp-k-target.pp-emphasis > .pp-hb { filter: url(#pp-halo-em-target); }
+.pp-beat-active .pp-pic-svg .pp-k-nuisance.pp-emphasis > .pp-hb { filter: url(#pp-halo-em-nuisance); }
+.pp-beat-active .pp-pic-svg .pp-k-observable.pp-emphasis > .pp-hb { filter: url(#pp-halo-em-observable); }
+.pp-beat-active .pp-pic-svg .pp-k-neutral.pp-emphasis > .pp-hb { filter: url(#pp-halo-em-neutral); }
+
+/* ── v2 第 3 周 ─────────────────────────────────────────── */
+/* peaks: 位置・幅・高さが同じ山は破線の輪郭（ずらして 2 本とも見える） */
+.pp-pic-svg .pp-curve-dup { stroke-dasharray: 10 6; stroke-width: 3.2; }
+.pp-pic-svg .pp-peak-dup .pp-area { fill-opacity: 0.35; }
+/* mix_separate: 縞の束・仕分けの門 */
+.pp-pic-svg .pp-mix-stripe { opacity: 0.78; }
+.pp-pic-svg .pp-mix-tie { fill: var(--pp-ink); opacity: 0.75; }
+.pp-pic-svg .pp-mix-edge { fill: none; stroke: var(--pp-ink); stroke-width: 2.5; }
+.pp-pic-svg .pp-gate-body { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 3.5; }
+.pp-pic-svg .pp-gate-hole { fill: var(--pp-surface); }
+.pp-pic-svg .pp-gate-wall { stroke: var(--pp-ink); stroke-width: 2.5; }
+.pp-pic-svg .pp-route { stroke-width: 6; stroke-opacity: 0.85; }
+.pp-pic-svg .pp-route-rem { stroke-dasharray: 6 5; stroke-width: 3.5; }
+.pp-pic-svg path.pp-stream-out { stroke-width: 12; stroke-linecap: butt; }
+.pp-pic-svg .pp-head-rem { opacity: 0.55; }
+/* pending は色を残して淡く（灰色化すると、薄い部品の中で一部だけ色が付いて見える） */
+.pp-beat-active .pp-pic-svg .pp-pending { opacity: 0.12; filter: none; }
+/* dist_shape の裾の拡大 */
+.pp-pic-svg .pp-inset-frame { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2; }
+.pp-pic-svg .pp-zoom-src { fill: none; stroke: var(--pp-ink); stroke-width: 1.8; stroke-dasharray: 4 3; }
+.pp-pic-svg .pp-zoom-line { stroke: var(--pp-muted); stroke-width: 1.4; stroke-dasharray: 4 4; }
+.pp-pic-svg .pp-inset-ref { fill: none; stroke: var(--pp-ink); stroke-width: 2.4; stroke-dasharray: 7 5; opacity: 0.8; }
+.pp-pic-svg .pp-inset-base { stroke: var(--pp-ink); stroke-width: 1.6; }
+.pp-pic-svg .pp-inset-glass { fill: none; stroke: var(--pp-muted); stroke-width: 2.4; }
+
+/* ── space: 空間・宇宙の絵の型（paper-plates-space.js。接頭辞 pp-sv-） ─────────────
+ * 陰影のグラデーションの色はクラスで当てる（役割の色は --pp-k / --pp-kb、地は中間色）。
+ * 線の太さ・濃さは奥行きで JS が属性に書くので、ここでは色だけを決める。 */
+.pp-pic-svg .pp-sv-c-surface { stop-color: var(--pp-surface); }
+.pp-pic-svg .pp-sv-c-kb { stop-color: var(--pp-kb); }
+.pp-pic-svg .pp-sv-c-k { stop-color: var(--pp-k); }
+.pp-pic-svg .pp-sv-c-kd { stop-color: var(--pp-k); stop-color: color-mix(in srgb, var(--pp-k) 62%, black); }
+.pp-pic-svg .pp-sv-c-ink { stop-color: var(--pp-ink); }
+.pp-pic-svg .pp-sv-ball { stroke: none; }
+.pp-pic-svg .pp-sv-gal-core { fill: var(--pp-ink); opacity: 0.85; }
+.pp-pic-svg .pp-sv-faint { opacity: 0.45; }
+/* 見る人の目 */
+.pp-pic-svg .pp-sv-eye-white { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2.6; }
+.pp-pic-svg .pp-sv-eye-iris { fill: var(--pp-neutral); }
+.pp-pic-svg .pp-sv-eye-pupil { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-eye-glint { fill: var(--pp-surface); }
+.pp-pic-svg .pp-sv-eye-lid { fill: none; stroke: var(--pp-ink); stroke-width: 3; stroke-linecap: round; }
+/* 格子の面（curved_space） */
+.pp-pic-svg .pp-sv-cell { fill: var(--pp-neutral); stroke: var(--pp-neutral); stroke-width: 0.3; stroke-opacity: 0.05; }
+.pp-pic-svg .pp-sv-grid { fill: none; stroke: var(--pp-ink); stroke-linecap: round; stroke-linejoin: round; }
+.pp-pic-svg .pp-sv-rim { fill: none; stroke: var(--pp-ink); stroke-width: 2.2; stroke-opacity: 0.7; stroke-linejoin: round; }
+.pp-pic-svg .pp-sv-shadow { fill: var(--pp-ink); opacity: 0.28; }
+.pp-pic-svg .pp-sv-halo { fill: none; stroke: var(--pp-surface); stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+.pp-pic-svg .pp-sv-path { fill: none; stroke: var(--pp-ink); stroke-width: 4.4; stroke-linecap: round; stroke-linejoin: round; }
+.pp-pic-svg .pp-sv-path-back { stroke-opacity: 0.55; }
+.pp-pic-svg .pp-sv-path-head { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-ghost { fill: none; stroke: var(--pp-ink); stroke-width: 2.4; stroke-dasharray: 7 6; stroke-opacity: 0.5; }
+/* 膨張する板（expanding_grid） */
+.pp-pic-svg .pp-sv-sheet { stroke: var(--pp-neutral); stroke-width: 2; }
+.pp-pic-svg .pp-sv-slab-side { fill: var(--pp-neutral); opacity: 0.32; }
+.pp-pic-svg .pp-sv-slab-side2 { opacity: 0.2; }
+.pp-pic-svg .pp-sv-egrid { stroke: var(--pp-neutral); stroke-width: 1.2; stroke-opacity: 0.55; }
+.pp-pic-svg .pp-sv-span { stroke: var(--pp-ink); stroke-width: 2; stroke-dasharray: 5 5; stroke-opacity: 0.6; }
+.pp-pic-svg .pp-sv-wave { fill: none; stroke: var(--pp-ink); stroke-width: 3; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-trend-base { stroke: var(--pp-line-strong); stroke-width: 1.6; }
+.pp-pic-svg .pp-sv-trend-line { fill: none; stroke: var(--pp-muted); stroke-width: 3; stroke-dasharray: 2 6; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-trend-head { fill: var(--pp-muted); }
+.pp-pic-svg .pp-sv-trend-dot { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2.6; }
+/* 宇宙の網（structure_web） */
+.pp-pic-svg .pp-sv-face { stroke: none; }
+.pp-pic-svg .pp-sv-box { stroke: var(--pp-ink); stroke-width: 2; stroke-opacity: 0.7; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-box-back { stroke-width: 1.3; stroke-dasharray: 5 5; stroke-opacity: 0.45; }
+.pp-pic-svg .pp-sv-void { stroke: var(--pp-neutral); stroke-width: 2; stroke-dasharray: 6 5; stroke-opacity: 0.75; }
+.pp-pic-svg .pp-sv-hl .pp-sv-void { stroke-width: 3; stroke-dasharray: none; stroke-opacity: 1; }
+.pp-pic-svg .pp-sv-wall { fill: var(--pp-neutral); stroke: var(--pp-neutral); stroke-width: 0.8; }
+.pp-pic-svg .pp-sv-fil-glow { fill: none; stroke: var(--pp-neutral); stroke-linecap: round; }
+.pp-pic-svg .pp-sv-fil-core { fill: none; stroke: var(--pp-ink); stroke-linecap: round; }
+.pp-pic-svg .pp-sv-dust { fill: var(--pp-ink); opacity: 0.6; }
+.pp-pic-svg .pp-sv-dust-far { opacity: 0.3; }
+.pp-pic-svg .pp-sv-node { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-mute { opacity: 0.38; }
+.pp-pic-svg .pp-sv-cone { fill: var(--pp-neutral); fill-opacity: 0.08; stroke: var(--pp-neutral); stroke-opacity: 0.45; stroke-width: 1.4; stroke-dasharray: 4 4; }
+.pp-pic-svg .pp-sv-sight { stroke: var(--pp-ink); stroke-width: 2; stroke-dasharray: 7 6; stroke-opacity: 0.6; }
+.pp-pic-svg .pp-sv-sight-head { fill: var(--pp-ink); opacity: 0.6; }
+/* 視線方向のずれ（sightline_distortion） */
+.pp-pic-svg .pp-sv-panel-bg { fill: var(--pp-bg); stroke: var(--pp-line-strong); stroke-width: 1.6; }
+.pp-pic-svg .pp-sv-range { fill: none; stroke: var(--pp-neutral); stroke-width: 1.5; stroke-dasharray: 3 6; }
+.pp-pic-svg .pp-sv-star { fill: var(--pp-muted); opacity: 0.5; }
+.pp-pic-svg .pp-sv-member { fill: var(--pp-ink); opacity: 0.82; }
+.pp-pic-svg .pp-sv-obj-halo { stroke: none; opacity: 0.5; }
+.pp-pic-svg .pp-sv-ghost-ring { fill: none; stroke: var(--pp-ink); stroke-width: 2; stroke-dasharray: 6 5; stroke-opacity: 0.45; }
+.pp-pic-svg .pp-sv-move { stroke: var(--pp-neutral); stroke-linecap: round; }
+.pp-pic-svg .pp-sv-move-head { fill: var(--pp-neutral); }
+.pp-pic-svg .pp-sv-move-in { stroke: var(--pp-ink); opacity: 0.75; }
+/* 点の組（point_tuples） */
+.pp-pic-svg .pp-sv-floor { stroke: none; }
+.pp-pic-svg .pp-sv-pt { fill: var(--pp-neutral); }
+.pp-pic-svg .pp-sv-tface { fill-opacity: 0.55; stroke: none; }
+.pp-pic-svg .pp-sv-tedge { stroke-width: 3.4; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-tedge-back { stroke-width: 2.2; stroke-dasharray: 6 5; }
+.pp-pic-svg .pp-sv-drop { stroke: var(--pp-k); stroke-width: 1.4; stroke-dasharray: 3 4; stroke-opacity: 0.6; }
+.pp-pic-svg .pp-sv-dropdot { fill: var(--pp-ink); opacity: 0.22; }
+.pp-pic-svg .pp-sv-tdiag { stroke-width: 2.4; stroke-dasharray: 8 5; stroke-linecap: round; }
+/* 拡大の連なり（nested_zoom） */
+.pp-pic-svg .pp-sv-lens { stroke: none; }
+.pp-pic-svg .pp-sv-lens-ring { fill: none; stroke: var(--pp-neutral); stroke-width: 2.6; }
+.pp-pic-svg .pp-sv-lens-ring-focus { stroke: var(--pp-ink); stroke-width: 5.5; }
+.pp-pic-svg .pp-sv-focus-glow { fill: none; stroke: var(--pp-neutral); stroke-width: 10; stroke-opacity: 0.22; }
+.pp-pic-svg .pp-sv-focus-mark { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-zoomsrc { fill: none; stroke: var(--pp-ink); stroke-width: 2.4; }
+.pp-pic-svg .pp-sv-zoombeam { fill: var(--pp-neutral); opacity: 0.1; }
+.pp-pic-svg .pp-sv-zoomline { stroke: var(--pp-ink); stroke-width: 1.6; stroke-dasharray: 5 4; stroke-opacity: 0.6; }
+.pp-pic-svg .pp-sv-arm { fill: none; stroke: var(--pp-neutral); stroke-opacity: 0.35; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-arm-core { fill: none; stroke: var(--pp-ink); stroke-opacity: 0.7; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-orbit { fill: none; stroke: var(--pp-neutral); stroke-opacity: 0.8; }
+.pp-pic-svg .pp-sv-bond { stroke: var(--pp-neutral); }
+.pp-pic-svg .pp-sv-gluon { fill: none; stroke: var(--pp-ink); stroke-opacity: 0.7; }
+.pp-pic-svg .pp-sv-ripple { fill: none; stroke: var(--pp-neutral); }
+.pp-pic-svg .pp-sv-wedge { stroke: var(--pp-neutral); stroke-width: 1.4; }
+.pp-lbl.pp-sv-lbl-focus { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+/* 距離の殻（sky_shells）・塊（clump_anatomy） */
+.pp-pic-svg .pp-sv-shellball { stroke: none; }
+.pp-pic-svg .pp-sv-shell-edge { fill: none; stroke: var(--pp-k); stroke-width: 2.6; }
+.pp-pic-svg .pp-sv-equator { fill: none; stroke: var(--pp-k); stroke-width: 1.8; stroke-opacity: 0.75; }
+.pp-pic-svg .pp-sv-equator-back { stroke-dasharray: 5 5; stroke-opacity: 0.4; }
+.pp-pic-svg .pp-sv-wedge-side { fill: var(--pp-neutral); opacity: 0.22; stroke: none; }
+.pp-pic-svg .pp-sv-wpt { fill: var(--pp-k); }
+.pp-pic-svg .pp-sv-wpt-out { fill: var(--pp-neutral); opacity: 0.6; }
+.pp-pic-svg .pp-sv-wedge-arc { fill: none; stroke-width: 3; }
+.pp-pic-svg .pp-sv-obs-disc { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2.4; }
+.pp-pic-svg .pp-sv-depth-line { stroke: var(--pp-ink); }
+.pp-pic-svg .pp-sv-depth-head { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-depth-tick { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2.4; }
+.pp-pic-svg .pp-sv-core-ball { stroke: none; fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-cloud { stroke: none; }
+.pp-pic-svg .pp-sv-cloud-edge { fill: none; stroke: var(--pp-neutral); stroke-width: 2; stroke-dasharray: 3 6; stroke-opacity: 0.7; }
+/* 世界線（worldlines） */
+.pp-pic-svg .pp-sv-st-fill { stroke: none; }
+.pp-pic-svg .pp-sv-st-grid { fill: none; stroke: var(--pp-neutral); stroke-width: 1.3; stroke-opacity: 0.5; }
+.pp-pic-svg .pp-sv-st-edge { fill: none; stroke: var(--pp-neutral); stroke-width: 2.2; }
+.pp-pic-svg .pp-sv-tube { fill: none; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+.pp-pic-svg .pp-sv-tube-core { fill: none; stroke: var(--pp-kb); stroke-width: 2.6; stroke-linecap: round; opacity: 0.9; }
+.pp-pic-svg .pp-sv-tick { stroke: var(--pp-surface); stroke-width: 2; }
+.pp-pic-svg .pp-sv-xwave { fill: none; stroke: var(--pp-ink); stroke-width: 3; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-xwave-head { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-burst { stroke: var(--pp-ink); stroke-width: 3; stroke-linecap: round; }
+
+/* ── v3 matter: 粒子・装置・立体の面（paper-plates-matter.js） ─────────────
+ * 陰影は変数で描く（--pp-m-hi = 光、--pp-m-lo = 影、--pp-m-lit / --pp-m-shd = 面の明暗の両端）。
+ * 地の絵（装置の外形・検出器の層・空）は中間色。役割色は部品の g の --pp-k だけ。
+ */
+:root {
+  --pp-m-hi: #ffffff; --pp-m-lo: #0b1220;
+  --pp-m-lit: #f7f9fc; --pp-m-shd: #4c586a;
+  --pp-m-metal: #d3dae3; --pp-m-metal2: #a9b4c3; --pp-m-dark: #3c4757;
+  --pp-m-b0: #f6f8fb; --pp-m-b1: #ccd4df; --pp-m-b2: #7f8b9d; --pp-m-cellc: #8f9bad; --pp-m-chamber: #dde3eb;
+  --pp-m-sky: #222c3b; --pp-m-star: #ffffff;
+  --pp-m-mesh: rgba(36, 48, 66, 0.34); --pp-m-ray: #5d6b80;
+  --pp-m-water: rgba(120, 146, 176, 0.17); --pp-m-ground: #e8ecf1; --pp-m-wall2: #eef1f6;
+}
+:root[data-theme="dark"],
+.pp-theme-dark {
+  --pp-m-hi: #eef3fa; --pp-m-lo: #000000;
+  --pp-m-lit: #c4cdda; --pp-m-shd: #1c2431;
+  --pp-m-metal: #6f7c8f; --pp-m-metal2: #4b5668; --pp-m-dark: #10161f;
+  --pp-m-b0: #1e2735; --pp-m-b1: #303c50; --pp-m-b2: #4a576c; --pp-m-cellc: #66748a; --pp-m-chamber: #2a3445;
+  --pp-m-sky: #05080d; --pp-m-star: #e9eef6;
+  --pp-m-mesh: rgba(222, 232, 246, 0.2); --pp-m-ray: #a8b8cd;
+  --pp-m-water: rgba(140, 170, 205, 0.12); --pp-m-ground: #1d2532; --pp-m-wall2: #222c3b;
+}
+.pp-pic-svg .pp-m-hi { stop-color: var(--pp-m-hi); }
+.pp-pic-svg .pp-m-lo { stop-color: var(--pp-m-lo); }
+.pp-pic-svg .pp-m-k { stop-color: var(--pp-k); }
+.pp-pic-svg .pp-m-ov { pointer-events: none; }
+.pp-pic-svg .pp-m-light { fill: var(--pp-m-hi); fill-opacity: 0.38; }
+.pp-pic-svg .pp-m-shade { fill: var(--pp-m-lo); fill-opacity: 0.22; }
+.pp-pic-svg .pp-m-metal { fill: var(--pp-m-metal); }
+.pp-pic-svg .pp-m-metal2 { fill: var(--pp-m-metal2); }
+.pp-pic-svg .pp-m-darkfill { fill: var(--pp-m-dark); }
+.pp-pic-svg .pp-m-edge { fill: none; stroke: var(--pp-m-shd); stroke-width: 1.6; stroke-linejoin: round; }
+.pp-pic-svg .pp-m-edge-strong { stroke: var(--pp-ink); stroke-width: 2.4; }
+.pp-pic-svg .pp-m-glint { fill: none; stroke: var(--pp-m-hi); stroke-opacity: 0.8; stroke-linecap: round; }
+.pp-pic-svg .pp-m-sky { fill: var(--pp-m-sky); }
+.pp-pic-svg .pp-m-star { fill: var(--pp-m-star); }
+.pp-pic-svg .pp-m-galaxy { fill: var(--pp-m-star); opacity: 0.45; }
+.pp-pic-svg .pp-m-face { fill: var(--pp-neutral-bg); }
+.pp-pic-svg .pp-m-mesh { fill: none; stroke: var(--pp-m-mesh); stroke-linejoin: round; }
+.pp-pic-svg .pp-m-ray { fill: none; stroke: var(--pp-m-ray); stroke-width: 2.2; stroke-linecap: round; }
+.pp-pic-svg .pp-m-ray-head { fill: var(--pp-m-ray); }
+.pp-pic-svg .pp-m-callline { stroke: var(--pp-ink); stroke-width: 1.6; opacity: 0.75; }
+.pp-pic-svg .pp-m-calldot { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2.4; }
+.pp-pic-svg .pp-m-burst { fill: var(--pp-m-hi); stroke: var(--pp-ink); stroke-width: 2; stroke-linejoin: round; }
+/* particle_decay */
+.pp-pic-svg .pp-m-spring { fill: none; stroke: var(--pp-ink); stroke-width: 2; opacity: 0.55; }
+.pp-pic-svg .pp-m-wave { stroke-width: 4; }
+.pp-pic-svg .pp-m-invis { stroke-width: 3.2; stroke-dasharray: 9 7; opacity: 0.85; fill: none; }
+.pp-pic-svg .pp-m-invis-ring { stroke-width: 2.6; stroke-dasharray: 5 4; opacity: 0.8; }
+.pp-pic-svg .pp-m-invis-head { opacity: 0.85; }
+.pp-pic-svg .pp-m-streak { stroke-width: 2; opacity: 0.45; }
+.pp-pic-svg .pp-m-divider { stroke: var(--pp-line-strong); stroke-width: 2; stroke-dasharray: 8 7; }
+.pp-pic-svg .pp-m-cmp-arrow { stroke: var(--pp-muted); }
+.pp-pic-svg .pp-m-cmp-head { fill: var(--pp-muted); }
+.pp-m-inlbl { color: var(--pp-on-accent); font-weight: 800; text-shadow: none; }
+/* collision_event */
+.pp-pic-svg .pp-m-band0 { fill: var(--pp-m-b0); }
+.pp-pic-svg .pp-m-band1 { fill: var(--pp-m-b1); }
+.pp-pic-svg .pp-m-band2 { fill: var(--pp-m-b2); }
+.pp-pic-svg .pp-m-trk-layer { fill: none; stroke: var(--pp-m-cellc); stroke-width: 1.4; }
+.pp-pic-svg .pp-m-cell { fill: none; stroke: var(--pp-m-cellc); stroke-width: 1; }
+.pp-pic-svg .pp-m-chamber { fill: var(--pp-m-chamber); stroke: var(--pp-m-shd); stroke-width: 1.4; }
+.pp-pic-svg .pp-m-coil { fill: none; stroke: var(--pp-m-metal2); stroke-width: 9; }
+.pp-pic-svg .pp-m-coil-hi { fill: none; stroke: var(--pp-m-hi); stroke-width: 2.5; opacity: 0.7; }
+.pp-pic-svg .pp-m-bevel-hi { fill: none; stroke: var(--pp-m-hi); stroke-width: 2; opacity: 0.6; }
+.pp-pic-svg .pp-m-bevel-lo { fill: none; stroke: var(--pp-m-lo); stroke-width: 2; opacity: 0.25; }
+.pp-pic-svg .pp-m-taper { stroke: none; }
+.pp-pic-svg .pp-m-rib { fill: none; stroke: var(--pp-m-shd); stroke-width: 1.2; opacity: 0.45; }
+.pp-pic-svg .pp-m-pipe { stroke: var(--pp-m-shd); stroke-width: 9; stroke-linecap: round; opacity: 0.6; }
+.pp-pic-svg .pp-m-pipe-end { fill: var(--pp-m-dark); stroke: var(--pp-m-shd); stroke-width: 2; }
+.pp-pic-svg .pp-m-trk { stroke-width: 4; fill: none; }
+.pp-pic-svg .pp-m-dashtrk { stroke-dasharray: 3 5; stroke-width: 2.4; }
+.pp-pic-svg .pp-m-hit { stroke: var(--pp-surface); stroke-width: 1; }
+.pp-pic-svg .pp-m-cone { fill-opacity: 0.26; stroke: none; }
+.pp-pic-svg .pp-m-jettrk { stroke-width: 2.2; }
+.pp-pic-svg .pp-m-shower { fill: none; stroke-linecap: round; }
+.pp-pic-svg .pp-m-depo { fill-opacity: 0.32; }
+.pp-pic-svg .pp-m-depo-core { fill-opacity: 0.62; }
+.pp-pic-svg .pp-m-flight { stroke: var(--pp-ink); stroke-width: 2; stroke-dasharray: 2 4; }
+.pp-pic-svg .pp-m-vtrk { stroke: var(--pp-ink); stroke-width: 3; stroke-linecap: round; }
+.pp-pic-svg .pp-m-vdot { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2.6; }
+.pp-pic-svg .pp-sv-st-pillar { fill: none; stroke: var(--pp-neutral); stroke-width: 1.6; stroke-opacity: 0.55; }
+.pp-pic-svg .pp-sv-st-pillar-back { stroke-dasharray: 4 5; stroke-opacity: 0.35; }
+.pp-pic-svg .pp-sv-slice-fill { stroke: none; }
+.pp-pic-svg .pp-sv-slice-grid { fill: none; stroke: var(--pp-neutral); stroke-width: 1; stroke-opacity: 0.45; }
+.pp-pic-svg .pp-sv-slice-edge { fill: none; stroke: var(--pp-neutral); stroke-width: 2; stroke-linejoin: round; }
+.pp-pic-svg .pp-sv-pierce { opacity: 0.55; }
+.pp-pic-svg .pp-sv-mesh { stroke: var(--pp-ink); stroke-width: 1.2; stroke-opacity: 0.45; }
+.pp-pic-svg .pp-sv-bar3 { opacity: 0.62; }
+.pp-pic-svg .pp-sv-ms-pt { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-bar-side { fill: var(--pp-neutral); fill-opacity: 0.55; stroke: var(--pp-neutral); stroke-width: 0.8; }
+.pp-pic-svg .pp-sv-bar-side2 { fill-opacity: 0.8; }
+.pp-pic-svg .pp-sv-bar-top { stroke: var(--pp-neutral); stroke-width: 1; }
+.pp-pic-svg .pp-sv-sbar-side { opacity: 0.75; }
+.pp-pic-svg .pp-sv-sbar-front { stroke: var(--pp-k); stroke-width: 1.5; }
+.pp-pic-svg .pp-sv-sbar-top { stroke: var(--pp-k); stroke-width: 1.2; }
+.pp-pic-svg .pp-sv-tank { stroke: var(--pp-ink); stroke-width: 2; stroke-opacity: 0.65; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-tank-floor { fill: var(--pp-neutral); opacity: 0.12; }
+.pp-pic-svg .pp-sv-tank-back { fill: var(--pp-neutral-bg); opacity: 0.6; }
+.pp-pic-svg .pp-sv-particle { fill: var(--pp-neutral); }
+.pp-pic-svg .pp-sv-piston { stroke-width: 2.6; fill-opacity: 0.9; }
+.pp-pic-svg .pp-sv-piston-side { opacity: 0.8; }
+.pp-pic-svg .pp-sv-rod { stroke-width: 7; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-pushback { stroke-dasharray: 8 5; }
+.pp-pic-svg .pp-sv-dwave { stroke-width: 3; }
+.pp-pic-svg .pp-sv-plate { stroke-width: 2.4; fill-opacity: 0.85; }
+.pp-pic-svg .pp-sv-hatch { stroke: var(--pp-ink); stroke-width: 2; opacity: 0.6; }
+.pp-pic-svg .pp-sv-profile { stroke-width: 2; stroke-dasharray: 4 4; }
+/* apparatus */
+.pp-pic-svg .pp-m-groundfill { fill: var(--pp-m-ground); }
+.pp-pic-svg .pp-m-gridline { stroke: var(--pp-m-mesh); stroke-width: 1; fill: none; }
+.pp-pic-svg .pp-m-castshadow { fill: var(--pp-m-lo); opacity: 0.16; }
+.pp-pic-svg .pp-m-strut { stroke: var(--pp-m-shd); stroke-width: 3.4; stroke-linecap: round; }
+.pp-pic-svg .pp-m-strut-back { stroke-width: 2; opacity: 0.55; }
+.pp-pic-svg .pp-m-ring { fill: none; stroke: var(--pp-m-shd); stroke-width: 5; }
+.pp-pic-svg .pp-m-ring-top { stroke-width: 7; }
+.pp-pic-svg .pp-m-ray-thin { stroke-width: 1.6; opacity: 0.85; }
+.pp-pic-svg .pp-m-mirrorfill { fill: var(--pp-m-metal); }
+.pp-pic-svg .pp-m-mirror { fill: none; stroke: var(--pp-m-hi); stroke-width: 4.5; stroke-linecap: round; filter: drop-shadow(0 0 1.5px var(--pp-m-shd)); }
+.pp-pic-svg .pp-m-mirrorglint { fill: var(--pp-m-hi); opacity: 0.7; }
+.pp-pic-svg .pp-m-vane { stroke: var(--pp-m-shd); stroke-width: 1.6; }
+.pp-pic-svg .pp-m-sensorface { fill: var(--pp-m-hi); stroke: var(--pp-ink); stroke-width: 1.4; }
+.pp-pic-svg .pp-m-cable { fill: none; stroke: var(--pp-ink); stroke-width: 2.6; opacity: 0.55; stroke-linecap: round; }
+.pp-pic-svg .pp-m-absline { stroke: var(--pp-m-dark); opacity: 0.85; }
+.pp-pic-svg .pp-m-tubeshadow { fill: none; stroke: var(--pp-m-lo); stroke-width: 30; opacity: 0.12; }
+.pp-pic-svg .pp-m-tubebody { fill: none; stroke: var(--pp-m-metal2); stroke-width: 22; }
+.pp-pic-svg .pp-m-tubehi { fill: none; stroke: var(--pp-m-hi); stroke-width: 5; opacity: 0.55; }
+.pp-pic-svg .pp-m-magnet { fill: var(--pp-m-metal); }
+.pp-pic-svg .pp-m-orbit { fill: none; stroke: var(--pp-ink); stroke-width: 1.6; stroke-dasharray: 5 5; opacity: 0.7; }
+.pp-pic-svg .pp-m-orbit-head { fill: var(--pp-ink); opacity: 0.75; }
+.pp-pic-svg .pp-m-bunch { fill: var(--pp-m-hi); stroke: var(--pp-ink); stroke-width: 1.6; }
+.pp-pic-svg .pp-m-chev { fill: none; stroke: var(--pp-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pp-pic-svg .pp-m-screenline { fill: none; stroke: var(--pp-m-star); stroke-width: 1; opacity: 0.3; }
+.pp-pic-svg .pp-m-screentrk { fill: none; stroke: var(--pp-m-star); stroke-width: 1.6; opacity: 0.9; }
+.pp-pic-svg .pp-m-screendot { fill: var(--pp-m-star); opacity: 0.25; }
+.pp-pic-svg .pp-m-rib-strong { stroke-width: 2.2; opacity: 0.55; }
+.pp-pic-svg .pp-m-hidden { stroke: var(--pp-m-dark); stroke-width: 2; stroke-dasharray: 6 5; opacity: 0.5; }
+.pp-pic-svg .pp-m-coilfill { fill: var(--pp-m-metal); stroke: var(--pp-m-shd); stroke-width: 1; }
+.pp-pic-svg .pp-m-trkink { fill: none; stroke: var(--pp-ink); stroke-width: 2.4; stroke-linecap: round; }
+.pp-pic-svg .pp-m-depo-ink { fill: var(--pp-ink); opacity: 0.45; }
+.pp-pic-svg .pp-m-beamline { stroke: var(--pp-ink); }
+.pp-pic-svg .pp-m-beamhead { fill: var(--pp-ink); }
+.pp-pic-svg .pp-m-beam-hidden { stroke-dasharray: 6 5; opacity: 0.55; }
+.pp-pic-svg .pp-m-band-ring { fill: none; stroke: var(--pp-m-shd); stroke-width: 2; opacity: 0.55; }
+.pp-pic-svg .pp-m-glassfill { fill: var(--pp-m-hi); fill-opacity: 0.7; }
+.pp-pic-svg .pp-m-beamglow { stroke: var(--pp-m-ray); stroke-width: 10; opacity: 0.22; stroke-linecap: round; }
+.pp-pic-svg .pp-m-beamcore { stroke: var(--pp-ink); stroke-width: 2.2; stroke-linecap: round; opacity: 0.8; }
+.pp-pic-svg .pp-m-wavetrace { stroke-width: 2.2; }
+.pp-pic-svg .pp-m-wall { fill: var(--pp-m-b1); }
+.pp-pic-svg .pp-m-floor { fill: var(--pp-m-b2); opacity: 0.6; }
+.pp-pic-svg .pp-m-pmt { fill: var(--pp-m-dark); stroke: var(--pp-m-shd); stroke-width: 0.8; }
+.pp-pic-svg .pp-m-pmt-on { fill: var(--pp-m-hi); stroke: var(--pp-ink); stroke-width: 1.6; }
+.pp-pic-svg .pp-m-conefill { fill: var(--pp-m-hi); fill-opacity: 0.5; }
+.pp-pic-svg .pp-m-coneedge { fill: none; stroke: var(--pp-ink); stroke-width: 1.6; stroke-dasharray: 6 4; opacity: 0.6; }
+.pp-pic-svg .pp-m-conering { stroke-dasharray: none; stroke-width: 2.2; opacity: 0.75; }
+.pp-pic-svg .pp-m-water { fill: var(--pp-m-water); }
+.pp-pic-svg .pp-m-watersurf { fill: var(--pp-m-hi); fill-opacity: 0.25; stroke: var(--pp-m-hi); stroke-width: 1.6; opacity: 0.8; }
+.pp-pic-svg .pp-m-inkline { stroke: var(--pp-ink); fill: none; }
+.pp-pic-svg .pp-m-inkhead { fill: var(--pp-ink); }
+.pp-pic-svg .pp-m-incoming { stroke: var(--pp-ink); opacity: 0.8; }
+.pp-pic-svg .pp-m-cutline { fill: none; stroke: var(--pp-ink); stroke-width: 1.6; stroke-dasharray: 7 6; opacity: 0.55; }
+.pp-pic-svg .pp-m-boom { stroke: var(--pp-m-shd); stroke-width: 3.4; stroke-linecap: round; }
+.pp-pic-svg .pp-m-foil { fill: none; stroke: var(--pp-m-shd); stroke-width: 1; opacity: 0.4; }
+.pp-pic-svg .pp-m-radio { fill: none; stroke: var(--pp-ink); stroke-width: 2.6; stroke-linecap: round; opacity: 0.7; }
+.pp-pic-svg .pp-m-earth { fill: var(--pp-m-metal2); }
+.pp-pic-svg .pp-m-lat { fill: none; stroke: var(--pp-m-hi); stroke-width: 1.2; opacity: 0.6; }
+.pp-pic-svg .pp-m-ccd { fill: var(--pp-m-metal2); opacity: 0.85; }
+.pp-pic-svg .pp-m-solar { fill: var(--pp-m-sky); }
+.pp-pic-svg .pp-m-cellline { stroke: var(--pp-m-star); stroke-width: 1; opacity: 0.35; }
+/* landscape_surface / projection_shadow */
+.pp-pic-svg .pp-m-strata { fill: none; stroke: var(--pp-m-lo); stroke-width: 1; opacity: 0.18; }
+.pp-pic-svg .pp-m-ghost { fill: var(--pp-ink); }
+.pp-pic-svg .pp-m-motion { stroke: var(--pp-ink); fill: none; }
+.pp-pic-svg .pp-m-motionhead { fill: var(--pp-ink); }
+.pp-pic-svg .pp-m-ballfill { fill: var(--pp-m-dark); }
+.pp-pic-svg .pp-m-dimline { stroke: var(--pp-ink); }
+.pp-pic-svg .pp-m-dimhead { fill: var(--pp-ink); }
+.pp-pic-svg .pp-m-dimtick { stroke: var(--pp-ink); stroke-width: 1.4; stroke-dasharray: 3 3; opacity: 0.6; }
+.pp-pic-svg .pp-m-floorplane { fill: var(--pp-m-b0); }
+.pp-pic-svg .pp-m-footcell { fill: var(--pp-m-shd); }
+.pp-pic-svg .pp-m-squash { stroke: var(--pp-ink); stroke-width: 2; stroke-dasharray: 5 4; opacity: 0.6; }
+.pp-pic-svg .pp-m-squashhead { fill: var(--pp-ink); opacity: 0.65; }
+.pp-pic-svg .pp-m-trueguide { stroke: var(--pp-ink); stroke-width: 2; stroke-dasharray: 2 4; }
+.pp-pic-svg .pp-m-truering { fill: none; stroke: var(--pp-ink); stroke-width: 2.4; }
+.pp-pic-svg .pp-m-shadowfill { fill: var(--pp-ink); fill-opacity: 0.3; }
+.pp-pic-svg .pp-m-wallface { fill: var(--pp-m-wall2); }
+.pp-pic-svg .pp-m-shadowline { fill: none; stroke: var(--pp-ink); stroke-width: 3.4; stroke-linejoin: round; }
+.pp-pic-svg .pp-m-drop { stroke: var(--pp-ink); stroke-width: 1.4; stroke-dasharray: 2 4; opacity: 0.55; }
+.pp-pic-svg .pp-m-peakdot { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 3; }
+.pp-pic-svg .pp-m-pole { stroke: var(--pp-ink); stroke-width: 2.6; }
+.pp-pic-svg .pp-m-flag { fill: var(--pp-ink); }
+.pp-pic-svg .pp-m-trueline { stroke: var(--pp-ink); stroke-width: 3; stroke-dasharray: 8 5; }
+.pp-pic-svg .pp-m-shiftline { stroke: var(--pp-ink); }
+.pp-pic-svg .pp-m-shifthead { fill: var(--pp-ink); }
+/* model_knobs */
+.pp-pic-svg .pp-m-flowband { fill: none; stroke: var(--pp-m-ray); stroke-linecap: butt; opacity: 0.42; }
+.pp-pic-svg .pp-m-flowedge { fill: none; stroke: var(--pp-m-shd); stroke-linecap: butt; opacity: 0.18; }
+.pp-pic-svg .pp-m-outband { opacity: 0.75; }
+.pp-pic-svg .pp-m-flowhead { fill: var(--pp-m-ray); opacity: 0.9; }
+.pp-pic-svg .pp-m-datadot { fill: var(--pp-ink); opacity: 0.7; }
+.pp-pic-svg .pp-m-panel { fill: var(--pp-m-b0); stroke: var(--pp-m-shd); stroke-width: 1.4; }
+.pp-pic-svg .pp-m-screw { fill: var(--pp-m-metal2); stroke: var(--pp-m-shd); stroke-width: 1; }
+.pp-pic-svg .pp-m-tick { stroke: var(--pp-ink); stroke-width: 1.6; opacity: 0.6; }
+.pp-pic-svg .pp-m-grip { stroke-width: 1.4; opacity: 0.55; }
+.pp-pic-svg .pp-m-pointer { stroke-width: 4; stroke-linecap: round; }
+.pp-pic-svg .pp-m-sipband { fill: none; stroke: var(--pp-k); stroke-width: 12; opacity: 0.16; stroke-linecap: round; }
+.pp-pic-svg .pp-m-sipline { stroke-width: 2.6; stroke-dasharray: 7 4; }
+.pp-pic-svg .pp-m-clamp { fill: var(--pp-m-metal2); stroke: var(--pp-ink); stroke-width: 1.6; }
+.pp-pic-svg .pp-m-clampbolt { fill: var(--pp-ink); }
+.pp-pic-svg .pp-m-shackle { fill: none; stroke: var(--pp-ink); stroke-width: 3; }
+.pp-pic-svg .pp-m-lock { fill: var(--pp-ink); }
+.pp-pic-svg .pp-m-keyhole { fill: var(--pp-surface); }
+.pp-pic-svg .pp-sv-band { opacity: 0.16; }
+.pp-pic-svg .pp-m-tubeglass { fill: var(--pp-m-metal); fill-opacity: 0.42; }
+.pp-pic-svg .pp-m-aperture { opacity: 0.85; }
+
+/* ── space 第 2 パス: 暗い宇宙の窓（テーマに関係なく同じ色） ──────────────────
+ * 窓の中（.pp-sv-win）では、インク・中間色・地・役割の色を「暗い背景で光る」版に置き換える。 */
+:root {
+  --pp-sv-sky0: #1a2754; --pp-sv-sky1: #0b1230; --pp-sv-sky2: #03050d; --pp-sv-voidc: #010208;
+  --pp-sv-glowc: #f4f7ff; --pp-sv-line: #a9bbe6; --pp-sv-linebg: #2a3a69;
+  --pp-sv-tgt: #c6bcff; --pp-sv-tgt-bg: #3b3380; --pp-sv-nui: #ffc977; --pp-sv-nui-bg: #5c4417;
+  --pp-sv-obs: #7cefdc; --pp-sv-obs-bg: #145a4f;
+}
+.pp-sv-win {
+  --pp-ink: var(--pp-sv-glowc); --pp-neutral: var(--pp-sv-line); --pp-neutral-bg: var(--pp-sv-linebg);
+  --pp-surface: var(--pp-sv-sky1); --pp-bg: var(--pp-sv-sky1); --pp-muted: var(--pp-sv-line); --pp-faint: var(--pp-sv-line);
+  --pp-line: var(--pp-sv-linebg); --pp-line-strong: var(--pp-sv-line);
+  --pp-target: var(--pp-sv-tgt); --pp-target-bg: var(--pp-sv-tgt-bg);
+  --pp-nuisance: var(--pp-sv-nui); --pp-nuisance-bg: var(--pp-sv-nui-bg);
+  --pp-observable: var(--pp-sv-obs); --pp-observable-bg: var(--pp-sv-obs-bg);
+  --pp-k: var(--pp-sv-line); --pp-kb: var(--pp-sv-linebg);
+}
+.pp-sv-win.pp-k-target { --pp-k: var(--pp-sv-tgt); --pp-kb: var(--pp-sv-tgt-bg); }
+.pp-sv-win.pp-k-nuisance { --pp-k: var(--pp-sv-nui); --pp-kb: var(--pp-sv-nui-bg); }
+.pp-sv-win.pp-k-observable { --pp-k: var(--pp-sv-obs); --pp-kb: var(--pp-sv-obs-bg); }
+.pp-pic-svg .pp-sv-c-sky0 { stop-color: var(--pp-sv-sky0); }
+.pp-pic-svg .pp-sv-c-sky1 { stop-color: var(--pp-sv-sky1); }
+.pp-pic-svg .pp-sv-c-sky2 { stop-color: var(--pp-sv-sky2); }
+.pp-pic-svg .pp-sv-c-void { stop-color: var(--pp-sv-voidc); }
+.pp-pic-svg .pp-sv-sky { stroke: none; }
+.pp-pic-svg .pp-sv-win .pp-sv-star { fill: var(--pp-sv-glowc); opacity: 1; }
+.pp-pic-svg .pp-sv-gal-arm { fill: none; stroke: var(--pp-ink); stroke-opacity: 0.7; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-void { stroke: none; }
+.pp-pic-svg .pp-sv-hl .pp-sv-void { stroke: var(--pp-sv-line); stroke-width: 2.4; stroke-opacity: 0.85; stroke-dasharray: none; }
+.pp-pic-svg .pp-sv-win .pp-sv-dust { opacity: 0.75; }
+.pp-pic-svg .pp-sv-win .pp-sv-box { stroke-opacity: 0.8; }
+.pp-pic-svg .pp-sv-win .pp-sv-eye-white { fill: var(--pp-sv-glowc); stroke: var(--pp-sv-line); }
+.pp-pic-svg .pp-sv-win .pp-sv-eye-pupil { fill: var(--pp-sv-sky2); }
+.pp-pic-svg .pp-sv-win .pp-sv-eye-glint { fill: var(--pp-sv-glowc); }
+.pp-pic-svg .pp-sv-win .pp-sv-eye-iris { fill: var(--pp-sv-linebg); }
+.pp-lbl.pp-sv-wlbl { text-shadow: 0 0 3px var(--pp-sv-sky2), 0 0 3px var(--pp-sv-sky2), 0 0 2px var(--pp-sv-sky2); }
+.pp-pic-svg .pp-sv-win .pp-sv-cone { fill-opacity: 0.12; stroke-opacity: 0.6; }
+.pp-pic-svg .pp-sv-win .pp-sv-sight { stroke-opacity: 0.85; }
+.pp-pic-svg .pp-sv-win .pp-sv-pt { fill: var(--pp-sv-glowc); }
+.pp-pic-svg .pp-sv-ptglow { opacity: 0.8; }
+.pp-sv-wlbl.pp-lbl-boxed { background: var(--pp-sv-sky1); border-color: var(--pp-k); }
+.pp-pic-svg .pp-sv-win .pp-sv-slab-side { fill: var(--pp-sv-sky2); opacity: 0.95; }
+.pp-pic-svg .pp-sv-win .pp-sv-slab-side2 { fill: var(--pp-sv-sky1); }
+.pp-pic-svg .pp-sv-win .pp-sv-sheet { stroke: var(--pp-sv-line); stroke-width: 1.6; }
+.pp-pic-svg .pp-sv-win .pp-sv-egrid { stroke-opacity: 0.38; }
+.pp-pic-svg .pp-sv-win .pp-sv-span { stroke-opacity: 0.7; }
+.pp-pic-svg .pp-sv-win .pp-sv-mesh { stroke-opacity: 0.4; }
+.pp-pic-svg .pp-sv-win .pp-sv-bar3 { opacity: 0.5; }
+.pp-pic-svg .pp-sv-win .pp-sv-bar-top { stroke: var(--pp-sv-glowc); stroke-opacity: 0.8; }
+.pp-pic-svg .pp-sv-win .pp-sv-range { stroke-opacity: 0.35; }
+.pp-pic-svg .pp-sv-win .pp-sv-obj-halo { opacity: 0.6; }
+.pp-pic-svg .pp-sv-win .pp-sv-zoomsrc { stroke: var(--pp-sv-glowc); }
+.pp-pic-svg .pp-sv-cell-base { fill: var(--pp-surface); stroke: var(--pp-surface); stroke-width: 0.6; }
+
+/* ── 強調のときの「引く」度合い（絵の型すべてに共通。v4 第 7 回の講評）──────────────────────
+   読まれていない部品とラベルは「少し引く」だけにし、全体像はいつでも読めるようにする（読める文字が
+   1 か所しかない時間を作らない）。まだ読まれていない部品（pending）も形は見える濃さに。
+   文の箱の型（glance・premises など）は上の従来の規則のまま。強調の暈は部品の外形に 1 つ（applyBeat が
+   点の多い部品には外接の枠を足し、子の円ごとの暈を止める = pp-hull）。 */
+.pp-beat-active .pp-pic .pp-pic-svg .pp-dim { opacity: 0.6; }
+.pp-beat-active .pp-pic .pp-pic-svg .pp-pending { opacity: 0.42; filter: none; }
+.pp-beat-active .pp-pic .pp-lbl.pp-dim { opacity: 0.7; }
+.pp-beat-active .pp-pic .pp-lbl.pp-pending { opacity: 0.5; }
+.pp-beat-active .pp-pic .pp-ov-card.pp-dim { opacity: 0.85; }
+.pp-beat-active .pp-pic .pp-ov-card.pp-pending { opacity: 0.8; }
+/* ピンは目印なので、読まれていないときも番号が読める濃さに（頭は少しだけ引き、番号は引かない）。 */
+.pp-beat-active .pp-pic .pp-pic-svg .pp-ov-pin.pp-dim, .pp-beat-active .pp-pic .pp-pic-svg .pp-ov-pin.pp-pending { opacity: 0.9; }
+.pp-beat-active .pp-pic .pp-ov-pinnum.pp-dim, .pp-beat-active .pp-pic .pp-ov-pinnum.pp-pending { opacity: 1; }
+.pp-beat-active .pp-pic-svg .pp-hull.pp-focus, .pp-beat-active .pp-pic-svg .pp-hull.pp-emphasis,
+.pp-beat-active .pp-pic-svg .pp-hull.pp-focus > .pp-hb, .pp-beat-active .pp-pic-svg .pp-hull.pp-emphasis > .pp-hb { filter: none; }
+.pp-pic-svg .pp-focus-hull { fill: none; stroke: var(--pp-k); stroke-width: 3.5; stroke-opacity: 0.9; pointer-events: none; }
+.pp-pic-svg .pp-k-neutral > .pp-focus-hull { stroke: var(--pp-focus); }
+.pp-pic-svg .pp-hull-layer { pointer-events: none; }
+.pp-beat-active .pp-pic-svg .pp-hull-em > .pp-focus-hull { stroke-width: 5.5; }
+
+/* ── overlay: 絵に重ねる札（paper-plates.js の attachOverlay / layoutOverlay。契約 v4 §3） ──
+ * scope = 扱った範囲だけ通常の濃さ・他は霧、outside の札は破線。pins = 番号つきのピンと、絵の横の番号つきの札。
+ */
+:root {
+  --pp-ov-pin: #c4432b; --pp-ov-pin-soft: #fbe5df;
+}
+:root[data-theme="dark"],
+.pp-theme-dark {
+  --pp-ov-pin: #ff8a70; --pp-ov-pin-soft: #42221c;
+}
+.pp-ov-row { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
+.pp-ov-row > .pp-pic-scroll { flex: 1 1 auto; min-width: 0; }
+.pp-ov-cards { flex: 0 0 232px; display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-top: 6px; }
+@container pp-plate (max-width: 760px) {
+  .pp-ov-row { flex-direction: column; gap: 10px; }
+  .pp-ov-row > .pp-pic-scroll { width: 100%; }
+  .pp-ov-cards { flex: none; width: 100%; padding-top: 0; }
+}
+.pp-ov-card {
+  box-sizing: border-box; background: var(--pp-surface); color: var(--pp-ink);
+  border: 1.5px solid var(--pp-ink); border-radius: 8px; padding: 7px 10px 8px;
+  font-size: 13px; line-height: 1.5; text-wrap: pretty; word-break: auto-phrase; line-break: strict;
+}
+.pp-ov-outside { border-style: dashed; border-color: var(--pp-muted); }
+.pp-ov-pincard { border-color: var(--pp-ov-pin); border-left-width: 5px; }
+.pp-ov-card-hd { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--pp-muted); margin-bottom: 2px; }
+.pp-ov-pincard .pp-ov-card-hd { color: var(--pp-ov-pin); }
+.pp-ov-num {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 22px; height: 22px; border-radius: 50%; font-size: 13px; font-weight: 800; letter-spacing: 0;
+  background: var(--pp-ov-pin); color: var(--pp-on-accent);
+}
+.pp-ov-label { font-weight: 700; font-size: 13.5px; }
+.pp-ov-line { font-size: 12px; color: var(--pp-muted); margin-top: 2px; }
+/* 部品の近くに浮かべる札（scope の outside）。大きさは絵の幅に比例。 */
+.pp-ov-floating {
+  position: absolute; width: 30%; font-size: max(10px, 1.32cqw); padding: 0.4em 0.7em 0.45em;
+  box-shadow: 0 2px 8px var(--pp-scrim); z-index: 1;
+}
+.pp-ov-floating .pp-ov-card-hd { font-size: 0.86em; }
+.pp-ov-floating .pp-ov-label { font-size: 1em; }
+.pp-ov-floating .pp-ov-line { font-size: 0.88em; }
+/* ピンの番号（頭の中心に重ねる HTML） */
+.pp-ov-pinnum {
+  position: absolute; transform: translate(-50%, -50%); font-size: max(10px, 1.7cqw); font-weight: 800; line-height: 1;
+  color: var(--pp-on-accent); pointer-events: none; z-index: 2;
+}
+.pp-pic-svg .pp-ov-needle { stroke: var(--pp-ink); stroke-width: 2.8; stroke-linecap: round; }
+.pp-pic-svg .pp-ov-pinshadow { fill: var(--pp-ink); opacity: 0.28; }
+.pp-pic-svg .pp-ov-pinhole { fill: var(--pp-ink); }
+.pp-pic-svg .pp-ov-head { fill: var(--pp-ov-pin); stroke: var(--pp-surface); stroke-width: 2.5; }
+.pp-pic-svg .pp-ov-headshadow { fill: var(--pp-ink); opacity: 0.22; }
+.pp-pic-svg .pp-ov-headshine { fill: var(--pp-surface); opacity: 0.45; }
+.pp-pic-svg .pp-ov-lead { stroke: var(--pp-muted); stroke-width: 2; stroke-dasharray: 6 4; }
+.pp-pic-svg .pp-ov-leaddot { fill: var(--pp-surface); stroke: var(--pp-muted); stroke-width: 2.4; }
+/* 霧: 扱っていない部品は彩度を落として淡く（消しはしない）。札が読まれている間は指す部品だけ霧から出す。 */
+.pp-pic-svg .pp-ov-fog { opacity: 0.3; filter: grayscale(1); }
+.pp-lbl.pp-ov-fog { opacity: 0.4; }
+.pp-ov .pp-ov-fog.pp-ov-lit, .pp-beat-active .pp-ov-fog.pp-focus { opacity: 1; filter: none; }
+.pp-beat-active .pp-ov-card.pp-focus { outline-color: var(--pp-ov-pin); }
+.pp-beat-active .pp-ov-outside.pp-focus { outline-color: var(--pp-muted); }
+.pp-pic-svg .pp-sv-tpair { stroke-width: 6.5; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-tdiag-strong { stroke-width: 5.5; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-tedge-thin { stroke-width: 1.8; stroke-opacity: 0.7; }
+.pp-pic-svg .pp-sv-sightarrow { stroke: var(--pp-ink); stroke-dasharray: 9 6; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-sightarrow-head { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-win-edge { fill: none; stroke: var(--pp-sv-line); stroke-width: 1.4; stroke-opacity: 0.55; }
+:root { --pp-sv-flo-c: #eef3fb; --pp-sv-fhi-c: #2d4f9c; --pp-sv-fshade-c: #0b1020; }
+:root[data-theme="dark"],
+.pp-theme-dark { --pp-sv-flo-c: #1a2338; --pp-sv-fhi-c: #9cc0ff; --pp-sv-fshade-c: #000000; }
+.pp-pic-svg .pp-sv-c-flo { stop-color: var(--pp-sv-flo-c); }
+.pp-pic-svg .pp-sv-c-fhi { stop-color: var(--pp-sv-fhi-c); }
+.pp-pic-svg .pp-sv-gpt { fill: var(--pp-k); }
+.pp-pic-svg .pp-sv-flo { fill: var(--pp-sv-flo-c); stroke: var(--pp-sv-flo-c); stroke-width: 0.4; }
+.pp-pic-svg .pp-sv-fhi { fill: var(--pp-sv-fhi-c); stroke: none; }
+.pp-pic-svg .pp-sv-fshade { fill: var(--pp-sv-fshade-c); stroke: none; }
+.pp-pic-svg .pp-sv-fbase { fill: none; stroke: var(--pp-line-strong); stroke-width: 1.4; stroke-dasharray: 5 5; }
+.pp-pic-svg .pp-sv-fgrid { fill: none; stroke: var(--pp-ink); stroke-width: 0.8; stroke-opacity: 0.22; }
+.pp-pic-svg .pp-sv-frim { fill: none; stroke: var(--pp-ink); stroke-width: 2; stroke-opacity: 0.7; stroke-linejoin: round; }
+.pp-pic-svg .pp-sv-fcontour { stroke: var(--pp-surface); stroke-width: 1.4; stroke-opacity: 0.85; }
+.pp-pic-svg .pp-sv-fmapedge { fill: none; stroke: var(--pp-ink); stroke-width: 2; }
+.pp-pic-svg .pp-sv-vdrop { stroke: var(--pp-ink); stroke-width: 1.2; stroke-dasharray: 3 4; stroke-opacity: 0.5; }
+.pp-pic-svg .pp-sv-varrow { stroke: var(--pp-ink); }
+.pp-pic-svg .pp-sv-varrow-head { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-vbase { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-fbar { stroke: var(--pp-ink); stroke-width: 1.4; }
+.pp-pic-svg .pp-sv-ptrail { fill: none; stroke: var(--pp-ink); stroke-width: 3; stroke-dasharray: 2 6; stroke-linecap: round; opacity: 0.8; }
+.pp-pic-svg .pp-sv-pdot { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 3.2; }
+.pp-pic-svg .pp-sv-fcell { stroke-width: 0.5; }
+/* 浮かべた札は薄くすると下の絵が透けて読めなくなるので、地は不透明のまま文字だけ引く。 */
+.pp-beat-active .pp-pic .pp-ov-floating.pp-dim, .pp-beat-active .pp-pic .pp-ov-floating.pp-pending { opacity: 1; color: var(--pp-muted); }
+.pp-beat-active .pp-pic .pp-ov-floating.pp-dim .pp-ov-label, .pp-beat-active .pp-pic .pp-ov-floating.pp-pending .pp-ov-label { color: var(--pp-muted); }
+/* 強調の共通規則（.pp-beat-active .pp-focus { position: relative }）で、絵の上に浮かべた番号・札が流れに戻って
+   絵の幅いっぱいの帯にならないよう、位置の指定を保つ。番号には枠を描かず、ピンの頭の縁取りで強調を示す。 */
+.pp-beat-active .pp-ov-pinnum, .pp-beat-active .pp-ov-floating { position: absolute; }
+.pp-beat-active .pp-ov-pinnum.pp-focus { outline: none; background: none; box-shadow: none; }
+.pp-beat-active .pp-pic-svg .pp-ov-pin.pp-focus .pp-ov-head { stroke: var(--pp-ink); stroke-width: 4; }
+.pp-beat-active .pp-pic-svg .pp-ov-pin.pp-emphasis .pp-ov-head { stroke: var(--pp-focus); stroke-width: 5; }
+
+/* ── 札の文字（v4 第 8 回の講評）: label は絵の主なラベル（絵の幅の 1.9%）と同じ大きさ、line は 0.85 倍。
+   色はインクの通常色。横の列の札は図（.pp-plate）の幅から絵の幅を見積もる（絵 = 図の幅 − 札の列 − 余白）。 */
+.pp-ov-cards .pp-ov-label { font-size: max(13.5px, calc((100cqw - 290px) * 0.019)); line-height: 1.4; color: var(--pp-ink); }
+.pp-ov-cards .pp-ov-line { font-size: max(12px, calc((100cqw - 290px) * 0.01615)); line-height: 1.45; color: var(--pp-ink); }
+.pp-ov-cards .pp-ov-card-hd { font-size: max(11.5px, calc((100cqw - 290px) * 0.0135)); }
+.pp-ov-cards .pp-ov-num { width: 1.9em; height: 1.9em; font-size: 1em; }
+@container pp-plate (max-width: 760px) {
+  .pp-ov-cards .pp-ov-label { font-size: max(13.5px, calc((100cqw - 40px) * 0.019)); }
+  .pp-ov-cards .pp-ov-line { font-size: max(12px, calc((100cqw - 40px) * 0.01615)); }
+  .pp-ov-cards .pp-ov-card-hd { font-size: max(11.5px, calc((100cqw - 40px) * 0.0135)); }
+}
+.pp-ov-floating .pp-ov-label { font-size: max(10px, 1.9cqw); color: var(--pp-ink); }
+.pp-ov-floating .pp-ov-line { font-size: max(10px, 1.6cqw); color: var(--pp-ink); }
+.pp-ov-floating .pp-ov-card-hd { font-size: max(10px, 1.3cqw); }
+/* 日本語の改行: 文節で折る（Chromium の auto-phrase）。効かない環境でも禁則を守り、はみ出しだけは折る。 */
+.pp-lbl, .pp-ov-card, .pp-title, .pp-node-name, .pp-tile { word-break: auto-phrase; line-break: strict; overflow-wrap: anywhere; }
+/* fraction_bars の値: 1 行に収める（字の大きさは描画が決める）。説明は小さい字で下に。 */
+.pp-lbl.pp-lbl-nowrap { white-space: nowrap; }
+.pp-lbl-valuenote { color: var(--pp-muted); font-weight: 700; line-height: 1.35; }
+.pp-lbl-inflowname::after, .pp-lbl-outflowname::after { content: " →"; color: var(--pp-muted); }
+.pp-beat-active .pp-pic .pp-pic-cond.pp-dim { opacity: 0.7; }
+.pp-beat-active .pp-pic .pp-pic-cond.pp-pending { opacity: 0.5; }
+:root { --pp-sv-beam-c: #ffe7a0; --pp-sv-road-c: #d9dee6; --pp-sv-wood-c: #8a6a45; }
+:root[data-theme="dark"],
+.pp-theme-dark { --pp-sv-beam-c: #ffe39a; --pp-sv-road-c: #3a4456; --pp-sv-wood-c: #b08a5e; }
+.pp-pic-svg .pp-sv-c-beam { stop-color: var(--pp-sv-beam-c); }
+.pp-pic-svg .pp-sv-qfhorizon { stroke: var(--pp-line-strong); stroke-width: 1.2; }
+.pp-pic-svg .pp-sv-qfhill { fill: var(--pp-neutral); opacity: 0.12; }
+.pp-pic-svg .pp-sv-road { fill: var(--pp-sv-road-c); stroke: none; }
+.pp-pic-svg .pp-sv-roadedge { fill: none; stroke: var(--pp-neutral); stroke-width: 2.2; stroke-linejoin: round; }
+.pp-pic-svg .pp-sv-roadmid { fill: none; stroke: var(--pp-surface); stroke-width: 2.4; stroke-dasharray: 10 9; }
+.pp-pic-svg .pp-sv-roadlit { fill-opacity: 0.3; stroke-width: 2.6; }
+.pp-pic-svg .pp-sv-roadlit1 { fill-opacity: 0.16; }
+.pp-pic-svg .pp-sv-roaddark { fill: var(--pp-ink); fill-opacity: 0.32; }
+.pp-pic-svg .pp-sv-roaddark0 { fill-opacity: 0.08; }
+.pp-pic-svg .pp-sv-fencepost { stroke: var(--pp-sv-wood-c); stroke-width: 4; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-fencerail { stroke: var(--pp-sv-wood-c); stroke-width: 3.4; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-beam { stroke: none; }
+.pp-pic-svg .pp-sv-pool { stroke: none; }
+.pp-pic-svg .pp-sv-tower { stroke: var(--pp-ink); stroke-width: 1.6; }
+.pp-pic-svg .pp-sv-towershadow { fill: var(--pp-ink); opacity: 0.2; }
+.pp-pic-svg .pp-sv-towerstripe { fill: var(--pp-neutral); opacity: 0.55; }
+.pp-pic-svg .pp-sv-towerdeck, .pp-pic-svg .pp-sv-towerroof { fill: var(--pp-ink); }
+.pp-pic-svg .pp-sv-lamp { fill: var(--pp-sv-beam-c); stroke: var(--pp-ink); stroke-width: 1.4; }
+.pp-pic-svg .pp-sv-signpole { stroke: var(--pp-sv-wood-c); stroke-width: 3.5; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-signfoot { fill: var(--pp-sv-wood-c); }
+.pp-pic-svg .pp-sv-signshadow { fill: var(--pp-ink); opacity: 0.12; }
+.pp-pic-svg .pp-sv-sign { stroke-width: 2.6; stroke-linejoin: round; }
+.pp-pic-svg .pp-sv-signlit { stroke-width: 4.5; }
+.pp-pic-svg .pp-sv-signdim { fill: var(--pp-bg); stroke: var(--pp-faint); }
+.pp-lbl.pp-sv-lbldim { color: var(--pp-muted); }
+.pp-pic-svg .pp-sv-factpost { stroke: var(--pp-sv-wood-c); stroke-width: 5; stroke-linecap: round; }
+.pp-pic-svg .pp-sv-factboard { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2.6; }
+.pp-pic-svg .pp-sv-factside { fill: var(--pp-ink); opacity: 0.18; }
+/* scope を絵で: 扱った部品の外形を実線で縁取り、それ以外に淡い斜線の地模様（第 10 回の講評）。 */
+.pp-pic-svg .pp-ov-scopeg { pointer-events: none; }
+.pp-pic-svg .pp-ov-hatchline { stroke: var(--pp-muted); stroke-width: 3; opacity: 0.75; }
+.pp-pic-svg .pp-ov-coveredline { fill: none; stroke: var(--pp-ink); stroke-width: 3; stroke-linejoin: round; opacity: 0.85; }
+/* 札の文字: label は絵の主なラベルより一回り大きく太く、line は 2 行まで（長ければ 2 行目の終わりで切る）。 */
+.pp-ov-cards .pp-ov-label { font-size: max(15px, calc((100cqw - 290px) * 0.022)); font-weight: 800; }
+.pp-ov-cards .pp-ov-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@container pp-plate (max-width: 760px) {
+  .pp-ov-cards .pp-ov-label { font-size: max(15px, calc((100cqw - 40px) * 0.022)); }
+}
+.pp-ov-floating .pp-ov-label { font-size: max(11px, 2.1cqw); font-weight: 800; }
+.pp-ov-floating .pp-ov-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pp-pic-svg .pp-sv-signfog { fill-opacity: 0.55; stroke-dasharray: 6 4; }
+.pp-lbl.pp-sv-lblfog { opacity: 0.8; }
+.pp-pic-svg .pp-sv-marker { fill: var(--pp-ink); stroke: var(--pp-surface); stroke-width: 1.2; }
+.pp-pic-svg .pp-sv-win .pp-sv-move { stroke: var(--pp-sv-glowc); opacity: 0.95; }
+.pp-pic-svg .pp-sv-win .pp-sv-move-head { fill: var(--pp-sv-glowc); }
+.pp-pic-svg .pp-sv-win .pp-sv-sight { stroke: var(--pp-sv-glowc); stroke-width: 3.2; stroke-opacity: 0.95; }
+.pp-pic-svg .pp-sv-win .pp-sv-sight-head { fill: var(--pp-sv-glowc); opacity: 1; }
+.pp-pic-svg .pp-sv-win .pp-sv-depth-line { stroke: var(--pp-sv-glowc); }
+.pp-pic-svg .pp-sv-win .pp-sv-depth-head { fill: var(--pp-sv-glowc); }
+/* 窓のある型の引き出し線: 明るい地でも暗い窓でも見える中間の青灰色・少し太く */
+:root { --pp-sv-leader-c: #7d8fb8; }
+.pp-pic-structure_web .pp-pic-svg .pp-leader, .pp-pic-point_tuples .pp-pic-svg .pp-leader, .pp-pic-clump_anatomy .pp-pic-svg .pp-leader,
+.pp-pic-sky_shells .pp-pic-svg .pp-leader, .pp-pic-sightline_distortion .pp-pic-svg .pp-leader, .pp-pic-mesh_scales .pp-pic-svg .pp-leader,
+.pp-pic-expanding_grid .pp-pic-svg .pp-leader, .pp-pic-structure_growth .pp-pic-svg .pp-leader { stroke: var(--pp-sv-leader-c); stroke-width: 2.2; stroke-dasharray: 5 4; }
+.pp-pic-structure_web .pp-pic-svg .pp-leader-dot, .pp-pic-point_tuples .pp-pic-svg .pp-leader-dot, .pp-pic-clump_anatomy .pp-pic-svg .pp-leader-dot,
+.pp-pic-sky_shells .pp-pic-svg .pp-leader-dot, .pp-pic-sightline_distortion .pp-pic-svg .pp-leader-dot, .pp-pic-mesh_scales .pp-pic-svg .pp-leader-dot,
+.pp-pic-expanding_grid .pp-pic-svg .pp-leader-dot, .pp-pic-structure_growth .pp-pic-svg .pp-leader-dot { fill: var(--pp-sv-glowc); stroke: var(--pp-sv-leader-c); stroke-width: 2; }
+.pp-pic-svg .pp-sv-band-dense { opacity: 0.2; }
+/* $…$ の外の添字・上付き（appendSubSup） */
+.pp-subsup { font-size: 0.72em; line-height: 0; }
+sub.pp-subsup { vertical-align: -0.28em; }
+sup.pp-subsup { vertical-align: 0.5em; }
+.pp-pic-svg .pp-ov-hatch { stroke: none; }
+.pp-ov-coveredtag { display: block; width: max-content; margin: 0 auto 2px; padding: 0 6px; font-size: 0.62em; font-weight: 700; color: var(--pp-surface); background: var(--pp-ink); border-radius: 3px; text-shadow: none; }
+/* elimination（天秤とおもり） */
+.pp-pic-svg .pp-bal-post, .pp-pic-svg .pp-bal-beam { fill: var(--pp-neutral-bg); stroke: var(--pp-neutral); stroke-width: 2; }
+.pp-pic-svg .pp-bal-base { fill: var(--pp-neutral); opacity: 0.8; }
+.pp-pic-svg .pp-bal-pivot { fill: var(--pp-surface); stroke: var(--pp-neutral); stroke-width: 2.5; }
+.pp-pic-svg .pp-bal-string { stroke: var(--pp-neutral); stroke-width: 1.6; opacity: 0.7; }
+.pp-pic-svg .pp-bal-pan { fill: var(--pp-neutral-bg); stroke: var(--pp-neutral); stroke-width: 2.2; }
+.pp-pic-svg .pp-weight-front { stroke-width: 3; }
+.pp-pic-svg .pp-weight-top { stroke-width: 2; opacity: 0.85; }
+.pp-pic-svg .pp-weight-side { opacity: 0.35; }
+.pp-pic-svg .pp-weight-gone { fill: var(--pp-bg); stroke: var(--pp-faint); stroke-width: 2; stroke-dasharray: 6 5; }
+.pp-pic-svg .pp-pairline { fill: none; stroke: var(--pp-faint); stroke-width: 2.2; stroke-dasharray: 6 5; }
+.pp-pic-svg .pp-paircancel { fill: var(--pp-surface); stroke: var(--pp-faint); stroke-width: 2; }
+.pp-ov-maskclone * { fill: white !important; stroke: white !important; stroke-width: 6px !important; filter: none !important; opacity: 1 !important; }
+.pp-ov-maskclone .pp-m-ov, .pp-ov-maskclone [class*="glow"], .pp-ov-maskclone .pp-m-castshadow { display: none; }
+.pp-pic-svg .pp-sv-meter { fill: var(--pp-surface); stroke: var(--pp-ink); stroke-width: 2.2; }
+.pp-pic-svg .pp-sv-meterbar { fill: var(--pp-neutral); }
+.pp-pic-svg .pp-sv-notearrow { stroke: var(--pp-sv-leader-c); stroke-dasharray: 6 4; }
+.pp-pic-svg .pp-sv-notearrow-head { fill: var(--pp-sv-leader-c); }
+/* 限界の図（scope）: 暗い窓の中で霧になった部品は「暗く沈む + 色を抜く」、斜線は窓の上でも見える明るい線に */
+.pp-pic-svg .pp-sv-win .pp-ov-fog, .pp-pic-svg .pp-sv-win.pp-ov-fog { opacity: 0.22; filter: grayscale(1) brightness(0.55); }
+.pp-ov .pp-pic-svg .pp-sv-win .pp-ov-fog.pp-ov-lit, .pp-beat-active .pp-pic-svg .pp-sv-win .pp-ov-fog.pp-focus { opacity: 1; filter: none; }
+.pp-pic-structure_web .pp-pic-svg .pp-ov-hatchline, .pp-pic-point_tuples .pp-pic-svg .pp-ov-hatchline, .pp-pic-clump_anatomy .pp-pic-svg .pp-ov-hatchline,
+.pp-pic-sky_shells .pp-pic-svg .pp-ov-hatchline, .pp-pic-sightline_distortion .pp-pic-svg .pp-ov-hatchline, .pp-pic-mesh_scales .pp-pic-svg .pp-ov-hatchline,
+.pp-pic-expanding_grid .pp-pic-svg .pp-ov-hatchline, .pp-pic-structure_growth .pp-pic-svg .pp-ov-hatchline, .pp-pic-nested_zoom .pp-pic-svg .pp-ov-hatchline { stroke: var(--pp-sv-line); opacity: 0.8; }
+/* ── 第 12 回の講評 ──────────────────────────────────────────── */
+/* 札の列: 字は列が絵の高さに収まるまで段階的に縮める（--pp-ov-scale・下限 0.8）。札は切らない。 */
+.pp-ov-cards .pp-ov-label { font-size: calc(max(15px, calc((100cqw - 290px) * 0.022)) * var(--pp-ov-scale, 1)); }
+.pp-ov-cards .pp-ov-line { font-size: calc(max(12px, calc((100cqw - 290px) * 0.01615)) * var(--pp-ov-scale, 1)); display: block; -webkit-line-clamp: unset; overflow: visible; }
+.pp-ov-cards .pp-ov-card-hd { font-size: calc(max(11.5px, calc((100cqw - 290px) * 0.0135)) * var(--pp-ov-scale, 1)); }
+.pp-ov-cards.pp-ov-noline .pp-ov-line { display: none; }
+.pp-ov-floating .pp-ov-line { display: block; -webkit-line-clamp: unset; overflow: visible; }
+/* 札からピンへの案内線（札の列と絵の枠をまたぐ） */
+.pp-ov-row { position: relative; }
+.pp-ov-guides { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; z-index: 2; }
+.pp-ov-guide path { fill: none; stroke: var(--pp-ov-pin); stroke-width: 1.8; stroke-dasharray: 5 4; opacity: 0.75; }
+.pp-beat-active .pp-ov-guide.pp-dim { opacity: 0.45; }
+/* 「要点」の印は、図形の中に置いたラベルの大きさを変えないよう、ラベルの上に浮かべる（看板の題が折れて
+   副題がはみ出す崩れを防ぐ）。 */
+.pp-lbl > .pp-key-badge { position: absolute; left: 50%; top: 0; transform: translate(-50%, -110%); margin: 0; }
+.pp-lbl-goneweight { color: var(--pp-muted); font-weight: 700; }
+.pp-pic-svg .pp-cross-small { stroke-width: 2.6; }
+.pp-pic-svg .pp-link-frame { fill: none; stroke: var(--pp-focus); stroke-width: 3; stroke-dasharray: 7 4; }
+.pp-pic-svg .pp-link-badge { fill: var(--pp-focus); }
+.pp-pic-svg .pp-link-badge-text { fill: var(--pp-on-accent); font-size: 14px; font-weight: 800; font-family: inherit; }
+.pp-pic-svg .pp-link-line { stroke-dasharray: none; opacity: 0.85; stroke-width: 2.6; }
+.pp-pic-svg .pp-m-pipe-in { fill: none; stroke: var(--pp-m-ray); opacity: 0.38; stroke-linecap: round; }
+.pp-pic-svg .pp-strip-cell { fill: var(--pp-ink); stroke: none; }
+.pp-pic-svg .pp-lens-ray { fill: none; stroke: var(--pp-muted); stroke-width: 1.8; stroke-dasharray: 6 5; }
+.pp-pic-svg .pp-lens-frame { fill: none; stroke: var(--pp-ink); stroke-width: 4; }
+.pp-pic-svg .pp-lens-handle { stroke: var(--pp-ink); stroke-width: 8; stroke-linecap: round; }
+/* 点の多い部品で枠を出さないとき: 子の形ごとの縁取りではなく、部品ごと明るくする（暗い窓の中でも分かる）。 */
+.pp-beat-active .pp-pic-svg .pp-hull-soft.pp-focus, .pp-beat-active .pp-pic-svg .pp-hull-soft.pp-emphasis,
+.pp-beat-active .pp-pic-svg .pp-hull-soft.pp-focus > .pp-hb, .pp-beat-active .pp-pic-svg .pp-hull-soft.pp-emphasis > .pp-hb {
+  filter: brightness(1.5) saturate(1.3);
+}
+/* lanes: 段と段の間の手順の文は列の幅を取りすぎない（長い手順の文で箱の列が潰れ、見出しが 1 文字ずつ縦に並ぶ崩れを防ぐ）。 */
+.pp-lane-step { max-width: 8.5em; text-align: center; overflow-wrap: anywhere; word-break: auto-phrase; line-break: strict; }
+.pp-lane-name { min-width: 4em; }
+.pp-ov-nopin .pp-ov-num { background: var(--pp-surface); color: var(--pp-ov-pin); box-shadow: inset 0 0 0 2px var(--pp-ov-pin); }
+.pp-ov-legend-swatch { display: inline-block; width: 18px; height: 12px; border-radius: 2px; border: 1px solid var(--pp-line-strong); background: repeating-linear-gradient(45deg, var(--pp-neutral-bg) 0 3px, var(--pp-faint) 3px 4px); opacity: 0.85; }
+.pp-lbl > .pp-key-badge.pp-badge-b { top: 100%; transform: translate(-50%, 12%); }
+.pp-lbl > .pp-key-badge.pp-badge-r { left: 100%; top: 50%; transform: translate(6%, -50%); }
+.pp-lbl > .pp-key-badge.pp-badge-l { left: 0; top: 50%; transform: translate(-106%, -50%); }
+/* elimination（式の両辺で打ち消し合う 2 段の絵） */
+.pp-pic-svg .pp-cancel-arc { stroke-width: 3.4; }
+.pp-pic-svg .pp-cancel-badge { fill: var(--pp-surface); stroke: var(--pp-k); stroke-width: 2.6; }
+.pp-pic-svg .pp-fall { stroke: var(--pp-faint); stroke-width: 2; stroke-dasharray: 3 5; }
+.pp-pic-svg .pp-fall-shadow { fill: var(--pp-faint); opacity: 0.3; }
+.pp-lbl-eq { color: var(--pp-ink); font-weight: 800; }
+.pp-pic-svg .pp-sv-ptrail2 { fill: none; stroke: var(--pp-neutral); stroke-dasharray: 2 5; stroke-linecap: round; opacity: 0.8; }
+.pp-pic-svg .pp-sv-zoomsrc { stroke-width: 3.2; }
+.pp-pic-svg .pp-sv-zoombeam { opacity: 0.16; }
+.pp-pic-svg .pp-sv-zoomline { stroke-width: 2; stroke-opacity: 0.75; }
+/* 刺す部品の無い札の白抜きピン（絵の縁） */
+.pp-pic-svg .pp-ov-edgepin .pp-ov-head { fill: var(--pp-surface); stroke: var(--pp-ov-pin); stroke-width: 3; }
+.pp-ov-pinnum.pp-ov-edgenum { color: var(--pp-ov-pin); text-shadow: none; }
+.pp-pic-svg .pp-ov-maskhull { fill: white; stroke: none; }
+.pp-pic-svg .pp-ov-maskcut { fill: black; stroke: none; }
+.pp-nobr { white-space: nowrap; }
+/* elimination の量の印（役割ごとの小さな立体） */
+.pp-pic-svg .pp-tmark-body { stroke: var(--pp-surface); stroke-width: 1.2; }
+.pp-pic-svg .pp-tmark-side { filter: brightness(0.72); }
+.pp-pic-svg .pp-tmark-top { filter: brightness(1.25); }
+.pp-pic-svg .pp-tmark-shine { fill: var(--pp-surface); opacity: 0.55; }
+.pp-pic-svg .pp-tmark-shadow { fill: var(--pp-ink); opacity: 0.16; }
+.pp-pic-svg .pp-tmark-gone { opacity: 0.7; }
+/* peaks の relation: 基準の山・ずれの矢印・幅の棒 */
+.pp-pic-svg .pp-peak-base .pp-area { fill-opacity: 0.22; }
+.pp-pic-svg .pp-curve-base { stroke-dasharray: 9 6; }
+.pp-pic-svg .pp-peak-rel .pp-area { fill-opacity: 0.45; }
+.pp-pic-svg .pp-peak-base.pp-peak-rel .pp-area { fill-opacity: 0.2; }
+.pp-pic-svg .pp-shift-guide { stroke-width: 2; stroke-dasharray: 3 3; }
+.pp-pic-svg .pp-shift-arrow { stroke-width: 4; }
+.pp-pic-svg .pp-widthbar-line { stroke-width: 4; }
+.pp-pic-svg .pp-widthbar-tick { stroke-width: 2.5; }
+.pp-pic-svg .pp-region-base .pp-region-shape { fill-opacity: 0.12; }
+.pp-pic-svg .pp-shift-origin { fill: var(--pp-ink); }
+/* 大きな面の部品の強調: 面全体は光らせず、いちばん大きな形の輪郭だけを強める */
+.pp-beat-active .pp-pic-svg .pp-focus-big, .pp-beat-active .pp-pic-svg .pp-focus-big > .pp-hb, .pp-beat-active .pp-pic-svg .pp-focus-big * { filter: none !important; }
+.pp-pic-svg .pp-big-outline .pp-big-edge { fill: none; stroke: var(--pp-focus); stroke-width: 5px; stroke-dasharray: none; vector-effect: non-scaling-stroke; pointer-events: none; }
+/* 絵の上のラベル: 地の色の縁取り（線がラベルを横切って取り消し線に見えないよう、ラベルの背面で線を切る） */
+.pp-pic-labels > .pp-lbl:not(.pp-lbl-in):not(.pp-lbl-boxed):not(.pp-lbl-tag):not(.pp-sv-wlbl):not(.pp-m-inlbl):not(.pp-lbl-num) {
+  background: color-mix(in srgb, var(--pp-surface) 84%, transparent); border-radius: 4px;
+  box-shadow: 0 0 4px 2px color-mix(in srgb, var(--pp-surface) 70%, transparent);
+}
+.pp-pic-svg .pp-elim-divline { stroke: var(--pp-line-strong); stroke-width: 2; stroke-dasharray: 4 5; }
+.pp-lbl-elimnote { color: var(--pp-muted); font-weight: 700; }

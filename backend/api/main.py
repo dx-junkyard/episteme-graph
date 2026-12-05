@@ -69,6 +69,16 @@ from routes import reference_health as reference_health_routes
 from routes import seminar_brief as seminar_brief_routes
 from routes import simulation_bridge as simulation_bridge_routes
 from routes import simulation_lab as simulation_lab_routes
+from routes import visual_explainer as visual_explainer_routes
+from routes import theory_part_names as theory_part_names_routes
+from routes import method_cards as method_cards_routes
+from routes import method_cards_learning as method_cards_learning_routes
+from routes import attack_patterns as attack_patterns_routes
+from routes import attack_patterns_learning as attack_patterns_learning_routes
+from routes import paper_compare as paper_compare_routes
+from routes import knowledge_space as knowledge_space_routes
+from routes import visual_explainer_audio as visual_explainer_audio_routes
+from routes import visual_explainer_video as visual_explainer_video_routes
 from routes import discuss_observation as discuss_observation_routes
 from routes import cycle as cycle_routes
 from routes import descent as descent_routes
@@ -83,6 +93,7 @@ from routes import paper_discovery as paper_discovery_routes
 from routes import corpus as corpus_routes
 from routes import indicators as indicators_routes
 from routes import disclosure as disclosure_routes
+from routes import workbench as workbench_routes  # 作業台（workbench_design.md・本人のみ）
 # Tier 3-17c: 旧 routes/admin.py 末尾で `router.include_router(...)` されていた
 # 子ルーター群を、admin.py 経由の二段ネストではなく main.py から直接
 # `/api/admin` prefix でフラットにマウントする（下記「ルーターのマウント」参照）。
@@ -437,6 +448,9 @@ app.include_router(personal_map_routes.me_router)
 app.include_router(my_records_routes.me_router)
 # 人に見せる名前の登録（本人のみ・migration 094。IK-0848 / IK-1007）。
 app.include_router(my_profile_routes.me_router)
+# 作業台（workbench_design.md §5）。全ロール・本人のみ（/api/me/workbench 配下）。数（置けた・
+# はみ出した・増減）を本人に見せるため LearnerDisplayRoute を付けない（WB6 / WB-O4）。
+app.include_router(workbench_routes.me_router)
 # 知識ランドスケープ（knowledge_landscape_design.md §9.2）の学習者向け読み取り。
 # ルーター自身が /api/learning プレフィックスを持つため追加 prefix は付けない。
 app.include_router(landscape_routes.learning_router)
@@ -493,6 +507,31 @@ app.include_router(simulation_bridge_routes.admin_router, prefix="/api/admin")
 # 学習者が作って試す「動かして確かめる」（/api/learning/...）。ルーター自身が /api/learning
 # プレフィックスを持つ（cycle / descent と同型）。
 app.include_router(simulation_lab_routes.learning_router)
+# 論文の図解（paper_visual_explainer_design.md §11, migration 099）。教員向けの生成・確認
+# （/api/admin/documents/{id}/visual-explainer ほか）と、図ごとの読み上げ音声（教員の生成・試聴 +
+# 学習者のキャッシュ配信）。どのルーターも自分のプレフィックスを持つ（Tier 3-17c と同型）。
+app.include_router(visual_explainer_routes.router)
+# 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12, migration 103）。教員の明示操作で AI の候補を作り、教員が確定する。
+app.include_router(theory_part_names_routes.router)
+# 手法のカード（method_cards_design.md §20.3）。教員向けの読み取り専用（GET のみ・LLM 0 回・migration なし）。
+app.include_router(method_cards_routes.router)
+# 手法のカード Phase 4（method_cards_design.md §11・MC-O1）: 学習者向けは凍結版のカードと
+# 「まだ分からない」の痕跡だけ（/api/learning/...・LearnerDisplayRoute・LLM 0 回）。
+app.include_router(method_cards_learning_routes.learning_router)
+# 攻略の型のライブラリ（attack_pattern_library_design.md §9）。Phase 1 は教員向けの読み取り専用（GET のみ・LLM 0 回）。
+app.include_router(attack_patterns_routes.router)
+# 攻略の型のライブラリ Phase 3（同 §11・AK-O1）: 学習者向けは確定した読み取りの筋と凍結版のカードだけ
+# （/api/learning/...・LearnerDisplayRoute・LLM 0 回・書き込みなし）。
+app.include_router(attack_patterns_learning_routes.learning_router)
+# 2 本の論文の部品を並べて比べる（paper_pair_compare_design.md §6）。読み取り専用・LLM 0 回。
+app.include_router(paper_compare_routes.router)
+# 知識の空間（knowledge_space_design.md §4）。読み取り専用・LLM 0 回・権能は research.read。
+app.include_router(knowledge_space_routes.router)
+app.include_router(visual_explainer_audio_routes.admin_router)
+app.include_router(visual_explainer_audio_routes.learning_router)
+# 音声解説つきの動画（同設計書 §17, migration 100）。
+app.include_router(visual_explainer_video_routes.admin_router)
+app.include_router(visual_explainer_video_routes.learning_router)
 # コースビルダーの前提知識 半順序チェック（learning_units_design.md §6.4 / P2-4）。
 # 下書きだけを入力に取る読み取り専用 API 1本（POST /api/admin/course-builder/prerequisite-check）。
 # routes/admin.py の /course-builder/* とはパスが衝突しないためフラット登録で足りる。

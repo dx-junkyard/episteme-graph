@@ -756,6 +756,472 @@
     return html;
   }
 
+  // ── 図で見る（論文の図解, docs/features/paper_visual_explainer_design.md §10.2）────
+  // 図（documents[].visual_plates = 承認済み + 出所ラベル付きの承認前）が在る論文だけに区画を出す。既定は閉じた
+  // <details>（自動で開かない・PV9）。開いたときに共有レンダラ（paper-plates.js）で描き、
+  // 「▶ 音声解説つきで再生」でスライド再生に入る。音声はキャッシュの配信 API を呼ぶだけで、
+  // 無ければ字幕とタイマーで進む（PV8）。視聴は記録しない・ポーリングしない。
+  // 取得先は学習者の音声 GET 2 本だけ（コースの開幕 / document 直付けの開幕）。
+  function visualPlatesOf(doc) {
+    var plates = (doc && Array.isArray(doc.visual_plates)) ? doc.visual_plates : [];
+    return plates.filter(function (p) { return p && p.plate_id; });
+  }
+
+  function renderVisualPlatesSection(doc) {
+    if (!window.PaperPlates) return "";
+    var plates = visualPlatesOf(doc);
+    if (!plates.length || !doc.document_id) return "";
+    var docId = String(doc.document_id);
+    var html = '<details class="discuss-section discuss-section-plates pp-entry" data-ui-anchor="discuss.visual-plates"' +
+      ' data-discuss-plates-doc="' + esc(docId) + '">';
+    html += '<summary class="discuss-section-hd">図で見る</summary>';
+    html += '<div class="pp-entry-body">';
+    html += '<div class="discuss-section-sub">この論文が何を問い、どう解き、何が分かったかを、図と音声解説でたどれます。</div>';
+    // 承認前の図が混ざるときは、開く前にも分かるよう区画の頭に事実文を 1 行出す（文言はサーバの値）。
+    var unreviewed = plates.filter(function (p) { return p.unreviewed_notice; });
+    if (unreviewed.length) {
+      html += '<div class="discuss-section-sub pp-entry-unreviewed">' + esc(String(unreviewed[0].unreviewed_notice)) + '</div>';
+    }
+    html += '<button type="button" class="pp-entry-play" data-ui-anchor="discuss.visual-plates-play"' +
+      ' data-discuss-plates-play="' + esc(docId) + '">▶ 音声解説つきで再生</button>';
+    html += renderVisualVideoEntry(doc, docId);
+    html += '<div class="pp-entry-plates" data-discuss-plates-host></div>';
+    html += '</div></details>';
+    return html;
+  }
+
+  // ── 音声解説つきの動画（paper_visual_explainer_design.md §17.5）────────────────
+  // 開幕 DTO の documents[].visual_video.available が true のときだけ「🎬 動画で見る」を出す。
+  // 押したときに 1 回だけ取得し（Authorization が要るので fetch → blob → object URL）、全画面の
+  // オーバーレイに <video controls> を出す。自動再生しない・視聴を記録しない・ポーリングしない。
+  // 取得先は学習者の動画 GET 2 本だけ（コースの開幕 / document 直付けの開幕。音声の取得先と同じ判定）。
+  var VIDEO_FETCH_FAILED = "動画を取得できませんでした。";
+  var VIDEO_REVIEWED_ONLY_NOTE = "動画に入っているのは、教員が確認した図だけです。";
+
+  function renderVisualVideoEntry(doc, docId) {
+    var video = doc && doc.visual_video;
+    if (!video || video.available !== true) return "";
+    var html = '<div class="pv-video-entry">';
+    html += '<button type="button" class="pp-entry-play pv-video-play" data-ui-anchor="discuss.visual-video-play"' +
+      ' data-discuss-video-play="' + esc(docId) + '">🎬 動画で見る</button>';
+    html += '<div class="discuss-section-sub pv-video-note">' + esc(VIDEO_REVIEWED_ONLY_NOTE) + '</div>';
+    html += '<div class="discuss-section-sub pv-video-msg" data-discuss-video-msg hidden></div>';
+    html += '</div>';
+    return html;
+  }
+
+  function visualVideoPath(docId) {
+    if (ctx.kind === "document") {
+      return "/learning/documents/" + encodeURIComponent(ctx.documentId) + "/visual-video";
+    }
+    return "/learning/courses/" + encodeURIComponent(ctx.courseId) +
+      "/documents/" + encodeURIComponent(docId) + "/visual-video";
+  }
+
+  var videoOverlay = { node: null, url: "", onKey: null, returnFocus: null };
+
+  function closeVisualVideo() {
+    var ov = videoOverlay;
+    if (ov.onKey) document.removeEventListener("keydown", ov.onKey);
+    if (ov.node) {
+      var v = ov.node.querySelector("video");
+      if (v) { try { v.pause(); } catch (e) { /* noop */ } v.removeAttribute("src"); }
+      if (ov.node.parentNode) ov.node.parentNode.removeChild(ov.node);
+    }
+    if (ov.url) URL.revokeObjectURL(ov.url);
+    var back = ov.returnFocus;
+    videoOverlay = { node: null, url: "", onKey: null, returnFocus: null };
+    if (back && typeof back.focus === "function") { try { back.focus(); } catch (e) { /* noop */ } }
+  }
+
+  function openVisualVideo(url, returnFocus) {
+    closeVisualVideo();
+    var node = document.createElement("div");
+    node.className = "pv-video-overlay";
+    node.setAttribute("role", "dialog");
+    node.setAttribute("aria-modal", "true");
+    node.setAttribute("aria-label", "音声解説つきの動画");
+    var frame = document.createElement("div");
+    frame.className = "pv-video-frame";
+    var head = document.createElement("div");
+    head.className = "pv-video-head";
+    var title = document.createElement("span");
+    title.className = "pv-video-title";
+    title.textContent = "音声解説つきの動画";
+    var closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "pv-video-close";
+    closeBtn.textContent = "閉じる";
+    closeBtn.addEventListener("click", closeVisualVideo);
+    head.appendChild(title);
+    head.appendChild(closeBtn);
+    var video = document.createElement("video");
+    video.className = "pv-video-player";
+    video.controls = true;
+    video.autoplay = false;
+    video.preload = "metadata";
+    video.setAttribute("playsinline", "");
+    video.src = url;
+    frame.appendChild(head);
+    frame.appendChild(video);
+    node.appendChild(frame);
+    node.addEventListener("click", function (e) { if (e.target === node) closeVisualVideo(); });
+    var onKey = function (e) { if (e.key === "Escape") closeVisualVideo(); };
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(node);
+    videoOverlay = { node: node, url: url, onKey: onKey, returnFocus: returnFocus || null };
+    try { closeBtn.focus(); } catch (e) { /* noop */ }
+  }
+
+  function bindVisualVideo(containerEl) {
+    containerEl.querySelectorAll("[data-discuss-video-play]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var docId = btn.getAttribute("data-discuss-video-play") || "";
+        var box = btn.closest(".pv-video-entry");
+        var msg = box ? box.querySelector("[data-discuss-video-msg]") : null;
+        if (msg) { msg.hidden = true; msg.textContent = ""; }
+        if (!docId) return;
+        btn.disabled = true;
+        apiFetch(visualVideoPath(docId))
+          .then(function (res) {
+            if (!res.ok) throw new Error("not ok");
+            return res.blob();
+          })
+          .then(function (blob) {
+            btn.disabled = false;
+            if (!blob || !blob.size) throw new Error("empty");
+            openVisualVideo(URL.createObjectURL(blob), btn);
+          })
+          .catch(function () {
+            btn.disabled = false;
+            if (msg) { msg.textContent = VIDEO_FETCH_FAILED; msg.hidden = false; }
+          });
+      });
+    });
+  }
+
+  // 開幕は送信のたびに描き直されるので、本人が開いた「図で見る」だけを覚えておき、
+  // 描き直しのあとも開いたままにする（メモリだけ。保存しない・計測しない）。
+  var platesOpenKeys = {};
+
+  function platesForDocument(docId) {
+    var docs = (openingCache.data && Array.isArray(openingCache.data.documents)) ? openingCache.data.documents : [];
+    for (var i = 0; i < docs.length; i++) {
+      if (String(docs[i].document_id || "") === docId) return visualPlatesOf(docs[i]);
+    }
+    return [];
+  }
+
+  // 音声の取得（PaperPlates.openPlayer の fetchAudio）。404・失敗は null（字幕とタイマーで進む）。
+  function plateAudioFetcher() {
+    var base = ctx.kind === "document"
+      ? "/learning/documents/" + encodeURIComponent(ctx.documentId)
+      : "/learning/courses/" + encodeURIComponent(ctx.courseId);
+    return function (plate) {
+      var plateId = plate && plate.plate_id ? String(plate.plate_id) : "";
+      if (!plateId) return Promise.resolve(null);
+      return apiFetch(base + "/visual-plates/" + encodeURIComponent(plateId) + "/audio")
+        .then(function (res) { return res.ok ? res.json() : null; })
+        .then(function (data) { return data && data.audio_base64 ? data : null; }, function () { return null; });
+    };
+  }
+
+  function bindVisualPlates(containerEl) {
+    if (!window.PaperPlates) return;
+    var fetchAudio = plateAudioFetcher();
+    var scopeKey = openingCache.courseId || "";
+    containerEl.querySelectorAll("[data-discuss-plates-doc]").forEach(function (det) {
+      var docId = det.getAttribute("data-discuss-plates-doc") || "";
+      var key = scopeKey + "|" + docId;
+      function draw() {
+        if (det.getAttribute("data-pp-drawn") === "1") return;
+        var host = det.querySelector("[data-discuss-plates-host]");
+        if (!host) return;
+        window.PaperPlates.render(host, platesForDocument(docId), { labels: true });
+        det.setAttribute("data-pp-drawn", "1");
+      }
+      det.addEventListener("toggle", function () {
+        if (det.open) { platesOpenKeys[key] = true; draw(); }
+        else { delete platesOpenKeys[key]; }
+      });
+      if (platesOpenKeys[key]) { det.open = true; draw(); }
+      var playBtn = det.querySelector("[data-discuss-plates-play]");
+      if (playBtn) {
+        playBtn.addEventListener("click", function () {
+          window.PaperPlates.openPlayer(platesForDocument(docId), {
+            labels: true,
+            fetchAudio: fetchAudio,
+            returnFocus: playBtn,
+          });
+        });
+      }
+    });
+  }
+
+  // ── この論文の攻め方（攻略の型のライブラリ Phase 3, docs/features/attack_pattern_library_design.md §11）────
+  // documents[].attack_storyline_available が true の論文だけに区画を出す。既定は閉じた <details>（自動で開かない・
+  // 督促しない）。開いたときに筋の GET を 1 回だけ取り（以後はメモリの写しで描き直す）、行ごとに
+  // 「妨げ（型の名前と見分け方）— 論文の文（逐語）→ 攻略の型（strategy があるときだけ）→ 使った手法 → 手放したもの」
+  // を並べる。型の名前・見分け方・出所の文・事実文はすべて DTO の値（label / facts / *_name）を素通しする。
+  // 数・正誤・良し悪しは出さない（AK6 / AK7 / UC2）。
+  // 予測してから見る: 精読モード（app.js が正本・DI の isPrecisionReading で読む）のときだけ、predict_options を持つ行で
+  // 先に妨げの文だけを見せて「どの攻め方で進むと思うか」を選ばせ、選んだ後に行の続きと
+  // 「あなたの予想」「論文の進み方」を並置する。選んだ値はこのページのメモリにだけ置く（保存・送信しない）。
+  var ATTACK_LABELS = {
+    title: "この論文の攻め方",
+    sub: "この論文が、どんな妨げにどう進み、何を手放したかを、教員が確認した読み取りから並べています。",
+    loading: "読み込み中…",
+    failed: "攻め方の読み取りを読み込めませんでした。区画を閉じて開き直してください。",
+    obstacle: "妨げ",
+    strategy: "攻め方",
+    methods: "使った手法",
+    concession: "手放したもの",
+    predict_q: "この妨げに、論文はどの攻め方で進むと思いますか。",
+    predict_skip: "予想せずに見る",
+    predict_mine: "あなたの予想",
+    predict_paper: "論文の進み方",
+    predict_none: "（予想しないで見ました）"
+  };
+  var attackStoryCache = {};   // { key: dto } — 開いた論文の筋（1 回だけ取る）
+  var attackOpenKeys = {};     // 本人が開いた区画（描き直しのあとも開いたままにする）
+  var attackPredictions = {};  // { key|行: card_key | "" } — このページのメモリだけ（保存・送信しない）
+
+  function attackStorylinePath(docId) {
+    if (ctx.kind === "document") {
+      return "/learning/documents/" + encodeURIComponent(ctx.documentId) + "/attack-storyline";
+    }
+    return "/learning/courses/" + encodeURIComponent(ctx.courseId) +
+      "/documents/" + encodeURIComponent(docId) + "/attack-storyline";
+  }
+
+  function renderAttackStorylineSection(doc) {
+    if (!doc || doc.attack_storyline_available !== true || !doc.document_id) return "";
+    var docId = String(doc.document_id);
+    var html = '<details class="discuss-section discuss-section-attack" data-ui-anchor="discuss.attack-storyline"' +
+      ' data-discuss-attack-doc="' + esc(docId) + '">';
+    html += '<summary class="discuss-section-hd">' + esc(ATTACK_LABELS.title) + '</summary>';
+    html += '<div class="discuss-attack-body">';
+    html += '<div class="discuss-section-sub">' + esc(ATTACK_LABELS.sub) + '</div>';
+    html += '<div class="discuss-attack-host" data-discuss-attack-host></div>';
+    html += '</div></details>';
+    return html;
+  }
+
+  // 予想を出すのはコースの精読モードのときだけ（document 直付けの議論には精読モードが無い）。
+  function attackPredictOn() {
+    return ctx.kind === "course" && isPrecisionReadingOn();
+  }
+
+  // カードを開けるのはコース文脈のときだけ（カードの API がコース配下にしか無い）。
+  function attackCardsOpenable() {
+    return ctx.kind === "course" && !!ctx.courseId && !!window.MethodCard &&
+      typeof window.MethodCard.open === "function";
+  }
+
+  function attackQuotesHtml(claims) {
+    var html = "";
+    (claims || []).forEach(function (c) {
+      if (c && String(c.text || "").trim()) {
+        html += '<blockquote class="discuss-attack-quote">' + esc(String(c.text)) + '</blockquote>';
+      }
+    });
+    return html;
+  }
+
+  function attackFactsHtml(facts) {
+    var items = (facts || []).filter(function (f) { return String(f || "").trim(); });
+    if (!items.length) return "";
+    return '<ul class="discuss-attack-facts">' + items.map(function (f) {
+      return '<li>' + esc(String(f)) + '</li>';
+    }).join("") + '</ul>';
+  }
+
+  function attackStrategyHtml(item) {
+    var s = item && item.strategy;
+    // strategy が無い行では名前もボタンも出さない（凍結版の無いカード = AK-O1）。
+    if (!s || !String(s.card_key || "") || !String(s.name || "").trim()) return "";
+    var name = attackCardsOpenable()
+      ? '<button type="button" class="discuss-attack-card" data-ui-anchor="material.method-card"' +
+        ' data-discuss-attack-strategy="' + esc(String(s.card_key)) + '" data-discuss-attack-name="' +
+        esc(String(s.name)) + '">' + esc(String(s.name)) + '</button>'
+      : '<span class="discuss-attack-name">' + esc(String(s.name)) + '</span>';
+    return '<div class="discuss-attack-part"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.strategy) +
+      '</span> ' + name + '</div>';
+  }
+
+  function attackMethodsHtml(item) {
+    var methods = (item && Array.isArray(item.methods) ? item.methods : []).filter(function (m) {
+      return m && String(m.card_key || "") && String(m.name || "").trim();
+    });
+    if (!methods.length) return "";
+    var openable = attackCardsOpenable();
+    var html = '<div class="discuss-attack-part"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.methods) + '</span> ';
+    methods.forEach(function (m) {
+      var label = (m.mark ? String(m.mark) + " " : "") + String(m.name);
+      html += openable
+        ? '<button type="button" class="discuss-attack-card" data-ui-anchor="material.method-card"' +
+          ' data-discuss-attack-method="' + esc(String(m.card_key)) + '" data-discuss-attack-level="' +
+          esc(String(m.level || "")) + '" data-discuss-attack-name="' + esc(String(m.name)) + '" data-discuss-attack-mark="' +
+          esc(String(m.mark || "")) + '">' + esc(label) + '</button> '
+        : '<span class="discuss-attack-name">' + esc(label) + '</span> ';
+    });
+    return html + '</div>';
+  }
+
+  function attackConcessionHtml(item) {
+    var name = String((item && item.concession_name) || "").trim();
+    var quotes = attackQuotesHtml(item && item.concession_claims);
+    if (!name && !quotes) return "";
+    var html = '<div class="discuss-attack-part"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.concession) + '</span> ';
+    if (name) html += '<span class="discuss-attack-kind">' + esc(name) + '</span>';
+    return html + quotes + '</div>';
+  }
+
+  // 行の続き（攻め方 → 使った手法 → 手放したもの → 行の事実文）。
+  function attackRowRestHtml(item) {
+    return attackStrategyHtml(item) + attackMethodsHtml(item) + attackConcessionHtml(item) + attackFactsHtml(item.facts);
+  }
+
+  function attackOptionName(options, cardKey) {
+    for (var i = 0; i < options.length; i++) {
+      if (String(options[i].card_key || "") === cardKey) return String(options[i].name || "");
+    }
+    return "";
+  }
+
+  // 予想と論文の進み方の並置（当否の語を出さない。並べるだけ）。
+  function attackSideBySideHtml(options, chosen, item) {
+    var mine = chosen ? attackOptionName(options, chosen) : "";
+    var paper = item.strategy ? String(item.strategy.name || "") : "";
+    return '<div class="discuss-attack-side">' +
+      '<div class="discuss-attack-side-col"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.predict_mine) +
+      '</span> ' + esc(mine || ATTACK_LABELS.predict_none) + '</div>' +
+      '<div class="discuss-attack-side-col"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.predict_paper) +
+      '</span> ' + esc(paper) + '</div></div>';
+  }
+
+  function attackPredictHtml(options, rowKey) {
+    var html = '<div class="discuss-attack-predict" data-ui-anchor="discuss.attack-predict">';
+    html += '<div class="discuss-attack-predict-q">' + esc(ATTACK_LABELS.predict_q) + '</div>';
+    html += '<div class="discuss-attack-predict-options">';
+    options.forEach(function (o) {
+      html += '<button type="button" class="discuss-attack-predict-btn" data-discuss-attack-predict="' + esc(rowKey) +
+        '" data-discuss-attack-choice="' + esc(String(o.card_key || "")) + '">' + esc(String(o.name || "")) + '</button>';
+    });
+    // 「予想せずに見る」も同じ部品・同じ重さ。
+    html += '<button type="button" class="discuss-attack-predict-btn" data-discuss-attack-predict="' + esc(rowKey) +
+      '" data-discuss-attack-choice="">' + esc(ATTACK_LABELS.predict_skip) + '</button>';
+    return html + '</div></div>';
+  }
+
+  function attackRowHtml(item, rowKey, predictOn) {
+    var html = '<li class="discuss-attack-row">';
+    if (String(item.stage_label || "").trim()) {
+      html += '<div class="discuss-attack-stage">' + esc(String(item.stage_label)) + '</div>';
+    }
+    html += '<div class="discuss-attack-part"><span class="discuss-attack-lab">' + esc(ATTACK_LABELS.obstacle) + '</span> ' +
+      '<span class="discuss-attack-kind">' + esc(String(item.obstacle_name || "")) + '</span>';
+    if (String(item.obstacle_tell || "").trim()) {
+      html += '<div class="discuss-section-sub">' + esc(String(item.obstacle_tell)) + '</div>';
+    }
+    html += attackQuotesHtml(item.obstacle_claims) + '</div>';
+    var options = Array.isArray(item.predict_options) ? item.predict_options.filter(function (o) {
+      return o && String(o.card_key || "") && String(o.name || "").trim();
+    }) : [];
+    var canPredict = predictOn && options.length && item.strategy && String(item.strategy.card_key || "");
+    if (canPredict && !Object.prototype.hasOwnProperty.call(attackPredictions, rowKey)) {
+      html += attackPredictHtml(options, rowKey);
+    } else {
+      if (canPredict) html += attackSideBySideHtml(options, attackPredictions[rowKey], item);
+      html += attackRowRestHtml(item);
+    }
+    return html + '</li>';
+  }
+
+  function drawAttackStoryline(det, key, dto) {
+    var host = det.querySelector("[data-discuss-attack-host]");
+    if (!host) return;
+    if (!dto || dto.available !== true) {
+      var facts = (dto && dto.facts) || [];
+      host.innerHTML = '<div class="discuss-muted">' + esc(String(facts[0] || ATTACK_LABELS.failed)) + '</div>';
+      return;
+    }
+    var predictOn = attackPredictOn();
+    var html = "";
+    if (String(dto.label || "").trim()) html += '<div class="discuss-section-sub">' + esc(String(dto.label)) + '</div>';
+    html += attackFactsHtml(dto.facts);
+    html += '<ol class="discuss-attack-rows">';
+    (Array.isArray(dto.storyline) ? dto.storyline : []).forEach(function (item, i) {
+      if (item) html += attackRowHtml(item, key + "|" + i, predictOn);
+    });
+    html += '</ol>';
+    host.innerHTML = html;
+    typesetOpening(host);
+    bindAttackRow(det, key, host);
+  }
+
+  function bindAttackRow(det, key, host) {
+    host.querySelectorAll("[data-discuss-attack-predict]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        attackPredictions[btn.getAttribute("data-discuss-attack-predict") || ""] =
+          btn.getAttribute("data-discuss-attack-choice") || "";
+        drawAttackStoryline(det, key, attackStoryCache[key]);
+      });
+    });
+    host.querySelectorAll("[data-discuss-attack-strategy]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (!attackCardsOpenable()) return;
+        window.MethodCard.open(
+          { card_key: btn.getAttribute("data-discuss-attack-strategy"), name: btn.getAttribute("data-discuss-attack-name") },
+          { mode: "learner", course_id: String(ctx.courseId) }
+        );
+      });
+    });
+    host.querySelectorAll("[data-discuss-attack-method]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (!attackCardsOpenable()) return;
+        window.MethodCard.open(
+          { card_key: btn.getAttribute("data-discuss-attack-method"), level: btn.getAttribute("data-discuss-attack-level"),
+            name: btn.getAttribute("data-discuss-attack-name"), mark: btn.getAttribute("data-discuss-attack-mark") },
+          { mode: "learner", course_id: String(ctx.courseId) }
+        );
+      });
+    });
+  }
+
+  function bindAttackStoryline(containerEl) {
+    var scopeKey = openingCache.courseId || "";
+    containerEl.querySelectorAll("[data-discuss-attack-doc]").forEach(function (det) {
+      var docId = det.getAttribute("data-discuss-attack-doc") || "";
+      var key = scopeKey + "|" + docId;
+      function load() {
+        if (Object.prototype.hasOwnProperty.call(attackStoryCache, key)) {
+          drawAttackStoryline(det, key, attackStoryCache[key]);
+          return;
+        }
+        var host = det.querySelector("[data-discuss-attack-host]");
+        if (host) host.innerHTML = '<div class="discuss-muted">' + esc(ATTACK_LABELS.loading) + '</div>';
+        if (det.getAttribute("data-discuss-attack-loading") === "1") return;
+        det.setAttribute("data-discuss-attack-loading", "1");
+        apiFetch(attackStorylinePath(docId))
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .then(function (dto) {
+            det.removeAttribute("data-discuss-attack-loading");
+            if (dto) attackStoryCache[key] = dto;
+            drawAttackStoryline(det, key, dto);
+          }, function () {
+            det.removeAttribute("data-discuss-attack-loading");
+            drawAttackStoryline(det, key, null);
+          });
+      }
+      det.addEventListener("toggle", function () {
+        if (det.open) { attackOpenKeys[key] = true; load(); }
+        else { delete attackOpenKeys[key]; }
+      });
+      if (attackOpenKeys[key]) { det.open = true; load(); }
+    });
+  }
+
   // 「別の見方（AI の提示）」（主語=AI の推測）。alternative_theses は出典（claim_ids /
   // evidence_block_ids）を持たない artifact なので、サーバが付ける出所ラベル
   // （attribution_label）を必ず添えて出す。無署名で論文の主張として並べない。
@@ -951,6 +1417,10 @@
       html += renderThesisSection(doc);
       // 承認済みの「議論のきっかけ」は一等地（折りたたみの外）に置く。無ければ何も出ない。
       html += renderDiscussionSeedsSection(doc);
+      // 教員が承認した図解（論文の図解・§10.2）。きっかけの区画の後・既定は閉じている。
+      html += renderVisualPlatesSection(doc);
+      // 教員が確定した攻略の読み取り（攻略の型のライブラリ §11）。印のある論文だけ・既定は閉じている。
+      html += renderAttackStorylineSection(doc);
       // IK-0935: この論文の前提（台帳行の document_id で振り分け）をこの論文の範囲に置く。
       if (doc.document_id) html += renderPaperUnverifiedSection(fragile, "", doc.document_id);
       html += '<details class="discuss-more">';
@@ -1000,22 +1470,29 @@
         } else {
           sendDiscussMetric("opening_starter_clicked", {});
         }
-        // コーパス回遊層 Phase B: document 直付け議論では、コース会話ではなく
-        // 呼び出し側（corpus-sea.js）の会話欄へ送る。構造帰属（経路A）はコースの
-        // 痕跡機構に載る仕組みなので、document 直付けでは添えない（§5.4 の縮退）。
-        if (ctx.kind === "document" && ctx.onAsk) { if (text) ctx.onAsk(text); return; }
-        if (!text || !window.sendPrompt) return;
         // 構造帰属（経路A・明示アンカー, DM3 / 設計 §3.4）: 元要素の id があれば
         // 既存の element_id / element_type / element_label で添える。これで
         // attribution_source='learner_selected' として同期確定し、開幕チップ起点の
         // 問いも「どこへの問いか」が残る（doubt_type は unclassified のまま）。
         var elId = this.getAttribute("data-discuss-el-id") || "";
-        if (!elId) { window.sendPrompt(text); return; }
-        window.sendPrompt(text, {
+        var anchorExtra = elId ? {
           element_id: elId,
           element_type: this.getAttribute("data-discuss-el-type") || "concept",
           element_label: this.getAttribute("data-discuss-el-label") || elId,
-        });
+        } : null;
+        // コーパス回遊層 Phase B: document 直付け議論では、コース会話ではなく
+        // 呼び出し側（corpus-sea.js）の会話欄へ送る。経路A の明示アンカーは本人の明示操作で
+        // 同期確定する（digest・confirm を要しない）のでコース外でも式には添える（IK-1257。
+        // これが無いとコース外の問いは「論文との議論」1点に縮退し、わたしの地図で辿れない）。
+        // 主張は元要素の id の形がグラフの参照と揃っていないため添えない（範囲表示のまま）。
+        if (ctx.kind === "document" && ctx.onAsk) {
+          var docExtra = (anchorExtra && anchorExtra.element_type === "formula") ? anchorExtra : null;
+          if (text) ctx.onAsk(text, docExtra);
+          return;
+        }
+        if (!text || !window.sendPrompt) return;
+        if (!elId) { window.sendPrompt(text); return; }
+        window.sendPrompt(text, anchorExtra);
       });
     });
     // 「議論のきっかけ」（§7）は立場を求める問い。学習者の発話として送らず、
@@ -1031,6 +1508,9 @@
         if (text && window.discussPostSeedPrompt) window.discussPostSeedPrompt(text);
       });
     });
+    bindVisualPlates(containerEl);
+    bindVisualVideo(containerEl);
+    bindAttackStoryline(containerEl);
     // 中心命題の本文は既定で3行に抑える（CSS）。全文表示は明示操作のみ。
     containerEl.querySelectorAll("[data-discuss-expand]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -1120,6 +1600,15 @@
   // 教材区画（#material-body）を開幕画面へ置き換える。取得できない/該当なしのときは
   // 何もしない（呼び出し側 app.js が既に描画済みの Phase 1 プレースホルダのまま
   // fail-closed に縮退する）。
+  // 開幕画面の主張・式・事実文に含まれる $…$ と **強調** を、学習チャットと同じ
+  // レンダラ（app.js の window.LearnRender — 正本）で描く（IK-1255。esc() で組んだ
+  // HTML の文字ノードだけを描き直す。送信する問いの属性値は変えない）。
+  function typesetOpening(containerEl) {
+    if (window.LearnRender && typeof window.LearnRender.typeset === "function") {
+      try { window.LearnRender.typeset(containerEl); } catch (e) { /* 描けなければ素の文字のまま */ }
+    }
+  }
+
   async function renderOpening(containerEl, courseId) {
     if (!containerEl) return;
     // 第2引数はコース文脈では courseId 文字列（従来どおり）、コーパス回遊層の
@@ -1142,6 +1631,7 @@
       var cachedHtml = buildOpeningHtml(openingCache.data);
       if (cachedHtml && stillInOpeningContext(containerEl)) {
         containerEl.innerHTML = cachedHtml;
+        typesetOpening(containerEl);
         bindOpeningEvents(containerEl);
         notifyOpeningShown(courseId);
       }
@@ -1160,6 +1650,7 @@
       openingCache = { courseId: courseId, data: data };
       if (stillInOpeningContext(containerEl)) {
         containerEl.innerHTML = html;
+        typesetOpening(containerEl);
         bindOpeningEvents(containerEl);
         notifyOpeningShown(courseId);
       }
@@ -1854,6 +2345,7 @@
     if (root.hidden) return; // その間にスキップ/閉じられていた
     if (contentEl) {
       contentEl.innerHTML = buildLandingBodyHtml(tensionDigest.items, anchorDigest.items, reconItem);
+      typesetOpening(contentEl); // 着地画面も同じレンダラで（IK-1255）
       bindLandingContentEvents(root, reconItem);
     }
   }

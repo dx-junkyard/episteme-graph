@@ -249,7 +249,7 @@ class _MaterialContextSession:
 
 @pytest.fixture
 def material_context(monkeypatch):
-    monkeypatch.setattr(admin_routes, "resolve_artifact_runs", lambda _s, _d: {})
+    monkeypatch.setattr(admin_routes, "resolve_artifact_runs", lambda _s, _d, **_k: {})
     monkeypatch.setattr(admin_routes, "list_unit_candidates", lambda _s, _d: [])
 
     def _build(*, unit_rows, knowledge_graph):

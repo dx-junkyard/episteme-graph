@@ -179,6 +179,8 @@ class TestFeatureCoverage:
             # 分野マップのベクトル係留層（VA5）。pgvector 3072次元と結合しているため
             # モデル切替は非対応（`embedding:` プレフィックスで自動的に scene 対象外）。
             "embedding:atlas_anchors",
+            # 作業台の当てはまりの計算（workbench_design.md §6）。embedding なので scene 対象外（M5）。
+            "embedding:workbench_fit",
         }
         for feature in KNOWN_FEATURES:
             scene = llm_policy.scene_for_feature(feature)

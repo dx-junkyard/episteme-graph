@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
+import math
 import os
 import queue
 import threading
@@ -23,11 +24,19 @@ class ProviderJSONLLMClient:
         self,
         model: str | None = None,
         api_key: str | None = None,
+        *,
+        timeout_seconds: float | None = None,
+        wall_timeout_seconds: float | None = None,
     ) -> None:
         # Keep this explicit. Passing None lets core.llm choose the correct
         # provider-specific analysis model from Settings.
         self._model = model
         self._api_key = api_key
+        for value in (timeout_seconds, wall_timeout_seconds):
+            if value is not None and (not math.isfinite(value) or value <= 0):
+                raise ValueError("Agent LLM timeouts must be finite and positive")
+        self._timeout_seconds = timeout_seconds
+        self._wall_timeout_seconds = wall_timeout_seconds
         self.last_raw_text: str | None = None
         self.last_parse_error: str | None = None
         #: このクライアントが ``generate`` を呼んだ回数（修復・再試行を含む）。上限を
@@ -80,11 +89,18 @@ class ProviderJSONLLMClient:
                 self._model or "<settings-default>",
                 len(messages),
             )
-            timeout = float(os.getenv("AGENT_LLM_TIMEOUT_SECONDS", "300"))
+            # Explicit deployment overrides retain precedence over stage defaults.
+            timeout_override = os.getenv("AGENT_LLM_TIMEOUT_SECONDS")
+            timeout = float(timeout_override) if timeout_override is not None else (
+                self._timeout_seconds if self._timeout_seconds is not None else 300.0
+            )
+            default_wall_timeout = max(timeout + 30.0, timeout * 1.1)
+            if timeout_override is None and self._wall_timeout_seconds is not None:
+                default_wall_timeout = self._wall_timeout_seconds
             wall_timeout = float(
                 os.getenv(
                     "AGENT_LLM_WALL_TIMEOUT_SECONDS",
-                    str(max(timeout + 30.0, timeout * 1.1)),
+                    str(default_wall_timeout),
                 )
             )
             raw_text = _call_with_wall_timeout(

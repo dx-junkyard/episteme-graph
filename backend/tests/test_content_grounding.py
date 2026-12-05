@@ -62,7 +62,9 @@ class TestSearchChunksMaterialId:
     def test_query_selects_material_id(self):
         source = _read(SERVICES)
         body = source.split("def search_chunks_with_metadata")[1].split("\ndef ")[0]
-        assert "c.material_id" in body
+        # IK-1191: SQL 本体は search_chunks_sql に切り出した。
+        sql_body = source.split("def search_chunks_sql")[1].split("\ndef ")[0]
+        assert "c.material_id" in sql_body
         assert '"material_id"' in body
 
 

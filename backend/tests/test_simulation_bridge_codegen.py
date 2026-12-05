@@ -306,8 +306,11 @@ def test_cannot_compute_is_normalized_and_named_in_facts():
         "P_m",
         {"symbol": "\\xi_\\pm", "reason": "重複"},
     ]
-    llm = FakeLLM(resp)
-    draft = codegen.generate_program(MODULE, equations=EQUATIONS, symbols=SYMBOLS, structured_fn=llm)
+    # 文字列・記号の無い項目は strict な構造化出力（IK-1167）では来ないので、テキスト JSON の経路で正規化を確かめる。
+    draft = codegen.generate_program(
+        MODULE, equations=EQUATIONS, symbols=SYMBOLS,
+        structured_fn=FakeLLM(RuntimeError("no structured")), text_fn=lambda **_kw: json.dumps(resp),
+    )
     blocked = draft.io_contract["cannot_compute"]
     assert [b["symbol"] for b in blocked] == ["\\xi_\\pm", "P_m"]
     assert "role=" not in blocked[0]["reason"] and "出力の式" in blocked[0]["reason"]
@@ -330,3 +333,46 @@ def test_cannot_compute_inside_contract_is_accepted_and_kept_through_completion(
 def test_no_cannot_compute_key_when_nothing_blocked():
     draft = codegen.generate_program(MODULE, equations=EQUATIONS, symbols=SYMBOLS, structured_fn=FakeLLM(_resp(GOOD_CODE)))
     assert "cannot_compute" not in draft.io_contract
+
+
+# ---------------------------------------------------------------------------
+# IK-1167: 構造化出力のスキーマが OpenAI の strict mode の要件を満たす
+# ---------------------------------------------------------------------------
+
+
+def _walk_schema(node, path="$"):
+    if isinstance(node, dict):
+        yield path, node
+        for key, value in node.items():
+            yield from _walk_schema(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            yield from _walk_schema(value, f"{path}[{i}]")
+
+
+def test_program_response_schema_is_strict_compatible():
+    from openai.lib._parsing._completions import type_to_response_format_param
+
+    param = type_to_response_format_param(codegen._ProgramResponse)
+    assert param["json_schema"]["strict"] is True
+    schema_ = param["json_schema"]["schema"]
+    objects = 0
+    for path, node in _walk_schema(schema_):
+        if node.get("type") == "object":
+            objects += 1
+            assert node.get("additionalProperties") is False, path
+            assert sorted(node.get("required") or []) == sorted(node.get("properties") or {}), path
+            assert node.get("properties"), f"自由形のオブジェクト: {path}"
+        if node.get("type") == "array":
+            assert node.get("items"), f"要素の型が無い配列: {path}"
+    assert objects >= 4  # 応答・io_contract・契約の項目・計算できない記号
+
+
+def test_structured_model_round_trips_into_normalized_contract():
+    resp = _resp(GOOD_CODE)
+    resp["cannot_compute"] = [{"symbol": "C_l", "reason": "関数形が無い"}]
+    draft = codegen.generate_program(MODULE, equations=EQUATIONS, symbols=SYMBOLS, structured_fn=FakeLLM(resp))
+    assert draft.io_contract["inputs"][0] == {"symbol": "x", "kind": "variable", "unit": "", "default": 1.0}
+    assert draft.io_contract["outputs"][0]["symbol"] == "y"
+    assert draft.io_contract["outputs"][0]["default"] == ""
+    assert draft.io_contract["cannot_compute"] == [{"symbol": "C_l", "reason": "関数形が無い"}]

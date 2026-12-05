@@ -8,7 +8,7 @@ PDF/TeXアップロード後の解析を `src/episteme_graph/agents/` の8 agent
         → DocumentPipelineResult
 
 stage 一覧:
-    save_pdf → document_structure → source_chunking → source_embedding
+    save_pdf → document_structure → source_chunking → source_embedding → source_summary_ja
     → paper_skeleton → rhetorical_role → claim_qualification → equation_semantics
     → thesis_reconstruction → dsl_linking → dsl_embedding → component_assembly
     → persist_claims_components_graph → completed

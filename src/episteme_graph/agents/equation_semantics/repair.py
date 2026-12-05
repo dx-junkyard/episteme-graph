@@ -141,6 +141,9 @@ def _parse_record(
     }
     # Preserve rejected LLM label / equation_id as audit metadata.
     source_location.update(label_audit)
+    if candidate and llm_input.source_is_trusted:
+        source_location["symbolic_labels"] = list(candidate.source_location.get("symbolic_labels") or [])
+        source_location["equation_group_labels"] = list(candidate.source_location.get("equation_group_labels") or [])
 
     source_extraction = EquationSourceExtraction(
         raw_text=llm_input.equation_text,
@@ -296,6 +299,9 @@ def _fallback_record(
             "section_id": llm_input.section_id,
             "block_id": llm_input.block_id,
             "bbox": bbox,
+            **({"symbolic_labels": list(candidate.source_location.get("symbolic_labels") or []),
+                "equation_group_labels": list(candidate.source_location.get("equation_group_labels") or [])}
+               if candidate and llm_input.source_is_trusted else {}),
         },
         extraction_source=llm_input.extraction_source,
         extraction_status=extraction_status,

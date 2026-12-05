@@ -39,10 +39,10 @@
 
 ---
 
-## 2. パイプライン 31 ステージ
+## 2. パイプライン 32 ステージ
 
-`orchestrator.py` の `_PIPELINE_STEPS` は 35 要素 = **名前付き 31 ステージ**（`PIPELINE_STAGES`
-の 32 要素から終端マーカー `completed` を除いた分）+ between-stage 決定論的後処理の
+`orchestrator.py` の `_PIPELINE_STEPS` は 36 要素 = **名前付き 32 ステージ**（`PIPELINE_STAGES`
+の 33 要素から終端マーカー `completed` を除いた分）+ between-stage 決定論的後処理の
 `_hook_*` フック 4 件（`PIPELINE_STAGES` に対応エントリを持たない = `name=None`。
 `report_start` / `finish_target_stage` を持たず、artifact ゲートも通らない）。
 
@@ -52,7 +52,7 @@
 |---|---|
 | LLM | text LLM を呼び、M層のステージ別モデル選択の対象（`llm_kind="text"`。**`LLM_STAGE_NAMES` は `model_policy=True` のみから導出**され、vision ステージ（`apparatus_semantics`）も含む — 「text である」ことは条件ではない） |
 | vision LLM | vision LLM を呼ぶ（`llm_kind="vision"` = `VISION_STAGE_NAMES`。現状 `apparatus_semantics` のみ） |
-| LLM（M層対象外） | LLM は呼ぶが `model_policy=False` で、ステージ別モデル選択と `_stage_models` 記録の対象外（現状 `component_graph` のみ。`LLM_CALLING_STAGE_NAMES` と `LLM_STAGE_NAMES` の唯一の差分） |
+| LLM（M層対象外） | LLM は呼ぶが `model_policy=False` で、ステージ別モデル選択と `_stage_models` 記録の対象外（現状 `component_graph` と `source_summary_ja`。`LLM_CALLING_STAGE_NAMES` と `LLM_STAGE_NAMES` の差分） |
 | Emb | embedding API を呼ぶ（`llm_kind="embedding"`。モデル選択の対象外 — pgvector の次元と結合しているため） |
 | Det | LLM も embedding も呼ばない決定論的処理（`llm_kind="none"`） |
 
@@ -64,6 +64,7 @@
 | 4 | `figure_image_extraction` | caption ごとに障害物（本文・見出し・柱）に挟まれた帯のインク連結成分から図領域を決め、埋め込み画像が図のほぼ全体を覆うときだけ embedded・それ以外は領域レンダリング（情報量の乏しい画像は提示しない。常時実行・設計書 §17） | Det | document_figures（MinIO `figure-images`） |
 | 5 | `source_chunking` | ブロックからチャンク生成 | Det | チャンク |
 | 6 | `source_embedding` | チャンクを pgvector へ保存 | Emb | — |
+| 6b | `source_summary_ja` | 各チャンクの日本語の要約（150〜300 字・論文固有の英語の語は括弧で残す）を fast tier で作り、その埋め込みと一緒に保存する（IK-1191・2026-11-08。要約の無い行だけ・失敗は非致命・env `CHUNK_SUMMARY_LANGUAGE`（既定 `ja`、空で無効）。feature `pipeline:source_summary_ja` は fast tier に解決） | LLM（M層対象外）+ Emb | `chunks.summary_ja` / `chunks.embedding_ja`（migration 098） |
 | 7 | `paper_skeleton` | **PaperSkeletonAgent** 論文 backbone 仮説化 | LLM | PaperSkeletonResult |
 | 8 | `rhetorical_role` | **RhetoricalRoleAgent** 論理役割判定（既定は全 body_paragraph。上限は env `RHETORICAL_ROLE_MAX_BLOCKS`、上限時は節単位の層化サンプリング。2026-09-12 P0-1） | LLM | RhetoricalRoleResult（`summary_stats.coverage` に取りこぼし報告） |
 | 9 | `claim_qualification` | **ClaimQualificationAgent** Claim 採否・区分 + atomic rewrite | LLM | ClaimQualificationResult |

@@ -226,7 +226,11 @@ class TestFrontierInterest:
             headers=_auth(env),
         )
         assert response.status_code == 201
-        assert response.json() == {"ok": True, "trace_id": "trace-1"}
+        body = response.json()
+        assert body["ok"] is True and body["trace_id"] == "trace-1"
+        # IK-1258: 押した後に何が起きるかの事実文（正本は corpus_view）を返す。
+        from core import corpus_view as _cv
+        assert body["fact"] == _cv.FACT_FRONTIER_RECORDED
         assert env["recorded"] == [(_LEARNER, "astrophysics", "fringe", "r_dark")]
 
     def test_outer_ring_without_region_is_allowed(self, env):

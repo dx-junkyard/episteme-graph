@@ -532,6 +532,9 @@ class TestTexIngestUnwrapsEnsuremath:
     def test_literal_ensuremath_and_unbalanced_form(self):
         assert ta._unwrap_ensuremath(r"x = \ensuremath{R_{D}} + 1") == r"x = R_{D} + 1"
         assert ta._unwrap_ensuremath(r"a \ensuremath b") == "a b"
+        # 包みを外した継ぎ目で、前の制御語と中身の英字を詰めない（\leqk にしない — IK-1335）。
+        assert ta._unwrap_ensuremath(r"k\leq\ensuremath{k_{\rm UV}}") == r"k\leq k_{\rm UV}"
+        assert ta._unwrap_ensuremath(r"a+\ensuremath{b}") == "a+b"
         assert ta._unwrap_ensuremath(r"\ensuremathx") == r"\ensuremathx"
 
 

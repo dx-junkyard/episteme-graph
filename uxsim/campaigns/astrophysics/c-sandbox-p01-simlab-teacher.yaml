@@ -1,0 +1,25 @@
+id: c-sandbox-p01-simlab-teacher
+domain: astrophysics
+snapshot: corpus-astro-tex-r25j
+course_id: 1bad7d9f
+personas:
+  teachers: [te-03-meticulous-seminar]
+  students: []
+scenarios:
+  teacher: [t-sim-decide-and-record-external, t-sim-confirm-probe-and-record-external]
+runner: api
+flags:
+  OPENAI_BASE_URL: "https://api.openai.com/v1"
+budget: {product_llm_calls: 10, persona_llm_calls: 80, wall_clock_minutes: 60}
+notes: |
+  sim-sandbox E-0012（../sim-sandbox/docs/02-experiments/E-0012-*.md）。復路・教員。c-sandbox-p01-simlab（E-0011）で st-11 が
+  中性子星の論文の実行を観測系の主張付きで担当教員に共有した後に、同じ砂場（snapshot は戻さない）で走らせる。
+  E-0011 の共有 run は cc7dfb4d…（document ce667c63…、候補 c84784ac… は χEFT の主張 ea819881… に付いている）。
+  te-03-meticulous-seminar を「コース 1bad7d9f の担当教員」として使う（te-06 = P-03 は ISM の別ペルソナなので使わない）。
+  台帳の確定・記帳・主張の承認は教材単位の編集権限を要する。運転側で先に editor 共有を張る（中性子星の論文 2 版と BBH の論文 2 版）:
+    backend/.venv/bin/python uxsim/sandbox/grant_document_editors.py --course 1bad7d9f --teacher te-03-meticulous-seminar \
+      --document 7ef9e487-8b46-4c49-996c-85567cfbefed --document ce667c63-6a22-4292-8c21-c85c5930496e \
+      --document 7954db7d-528d-488a-8fa2-6e6697ba70e4 --document d82c5f0a-1bbb-4d96-bf0f-7ae64b670228 --yes
+  製品 LLM は docker-compose.openai-direct.yml で本物の OpenAI に向ける（flags は宣言のみ。Copilot の 3 問だけが製品 LLM を使う）。
+  第 2 走（機構の確認）は --scenario t-sim-confirm-probe-and-record-external で確定に固定して走らせる（教員の判断ではない）。
+  場面の組: te-03-meticulous-seminar × t-sim-decide-and-record-external

@@ -46,7 +46,7 @@ from core.candidate_flow import (
 )
 from core.doubt.schema import VerificationScope
 from core.schema import AUDIT_ENTITY_SIMULATION
-from core.simulation_bridge import schema
+from core.simulation_bridge import quantity, schema
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +91,8 @@ _WIRING_AUDIT_ACTIONS = {ACTION_CONFIRM: "wiring_confirmed", ACTION_DISMISS: "wi
 #: 台帳の target_type（migration 029 の CHECK と同じ）。
 LEDGER_TARGET_TYPES: tuple[str, ...] = ("claim", "assumption", "equation", "component")
 
-#: 配線なしで確定したときのスコープの ``system`` 軸。
-NO_WIRING_SYSTEM_LABEL = "配線なし"
+#: 配線なしで確定したときのスコープの ``system`` 軸（正本は schema — IK-1187）。
+NO_WIRING_SYSTEM_LABEL = schema.NO_WIRING_SYSTEM_LABEL
 #: スコープの ``condition`` 軸の上限文字数。
 _CONDITION_MAX_CHARS = 300
 
@@ -949,11 +949,22 @@ def build_ledger_candidate(
     reconstructed_inputs: bool,
     created_by: str,
     wiring_name: str = "",
+    level_axis: str = "agreement",
+    compared: Sequence[Mapping[str, Any]] | None = None,
+    module_label: str = "",
+    compared_absent: Sequence[str] | None = None,
 ) -> dict:
     """台帳候補 1 件（設計書 §4.5）。confidence は持たない（SB6）。
 
+    ``level_axis`` は ``level`` がどの比較の軸の段階か（``agreement`` = 理論の出力と模擬観測 /
+    ``reference`` = 記載値との一致。``comparator.statement_axis``）。
+
     ``wiring_name`` / ``condition`` は確定時にスコープの ``system`` / ``condition`` 軸へ
     写すための控え（run の入力から決定論で作る）。
+
+    ``compared`` は run の比較が持つ「何を何と比べたか」（``quantity.compared_quantities``・IK-1164 ③）。
+    確定時にスコープの ``precision`` 軸と学生向けの一行の句になる。``module_label`` は ``domain`` 軸の控え。
+    ``compared_absent`` は比べた記号のうち主張の本文に現れなかったもの（IK-1164 ②・事実文は ``facts`` 側）。
     """
     statement_text = str(statement or "").strip()
     if not statement_text:
@@ -970,8 +981,12 @@ def build_ledger_candidate(
         "condition": summarize_run_inputs(run.get("inputs") if isinstance(run.get("inputs"), Mapping) else {}),
         "statement": statement_text,
         "level": lvl,
+        "level_axis": "reference" if _clean(level_axis) == "reference" else "agreement",
         "facts": [str(f) for f in (facts or []) if str(f or "").strip()],
         "reconstructed_inputs": bool(reconstructed_inputs),
+        "compared": [dict(c) for c in (compared or []) if isinstance(c, Mapping)],
+        "compared_absent": [str(s) for s in (compared_absent or []) if str(s or "").strip()],
+        "module_label": _clean(module_label),
         "status": schema.LEDGER_CANDIDATE_STATUS_CANDIDATE,
         "detector_version": schema.DETECTOR_VERSION,
         "created_at": _now_iso(),
@@ -1095,7 +1110,9 @@ def decide_ledger_candidate(
     ``reason`` は見送りの理由（RE5 と同じく見送りは理由を残す。確定では使わない）。
 
     確定時は ``verification_scopes`` に ``VerificationScope`` 形のスコープを 1 件追加し
-    （``system`` = 配線名 or 「配線なし」・``condition`` = 入力条件・``evidence_ids`` は空）、
+    （``system`` = 配線名 or 「配線なし」・``condition`` = 入力条件・``precision`` = 比べた量と
+    記載値と相対差・``domain`` = 理論モジュール名・``evidence_ids`` は空。スコープには候補の
+    ``compared`` も控えとして残す — 学生向けの一行が「何を何と比べた記録か」を言う。IK-1164 ③）、
     ``verification_status`` が ``untested`` / ``unknown`` のときだけ
     ``indirectly_supported`` に上げる（SB1。``directly_verified`` には決して上げない）。
 
@@ -1134,14 +1151,20 @@ def decide_ledger_candidate(
         target["status"] = schema.LEDGER_CANDIDATE_STATUS_CONFIRMED
         target["confirmed_by"] = actor
         target["confirmed_at"] = now
+        compared = [c for c in target.get("compared") or [] if isinstance(c, dict)]
+        module_label = _clean(target.get("module_label"))
         scope = VerificationScope(
             condition=str(target.get("condition") or "").strip() or "入力条件の記録なし",
+            domain=f"理論モジュール『{module_label}』" if module_label else "",
+            precision=quantity.precision_text(compared),
             system=_clean(target.get("wiring_name")) or NO_WIRING_SYSTEM_LABEL,
             evidence_ids=[],
             recorded_by=actor,
             reason=f"検証シミュレーション run {_clean(target.get('run_id'))} の候補を教員が確定",
             recorded_at=now,
         ).model_dump()
+        if compared:
+            scope["compared"] = compared
         if previous_status in schema.LEDGER_RAISABLE_FROM:
             new_status = schema.LEDGER_MAX_STATUS
         session.execute(

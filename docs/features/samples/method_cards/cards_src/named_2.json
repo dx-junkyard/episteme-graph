@@ -1,0 +1,902 @@
+[
+ {
+  "key": "named:analytic-continuation",
+  "level": "named",
+  "parent": "family:defines",
+  "family": "defines",
+  "name": "解析接続",
+  "aliases": [
+   "analytic continuation"
+  ],
+  "card": {
+   "one_line": "収束する範囲で決まった複素関数を、正則なまま（複素微分できるまま）その外へ延ばして値を定める。",
+   "contrast_line": "1 点のまわりで近似するのではなく、近似せずに関数の定義域を広げて値を決める。",
+   "keeps": "元の収束する範囲の値はそのまま（延ばした関数はそこで元の関数と一致する）。",
+   "loses": "分岐点（一周すると値が元に戻らない点）を回らなければ延ばし方は 1 通りで、何も失われない。",
+   "use_when": "級数や積分がパラメータの一部でしか収束しないとき。式を延ばしてほかのパラメータでも値を得る。",
+   "breaks_when": "延ばす道が特異点や分岐点の周りを回ると、回り方で値が変わる。延ばした値が元の量の意味を保つとは限らない。",
+   "general_form": {
+    "before": "f(z)=\\sum_{n\\ge 0} z^n\\quad(|z|<1)",
+    "after": "f(z)=\\frac{1}{1-z}\\quad(z\\neq 1)",
+    "step_label": "正則なまま収束域の外へ延ばす"
+   }
+  },
+  "requires": [
+   "正則な複素関数（複素微分できる関数）",
+   "級数の収束半径",
+   "特異点と分岐点"
+  ],
+  "examples": [
+   {
+    "item_id": "P21-032",
+    "what": "この論文では、超幾何級数が収束する条件（下の式）の外のパラメータでも、ループ積分の値を求めるために使っている。",
+    "quote": "For other values of the parameters, the hypergeometric functions can always be computed by analytic continuation.",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "正則なまま収束する範囲の外へ延ばす",
+    "元の範囲の値は変えない",
+    "分岐を避ければ延ばし方は一意"
+   ],
+   "not": [
+    "延ばした先の値は近似で、誤差を含む"
+   ]
+  },
+  "compare_with": [
+   "named:taylor-expansion"
+  ]
+ },
+ {
+  "key": "named:cluster-expansion",
+  "level": "named",
+  "parent": "kind:defines.by_decomposition",
+  "family": "defines",
+  "name": "クラスター展開",
+  "aliases": [
+   "cluster expansion"
+  ],
+  "card": {
+   "one_line": "多くの変数の特性関数の対数を、関わる変数の数ごと（1 体・2 体…）の項の和に分ける。",
+   "contrast_line": "部品を、同時に関わる変数の数で分ける。分布がガウスでなくてもよく、少ない体数で打ち切る。",
+   "keeps": "変数が有限個なら、1 体から全部の体数の項まで足すと元の対数に戻る。",
+   "loses": "途中で打ち切ると、残した体数より多くの変数が絡む相関が落ちる。",
+   "use_when": "多くの変数の同時分布を扱い、変数どうしの相関が弱いとき。多体の項が小さいと見込めるので少ない体数で打ち切る。",
+   "breaks_when": "変数どうしの相関が強いと多体の項が小さくならず、打ち切れない。各項をさらに次数で展開すると、λ が大きいところでは低い次数で打ち切れない。",
+   "general_form": {
+    "before": "\\log\\Big\\langle e^{-i\\sum_i\\lambda_i u_i}\\Big\\rangle",
+    "after": "\\sum_i \\log W_1(\\lambda_i)+\\sum_{i<j}\\log W_2(\\lambda_i,\\lambda_j)+\\cdots",
+    "step_label": "変数の数で分ける（$W_1$: 1 体の特性関数、$W_2$: 1 体の積で割った 2 体の残り）"
+   },
+   "sketch": {
+    "type": "terms_drop",
+    "labels": {
+     "terms": [
+      "1 体: 独立な部分",
+      "2 体: 弱い相関",
+      "3 体以上の項"
+     ],
+     "drop_from": 3,
+     "keep": "残す",
+     "drop": "落とす多体の相関"
+    }
+   }
+  },
+  "requires": [
+   "特性関数（$e^{-i\\lambda u}$ の平均）",
+   "相関（変数どうしの結び付き）"
+  ],
+  "examples": [
+   {
+    "item_id": "P23-042",
+    "what": "この論文では、ハロー内の銀河の視線速度の同時特性関数を、1 体の項と 2 体の項の和に分けるために使っている。",
+    "quote": "The velocities of galaxies within halos are typically not uncorrelated, but only weakly so.",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "関わる変数の数ごとの項の和に分ける",
+    "打ち切ると多体の相関が落ちる",
+    "相関が弱いときに打ち切れる"
+   ],
+   "not": [
+    "1 体の項だけで常に十分だ"
+   ]
+  },
+  "compare_with": [
+   "named:wick-decomposition",
+   "named:halo-model"
+  ]
+ },
+ {
+  "key": "named:fftlog",
+  "level": "named",
+  "parent": "kind:approximates.replace_simpler",
+  "family": "approximates",
+  "name": "FFTLog",
+  "aliases": [
+   "FFTLog"
+  ],
+  "card": {
+   "one_line": "関数を対数の等間隔の点で標本化し、複素べき乗 $k^{\\nu+i\\eta}$ の和で表す。",
+   "contrast_line": "対数の変数でのフーリエ分解なので、基底がべき乗になり、積分が公式で済む。",
+   "keeps": "標本点の上では元の関数と厳密に一致し、範囲の中ではよく再現する。",
+   "loses": "範囲の外の振る舞いと、点の間の細かい形が誤差になる。",
+   "use_when": "べき乗なら積分が閉じた形で解けるとき。係数を 1 度計算すれば、積分を表から組み立てられる。",
+   "breaks_when": "$\\nu$ がべき乗ごとの積分の収束する範囲に無いと公式が使えない。両端をつないで繰り返すとみなすので、端で値が合わないとゆがむ。",
+   "general_form": {
+    "before": "f(k),\\;k_{\\min}\\le k\\le k_{\\max}",
+    "after": "f(k)\\simeq\\sum_m c_m\\,k^{\\nu+i\\eta_m}",
+    "step_label": "$f$ に $k^{-\\nu}$ を掛けて端をそろえ（$\\nu$: ずらしの指数）、複素べき乗の和で表す"
+   },
+   "sketch": {
+    "type": "approx_window",
+    "labels": {
+     "exact": "元の関数",
+     "approx": "複素べき乗の和",
+     "window": "標本化した範囲",
+     "outside": "範囲の外は再現しない",
+     "x": "$\\log k$"
+    },
+    "options": {
+     "shape": "curve"
+    }
+   }
+  },
+  "requires": [
+   "離散フーリエ変換",
+   "べき乗の積分"
+  ],
+  "examples": [
+   {
+    "item_id": "P21-009",
+    "what": "この論文では、線形パワースペクトルを複素べき乗の和にし、2 ループの積分を表から組むために使っている。",
+    "quote": "we sample the linear spectrum $P_{\\rm lin}(k)$ at $N$ logarithmically spaced points",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "関数を複素べき乗の和で表す",
+    "対数の等間隔で標本化する",
+    "範囲の外は再現しない"
+   ],
+   "not": [
+    "範囲の外でも元の関数と一致する"
+   ]
+  },
+  "compare_with": [
+   "named:fourier-transform",
+   "named:mellin-barnes-representation"
+  ]
+ },
+ {
+  "key": "named:game",
+  "level": "named",
+  "parent": "kind:defines.as_average",
+  "family": "defines",
+  "name": "GAME（遺伝的アルゴリズムの結果の重み付き平均）",
+  "aliases": [
+   "GAME"
+  ],
+  "card": {
+   "one_line": "遺伝的アルゴリズム（解を交配・変異させて探す方法）を設定を変えて何度も走らせ、各回の最良解を重みで平均する。",
+   "contrast_line": "事後分布を標本にするのではなく、複数回の最良解だけを当てはまりで重み付けて混ぜる。",
+   "keeps": "重みの和は 1 で、当てはまりの良い回ほど大きく効く。",
+   "loses": "各回の中の不確かさは入らない。得られる幅は統計的な信頼区間ではなく、小さめに出やすい。",
+   "use_when": "探索の設定で最良解が変わる当てはめのとき（一部の研究群が使う手続き）。設定への依存をならし、回どうしの散らばりも見る。",
+   "breaks_when": "どの回も同じ偏った解に落ちると、平均も同じだけ偏る。回どうしの散らばりを誤差の代わりにすると、不確かさを小さく見積もる。",
+   "general_form": {
+    "before": "f_k,\\;\\chi^2_k\\quad(k=1,\\dots,N)",
+    "after": "\\bar f=\\sum_k \\omega_k f_k,\\;\\omega_k\\propto e^{-(\\chi^2_k-\\chi^2_{\\min})/2}",
+    "step_label": "$\\chi^2$ の重みで平均する"
+   },
+   "sketch": {
+    "type": "points_mean",
+    "labels": {
+     "samples": "各回の最良解",
+     "mean": "重み付き平均",
+     "x": "回"
+    }
+   }
+  },
+  "requires": [
+   "遺伝的アルゴリズム",
+   "カイ二乗による当てはめ"
+  ],
+  "examples": [
+   {
+    "item_id": "P11-033",
+    "what": "この論文では、各設定の最良解から求めた量の散らばりを、重み付きの分散として表すために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "複数回の最良解を重みで平均する",
+    "当てはまりの良い回ほど重い",
+    "幅は信頼区間ではなく小さめに出る"
+   ],
+   "not": [
+    "重み付き分散がそのまま誤差の大きさになる"
+   ]
+  },
+  "compare_with": [
+   "named:mcmc"
+  ]
+ },
+ {
+  "key": "named:gram-schmidt",
+  "level": "named",
+  "parent": "kind:defines.choose_frame",
+  "family": "defines",
+  "name": "グラム・シュミットの直交化",
+  "aliases": [
+   "Gram-Schmidt orthogonalization"
+  ],
+  "card": {
+   "one_line": "ベクトルの組を順に取り、前のものと重なる成分を引いて直交する組を作る。",
+   "contrast_line": "張る範囲は変えずに、互いに直交するように基底の取り方を選び直す。",
+   "keeps": "組が張る範囲（部分空間）は変わらない。",
+   "loses": "何も失われない（同じ範囲の基底の取り替え）。ただし結果は並べる順に依存する。",
+   "use_when": "互いに相関する説明変数や演算子を当てはめに使うとき。直交させると係数が 1 つずつ決まる。",
+   "breaks_when": "ほぼ平行な要素があると、引き算で桁が落ち、直交が数値的に崩れる。",
+   "general_form": {
+    "before": "v_1,\\;v_2",
+    "after": "u_2=v_2-\\frac{\\langle v_2,u_1\\rangle}{\\langle u_1,u_1\\rangle}u_1,\\;u_1=v_1",
+    "step_label": "前の成分を引いて直交させる"
+   },
+   "sketch": {
+    "type": "combine_blocks",
+    "labels": {
+     "parts": [
+      "$v_2$",
+      "$u_1$ と重なる成分"
+     ],
+     "ops": [
+      "−"
+     ],
+     "result": "$u_2$"
+    }
+   }
+  },
+  "requires": [
+   "内積",
+   "線形独立"
+  ],
+  "examples": [
+   {
+    "item_id": "P27-015",
+    "what": "この論文では、模型の演算子を直交させ、各演算子の係数を 1 つずつ最小二乗で決めるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "前の成分を引いて直交させる",
+    "張る範囲は変わらない",
+    "結果は並べる順で変わる"
+   ],
+   "not": [
+    "直交化で情報が捨てられる"
+   ]
+  },
+  "compare_with": [
+   "named:cholesky-factorization"
+  ]
+ },
+ {
+  "key": "named:in-in-formalism",
+  "level": "named",
+  "parent": "kind:derives.by_calculation",
+  "family": "derives",
+  "name": "in-in 形式",
+  "aliases": [
+   "in-in formalism",
+   "Schwinger-Keldysh formalism"
+  ],
+  "card": {
+   "one_line": "始めに用意した状態での期待値を、入れ子の交換子の時間積分で計算する。終わりの状態は指定しない。",
+   "contrast_line": "散乱振幅（in-out）は始めと終わりの状態を指定するが、こちらは始めの状態だけで期待値を求める。",
+   "keeps": "始めの状態と時間発展だけを使い、表式は厳密なまま。",
+   "loses": "表式そのものは厳密。実際には相互作用の次数で打ち切り、その上の次数が誤差になる。",
+   "use_when": "宇宙論のように、ある時刻での相関関数がほしいとき。散乱の始めと終わりの状態が決められない場合に使う。",
+   "breaks_when": "相互作用が強いと次数の展開が収束しない。始めの状態の選び方を誤ると余分な寄与が混ざる。",
+   "general_form": {
+    "before": "\\langle Q(t)\\rangle",
+    "after": "\\sum_n i^n\\!\\int_{t_0}^{t}\\!dt_1\\cdots\\!\\int_{t_0}^{t_{n-1}}\\!dt_n\\langle[H_I(t_n),\\cdots[H_I(t_1),Q(t)]]\\rangle",
+    "step_label": "入れ子の交換子に展開（$t_0$ は始めの時刻、$\\to-\\infty$）"
+   },
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "始めの状態",
+      "入れ子の交換子",
+      "$\\langle Q(t)\\rangle$"
+     ],
+     "moves": [
+      "相互作用で展開",
+      "時間積分する"
+     ]
+    }
+   }
+  },
+  "requires": [
+   "相互作用表示",
+   "交換子",
+   "時間順序積"
+  ],
+  "examples": [
+   {
+    "item_id": "P30-030",
+    "what": "この論文では、3 点の相関に次の次数の補正を入れるため、それを入れ子の交換子で書いている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "始めの状態だけから期待値を求める",
+    "入れ子の交換子の時間積分になる",
+    "次数で打ち切って使う"
+   ],
+   "not": [
+    "散乱振幅と同じく始めと終わりの状態が要る"
+   ]
+  },
+  "glossary": [
+   {
+    "term": "in 真空",
+    "gloss": "始めの時刻に用意した状態"
+   },
+   {
+    "term": "$H_I$",
+    "gloss": "ハミルトニアンのうち相互作用の部分だけ"
+   }
+  ]
+ },
+ {
+  "key": "named:jeffreys-prior",
+  "level": "named",
+  "parent": "kind:defines.assume_form",
+  "family": "defines",
+  "name": "ジェフリーズ事前分布",
+  "aliases": [
+   "Jeffreys prior"
+  ],
+  "card": {
+   "one_line": "事前分布を、フィッシャー行列の行列式の平方根に比例させて置く。行列は観測の模型で決まる。",
+   "contrast_line": "フィッシャー行列を誤差の見積もりではなく、事前分布の形を決めるのに使う。",
+   "keeps": "変数の取り方に依らない。θ を θ² などに取り替えて作り直しても、対応する範囲に付く確率は変わらない（単調な取り替え）。",
+   "loses": "選択の一つなので、推定結果はこの選択に依存する。観測が変われば事前分布も変わる。",
+   "use_when": "事前の知識が乏しく、パラメータの取り方に依らない事前分布がほしいとき。",
+   "breaks_when": "パラメータの範囲が有限でないと、全体で積分できず正規化できないことが多い。多数のパラメータに一度に使うと結果が偏ることがある。",
+   "general_form": {
+    "before": "\\Pi(\\theta)",
+    "after": "\\Pi(\\theta)\\propto\\sqrt{\\det F(\\theta)}",
+    "step_label": "フィッシャー行列 $F$ から置く（$\\theta$ はパラメータ）"
+   }
+  },
+  "requires": [
+   "ベイズ推定",
+   "フィッシャー情報行列"
+  ],
+  "examples": [
+   {
+    "item_id": "P02-018",
+    "what": "この論文では、邪魔なパラメータを積分で消すときに出る行列式の項を打ち消すために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "フィッシャー行列から事前分布を置く",
+    "どの変数で作っても同じ確率を割り当てる",
+    "結果は事前分布の選択に依存する"
+   ],
+   "not": [
+    "ジェフリーズ事前分布は一様分布と同じだ"
+   ]
+  },
+  "compare_with": [
+   {
+    "key": "named:fisher-matrix",
+    "line": "同じフィッシャー行列を、事前分布ではなくパラメータの誤差の見積もりに使う。"
+   }
+  ],
+  "glossary": [
+   {
+    "term": "フィッシャー行列",
+    "gloss": "データの模型が決める、尤度の曲がり具合の期待値"
+   }
+  ]
+ },
+ {
+  "key": "named:leapfrog",
+  "level": "named",
+  "parent": "kind:solves.numerical",
+  "family": "solves",
+  "name": "リープフロッグ法",
+  "aliases": [
+   "leapfrog"
+  ],
+  "card": {
+   "one_line": "位置と速度を半刻みずらして交互に更新する。逆向きに進めると元に戻るので、エネルギーのずれが積み上がりにくい。",
+   "contrast_line": "更新を互い違いにして、逆向きに進めると出発点に戻る形を保つ積分法。",
+   "keeps": "力が位置だけで決まるなら、−Δt で同じ回数進めると出発点に戻る（丸め誤差を除く）。",
+   "loses": "刻みの 2 乗に比例する誤差が出る。エネルギーは上下に揺れるが、ずれは増え続けにくい。",
+   "use_when": "運動エネルギーと位置エネルギーに分かれる系の運動方程式を、長い時間にわたって積分するとき。粒子や場の時間発展に広く使う。",
+   "breaks_when": "刻みが速い振動に対して大きすぎると解が発散する。刻みを途中で変えたり速度で決まる力があったりすると、逆向きに進めて戻る性質が崩れる。",
+   "general_form": {
+    "before": "x_n,\\;v_{n-1/2}",
+    "after": "v_{n+1/2}=v_{n-1/2}+\\Delta t\\,a(x_n),\\;x_{n+1}=x_n+\\Delta t\\,v_{n+1/2}",
+    "step_label": "半刻みずらして交互に更新"
+   },
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "$x_n$",
+      "$v_{n+1/2}$",
+      "$x_{n+1}$",
+      "$v_{n+3/2}$"
+     ],
+     "moves": [
+      "力で速度を更新",
+      "速度で位置を更新",
+      "力で速度を更新"
+     ]
+    }
+   }
+  },
+  "requires": [
+   "微分方程式の数値積分",
+   "運動方程式"
+  ],
+  "examples": [
+   {
+    "item_id": "P03-064",
+    "what": "この論文では、格子上のスカラー場の時間発展を数値で進めるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "位置と速度を半刻みずらして交互に更新する",
+    "刻みを反転すると元の状態に戻る",
+    "誤差は刻みの 2 乗"
+   ],
+   "not": [
+    "刻みをいくら大きくしても安定だ"
+   ]
+  },
+  "glossary": [
+   {
+    "term": "逆向きに戻る",
+    "gloss": "刻みを −Δt にして同じ回数進めると、出発した状態に戻ること"
+   }
+  ]
+ },
+ {
+  "key": "named:linear-interpolation",
+  "level": "named",
+  "parent": "kind:approximates.replace_simpler",
+  "family": "approximates",
+  "name": "線形補間",
+  "aliases": [
+   "linear interpolation"
+  ],
+  "card": {
+   "one_line": "隣り合う 2 点を直線で結び、間の値を求める。2 点の上では元の値のまま。",
+   "contrast_line": "点の間の形を、2 点だけで決まる直線で置き換える。",
+   "keeps": "格子点の上では元の値とちょうど一致する。",
+   "loses": "点の間の曲がりが誤差になる。",
+   "use_when": "計算した値が格子点の上にしかないとき。値がなめらかに変わる量の間を埋める。",
+   "breaks_when": "格子点の間で量が大きく曲がったり、急に変わったりすると誤差が大きい。範囲の外へ延ばす（外挿）には向かない。",
+   "general_form": {
+    "before": "f(x_1),\\;f(x_2)",
+    "after": "f(x)\\simeq f(x_1)+\\frac{x-x_1}{x_2-x_1}\\,[f(x_2)-f(x_1)]",
+    "step_label": "2 点を直線で結ぶ"
+   },
+   "sketch": {
+    "type": "approx_window",
+    "labels": {
+     "exact": "元の関数",
+     "approx": "2 点を結ぶ直線",
+     "window": "2 点の間",
+     "outside": "帯の外へ延ばすとずれる",
+     "x": "$x$"
+    },
+    "options": {
+     "shape": "chord"
+    }
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P29-010",
+    "what": "この論文では、2 つの赤方偏移で計算しておいた値から、その間の赤方偏移での値を求めるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "2 点を直線で結んで間を埋める",
+    "格子点では元の値と一致する",
+    "点の間の曲がりは誤差になる"
+   ],
+   "not": [
+    "範囲の外の値も同じ精度で求まる"
+   ]
+  },
+  "compare_with": [
+   "named:gaussian-process"
+  ]
+ },
+ {
+  "key": "named:method-of-regions",
+  "level": "named",
+  "parent": "kind:approximates.truncate_order",
+  "family": "approximates",
+  "name": "領域の方法",
+  "aliases": [
+   "method of regions"
+  ],
+  "card": {
+   "one_line": "被積分関数を変数の大きさの領域ごとに展開し、展開した式をそれぞれ全範囲で積分して足す。",
+   "contrast_line": "1 点のまわりの展開を全体に使わず、展開の仕方を領域ごとに変える。積分範囲は切らない。",
+   "keeps": "全部の領域の寄与を足すと、元の積分の、尺度の比についての漸近展開になる。",
+   "loses": "残した次数より上の、尺度の比の高いべきの項が誤差になる。",
+   "use_when": "尺度の離れた積分を比で展開するとき。次元正則化を使えば領域の重なりは 0 になり、二重に数えない。",
+   "breaks_when": "尺度が離れていないと展開が効かない。必要な領域を落とすと合わない。打ち切りで正則化するなら重なりを自分で引く。",
+   "general_form": {
+    "before": "\\int_0^\\infty dq\\,f(q;k,\\Lambda),\\;k\\ll\\Lambda",
+    "after": "\\int_0^\\infty dq\\,[f]_{q\\sim k}+\\int_0^\\infty dq\\,[f]_{q\\sim\\Lambda}+\\cdots",
+    "step_label": "領域ごとに展開し、それぞれ全範囲で積分"
+   }
+  },
+  "requires": [
+   "漸近展開（小さい比のべき級数）"
+  ],
+  "examples": [
+   {
+    "item_id": "P21-022",
+    "what": "この論文では、積分する運動量が大きい領域で、積分の中身を外の運動量 k で展開するために使っている。",
+    "show_input": false,
+    "show_formula": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "領域ごとに展開の仕方を変える",
+    "展開した式は全範囲で積分して足す",
+    "尺度が離れていないと効かない"
+   ],
+   "not": [
+    "領域ごとに積分範囲を区切って足すだけだ"
+   ]
+  },
+  "compare_with": [
+   "named:taylor-expansion"
+  ],
+  "glossary": [
+   {
+    "term": "次元正則化",
+    "gloss": "時空の次元を少しずらして、発散する積分を有限にする方法"
+   }
+  ]
+ },
+ {
+  "key": "named:particle-mesh",
+  "level": "named",
+  "parent": "kind:solves.numerical",
+  "family": "solves",
+  "name": "粒子メッシュ法",
+  "aliases": [
+   "particle-mesh method",
+   "PM method"
+  ],
+  "card": {
+   "one_line": "粒子の質量を格子に割り当て、ポアソン方程式を波数空間（フーリエ変換した先）で解いて重力を求める。",
+   "contrast_line": "粒子どうしの力を直接足さず、格子の上で場を解いて力を出す。",
+   "keeps": "格子の間隔より大きく、計算の箱より小さい尺度の重力はよく再現する。",
+   "loses": "格子の間隔より小さい尺度の力が失われる。",
+   "use_when": "多数の粒子の重力を速く計算したいとき。宇宙の大規模構造のシミュレーションに使い、細かい構造には別の方法を併せる。",
+   "breaks_when": "格子の間隔より近い粒子どうしの力は正しく出ない。高速フーリエ変換のため周期境界を仮定し、箱より大きい尺度のゆらぎは表せない。",
+   "general_form": {
+    "before": "\\nabla^2\\Phi=4\\pi G\\,\\delta\\rho",
+    "after": "\\Phi(\\mathbf k)=-\\frac{4\\pi G}{k^2}\\,\\delta\\rho(\\mathbf k)",
+    "step_label": "波数空間で解く"
+   },
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "粒子",
+      "格子の密度",
+      "格子の力",
+      "粒子を動かす"
+     ],
+     "moves": [
+      "格子に割り当てる",
+      "波数空間で解く",
+      "力を粒子へ戻す"
+     ]
+    }
+   }
+  },
+  "requires": [
+   "ポアソン方程式",
+   "フーリエ変換"
+  ],
+  "examples": [
+   {
+    "item_id": "P32-073",
+    "what": "この論文では、粒子の密度から重力のポテンシャルを波数空間で求めるために使っている（$a^2$ は宇宙の膨張に乗った座標から来る因子）。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "質量を格子に割り当てて場を解く",
+    "力は波数空間で速く求まる",
+    "格子より小さい尺度と箱より大きい尺度は表せない"
+   ],
+   "not": [
+    "粒子どうしの力を 1 組ずつ足している"
+   ]
+  }
+ },
+ {
+  "key": "named:press-schechter",
+  "level": "named",
+  "parent": "kind:derives.by_calculation",
+  "family": "derives",
+  "name": "プレス・シェヒター理論",
+  "aliases": [
+   "Press-Schechter formalism"
+  ],
+  "card": {
+   "one_line": "幅 σ(M) の密度ゆらぎが崩壊の閾値 δc を超える割合から、質量ごとのハローの数を出す。",
+   "contrast_line": "ハローの質量ごとの数そのものを、1 点の分布の閾値より上の割合だけから出す。",
+   "keeps": "この模型では、閾値 δc とゆらぎの幅 σ(M) と分布の形で数が決まる。",
+   "loses": "ハローの形や合体の履歴は入らない。閾値の下に隠れた塊の数え落としを式の 2 で補う。",
+   "use_when": "線形に延ばした密度の分布から、ハローの数を手早く見積もるとき。標準の形はガウスの分布と、球の崩壊で決まる閾値を前提にする。",
+   "breaks_when": "球対称でない崩壊が効く質量では、数値計算で得る実際の数からずれる。閾値を一定とする仮定が崩れると誤差が増える。",
+   "general_form": {
+    "before": "P(\\delta\\,|\\,M)",
+    "after": "\\frac{dn}{dM}=-\\frac{2\\bar\\rho}{M}\\frac{\\partial}{\\partial M}\\int_{\\delta_c}^{\\infty}P(\\delta\\,|\\,M)\\,d\\delta",
+    "step_label": "P(δ|M) は質量 M でならしたゆらぎ（幅 σ(M)）の分布。δc より上を積分し M で微分（2 はガウスの補正）"
+   }
+  },
+  "requires": [
+   "確率密度",
+   "線形の密度ゆらぎ",
+   "球対称の崩壊の閾値"
+  ],
+  "examples": [
+   {
+    "item_id": "P10-031",
+    "what": "この論文では、ガウスでない分布からハローの数を求めるために、この考え方を広げて使っている。",
+    "show_input": false,
+    "show_formula": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "閾値を超える裾の割合から数を出す",
+    "閾値 δc と幅 σ(M) で数が決まる",
+    "崩壊の細部は入らない"
+   ],
+   "not": [
+    "重力崩壊を計算で追っている"
+   ]
+  },
+  "compare_with": [
+   {
+    "key": "named:halo-model",
+    "line": "ハローの数ではなく、ハローの集まりから物質の相関（パワースペクトル）を組む。"
+   },
+   {
+    "key": "named:peak-background-split",
+    "line": "ハローの数そのものではなく、長い波に対するその数の応答からバイアスを決める。"
+   }
+  ],
+  "glossary": [
+   {
+    "term": "ハロー",
+    "gloss": "重力で固まった物質の塊"
+   },
+   {
+    "term": "崩壊の閾値 δc",
+    "gloss": "ハローになるのに要る、線形のまま延ばした密度ゆらぎの値（球の崩壊で決まる）"
+   },
+   {
+    "term": "幅 σ(M)",
+    "gloss": "質量 M の範囲でならしたゆらぎの標準的な大きさ"
+   }
+  ]
+ },
+ {
+  "key": "named:renormalization-group",
+  "level": "named",
+  "parent": "kind:derives.from_principle",
+  "family": "derives",
+  "name": "繰り込み群",
+  "aliases": [
+   "renormalization group",
+   "RG"
+  ],
+  "card": {
+   "one_line": "切断（計算から外す高い波数の境）に予言が依らないことを条件に、係数が切断とともに変わる式を導く。",
+   "contrast_line": "発散を係数に吸収した後で、その係数が尺度とともにどう変わるか（流れ）を導く。",
+   "keeps": "切断は計算上の道具なので、観測できる量は切断の値に依らない。",
+   "loses": "条件そのものでは何も失われない。実際の計算では、打ち切った次数より上が誤差になる。",
+   "use_when": "係数が切断の取り方に依存する理論のとき。尺度を変えたときの係数の変わり方を求める。",
+   "breaks_when": "打ち切った次数より上が効く尺度では、流れの式が合わなくなる。外の運動量が切断に近いと使えない。",
+   "general_form": {
+    "before": "\\frac{d}{d\\Lambda}\\,\\langle O\\rangle=0",
+    "after": "\\frac{db}{d\\Lambda}=\\beta(b,\\Lambda)",
+    "step_label": "条件から係数の変わる速さ $\\beta$ を得る"
+   },
+   "sketch": {
+    "type": "principle_branch",
+    "labels": {
+     "principle": "予言が切断に依らない",
+     "results": [
+      "$\\frac{db}{d\\Lambda}=\\beta(b,\\Lambda)$"
+     ],
+     "note": "係数が切断に連動"
+    }
+   }
+  },
+  "requires": [
+   "切断（カットオフ）",
+   "くりこみ（発散を係数に吸収）"
+  ],
+  "examples": [
+   {
+    "item_id": "P25-018",
+    "what": "この論文では、バイアス係数が切断とともに変わる式を、1 ループの次数で求めるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "切断に依らない条件を課す",
+    "その条件から係数の流れが決まる",
+    "次数の打ち切りが誤差になる"
+   ],
+   "not": [
+    "切断の値を測定で決める"
+   ]
+  },
+  "compare_with": [
+   "named:renormalization"
+  ]
+ },
+ {
+  "key": "named:slow-roll",
+  "level": "named",
+  "parent": "kind:approximates.neglect_term",
+  "family": "approximates",
+  "name": "スローロール近似",
+  "aliases": [
+   "slow-roll approximation"
+  ],
+  "card": {
+   "one_line": "インフラトン場（インフレーションを起こす場）がゆっくり転がるとして、加速度と運動エネルギーを落とす。",
+   "contrast_line": "落とす項を、ポテンシャルがなだらかという基準で選び、観測量をポテンシャルの形だけで書く。",
+   "keeps": "観測量が、V で割って無次元にしたポテンシャルの傾きと曲率で決まる。",
+   "loses": "スローロールのパラメータの高い次数と、場の速い運動の効果が落ちる。",
+   "use_when": "傾き $\\epsilon_V=\\tfrac{M_p^2}{2}(V'/V)^2$ と曲率 $\\eta_V=M_p^2V''/V$ がともに小さいとき。観測量をこの 2 つで書く。",
+   "breaks_when": "ポテンシャルが急になると傾きと曲率が小さくならず、インフレーションの終わりでは成り立たない。",
+   "general_form": {
+    "before": "\\ddot\\phi+3H\\dot\\phi+V'=0,\\;\\;H^2=\\frac{\\dot\\phi^2/2+V}{3M_p^2}",
+    "after": "3H\\dot\\phi\\simeq -V',\\;\\;H^2\\simeq\\frac{V}{3M_p^2}",
+    "step_label": "$\\ddot\\phi$ と運動エネルギー $\\dot\\phi^2/2$ を落とす"
+   },
+   "picture": {
+    "plate_type": "landscape_surface",
+    "spec": {
+     "shape": "slope",
+     "surface_label": "なだらかなポテンシャル",
+     "ball_label": "場",
+     "motion": "roll",
+     "height_label": "ポテンシャル",
+     "position_label": "場の値"
+    }
+   }
+  },
+  "requires": [
+   "インフレーション",
+   "ポテンシャル",
+   "ハッブル率 $H$（宇宙の膨張の速さ）"
+  ],
+  "examples": [
+   {
+    "item_id": "P20-042",
+    "what": "この論文では、スペクトル指数をポテンシャルの傾きと曲率のパラメータ（$\\epsilon_U$, $\\eta_U$）で表すために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "場がゆっくり転がるとする",
+    "傾きと曲率で観測量を書く",
+    "ポテンシャルが急だと崩れる"
+   ],
+   "not": [
+    "場は止まっていると仮定する"
+   ]
+  },
+  "compare_with": [
+   "named:quasi-static-approximation"
+  ]
+ },
+ {
+  "key": "named:wick-decomposition",
+  "level": "named",
+  "parent": "kind:substitutes.rewrite_by_identity",
+  "family": "substitutes",
+  "name": "ウィックの分解",
+  "aliases": [
+   "Wick decomposition",
+   "Wick theorem",
+   "Isserlis theorem"
+  ],
+  "card": {
+   "one_line": "平均ゼロのガウス変数の多点の期待値を、2 点の期待値の対の積の和に書き直す。",
+   "contrast_line": "ガウス分布の恒等式で、3 点以上のつながった部分が無く、2 点の対の積だけで書ける。",
+   "keeps": "平均ゼロのガウス分布なら、元の多点の期待値と厳密に等しい。",
+   "loses": "ガウスなら何も失われない。ガウスでない分布に使うと、対に分けられない残り（連結な部分）が落ちる。",
+   "use_when": "平均ゼロのガウスの場や変数の、4 点以上の期待値を計算するとき。平均を引いてから使い、奇数個の期待値はゼロになる。",
+   "breaks_when": "分布がガウスでないと、対の積だけでは足りず連結な部分が残る。平均がゼロでない量に、平均を引かずに使うと誤る。",
+   "general_form": {
+    "before": "\\langle x_1x_2x_3x_4\\rangle",
+    "after": "\\langle x_1x_2\\rangle\\langle x_3x_4\\rangle+\\langle x_1x_3\\rangle\\langle x_2x_4\\rangle+\\langle x_1x_4\\rangle\\langle x_2x_3\\rangle",
+    "step_label": "対の積に分ける"
+   },
+   "sketch": {
+    "type": "split_parts",
+    "labels": {
+     "whole": "4 点の期待値",
+     "parts": [
+      "対 (12)(34)",
+      "対 (13)(24)",
+      "対 (14)(23)"
+     ],
+     "rule": "対の積に分ける"
+    }
+   }
+  },
+  "requires": [
+   "ガウス分布",
+   "2 点相関関数",
+   "連結な部分（対の積で書けない残り）"
+  ],
+  "examples": [
+   {
+    "item_id": "P19-024",
+    "what": "この論文では、4 点関数のうち対の積で書ける部分（非連結な部分）を、パワースペクトルの積として定めるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "平均ゼロのガウスで多点を対の積に分ける",
+    "ガウスなら厳密に成り立つ",
+    "ガウスでない分は連結な部分として残る"
+   ],
+   "not": [
+    "どんな分布でも対の積で書ける"
+   ]
+  },
+  "compare_with": [
+   "named:cluster-expansion"
+  ]
+ }
+]

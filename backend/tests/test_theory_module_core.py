@@ -689,15 +689,16 @@ class TestPurityAndDisplay:
 
     def test_theory_object_prefers_specific_atomic_claim(self):
         claims = [
-            {"claim_id": "c_sys", "is_atomic": True, "text": "System claim across everything.",
+            {"claim_id": "c_sys", "is_atomic": True, "text": "全体にわたる系の主張。",
              "equation_ids": ["b", "c", "zz", "yy"]},
-            {"claim_id": "c_b", "is_atomic": True, "text": "The result relation holds.", "equation_ids": ["c"]},
+            {"claim_id": "c_b", "is_atomic": True, "text": "結果の関係が成り立つ。", "equation_ids": ["c"]},
         ]
         result = _run([_chain("d1", [
             _step("s1", "define", ["a"], ["b"]),
             _step("s2", "substitute", ["b"], ["c"]),
         ])], claims=claims)
-        assert _outer(result)[0]["theory_object"] == "The result relation holds."
+        # 英語の本文は札に出さない（IK-1276 / IK-1295）ので日本語の主張で見る。
+        assert _outer(result)[0]["theory_object"] == "結果の関係が成り立つ。"
 
     def test_theory_object_falls_back_to_printed_label(self):
         records = [{"equation_id": "c", "label": "7"}]
@@ -740,7 +741,9 @@ class TestPurityAndDisplay:
         result = _build(tex_2407)
         assert set(result) == {
             "document_id", "available", "facts", "rule_version", "modules", "edges",
-            "sinks", "foundations", "claim_sequence_node_ids",
+            "sinks", "foundations", "claim_sequence_node_ids", "icon_families", "icon_groups", "stage_hints",
+            # 手法のカード Phase 2（§21.4）: この図に現れている型の参照の列（additive）。
+            "kind_legend",
         }
         assert result["rule_version"] == RULE_VERSION
         module_keys = {
@@ -748,6 +751,9 @@ class TestPurityAndDisplay:
             "stage_keys", "dominant_stage", "source_backing_status", "inputs", "outputs", "foundation",
             "required_claims", "assumption_ids", "assumptions", "subtitle", "visual_subtitle", "members", "components_for_comparison", "isolated_reason",
             "member_equations", "to_sink", "input_symbols", "output_symbols",
+            "process_icons", "primary_family", "visual_theory_object", "headline", "headline_source",
+            # 手法のカード Phase 2（§21.4）: 主役の族の型の印（additive・無ければ None）。
+            "primary_mark",
         }
         for module in result["modules"]:
             assert set(module) == module_keys
@@ -1071,7 +1077,7 @@ class TestMemberEquationsAndSink:
             ids = [item["equation_id"] for item in items]
             assert len(ids) == len(set(ids))
             for item in items:
-                assert set(item) == {"equation_id", "display_label", "latex_snippet", "defined_symbols"}
+                assert set(item) == {"equation_id", "display_label", "latex_snippet", "defined_symbols", "summary", "summary_source"}
                 assert isinstance(item["defined_symbols"], list)
                 assert not INTERNAL_ID_RE.search(item["display_label"])
             for item in module["to_sink"]:
@@ -1114,17 +1120,19 @@ class TestMemberEquationsAndSink:
             for key in ("inputs", "outputs", "foundation", "member_equations", "to_sink")
             for item in module[key]
         ]
-        unnumbered = [label for label in labels if label.startswith("番号なし")]
+        # 接頭辞「番号なし: 」は付けず中身だけを返す（理論モジュール DTO の中だけの規則）。
+        unnumbered = [label for label in labels if label.startswith("$X_{")]
         assert unnumbered
+        assert not [label for label in labels if label.startswith("番号なし: ")]
         for label in unnumbered:
             assert "Defines" not in label
-            assert label.startswith("番号なし: $X_{")
 
     def test_unnumbered_label_falls_back_to_summary_without_latex_or_symbols(self, tex_2407):
         # 本文も記号も無い式だけ、従来の要約に縮退する（fixture = 間引いた実物）。
         result = _build(tex_2407)
         labels = [item["display_label"] for module in result["modules"] for item in module["member_equations"]]
-        assert any(label.startswith("番号なし: ") for label in labels)
+        assert labels and not any(label.startswith("番号なし: ") for label in labels)
+        assert any(label and label != "番号なし" for label in labels)
 
     def test_identity_material_is_unchanged_by_display_fields(self, tex_2407):
         # TM12: 指紋・stable_key・identity_eligible は表示の追加で変わらない。
@@ -1280,3 +1288,30 @@ class TestUnnumberedSubtitle:
         assert len(subtitles) == 2 and len(set(subtitles)) == 2
         assert all("番号なしの式" != s.replace("生む式: ", "") for s in subtitles)
         assert not any(INTERNAL_ID_RE.search(s) for s in subtitles)
+
+
+def test_duplicate_sink_headings_are_distinguished():
+    """IK-1279: 同じ見出しの吸い込み口は記号（無ければ工程 + 受け取る式の記号）で区別する。"""
+    from core.theory_modules import builder
+
+    class _L:
+        def equation_detail(self, eq):
+            return {"defined_symbols": {"e1": ["v_{rad}"], "e2": []}.get(eq, [])}
+
+        def equation_label(self, eq):
+            return {"e2": "式 (3)"}.get(eq, "")
+
+    class _S:
+        def __init__(self, inputs):
+            self.inputs = inputs
+
+    rows = [
+        {"heading": "H", "output_equations": [{"equation_id": "e1"}], "operation_label": "求解"},
+        {"heading": "H", "output_equations": [], "operation_label": "制約"},
+    ]
+    builder._distinguish_sink_headings(rows, [_S([]), _S(["e2"])], _L())
+    assert rows[0]["heading"] != rows[1]["heading"]
+    assert rows[1]["heading"].startswith("H（制約: ")
+    single = [{"heading": "H", "output_equations": [], "operation_label": ""}]
+    builder._distinguish_sink_headings(single, [_S([])], _L())
+    assert single[0]["heading"] == "H"

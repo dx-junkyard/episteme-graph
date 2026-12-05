@@ -60,6 +60,8 @@ KNOWN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         # 主権台帳 v1（docs/features/trace_registry_sovereignty_ledger_design.md §3.4）:
         # トップバーの「わたしの記録」ボタン。
         "topbar.my-records",
+        # 作業台（docs/features/workbench_design.md §8）: トップバーの「作業台」リンク（別ページを開く）。
+        "topbar.workbench",
         # 帰還の扉（docs/features/return_door_design.md §2.1）:
         # コースビュー最上部の再入口インレイ（書き置き・持ち越しの問い・確定した引っかかり）。
         "material.return-door",
@@ -91,6 +93,20 @@ KNOWN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         # 動かして確かめる（docs/features/simulation_bridge_design.md §14.4 / v1.1）:
         # 教材区画の「🧪 動かして確かめる」ボタンと、開いたパネル（本人の試行のみ）。
         "material.simulation-lab",
+        # 論文の図解（docs/features/paper_visual_explainer_design.md §10.2）:
+        # discuss の開幕の「図で見る」区画と、その中の「▶ 音声解説つきで再生」ボタン。
+        "discuss.visual-plates",
+        "discuss.visual-plates-play",
+        # 音声解説つきの動画（paper_visual_explainer_design.md §17.5）: 「図で見る」の中の「🎬 動画で見る」。
+        "discuss.visual-video-play",
+        # 手法のカード Phase 4（method_cards_design.md §8.2 / §9 / §13）: 降下路の操作のラベルから開くカードと、
+        # カードの下の「まだ分からない」（3 つの出口・取り消しを含む）。担体は app.js と method-card.js。
+        "material.method-card",
+        "material.method-card-unclear",
+        # 攻略の型のライブラリ Phase 3（attack_pattern_library_design.md §11）: discuss の開幕の
+        # 「この論文の攻め方」区画（教員が確定した読み取りだけ・既定は閉じている）と、精読モードの予想の欄。
+        "discuss.attack-storyline",
+        "discuss.attack-predict",
     }
 )
 
@@ -173,6 +189,8 @@ UI_ANCHORS: dict[str, str] = {
     "material.quick-anchor": "student/02-student.md#quick-anchor",
     # 「わたしの記録」ボタン＝主権台帳 v1（本人の全痕跡の一覧と持ち出し）。
     "topbar.my-records": "student/02-student.md#my-records",
+    # 「作業台」リンク＝自分の枠と部品を立てて論文にぶつける別ページ（workbench_design.md §8）。
+    "topbar.workbench": "student/02-student.md#workbench",
     # 帰還の扉＝コースビュー最上部の再入口インレイ（書き置き・欄外の印の説明節）。
     "material.return-door": "student/02-student.md#return-door",
     # 構造の降下路＝要素文脈パネル内の「降下路」枠（段階ヒント・楽屋）。
@@ -194,6 +212,19 @@ UI_ANCHORS: dict[str, str] = {
     "material.symbol-lookup": "student/02-student.md#symbol-lookup",
     # 理論モジュールをコードにして予想を書いてから動かす（検証シミュレーション v1.1）。
     "material.simulation-lab": "student/02-student.md#simulation-lab",
+    # discuss の開幕の「図で見る」区画（教員が確認した図解）と、スライド再生の入口。
+    "discuss.visual-plates": "student/02-student.md#visual-plates",
+    "discuss.visual-plates-play": "student/02-student.md#visual-plates-play",
+    # 教員が確認した図だけでできた音声解説つきの動画を全画面で見る。
+    "discuss.visual-video-play": "student/02-student.md#visual-video-play",
+    # 手法のカード（降下路の操作のラベルから開く・本人が押したときだけ）。
+    "material.method-card": "student/02-student.md#method-card",
+    # カードの下の「まだ分からない」と、押した後の 3 つの出口・取り消し。
+    "material.method-card-unclear": "student/02-student.md#method-card-unclear",
+    # discuss の開幕の「この論文の攻め方」（教員が確定した攻略の読み取り）。
+    "discuss.attack-storyline": "student/02-student.md#attack-storyline",
+    # 精読モードのときだけ出る「予想してから見る」（選んだ予想は保存しない）。
+    "discuss.attack-predict": "student/02-student.md#attack-storyline-predict",
 }
 
 

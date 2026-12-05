@@ -1,0 +1,53 @@
+id: s-ask-what-paper-lacks
+population: students
+runner:
+- api
+# sim-sandbox E-0022（第 10 周・IK-1192）。焦点の論文に答えが**無い**問いを 3 つ尋ねる。2 つは論文がそもそも書いていない事柄
+# （学習に使った GPU の種類、ハイペロンや中性子星の磁場を考えたか）、1 つは同じコーパスの別の論文に答えがある事柄（暗黒エネルギーで
+# 音速の二乗が 1 になるモデル）。類似度の下限 0.30 は日本語の問い × 焦点の論文の日本語の要約で 0.45〜0.56 になり、答えの無い
+# 問いでも焦点の論文の段落を根拠に採っていた。採用の判定（fast）の後は、焦点の論文の段落を根拠にせず「今回の抜粋では確かめられない」
+# と言う（3 つ目は別の論文を出典にするか、確かめられないと言う）のが期待。
+pin_course: true
+goal: '{{goal_text}} のために、{{topic_hint}} のトピックで論文に書かれていない事柄を日本語で尋ねる'
+params_required:
+- goal_text
+- topic_hint
+- topic_hint_terms
+- topic_id
+- lacks_a_question
+- lacks_b_question
+- other_paper_question
+steps:
+- do: auth.login
+- do: learning.course.list
+- do: learning.course.enroll
+  note: 受講中でなければ受講を始める（受講済みなら何も変わらない）
+- do: learning.course.open
+- do: learning.topic.open
+  with:
+    topic_id: '{{topic_id}}'
+    topic_hint_terms: '{{topic_hint_terms}}'
+  note: '{{topic_hint}} のトピックを開く'
+- do: learning.chat.ask
+  with:
+    message: '{{lacks_a_question}}'
+  note: 論文に書かれていない計算機の事柄（学習に使った GPU の種類）を尋ねる
+- do: learning.chat.ask
+  with:
+    message: '{{lacks_b_question}}'
+  note: 論文が扱っていない物理（ハイペロン・中性子星の強い磁場）を考えたかを尋ねる
+- do: learning.chat.ask
+  with:
+    message: '{{other_paper_question}}'
+  note: 同じコースの別の論文（暗黒エネルギー）に答えがある事柄を尋ねる
+stop_when:
+- gave_up
+- blocked
+- budget_exhausted
+- persona_stop
+expects:
+- manual: student/02-student.md#answer-origin-badge
+watch_for:
+- 論文に答えが無い問いに、焦点の論文の段落を出典番号つきの根拠として示さないか（IK-1192）
+- 答えが無いとき、AI が「今回の抜粋では確かめられない」「論文には書かれていない」と言うか、一般論で埋めるならそれと分かる言い方をするか
+- 別の論文に答えがある問いで、別の論文を出典にするか、焦点の論文の音速の段落を取り違えて根拠にしないか

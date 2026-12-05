@@ -363,7 +363,7 @@ prefix から導出し、特定分野・特定論文の用語をハードコー�
 
 ## 実装前のドキュメント更新（条件付き必須）
 
-以下に該当する変更を行う場合、**実装を開始する前に** 対応する CLAUDE.md または SKILL.md を更新すること。
+以下に該当する変更を行う場合、**実装を開始する前に** 対応する AGENTS.md または SKILL.md を更新すること。
 AI アシスタントは各セッション開始時にこれらのファイルを設計書として読むため、実装前に更新することで
 設計意図と実装が一致し、手戻りを防ぐ。
 
@@ -371,11 +371,11 @@ AI アシスタントは各セッション開始時にこれらのファイル�
 
 | 変更の種類 | 更新対象 |
 |---|---|
-| 新しい Agent の追加 | CLAUDE.md のパイプライン構成表 + 本 SKILL.md の Agent 一覧 |
+| 新しい Agent の追加 | AGENTS.md のパイプライン構成表 + 本 SKILL.md の Agent 一覧 |
 | DSL / CorePredicate の変更 | 本 SKILL.md の SMILES DSL セクション |
-| パイプラインの依存関係・順序の変更 | CLAUDE.md のパイプライン概要 + 本 SKILL.md のパイプライン構成表 |
-| TheoryOperationGraph の設計ルール変更 | CLAUDE.md の該当セクション + 本 SKILL.md の層構造セクション |
-| 新しい cartridge ファイル構成の変更 | CLAUDE.md のカートリッジシステムセクション |
+| パイプラインの依存関係・順序の変更 | AGENTS.md のパイプライン概要 + 本 SKILL.md のパイプライン構成表 |
+| TheoryOperationGraph の設計ルール変更 | AGENTS.md の該当セクション + 本 SKILL.md の層構造セクション |
+| 新しい cartridge ファイル構成の変更 | AGENTS.md のカートリッジシステムセクション |
 
 ### 更新が任意のケース
 

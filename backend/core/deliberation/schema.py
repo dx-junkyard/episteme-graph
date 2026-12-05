@@ -41,6 +41,12 @@ ELEMENT_SYMBOL = "symbol"
 # **同一性リンクの source としてだけ**使い、``refs.resolve`` にも対話セッションにも足さない
 # （W層の経路に渡すと既存の ``unknown element_type`` で 422 = fail-closed）。
 ELEMENT_THEORY_MODULE = "theory_module"
+# 手法のカード Phase 3（method_cards_design.md §22.2・migration 106）。式の手順
+# （``knowledge_derivation_steps`` の live 行の UUID）を「名前のある手法」のカードへ結ぶ instance 型。
+# **同一性リンクの instance 型としてだけ**使い、W層 ElementRef の要素型（``ELEMENT_TYPES``）にも
+# ``refs.resolve`` にも対話セッションにも足さない（``ElementRef`` は ``validate()`` を通さずに直接組む —
+# ``create_candidate`` は scope と ``IDENTITY_LINKABLE_ELEMENT_TYPES`` だけを検査する）。
+ELEMENT_DERIVATION_STEP = "derivation_step"
 
 DOCUMENT_ELEMENT_TYPES = (
     ELEMENT_FIGURE,
@@ -96,6 +102,9 @@ IDENTITY_LINKABLE_ELEMENT_TYPES = (
     # 理論モジュール層 Phase 1（migration 086 が CHECK に 'theory_module' を足す）。構造の
     # 指紋の一致から作る候補の instance 側（§13.8）。
     ELEMENT_THEORY_MODULE,
+    # 手法のカード Phase 3（migration 106 が CHECK に 'derivation_step' を足す）。式の手順 →
+    # 名前のある手法のカード（method_cards_design.md §22.2）。
+    ELEMENT_DERIVATION_STEP,
 )
 
 # ── 同一性リンク状態語彙（Phase W-β。知識ネットワークビジョン §4 KN-3 / W層設計 §5.5）───────

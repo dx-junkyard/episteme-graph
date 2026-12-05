@@ -411,7 +411,7 @@ class TestObservationTargetsEndpoint:
 
         monkeypatch.setattr(doubt, "list_course_source_document_ids", lambda _course: {"doc-1"})
 
-        def _fake_targets(_session, *, document_ids):
+        def _fake_targets(_session, *, document_ids, **_kw):
             captured["document_ids"] = document_ids
             return [{"claim_id": "c1", "label": "L", "identified_via": "dsl_measures"}]
 
@@ -485,7 +485,7 @@ class TestComputeCounterfactualRoute:
         monkeypatch.setattr(doubt, "_counterfactual_scope_document_ids", lambda body, user: ["doc-1"])
         monkeypatch.setattr(
             doubt, "observation_claim_targets",
-            lambda _s, *, document_ids: [{"claim_id": "c1", "label": "観測", "identified_via": "claim_type"}],
+            lambda _s, *, document_ids, **_kw: [{"claim_id": "c1", "label": "観測", "identified_via": "claim_type"}],
         )
         captured = {}
 

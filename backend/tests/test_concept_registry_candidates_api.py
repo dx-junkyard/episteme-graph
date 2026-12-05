@@ -273,6 +273,8 @@ class TestIdentityCandidates:
             "status", "mapping_justification", "reason", "confirm_question",
             # 第 7 波（IK-1050）: 札の訳語（rejected / revoked まで覆う）。
             "status_label",
+            # goal_loop r1（IK-1210）: 論文での所在（章の見出し・印字番号の一文。数値なし）。
+            "location_line",
         }
 
     def test_confirmed_entries_without_undecided_links_are_not_listed(
@@ -381,6 +383,29 @@ class TestIdentityCandidates:
         )
         client, _student, teacher = client_and_tokens
         assert client.get(_CANDIDATES, headers=_auth(teacher)).json()["candidates"] == []
+
+    def test_entry_with_only_invisible_links_is_dropped(
+        self, client_and_tokens, candidates_env, monkeypatch
+    ):
+        """見える行が 1 本も無く、残りがすべて閲覧できない論文の行である候補は出さない。
+
+        候補の名前と一致した形は論文の中身から出来ているので、どの論文も読めない人に
+        見せると読めない論文の中身が漏れる（2026-11-22・実 DB の式の候補で確認）。
+        include_dismissed でも出さない。
+        """
+        monkeypatch.setattr(
+            candidates_env.library_store, "list_entries", lambda **kwargs: [_entry()]
+        )
+        monkeypatch.setattr(
+            candidates_env._identity_links, "list_for_shared_parts",
+            lambda entry_ids: {_ENTRY_ID: [_link("l1", _DOC_HIDDEN), _link("l2", _DOC_HIDDEN)]},
+        )
+        client, _student, teacher = client_and_tokens
+        assert client.get(_CANDIDATES, headers=_auth(teacher)).json()["candidates"] == []
+        opted_in = client.get(
+            _CANDIDATES + "?include_dismissed=true", headers=_auth(teacher)
+        ).json()
+        assert opted_in["candidates"] == []
 
     def test_links_are_fetched_in_one_query(
         self, client_and_tokens, candidates_env, monkeypatch

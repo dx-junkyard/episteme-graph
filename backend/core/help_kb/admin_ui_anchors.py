@@ -114,6 +114,9 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "deliberation.decomposition",
         "deliberation.discussion-seed-group",
         "deliberation.explanation-body-edit",
+        # 論文の図解（paper_visual_explainer_design.md §10.1）: 説明レビューキューの図解のグループと入口。
+        "deliberation.visual-plate-group",
+        "deliberation.visual-plate-open",
         "deliberation.figure-expand",
         "deliberation.figure-reanalyze",
         "deliberation.identity-link-create",
@@ -173,8 +176,41 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "graph-review.filter-unreviewed",
         "graph-review.graph-chat",
         "graph-review.layer",
+        # 手法のカード（method_cards_design.md §20.4）: 凡例・工程・手順の行からカードを開く。
+        "graph-review.method-card",
+        # 手法の型の読み取り（method_cards_design.md §21.5）: 読み取る・確定/見送り・型を選ぶ。
+        "graph-review.method-kinds-propose",
+        "graph-review.method-kind-decide",
+        "graph-review.method-kind-pick",
+        # 名前のある手法（method_cards_design.md §22.6）: 結ぶ・原案・確定/見送り・手法の一覧。
+        "graph-review.method-name-pick",
+        "graph-review.method-name-draft",
+        "graph-review.method-name-decide",
+        "graph-review.method-catalog",
+        # 手法の一覧の「学習者の『まだ分からない』」の集約（method_cards_design.md §9.1・Phase 4）。
+        "graph-review.method-unclear-insights",
+        # 攻略の読み取り（attack_pattern_library_design.md §7.5 / §10・Phase 2）: 区画・読み取る・行の強調・
+        # 確定/見送り・付け替え・逆引き・手で 1 行作る。
+        "graph-review.attack-section",
+        "graph-review.attack-propose",
+        "graph-review.attack-row",
+        "graph-review.attack-decide",
+        "graph-review.attack-source",
+        "graph-review.attack-confirm-reason",
+        "graph-review.attack-reassign",
+        "graph-review.attack-reverse",
+        "graph-review.attack-manual",
+        "graph-review.attack-manual-submit",
+        "graph-review.link-shared-part",
+        "graph-review.link-shared-part-confirm",
+        "graph-review.link-shared-part-dialog",
+        "graph-review.link-shared-part-new",
+        "graph-review.link-shared-part-submit",
         "graph-review.modal",
         "graph-review.module-member",
+        "graph-review.module-name-edit",
+        "graph-review.module-names-propose",
+        "graph-review.module-paper-location",
         "graph-review.module-view",
         "graph-review.new-chat",
         "graph-review.next-unreviewed",
@@ -184,6 +220,11 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "graph-review.reject",
         "graph-review.reset-layout",
         "graph-review.voice",
+        "method-card.modal",
+        # 攻略の型のライブラリ（attack_pattern_library_design.md §5.3 / §10）: カードを開く・攻略の表への切り替え。
+        "method-card.strategy-open",
+        "method-card.attack-table",
+        "method-card.attack-compare",
         "groups.create-form",
         "groups.delete-btn",
         "groups.invite-btn",
@@ -203,11 +244,17 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "header.notifications",
         "header.profile-name",
         "header.tab-bar",
+        "header.workbench",
         "interest-dashboard.bridge-insights-section",
         "interest-dashboard.course-select",
         "interest-dashboard.dashboard-body",
         "interest-dashboard.refresh-btn",
         "knowledge-library.atlas-link-manual",
+        "knowledge-library.detail-domain",
+        "knowledge-library.entry-confirm-dialog",
+        "knowledge-library.overview",
+        "knowledge-library.part-location-open",
+        "knowledge-library.relation-confirm-now",
         "knowledge-library.atlas-links",
         "knowledge-library.bound-parts",
         "knowledge-library.bound-part-decide",
@@ -405,6 +452,10 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "materials.row-seminar-brief",
         # 検証シミュレーション層（simulation_bridge_design.md §7）: 「⋯」メニューの入口。
         "materials.row-simulation",
+        # 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）: 「⋯」メニューの入口。
+        "materials.row-paper-compare",
+        # 論文の図解（paper_visual_explainer_design.md §10.1）: 「⋯」メニューの入口。
+        "materials.row-visual-explainer",
         "materials.row-share",
         "materials.row-version",
         "materials.seminar-brief-modal",
@@ -444,11 +495,29 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "stumbles.refresh-btn",
         "stumbles.table",
         # 検証シミュレーション層（simulation_bridge_design.md §7）: モーダルの4区画。
+        # 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）: モーダル・相手の選択・移動・候補化。
+        "paper-compare.library-propose",
+        "paper-compare.modal",
+        "paper-compare.open-graph",
+        "paper-compare.partner-select",
+        "paper-compare.attacks",
+        # 知識の空間（knowledge_space_design.md §6）: グラフレビューからの入口・図・一覧・広げる/戻す・着いた先・対話。
+        "graph-review.open-knowledge-space",
+        "knowledge-space.canvas",
+        "knowledge-space.list",
+        "knowledge-space.spread",
+        "knowledge-space.unfocus",
+        "knowledge-space.open-target",
+        "knowledge-space.talk",
+        # ks_loop 第 1 周 担当 B（IK-1328）: 空間の中の検索・来た元の論文と並べて比べる。
+        "knowledge-space.search",
+        "knowledge-space.compare",
         "simulation.generate",
         "simulation.ledger-candidate",
         "simulation.ledger-candidate-decide",
         "simulation.ledger-candidate-decided",
         "simulation.modal",
+        "simulation.open-claim-ledger",
         "simulation.program-decide",
         "simulation.propose-revision",
         "simulation.run",
@@ -460,11 +529,14 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "system-stats.run-analysis",
         "system-stats.sort-columns",
         "system-stats.teacher-filter",
+        "teachers.researcher-form",
+        "teachers.researcher-list",
         "teachers.teacher-form",
         "teachers.user-activity",
         "teachers.user-delete",
         "teachers.user-list",
         "teachers.user-reset",
+        "teachers.user-role-change",
         "teachers.user-suspend",
         "teachers.user-transfer",
         "versioning.cancel-deletion",
@@ -474,6 +546,32 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "versioning.publish",
         "versioning.schedule-deletion",
         "versioning.version-history",
+        # 論文の図解（paper_visual_explainer_design.md §10.1）: 教員の確認画面。
+        "visual-explainer.approve",
+        "visual-explainer.audio-generate",
+        "visual-explainer.audio-generate-all",
+        "visual-explainer.audio-preview",
+        "visual-explainer.create",
+        "visual-explainer.dismiss",
+        "visual-explainer.dismissed",
+        "visual-explainer.edit-caption",
+        "visual-explainer.edit-narration",
+        "visual-explainer.findings",
+        "visual-explainer.modal",
+        "visual-explainer.regenerate",
+        "visual-explainer.regenerate-with-findings",
+        "visual-explainer.slideshow",
+        "visual-explainer.sources",
+        # 音声解説つきの動画（paper_visual_explainer_design.md §17.5）: 確認画面の動画の区画。
+        "visual-explainer.video",
+        "visual-explainer.video-download",
+        "visual-explainer.video-generate",
+        "visual-explainer.video-preview",
+        "visual-explainer.video-refresh",
+        # 絵の部品ライブラリ（paper_visual_explainer_design.md §20）: 確認画面の「部品の一覧」。
+        "visual-explainer.parts-gallery",
+        "visual-explainer.parts-gallery-copy",
+        "visual-explainer.parts-gallery-filter",
     }
 )
 
@@ -750,9 +848,40 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "graph-review.filter-unreviewed": "teacher/26-admin-graph-review.md#filter-unreviewed",
     "graph-review.graph-chat": "teacher/26-admin-graph-review.md#graph-chat",
     "graph-review.layer": "teacher/26-admin-graph-review.md#layer-toggle",
+    "graph-review.method-card": "teacher/26-admin-graph-review.md#method-cards",
+    "method-card.modal": "teacher/26-admin-graph-review.md#method-cards",
+    "method-card.strategy-open": "teacher/26-admin-graph-review.md#attack-pattern-card",
+    "method-card.attack-table": "teacher/26-admin-graph-review.md#attack-table",
+    "method-card.attack-compare": "teacher/26-admin-graph-review.md#attack-compare",
+    "graph-review.method-kinds-propose": "teacher/26-admin-graph-review.md#method-kinds-propose",
+    "graph-review.method-kind-decide": "teacher/26-admin-graph-review.md#method-kind-decide",
+    "graph-review.method-kind-pick": "teacher/26-admin-graph-review.md#method-kind-pick",
+    "graph-review.method-name-pick": "teacher/26-admin-graph-review.md#method-name-pick",
+    "graph-review.method-name-draft": "teacher/26-admin-graph-review.md#method-name-draft",
+    "graph-review.method-name-decide": "teacher/26-admin-graph-review.md#method-name-decide",
+    "graph-review.method-catalog": "teacher/26-admin-graph-review.md#method-catalog",
+    "graph-review.method-unclear-insights": "teacher/26-admin-graph-review.md#method-unclear-insights",
+    "graph-review.attack-section": "teacher/26-admin-graph-review.md#attack-readings",
+    "graph-review.attack-propose": "teacher/26-admin-graph-review.md#attack-propose",
+    "graph-review.attack-row": "teacher/26-admin-graph-review.md#attack-storyline",
+    "graph-review.attack-decide": "teacher/26-admin-graph-review.md#attack-decide",
+    "graph-review.attack-source": "teacher/26-admin-graph-review.md#attack-source",
+    "graph-review.attack-confirm-reason": "teacher/26-admin-graph-review.md#attack-confirm-reason",
+    "graph-review.attack-reassign": "teacher/26-admin-graph-review.md#attack-reassign",
+    "graph-review.attack-reverse": "teacher/26-admin-graph-review.md#attack-reverse",
+    "graph-review.attack-manual": "teacher/26-admin-graph-review.md#attack-manual",
+    "graph-review.attack-manual-submit": "teacher/26-admin-graph-review.md#attack-manual",
     "graph-review.modal": "teacher/26-admin-graph-review.md#graph-review-modal",
     "graph-review.module-member": "teacher/26-admin-graph-review.md#theory-module-member",
+    "graph-review.module-name-edit": "teacher/26-admin-graph-review.md#theory-module-names",
+    "graph-review.module-names-propose": "teacher/26-admin-graph-review.md#theory-module-names",
+    "graph-review.module-paper-location": "teacher/26-admin-graph-review.md#theory-module-paper-location",
     "graph-review.module-view": "teacher/26-admin-graph-review.md#theory-modules",
+    "graph-review.link-shared-part": "teacher/26-admin-graph-review.md#link-shared-part",
+    "graph-review.link-shared-part-dialog": "teacher/26-admin-graph-review.md#link-shared-part",
+    "graph-review.link-shared-part-submit": "teacher/26-admin-graph-review.md#link-shared-part-submit",
+    "graph-review.link-shared-part-confirm": "teacher/26-admin-graph-review.md#link-shared-part-confirm",
+    "graph-review.link-shared-part-new": "teacher/26-admin-graph-review.md#link-shared-part-new",
     "graph-review.new-chat": "teacher/26-admin-graph-review.md#new-chat",
     "graph-review.next-unreviewed": "teacher/26-admin-graph-review.md#next-unreviewed",
     "graph-review.open-deliberation": "teacher/26-admin-graph-review.md#open-deliberation",
@@ -762,17 +891,65 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "graph-review.reset-layout": "teacher/26-admin-graph-review.md#reset-layout",
     "graph-review.voice": "teacher/26-admin-graph-review.md#voice-chat",
 
+    # --- paper-compare.* — 2 本の論文を並べて比べる（paper_pair_compare_design.md §7） ----
+    "paper-compare.modal": "teacher/29-admin-paper-compare.md#paper-compare-modal",
+    "paper-compare.partner-select": "teacher/29-admin-paper-compare.md#paper-compare-partner",
+    "paper-compare.attacks": "teacher/29-admin-paper-compare.md#paper-compare-attacks",
+    "paper-compare.open-graph": "teacher/29-admin-paper-compare.md#paper-compare-open-graph",
+    "paper-compare.library-propose": "teacher/29-admin-paper-compare.md#paper-compare-library-propose",
+
+    # --- knowledge-space.* — 知識の空間（knowledge_space_design.md §6） ----------------
+    "graph-review.open-knowledge-space": "teacher/26-admin-graph-review.md#open-knowledge-space",
+    "knowledge-space.canvas": "teacher/30-admin-knowledge-space.md#knowledge-space-canvas",
+    "knowledge-space.list": "teacher/30-admin-knowledge-space.md#knowledge-space-list",
+    "knowledge-space.spread": "teacher/30-admin-knowledge-space.md#knowledge-space-spread",
+    "knowledge-space.unfocus": "teacher/30-admin-knowledge-space.md#knowledge-space-unfocus",
+    "knowledge-space.open-target": "teacher/30-admin-knowledge-space.md#knowledge-space-open-target",
+    "knowledge-space.talk": "teacher/30-admin-knowledge-space.md#knowledge-space-talk",
+    "knowledge-space.search": "teacher/30-admin-knowledge-space.md#knowledge-space-search",
+    "knowledge-space.compare": "teacher/30-admin-knowledge-space.md#knowledge-space-compare",
+
     # --- simulation.* — 検証シミュレーション（simulation_bridge_design.md §7） ----------
     "simulation.generate": "teacher/27-admin-simulation-bridge.md#simulation-generate",
     "simulation.ledger-candidate": "teacher/27-admin-simulation-bridge.md#simulation-ledger-candidate",
     "simulation.ledger-candidate-decide": "teacher/27-admin-simulation-bridge.md#simulation-ledger-candidate-decide",
     "simulation.ledger-candidate-decided": "teacher/27-admin-simulation-bridge.md#simulation-ledger-candidate-decided",
     "simulation.modal": "teacher/27-admin-simulation-bridge.md#simulation-modal",
+    # IK-1182 / IK-1172: 観測系の主張・共有された実行の候補の主張から、その主張の台帳（前提の地図と同じ区画）を開く
+    "simulation.open-claim-ledger": "teacher/27-admin-simulation-bridge.md#simulation-open-claim-ledger",
     "simulation.program-decide": "teacher/27-admin-simulation-bridge.md#simulation-program-decide",
     "simulation.propose-revision": "teacher/27-admin-simulation-bridge.md#simulation-propose-revision",
     "simulation.run": "teacher/27-admin-simulation-bridge.md#simulation-run",
     "simulation.wiring-decide": "teacher/27-admin-simulation-bridge.md#simulation-wiring-decide",
     "simulation.wiring-new": "teacher/27-admin-simulation-bridge.md#simulation-wiring-new",
+
+    # --- visual-explainer.* — 論文の図解（paper_visual_explainer_design.md §10.1） --------
+    "visual-explainer.approve": "teacher/28-admin-visual-explainer.md#visual-explainer-approve",
+    "visual-explainer.audio-generate": "teacher/28-admin-visual-explainer.md#visual-explainer-audio-generate",
+    "visual-explainer.audio-generate-all": "teacher/28-admin-visual-explainer.md#visual-explainer-audio-generate-all",
+    "visual-explainer.audio-preview": "teacher/28-admin-visual-explainer.md#visual-explainer-audio-preview",
+    "visual-explainer.create": "teacher/28-admin-visual-explainer.md#visual-explainer-create",
+    "visual-explainer.dismiss": "teacher/28-admin-visual-explainer.md#visual-explainer-dismiss",
+    "visual-explainer.dismissed": "teacher/28-admin-visual-explainer.md#visual-explainer-dismissed",
+    "visual-explainer.edit-caption": "teacher/28-admin-visual-explainer.md#visual-explainer-edit-caption",
+    "visual-explainer.edit-narration": "teacher/28-admin-visual-explainer.md#visual-explainer-edit-narration",
+    "visual-explainer.findings": "teacher/28-admin-visual-explainer.md#visual-explainer-findings",
+    "visual-explainer.modal": "teacher/28-admin-visual-explainer.md#visual-explainer-modal",
+    "visual-explainer.regenerate": "teacher/28-admin-visual-explainer.md#visual-explainer-regenerate",
+    "visual-explainer.regenerate-with-findings": "teacher/28-admin-visual-explainer.md#visual-explainer-regenerate-with-findings",
+    "visual-explainer.slideshow": "teacher/28-admin-visual-explainer.md#visual-explainer-slideshow",
+    "visual-explainer.sources": "teacher/28-admin-visual-explainer.md#visual-explainer-sources",
+    "visual-explainer.video": "teacher/28-admin-visual-explainer.md#visual-explainer-video",
+    "visual-explainer.video-download": "teacher/28-admin-visual-explainer.md#visual-explainer-video-download",
+    "visual-explainer.video-generate": "teacher/28-admin-visual-explainer.md#visual-explainer-video-generate",
+    "visual-explainer.video-preview": "teacher/28-admin-visual-explainer.md#visual-explainer-video-preview",
+    "visual-explainer.video-refresh": "teacher/28-admin-visual-explainer.md#visual-explainer-video-refresh",
+    "visual-explainer.parts-gallery": "teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery",
+    "visual-explainer.parts-gallery-filter": "teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery-filter",
+    "visual-explainer.parts-gallery-copy": "teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery-copy",
+    # 説明レビューキュー：この論文の図解（グループ全体）と「図解の画面で確かめる」
+    "deliberation.visual-plate-group": "teacher/28-admin-visual-explainer.md#review-queue-group",
+    "deliberation.visual-plate-open": "teacher/28-admin-visual-explainer.md#review-queue-open",
 
     # --- groups.* — グループタブ --------------------------------------------------------
     # グループを作成
@@ -815,6 +992,8 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "header.profile-name": "teacher/10-admin-common.md#profile-name",
     # タブナビゲーション（グループ別プルダウン）
     "header.tab-bar": "teacher/10-admin-common.md#tab-groups",
+    # 作業台（別ページ workbench.html を開くリンク。workbench_design.md §8）
+    "header.workbench": "teacher/10-admin-common.md#workbench",
 
     # --- interest-dashboard.* — 関心集約ダッシュボードタブ -------------------------------------
     # 橋の候補（学習者の重ね合わせ）
@@ -831,6 +1010,12 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "knowledge-library.atlas-links": "teacher/19-admin-knowledge-library.md#atlas-links",
     # 地図の概念を名前で探して手で対応を付ける（IK-0927）
     "knowledge-library.atlas-link-manual": "teacher/19-admin-knowledge-library.md#atlas-link-manual",
+    # goal_loop r1 是正（IK-1210〜1214）: 分野の付け替え / 確定の 1 回化 / 一望 / 論文での所在の入口 / 関係をその場で確定
+    "knowledge-library.detail-domain": "teacher/19-admin-knowledge-library.md#detail-domain",
+    "knowledge-library.entry-confirm-dialog": "teacher/19-admin-knowledge-library.md#entry-confirm-dialog",
+    "knowledge-library.overview": "teacher/19-admin-knowledge-library.md#library-overview",
+    "knowledge-library.part-location-open": "teacher/19-admin-knowledge-library.md#part-location-open",
+    "knowledge-library.relation-confirm-now": "teacher/19-admin-knowledge-library.md#relation-confirm-now",
     # 深く検討
     "knowledge-library.detail-deliberate": "teacher/19-admin-knowledge-library.md#detail-deliberate",
     # 凍結（版発行）
@@ -1193,6 +1378,8 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     # ゼミ前ブリーフ…（seminar_brief_mirroring_design.md §1: 輪講前の read-only 合成ビュー）
     "materials.row-seminar-brief": "teacher/11-admin-materials.md#seminar-brief-open",
     "materials.row-simulation": "teacher/27-admin-simulation-bridge.md#row-simulation",
+    "materials.row-paper-compare": "teacher/29-admin-paper-compare.md#row-paper-compare",
+    "materials.row-visual-explainer": "teacher/28-admin-visual-explainer.md#row-visual-explainer",
     # 共有設定
     "materials.row-share": "teacher/11-admin-materials.md#row-share",
     # 版の管理
@@ -1300,6 +1487,9 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     # --- teachers.* — 教員管理タブ（SYSTEM_ADMIN 限定） -------------------------------------
     # 教員を作成
     "teachers.teacher-form": "system_admin/10-admin-teachers.md#teacher-form",
+    "teachers.researcher-form": "system_admin/10-admin-teachers.md#researcher-form",
+    "teachers.researcher-list": "system_admin/10-admin-teachers.md#researcher-list",
+    "teachers.user-role-change": "system_admin/10-admin-teachers.md#user-role-change",
     # 教員アカウント一覧
     "teachers.user-list": "system_admin/10-admin-teachers.md#user-list",
     # 停止… / 再開
@@ -1350,6 +1540,9 @@ def split_manual_ref(ref: str) -> tuple[str, str]:
 
 # ロールごとに閲覧できる audience（上位継承。student は admin 側に一切含めない）。
 _ROLE_AUDIENCES: dict[str, tuple[str, ...]] = {
+    # 研究者（研究者ロール §10）は teacher/ のうち宣言されたファイルの節だけ
+    # （``manual.RESEARCHER_TEACHER_FILES``。下の解決で file を絞る）。
+    "RESEARCHER": ("teacher",),
     "TEACHER": ("teacher",),
     "SYSTEM_ADMIN": ("teacher", "system_admin"),
 }
@@ -1388,6 +1581,8 @@ def resolve_admin_ui_anchors(role: str) -> dict[str, dict]:
     for anchor_id, ref in ADMIN_UI_ANCHORS.items():
         audience, file, anchor = _split_ref(ref)
         if audience not in idx_by_audience:
+            continue
+        if role == "RESEARCHER" and not _manual.researcher_can_read(audience, file):
             continue
         sec = idx_by_audience[audience].get(f"{file}#{anchor}")
         if sec is None:

@@ -11893,6 +11893,33 @@ button.element-card-item:focus-visible .element-card-item-label {
   cursor: pointer;
 }
 .corpus-sea-frontier-btn.on { border-color: var(--color-border-primary, #c6c6cc); }
+/* IK-1258: 「この先を知りたい」がどこに出るか / 押した後に何が起きたか（事実文。警告色にしない）。 */
+.corpus-sea-frontier-note,
+.corpus-sea-frontier-fact {
+  font-size: 11.5px;
+  color: var(--color-text-secondary, #6e6e73);
+  margin: 6px 0;
+  line-height: 1.5;
+}
+/* IK-1256: 地図で選んでいる場所を強調する / 取得失敗の事実文。 */
+.corpus-sea-anchor-dot.selected circle {
+  stroke: var(--color-text-primary, #1d1d1f);
+  stroke-width: 2.5;
+}
+.corpus-sea-load-failed {
+  font-size: 12.5px;
+  color: var(--color-text-secondary, #6e6e73);
+  padding: 8px 0;
+}
+.corpus-sea-reload {
+  margin-left: 6px;
+  font-size: 12px;
+  border: 1px solid var(--color-border-primary, #c6c6cc);
+  background: var(--color-background-primary, #fff);
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
 
 .corpus-sea-discuss {
   flex: 1 1 auto;
@@ -12072,6 +12099,37 @@ button.element-card-item:focus-visible .element-card-item-label {
 .graph-review-module-members { list-style: none; padding-left: 0; margin: 4px 0; }
 .graph-review-module-members li { margin: 3px 0; }
 .graph-review-module-member { text-align: left; cursor: pointer; }
+/* 理論の構成図（theory_architecture_diagram_design.md §5 / §6）。凡例・工程の絵柄・該当箇所。
+   警告色は使わない（事実の表示）。強調は class を足すだけで、DOM に内部 ID を持たない。 */
+.graph-review-arch-legend { flex: 0 0 auto; padding: 6px 10px; border-top: 1px solid var(--color-border, #e2e8f0); position: relative; z-index: 1; background: var(--color-surface, #fff); max-height: 40%; overflow-y: auto; }
+.graph-review-arch-legend[hidden] { display: none !important; }
+.theory-arch-legend { display: flex; flex-direction: column; align-items: flex-start; gap: 4px 16px; font-size: 13.5px; color: var(--color-text-secondary, #475569); }
+.theory-arch-legend-group { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+.theory-arch-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.theory-arch-icon { flex: 0 0 auto; vertical-align: middle; }
+.graph-review-arch-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
+.graph-review-arch-step { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 6px; border: 1px solid transparent; }
+.graph-review-arch-step.is-family-hit,
+.graph-review-paper-chip.is-family-hit {
+  background: var(--color-background-info, #eef2ff);
+  border-color: var(--color-border-info, #6366f1);
+  color: var(--color-text-info, #3730a3);
+}
+.graph-review-arch-step-sep { color: var(--color-text-tertiary, #6b7280); }
+.graph-review-module-member .theory-arch-icon { margin-right: 4px; }
+.graph-review-paper-loc-row { margin: 6px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border, #e2e8f0); }
+.graph-review-paper-loc-head { display: flex; align-items: baseline; flex-wrap: wrap; }
+.graph-review-paper-loc-open { margin-top: 4px; }
+.graph-review-paper-section.is-located {
+  background: var(--color-background-info, #eef2ff);
+  border-radius: 6px;
+  box-shadow: -3px 0 0 var(--color-border-info, #6366f1);
+}
+.graph-review-paper-chip.is-located {
+  background: var(--color-background-info, #eef2ff);
+  border-color: var(--color-border-info, #6366f1);
+  color: var(--color-text-info, #3730a3);
+}
 .graph-review-filter { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .graph-review-count { color: var(--color-text-secondary, #475569); }
 /* ノードをドラッグで動かせること・位置がこの端末に残ることの事実文（操作要素ではない） */
@@ -12257,7 +12315,7 @@ button.element-card-item:focus-visible .element-card-item-label {
 /* --- 論文層（graph_paper_layer_design.md §4.1）------------------------------
    左ペインの「論文の順」アウトラインと、右ペイン詳細の「論文での対応」区画。
    被覆（掛かっていない要素）は失敗ではなく信号なので警告色を使わない（PL4）。 */
-.graph-review-network-wrap { flex: 1 1 auto; display: flex; min-height: 0; }
+.graph-review-network-wrap { flex: 1 1 auto; display: flex; min-height: 0; overflow: hidden; }
 .graph-review-network-wrap[hidden] { display: none !important; }
 .graph-review-paper {
   flex: 1 1 auto;
@@ -12308,6 +12366,12 @@ button.element-card-item:focus-visible .element-card-item-label {
 .graph-review-paper-section-head { font-weight: 600; margin-bottom: 4px; }
 .graph-review-paper-page { color: var(--color-text-tertiary, #6b7280); font-size: 11.5px; margin-left: 8px; }
 .graph-review-paper-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+/* 論文の順: 章の骨組み・畳んだ式と操作・共通ライブラリの印（IK-1245 / IK-1246） */
+.graph-review-paper-skeleton { margin: 2px 0 4px; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.graph-review-paper-ops > summary { cursor: pointer; font-size: 12px; color: var(--color-text-secondary); margin: 2px 0; }
+.graph-review-paper-shared { font-size: 12.5px; margin: 2px 0 4px; }
+.graph-review-shared-mark { color: var(--color-text-warning, var(--color-text-secondary)); margin-right: 4px; }
+.graph-review-paper-chip.is-shared { border-color: var(--color-border-warning, var(--color-border)); }
 .graph-review-paper-chip {
   display: inline-block;
   border: 1px solid var(--color-border, #cbd5e1);
@@ -12769,6 +12833,11 @@ button.element-card-item:focus-visible .element-card-item-label {
 .simulation-builder-part { margin: 6px 0; }
 .simulation-claims { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; }
 .simulation-claim { font-size: 12.5px; }
+/* IK-1182 / IK-1172: 観測系の主張・共有された実行の候補の主張から主張の台帳を開く */
+.simulation-claim-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.simulation-claim-ledger-btn { font-size: 12px; }
+.simulation-claim-ledger:empty { display: none; }
+.simulation-claim-ledger { margin: 4px 0 8px; }
 .simulation-ref-row { font-size: 12.5px; margin: 4px 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .simulation-inst-slot { margin: 4px 0; font-size: 12.5px; }
 .simulation-history ul { list-style: none; padding-left: 0; margin: 4px 0; }
@@ -12877,4 +12946,306 @@ button.element-card-item:focus-visible .element-card-item-label {
 #materials-tbody tr.material-row-focus > td {
   background: rgba(37, 99, 235, 0.12);
   transition: background 0.4s ease;
+}
+
+/* ===========================================================================
+   論文の図解 — 教員の確認画面（paper_visual_explainer_design.md §10.1）
+   admin-visual-explainer.js。外枠は graph-review-modal を再利用。接頭辞は ve-。
+   説明レビューキュー（z-index 9500）から開くことがあるので、その上に置く。
+   スライド再生（paper-plates.css の .pp-player）はこの画面の上に出す。
+   =========================================================================== */
+.visual-explainer-modal { z-index: 9600; }
+html.pp-player-open .pp-player { z-index: 9700; }
+.ve-frame { max-width: 1400px; }
+.ve-lead { padding: 10px 16px 0; font-size: 12.5px; color: var(--color-text-secondary, #475569); }
+.ve-lead-text { margin: 0 0 4px; }
+.ve-body { flex: 1 1 auto; overflow: auto; padding: 12px 16px 24px; }
+.ve-toolbar { position: sticky; top: -12px; z-index: 2; background: var(--color-bg, #fff); padding: 8px 0 10px; border-bottom: 1px solid var(--color-border, #e2e8f0); margin-bottom: 12px; }
+.ve-toolbar-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ve-spacer { flex: 1 1 auto; }
+.ve-progress { margin: 6px 0 0; font-size: 12.5px; color: var(--color-text-info, #3730a3); }
+.ve-reasons { margin-top: 6px; }
+.ve-reason { margin: 2px 0; font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.ve-muted { margin: 4px 0; font-size: 12.5px; color: var(--color-text-secondary, #64748b); }
+.ve-notice-box { margin: 0 0 12px; }
+.ve-notice { margin: 4px 0; font-size: 12.5px; color: var(--color-text-secondary, #475569); }
+.ve-notice.is-error { color: var(--color-text-danger, #b91c1c); }
+.ve-notice-sub { margin: 6px 0 2px; font-size: 12px; font-weight: 600; }
+.ve-dropped { margin: 0; padding-left: 18px; font-size: 12.5px; }
+.ve-dropped-reason { margin-left: 6px; color: var(--color-text-secondary, #64748b); }
+.ve-plates { gap: 20px; }
+.ve-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 18px; align-items: start; padding-bottom: 20px; border-bottom: 1px solid var(--color-border, #e2e8f0); }
+.ve-figure { min-width: 0; }
+.ve-review { font-size: 12.5px; display: flex; flex-direction: column; gap: 8px; background: var(--color-background-secondary, #f8fafc); border: 1px solid var(--color-border, #e2e8f0); border-radius: 8px; padding: 10px 12px; }
+@media (max-width: 900px) { .ve-row { grid-template-columns: minmax(0, 1fr); } }
+.ve-review-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ve-status, .ve-type { display: inline-block; border: 1px solid var(--color-border, #cbd5e1); border-radius: 999px; padding: 0 8px; font-size: 11.5px; }
+.ve-status-candidate { border-style: dashed; }
+.ve-status-approved { background: var(--color-background-info, #eef2ff); }
+.ve-facts { margin: 0; padding-left: 18px; color: var(--color-text-secondary, #475569); }
+.ve-section { border-top: 1px dashed var(--color-border, #e2e8f0); padding-top: 6px; }
+.ve-section-title { margin: 0 0 4px; font-size: 12px; font-weight: 700; cursor: default; }
+details.ve-section > summary.ve-section-title, details.ve-dismissed > summary.ve-section-title { cursor: pointer; }
+.ve-source { margin-bottom: 6px; }
+.ve-source-line, .ve-finding-line { margin: 2px 0; }
+.ve-quote { margin: 4px 0; padding: 4px 8px; border-left: 3px solid var(--color-border, #cbd5e1); color: var(--color-text-secondary, #475569); }
+.ve-finding { margin-bottom: 8px; }
+.ve-finding-kind { display: inline-block; font-size: 11.5px; font-weight: 700; color: var(--color-text-danger, #b91c1c); }
+.ve-narration-text { margin: 4px 0; white-space: pre-wrap; }
+.ve-editor { display: flex; flex-direction: column; gap: 4px; }
+.ve-editor-label { margin: 0; font-weight: 700; }
+.ve-editor-note { margin: 0; font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.ve-textarea { width: 100%; box-sizing: border-box; font-size: 12.5px; }
+.ve-editor-actions, .ve-actions-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ve-dismissed { margin-top: 16px; font-size: 12.5px; }
+.ve-dismissed-list { margin: 4px 0; padding-left: 18px; }
+.ve-dismissed-list .ve-type { margin-left: 6px; }
+
+/* 音声解説つきの動画（paper_visual_explainer_design.md §17.5）— 教員の確認画面の区画。
+   状態の文字はサーバの値。試写は <video controls>（自動再生しない）。 */
+.ve-video { margin: 0 0 16px; padding: 10px 12px; font-size: 12.5px; display: flex; flex-direction: column; gap: 6px; background: var(--color-background-secondary, #f8fafc); border: 1px solid var(--color-border, #e2e8f0); border-radius: 8px; }
+.ve-video .ve-section-title { margin: 0; }
+.ve-video-status { margin: 0; }
+.ve-video-status-ready { background: var(--color-background-info, #eef2ff); }
+.ve-video-status-rendering { border-style: dashed; }
+.ve-video-player { display: block; width: 100%; max-width: 960px; max-height: 70vh; margin-top: 6px; background: var(--color-background-tertiary); border-radius: 6px; }
+
+/* 音声解説つきの動画 — 学習者の「図で見る」の中の入口と全画面のオーバーレイ（discuss.js）。
+   自動再生しない・閉じるボタンと Esc で閉じる。配色はテーマ変数（動画の余白もテーマ変数）。 */
+.pv-video-entry { display: flex; flex-direction: column; gap: 4px; }
+.pv-video-entry .discuss-section-sub { margin-bottom: 0; }
+.pv-video-msg { color: var(--color-text-danger); }
+.pv-video-overlay { position: fixed; inset: 0; z-index: 9800; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.78); }
+.pv-video-frame { display: flex; flex-direction: column; gap: 8px; width: min(1100px, 100%); max-height: 100%; padding: 10px; border-radius: 10px; background: var(--color-background-primary); color: var(--color-text-primary); border: 1px solid var(--color-border-secondary); }
+.pv-video-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pv-video-title { font-size: 13px; font-weight: 600; }
+.pv-video-close { font-size: 12.5px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--color-border-primary); background: var(--color-background-secondary); color: var(--color-text-primary); cursor: pointer; }
+.pv-video-close:focus-visible { outline: 2px solid var(--color-border-info); outline-offset: 2px; }
+.pv-video-player { display: block; width: 100%; max-height: calc(100vh - 110px); background: var(--color-background-tertiary); border-radius: 6px; }
+
+/* =========================================================================
+   絵の部品の一覧（部品ギャラリー, paper_visual_explainer_design.md §20）
+   admin-plates-gallery.js。外枠は graph-review-modal を再利用。接頭辞は pg-。
+   ========================================================================= */
+.plates-gallery-modal { z-index: 9700; }
+.pg-frame { max-width: 1500px; }
+.pg-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.pg-body { flex: 1 1 auto; overflow: auto; padding: 12px 16px 24px; }
+.pg-status { color: var(--color-text-secondary, #475569); font-size: 13px; }
+.pg-error { color: var(--color-text-danger, #b91c1c); }
+.pg-group { margin: 0 0 22px; }
+.pg-group-title { font-size: 15px; margin: 6px 0 10px; }
+.pg-note { font-size: 12.5px; color: var(--color-text-secondary, #475569); margin: 0 0 8px; }
+.pg-tags { list-style: none; padding: 0; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; }
+.pg-tag code { margin-right: 6px; }
+.pg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 600px), 1fr)); gap: 14px; }
+/* 見本の絵は学習画面と同じ最小幅（520px）を保つ。狭い画面では絵の中だけが横に動く（崩さない）。 */
+.pg-card { border: 1px solid var(--color-border, #e2e8f0); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; background: var(--color-bg, #fff); }
+.pg-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.pg-card-name { margin: 0; font-size: 14px; }
+.pg-card-type { font-size: 11.5px; color: var(--color-text-secondary, #475569); overflow-wrap: anywhere; }
+.pg-pic { min-width: 0; overflow: hidden; border-radius: 6px; }
+.pg-pic .pp-plates { gap: 0; }
+.pg-pic-dark { background: var(--pp-surface, #161d28); padding: 4px; }
+.pg-facts { margin: 0; font-size: 12.5px; display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; }
+.pg-facts dt { color: var(--color-text-secondary, #475569); }
+.pg-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.pg-keys { display: flex; flex-wrap: wrap; gap: 4px; }
+.pg-key { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--color-background-secondary, #f1f5f9); overflow-wrap: anywhere; }
+.pg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pg-copy-note { font-size: 12px; color: var(--color-text-secondary, #475569); }
+.pg-copy-buffer { position: fixed; left: -9999px; top: 0; }
+@media (max-width: 640px) {
+  .pg-facts { grid-template-columns: 1fr; }
+}
+
+/* 構成図: 論文の要点の帯・図の読み方・解析上の注記（改善ループ 第 1 周）。警告色にしない。 */
+.graph-review-paper-summary {
+  flex: 0 0 auto;
+  max-height: 17em;
+  overflow-y: auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-border, #e2e8f0);
+  background: var(--color-background-secondary, #f8fafc);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.graph-review-paper-summary[hidden] { display: none !important; }
+.graph-review-paper-summary-head { font-weight: 700; margin-right: 8px; color: var(--color-text-secondary, #475569); }
+.graph-review-paper-summary-source { font-size: 11.5px; color: var(--color-text-tertiary, #6b7280); text-align: right; }
+.graph-review-guide ul { margin: 4px 0 0 1.1em; padding: 0; font-size: 12.5px; line-height: 1.7; }
+.graph-review-notes { margin-top: 12px; font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.graph-review-notes summary { cursor: pointer; }
+.theory-arch-legend-mark { font-size: 13px; color: var(--color-text-secondary, #475569); }
+.graph-review-sink-inputs { margin: 6px 0; }
+.graph-review-paper-summary-order { margin-top: 4px; font-size: 12.5px; color: var(--color-text-secondary, #475569); }
+.theory-arch-legend-row { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; }
+.theory-arch-legend-mark { display: inline-flex; align-items: center; gap: 6px; }
+.theory-arch-sample { display: inline-block; width: 24px; height: 14px; border-radius: 4px; border: 1.5px solid #64748b; background: var(--color-background-secondary, #f8fafc); box-sizing: border-box; }
+.theory-arch-sample.is-dashed { border: 1.5px dashed #7c3aed; background: var(--arch-sample-module-bg, #faf5ff); }
+.theory-arch-sample.is-sink { border-color: var(--arch-sample-sink-border, #0891b2); background: var(--arch-sample-sink-bg, #ecfeff); }
+.theory-arch-sample.is-bus { width: 34px; height: 10px; border-radius: 6px; border-color: var(--color-border-secondary, #94a3b8); background: var(--arch-sample-bus-bg, #f1f5f9); }
+.theory-arch-sample.is-inner { background: transparent; border-width: 1.2px; }
+/* 構成図: 角の印の見本・部品の短い名前（改善ループ 第 5 周）。色は var(--名前, #hex) で書く。 */
+.theory-arch-corner { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; font-size: 12px; font-weight: 700; line-height: 1; box-sizing: border-box; }
+.theory-arch-corner.is-unconfirmed { border-radius: 50%; color: var(--arch-mark-fg, #ffffff); background: var(--arch-mark-neutral, #64748b); }
+.theory-arch-corner.is-partial { color: var(--arch-mark-neutral, #64748b); border: 1.5px solid var(--arch-mark-neutral, #64748b); background: var(--arch-mark-neutral-bg, #f8fafc); border-radius: 3px; }
+.graph-review-name-block { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--color-border, #e2e8f0); border-radius: 8px; background: var(--color-background-secondary, #f8fafc); }
+.graph-review-name-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 15px; }
+.graph-review-name-text { font-weight: 700; }
+.graph-review-name-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.graph-review-name-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.graph-review-name-form[hidden] { display: none !important; }
+.graph-review-name-input { flex: 1 1 12em; min-width: 8em; padding: 3px 6px; border: 1px solid var(--color-border, #cbd5e1); border-radius: 6px; }
+.graph-review-name-status { margin-top: 4px; font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.graph-review-name-status.is-error { color: var(--color-text-danger, #b91c1c); }
+/* 手順の行の型の読み取り（method_cards_design.md §21.5） */
+.graph-review-kind-reading { margin: 2px 0 6px 22px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.graph-review-kind-reading .graph-review-kind-line,
+.graph-review-kind-reading .graph-review-kind-quote,
+.graph-review-kind-reading .graph-review-paper-note,
+.graph-review-kind-reading .graph-review-kind-status { flex-basis: 100%; }
+.graph-review-kind-line { color: var(--color-text-secondary, #475569); }
+.graph-review-kind-quote { color: var(--color-text-secondary, #52606d); border-left: 2px solid var(--color-border-tertiary, #d9e2ec); padding-left: 6px; max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.graph-review-kind-reading .admin-action-btn { font-size: 11px; padding: 1px 8px; }
+.graph-review-kind-select { font-size: 12px; max-width: 100%; }
+.graph-review-kind-status { font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.graph-review-kind-status:empty { display: none; }
+.graph-review-kind-status.is-error { color: var(--color-text-danger, #b91c1c); }
+/* 名前のある手法の結び付け（method_cards_design.md §22.6）。手順の行の型の読み取りのすぐ下に並べる。 */
+.graph-review-name-link { margin: 2px 0 6px 22px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.graph-review-name-link .graph-review-name-line,
+.graph-review-name-link .graph-review-kind-quote,
+.graph-review-name-link .graph-review-name-status { flex-basis: 100%; }
+.graph-review-name-line { color: var(--color-text-secondary, #475569); }
+.graph-review-name-link .admin-action-btn { font-size: 11px; padding: 1px 8px; }
+.graph-review-name-select { font-size: 12px; max-width: 100%; }
+.graph-review-name-status { font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.graph-review-name-status:empty { display: none; }
+.graph-review-name-status.is-error { color: var(--color-text-danger, #b91c1c); }
+/* 図の上の見本の帯と、畳んだ「論文の順」の章（改善ループ 第 6 周）。 */
+.graph-review-arch-samples { flex: 0 0 auto; padding: 4px 12px; border-bottom: 1px solid var(--color-border, #e2e8f0); font-size: 13px; color: var(--color-text-secondary, #475569); }
+.graph-review-arch-samples[hidden] { display: none !important; }
+.graph-review-paper-section.is-empty-section > summary { cursor: pointer; font-weight: 400; color: var(--color-text-secondary, #64748b); }
+.graph-review-paper-section.is-empty-section[open] > summary { margin-bottom: 4px; }
+
+/* ナレッジライブラリ（goal_loop r1 是正・IK-1210〜1218）: 所在と入口・一望・確定の 1 回化・読み込み失敗。 */
+.library-load-failed { padding: 8px; font-size: 12.5px; color: var(--color-text-danger, #b91c1c); border: 1px solid var(--color-border, #e2e8f0); border-radius: 4px; background: var(--color-background-secondary, #f8fafc); }
+.library-identity-paper-title { font-weight: 600; color: var(--color-text-primary, #0f172a); }
+.library-location { margin-top: 2px; }
+.library-location-line { font-size: 11.5px; color: var(--color-text-secondary, #334155); }
+.library-location-actions { display: inline-flex; gap: 4px; margin-top: 2px; }
+.library-location-actions .admin-action-btn { font-size: 11px; padding: 1px 7px; }
+.library-module-view { font-size: 11.5px; color: var(--color-text-secondary, #334155); border-left: 3px solid var(--color-border, #cbd5e1); padding: 2px 8px; margin: 4px 0; }
+.library-module-view ul { margin: 0; padding-left: 16px; }
+.library-overview { border: 1px solid var(--color-border, #e2e8f0); border-radius: 6px; padding: 10px; margin-bottom: 14px; }
+.library-overview[hidden] { display: none !important; }
+.library-overview-toggle { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--color-text-secondary, #334155); margin-bottom: 6px; }
+.library-overview-fact { font-size: 12px; color: var(--color-text-secondary, #334155); margin-bottom: 4px; }
+.library-overview-group { margin-top: 8px; }
+.library-overview-group-title { font-size: 13px; font-weight: 600; color: var(--color-text-primary, #0f172a); margin-bottom: 4px; }
+.library-overview-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.library-overview-table th { text-align: left; font-weight: 600; color: var(--color-text-secondary, #334155); border-bottom: 1px solid var(--color-border, #e2e8f0); padding: 3px 6px; }
+.library-overview-table td { vertical-align: top; border-bottom: 1px solid var(--color-border-tertiary, #f1f5f9); padding: 4px 6px; color: var(--color-text-primary, #0f172a); }
+.library-overview-candidate td { background: var(--color-background-secondary, #f8fafc); }
+.library-overview-entry { background: none; border: none; padding: 0; text-align: left; font-weight: 600; color: var(--color-text-info, #1d4ed8); cursor: pointer; font-size: 12px; }
+.library-overview-chip { font-size: 10.5px; padding: 1px 6px; }
+.library-overview-domain, .library-overview-none { font-size: 11px; color: var(--color-text-secondary, #475569); }
+.library-overview-papers { margin: 0; padding-left: 16px; }
+.library-domain-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: var(--color-text-secondary, #334155); margin-bottom: 8px; }
+.library-domain-editor .admin-action-btn { font-size: 11px; padding: 1px 7px; }
+.library-domain-facts { flex: 1 1 100%; font-size: 11.5px; color: var(--color-text-secondary, #334155); }
+.library-detail-form { font-size: 12.5px; margin-bottom: 8px; color: var(--color-text-primary, #0f172a); }
+.library-detail-raw { margin-bottom: 8px; font-size: 11.5px; color: var(--color-text-secondary, #475569); }
+.library-confirm-modal { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; z-index: 3000; }
+.library-confirm-dialog { background: var(--color-background-primary, #fff); color: var(--color-text-primary, #0f172a); border-radius: 8px; padding: 16px; width: min(720px, 94vw); max-height: 88vh; overflow-y: auto; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); font-size: 13px; }
+.library-confirm-title { font-size: 15px; font-weight: 700; margin-bottom: 8px; }
+.library-confirm-form { margin-bottom: 8px; }
+.library-confirm-label { display: block; font-size: 12px; color: var(--color-text-secondary, #334155); margin-bottom: 2px; }
+.library-confirm-name { width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 13px; border: 1px solid var(--color-border, #cbd5e1); border-radius: 4px; margin-bottom: 8px; }
+.library-confirm-question { font-size: 12.5px; margin-bottom: 8px; }
+.library-confirm-links { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.library-confirm-link { display: block; border: 1px solid var(--color-border, #e2e8f0); border-radius: 4px; padding: 6px 8px; cursor: pointer; }
+.library-confirm-link-title { font-weight: 600; }
+.library-confirm-link-loc { display: block; font-size: 11.5px; color: var(--color-text-secondary, #334155); }
+.library-confirm-link-eq { font-size: 12px; margin-top: 2px; }
+.library-confirm-facts { color: var(--color-text-danger, #b91c1c); font-size: 12px; margin-bottom: 6px; }
+.library-confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.library-confirm-submit { background: var(--color-text-success, #15803d); color: var(--color-on-accent, white); }
+/* グラフレビュー: 共通の部品に結ぶ（IK-1277） */
+.graph-review-link-dialog { position: fixed; inset: 0; z-index: 2100; background: var(--color-overlay, rgba(15, 23, 42, 0.35)); display: flex; align-items: center; justify-content: center; }
+.graph-review-link-dialog[hidden] { display: none !important; }
+.graph-review-link-box { background: var(--color-background-primary); color: var(--color-text-primary); border-radius: 8px; padding: 16px; width: min(720px, 94vw); max-height: 88vh; overflow-y: auto; font-size: 13px; }
+.graph-review-link-search { display: flex; gap: 6px; margin: 4px 0; }
+.graph-review-link-search input, .graph-review-link-reason { flex: 1; width: 100%; padding: 4px 6px; }
+.graph-review-link-list { list-style: none; padding-left: 0; margin: 4px 0; max-height: 200px; overflow-y: auto; }
+.graph-review-link-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0; }
+.graph-review-link-actions { display: flex; gap: 8px; margin-top: 10px; }
+.graph-review-link-btn { font-size: 11.5px; padding: 1px 8px; margin-top: 4px; }
+.graph-review-paper-chip[data-graph-review-link-eq] { cursor: pointer; }
+/* この論文の攻略（attack_pattern_library_design.md §10）。要点の帯の下・既定は折りたたみ。色は var(--名前, #hex) で書く。 */
+.graph-review-attack { flex: 0 1 auto; min-height: 2.2em; max-height: 40vh; overflow-y: auto; padding: 4px 12px; border-bottom: 1px solid var(--color-border, #e2e8f0); font-size: 13px; line-height: 1.55; }
+/* 区画を開いても構成図を残す: 区画のほうが縮み（中でスクロール）、構成図の枠は高さを保つ。 */
+.graph-review-attack[open] ~ .graph-review-network-wrap { min-height: 260px; }
+.graph-review-graph-pane:has(.graph-review-attack[open]) .graph-review-paper-summary { flex-shrink: 1; min-height: 3.2em; }
+.graph-review-attack > summary { cursor: pointer; font-weight: 700; color: var(--color-text-secondary, #475569); padding: 2px 0; }
+.graph-review-attack h4 { margin: 8px 0 4px; font-size: 12.5px; color: var(--color-text-secondary, #475569); }
+.graph-review-attack-list { margin: 0; padding-left: 1.3em; }
+.graph-review-attack-row { margin: 4px 0; padding: 4px 6px; border-radius: 6px; }
+.graph-review-attack-row[role="button"], .graph-review-attack-pick[role="button"] { cursor: pointer; }
+.graph-review-attack-row[role="button"]:hover, .graph-review-attack-pick[role="button"]:hover { background: var(--color-background-secondary, #f8fafc); }
+.graph-review-attack-row.is-unordered { border-left: 2px dashed var(--color-border-secondary, #94a3b8); }
+.graph-review-attack-row.is-candidate { border: 1px dashed var(--color-border-secondary, #94a3b8); }
+.graph-review-attack-part { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 1px 0; }
+.graph-review-attack-part-label { font-size: 11.5px; font-weight: 700; color: var(--color-text-tertiary, #6b7280); min-width: 6em; }
+.graph-review-attack-kind { font-size: 11.5px; font-weight: 700; padding: 0 6px; border-radius: 6px; background: var(--color-background-secondary, #f1f5f9); }
+.graph-review-attack-quote { font-size: 12.5px; color: var(--color-text-primary, #1f2937); }
+.graph-review-attack-step { display: inline-flex; gap: 4px; align-items: baseline; font-size: 12px; }
+.graph-review-attack-stage, .graph-review-attack-stage-head { font-size: 11px; color: var(--color-text-tertiary, #6b7280); }
+.graph-review-attack-card-btn { background: none; border: none; padding: 0; color: var(--color-link, #1d4ed8); cursor: pointer; font: inherit; font-size: 12.5px; text-decoration: underline; }
+.graph-review-attack-facts { margin: 2px 0; padding-left: 1.1em; font-size: 12px; color: var(--color-text-secondary, #64748b); }
+.graph-review-attack-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.graph-review-attack-status { font-size: 11px; padding: 0 6px; border-radius: 6px; border: 1px dashed var(--color-border-secondary, #94a3b8); color: var(--color-text-secondary, #475569); }
+.graph-review-attack-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.graph-review-attack-reassign { font-size: 12px; }
+.graph-review-attack-dismiss { display: flex; gap: 6px; margin-top: 4px; }
+.graph-review-attack-dismiss[hidden] { display: none !important; }
+.graph-review-attack-dismiss-reason { flex: 1 1 auto; min-width: 12em; }
+.graph-review-attack-source { font-size: 11.5px; color: var(--color-text-tertiary, #6b7280); margin: 0 0 2px; }
+.graph-review-attack-via { display: inline-flex; gap: 6px; margin-left: 6px; }
+.graph-review-attack-none { font-size: 12px; color: var(--color-text-secondary, #64748b); margin: 4px 0; }
+.graph-review-attack-manual { margin-top: 8px; }
+.graph-review-attack-manual > summary { cursor: pointer; font-size: 12.5px; }
+.graph-review-attack-field { display: block; margin: 6px 0; font-size: 12.5px; border: none; padding: 0; }
+.graph-review-attack-choices { list-style: none; margin: 2px 0; padding: 0; max-height: 10em; overflow-y: auto; }
+.graph-review-attack-status-line, .graph-review-attack-manual-status, .graph-review-attack-highlight-status, .graph-review-attack-notice { font-size: 12px; }
+.graph-review-attack-status-line.is-error, .graph-review-attack-manual-status.is-error, .graph-review-attack-notice.is-error { color: var(--color-danger, #b91c1c); }
+.pc-attack-obstacle { font-weight: 700; font-size: 12.5px; margin-bottom: 2px; }
+.pc-attack-strategy { display: inline-flex; gap: 4px; align-items: center; margin-right: 8px; }
+
+/* ── この論文の攻め方（攻略の型のライブラリ Phase 3・discuss の開幕）─────────────── */
+.discuss-section-attack .discuss-attack-body { padding: 4px 0 2px; }
+.discuss-attack-rows { margin: 6px 0 0; padding-left: 20px; }
+.discuss-attack-row { margin: 0 0 12px; }
+.discuss-attack-stage { font-size: 11.5px; color: var(--text-muted, #64748b); margin-bottom: 2px; }
+.discuss-attack-part { margin: 3px 0; line-height: 1.6; }
+.discuss-attack-lab { display: inline-block; min-width: 5.5em; font-size: 12px; font-weight: 700; color: var(--text-muted, #64748b); }
+.discuss-attack-kind { font-weight: 700; font-size: 14px; }
+.discuss-attack-quote { margin: 4px 0 4px 1em; padding: 2px 8px; border-left: 3px solid var(--border, #cbd5e1); font-size: 13px; }
+.discuss-attack-card, .discuss-attack-predict-btn {
+  font: inherit; font-size: 13px; padding: 2px 8px; margin: 2px 4px 2px 0; border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1); background: transparent; color: inherit; cursor: pointer;
+}
+.discuss-attack-card { text-decoration: underline; }
+.discuss-attack-facts { margin: 4px 0; padding-left: 18px; font-size: 12.5px; color: var(--text-muted, #64748b); }
+.discuss-attack-predict { margin: 6px 0; padding: 6px 8px; border: 1px dashed var(--border, #cbd5e1); border-radius: 8px; }
+.discuss-attack-predict-q { font-size: 13px; margin-bottom: 4px; }
+.discuss-attack-side { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0; font-size: 13px; }
+
+/* 研究者ロール §9.2: 権能が無くて押せない操作の理由（admin-capabilities.js が添える 1 行）。 */
+.cap-denied-note {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
 }

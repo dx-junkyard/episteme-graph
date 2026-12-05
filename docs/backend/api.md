@@ -73,7 +73,7 @@ purge も同スイーパに相乗り、migration 068/069）→ ⑧論文ディ�
   （/cartridges 配下）/ `atlas_vectors`（/cartridges 配下）/ `atlas_edges`（/cartridges 配下）/
   `doubt.admin_router`（/doubt）/ `admin_assistant.admin_router`（/assistant）/
   `reconstruction.admin_router` / `seminar_brief.admin_router`（/documents 配下）/
-  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `course_prerequisites`（/course-builder/prerequisite-check）/
+  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `theory_part_names.router`（自前の `/api/admin` プレフィックス）/ `method_cards.router`（自前の `/api/admin` プレフィックス）/ `method_cards_learning.learning_router`（自前の `/api/learning` プレフィックス・`LearnerDisplayRoute`・`routes/method_cards_learning.py`）/ `attack_patterns_learning.learning_router`（自前の `/api/learning` プレフィックス・`LearnerDisplayRoute`・`routes/attack_patterns_learning.py`）/ `paper_compare.router`（自前の `/api/admin` プレフィックス）/ `knowledge_space.router`（自前の `/api/admin` プレフィックス・`routes/knowledge_space.py`）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
   `cartridge_shape`（/cartridges/{id}/fit。cartridge の形の宣言に対する適合事実の読み取り専用1本）/ `reference_health`（/documents/{id}/reference-health。DB live 行の参照整合の読み取り専用1本）/ `versioning` / `status`
   （/status）/ `notifications`（/notifications）/ `deliberation`（/deliberation）/ `teaching_figures` /
   `landscape.router`（/landscape）/ `admin_assistant.help_kb_router`（/help-kb）
@@ -383,6 +383,48 @@ intention / 軽量アンカーは行削除せず状態遷移のみで保持す�
 
 > `{user_id}` パスパラメータは作らない。ログイン ID・パスワード・トークン世代には触れない。
 
+### 作業台（`routes/workbench.py`、全ロール・本人のみ・migration 102 / 104）
+
+利用者が自分の枠（問い・軸・領域・概念）と部品を立て、読める論文に当てはめる層。正本は
+`docs/features/workbench_design.md`（WB1〜WB8）。実体は `backend/core/workbench/`（store / fit / compare / share。
+FastAPI 非 import）。依存は `_get_current_user`（**全ロール**）で、枠・部品・置き方・記録・指摘は持ち主を SQL の中で
+絞り、他人の行は存在を明かさず 404。論文は `services.list_visible_document_ids` の内側だけ（WB3）。
+**数（置けた・はみ出した・増減）を本人に見せるため `LearnerDisplayRoute` を付けない**（WB6 / WB-O4。
+`test_display_projection_guardrails.py::EXCLUDED_ROUTE_MODULES` に理由つきで載る）。論文は題、ノードは本人が付けた
+名前で返し、id は操作の宛先としてだけ返す。DELETE メソッドは無い（WB7）。
+
+| メソッド | パス | 説明 |
+|---|---|---|
+| GET | `/api/me/workbench/frames` | `{frames: [frame]}`（frame = `id, title, question, scope_mode, scope_document_ids, status, revision, origin, rival_of_frame_id, created_at, updated_at`） |
+| POST | `/api/me/workbench/frames` | body `{title, question, scope_mode: all_visible\|selected, scope_document_ids}`（読めない論文は落とす）→ 201 + 枠の詳細（下） |
+| GET | `/api/me/workbench/frames/{id}` | 枠の詳細 `{frame, scope_documents[{document_id,title}], nodes[（axis_id 付き）], axes[{axis_id\|null, label}], placements[（論文 × 軸。axis_id, axis_label 付き）], fits[直近2（method, method_label, axes[] 付き）], fit_is_stale, stale_fact, challenges[未対応]}` |
+| PATCH | `/api/me/workbench/frames/{id}` | `{title?, question?, scope_mode?, scope_document_ids?, status?: active\|archived}`（範囲を変えると revision +1） |
+| POST | `/api/me/workbench/frames/{id}/nodes` | `{kind: axis\|region\|concept, label, description?, parent_id?, order_index?}` → 201 `{node, frame_revision}`（revision +1） |
+| PATCH | `/api/me/workbench/frames/{id}/nodes/{nid}` | `{kind?, label?, description?, parent_id?, clear_parent?, order_index?, status?: active\|retired}` → `{node, frame_revision}` |
+| POST | `/api/me/workbench/frames/{id}/fit` | 当てはまりの計算（§6・LLM なし・埋め込みは `embedding:workbench_fit` 1 バッチ・`WORKBENCH_FIT_MAX_CALLS_PER_DAY`）→ `{available, facts, frame_revision, fit, previous_fit, diff{has_previous, placed_change, overflow_change, newly_placed, newly_overflow, moved[{document_id,title,from_labels,to_labels}]}}`。判定は範囲の論文が 6 本以上ならノードごとの標準化（設計書 §11.10）・論文 × 軸で置く。上限・障害は 200 + `available:false` + 事実文で、本人が置いた分だけを数える |
+| PUT | `/api/me/workbench/frames/{id}/placements/{document_id}` | `{action: place\|confirm\|overflow\|reject\|release, node_id?, note?, axis_id?}` → `{placement}`（論文 × 軸で 1 行・place はノードの軸。本人の行は自動の再計算で動かない） |
+| GET | `/api/me/workbench/frames/{id}/compare?other={id}` | 両者の範囲の積で並べる `{common_documents, a, b, only_a_placed, only_b_placed, both_overflow, undetermined, cross[{a_node_label, b_node_label, documents}]}` |
+| PATCH | `/api/me/workbench/challenges/{id}` | `{status: addressed\|dismissed, response_note（必須）}` → `{challenge}` |
+| GET | `/api/me/workbench/parts` | `{parts: [part（instances 込み）]}` |
+| POST | `/api/me/workbench/parts` | `{layer, name, statement?, interface{inputs,assumptions,outputs,not_applicable}?, status?: draft\|active, attack_reading?}` → 201 `{part}`。`layer=attack_reading`（攻略の読み・migration 110）は `attack_reading = {document_id, obstacle_kind, strategy_key?, strategy_name?, concession_kind?, note?}` が必須で、論文は読める論文の中だけ（それ以外は 422 事実文）。語彙外の妨げは `other`・凍結版の無い攻略の型のキーは落とす（自由記述の名前は残る）。part DTO に `attack_reading{document_id, document_title, obstacle_kind, obstacle_name, strategy_key, strategy_name, concession_kind, concession_name, note}`。攻略の読みは共有（`/share`）の対象外（409） |
+| PATCH | `/api/me/workbench/parts/{id}` | 同じ欄 + `status: retired` → `{part}` |
+| POST | `/api/me/workbench/parts/{id}/instances` | `{document_id, element_type, element_id?, symbol_map?, quote?, note?}` → 201 `{part, instance_id}`（読めない論文は 404・式 / 理論モジュールの ID が論文に無ければ 422）。部品の現れ方は `element_resolved` / `element_label` / `element_latex` / `element_section`（内部 ID は表示に使わない） |
+| POST | `/api/me/workbench/parts/{id}/share` | 共通ライブラリの candidate エントリを作る（`manual_curation`・`created_by` = 本人・`cand\|wb\|{part_id}`）→ `{part, created, link_candidate_count, fact}`。層「式」は `entry_type='equation'`、結んだ実在の式は同一性リンクの候補（`manual_curation`）。見送られた候補・退いた部品は 409。監査 `AUDIT_ENTITY_WORKBENCH` |
+| GET | `/api/me/workbench/attack-vocab` | 攻略の読みの選択肢 `{obstacle_kinds[{key,name,tell}], concession_kinds[{key,name,meaning}], strategies[{card_key,name,concession_name}]（凍結版のある攻略の型だけ・名前順）, facts}` |
+| GET | `/api/me/workbench/parts/{id}/attack-compare` | 本人の攻略の読みと、教員が確定した読み取り（その論文・本人が読めるとき）の並置 `{mine, teacher: (学習者向けの筋と同じ形・predict_options なし), label, facts}`。採点しない・一致 / 不一致の欄なし・数なし。攻略の読みでない部品は 422 |
+| GET | `/api/me/workbench/papers/{document_id}/elements` | 論文の式・理論モジュールの一覧 `{equations[{element_type, element_id, display_label, latex, section_title, page}], modules[], truncated, facts}`（読めない論文は 404・読み取り専用） |
+| GET | `/api/me/workbench/papers/{document_id}/summary` | 中心の問い・中心命題（解析の要約）と出所の事実文 |
+| POST | `/api/me/workbench/library/lookup` | `{name, statement?}` → 共通ライブラリの確定済みの項目との決定論の照合 `{matches[{entry_id, name, entry_type_label, summary, reasons, reason_labels}], facts}`（埋め込みなし） |
+| GET | `/api/me/workbench/hints` | 枠を作る手がかり（名前の列挙だけ）`{papers, papers_truncated, parts[{name, layer_label}], library[{name, entry_type_label}], facts}` |
+| GET | `/api/me/workbench/papers` | 本人が読める論文 `{papers: [{document_id, title, status, is_mine, created_at}]}` |
+| POST | `/api/me/workbench/papers/upload` | multipart `file`（PDF / TeX .tar.gz）→ 202（既存 `_accept_material_source` と同じ応答）。全ロール・本人のみ閲覧（visibility 既定 private）・`analyze_images` は false・`WORKBENCH_UPLOAD_MAX_PER_DAY`（既定 3）超過は 429 |
+
+| POST | `/api/me/workbench/frames/{id}/challenges` | 反例役（§7・`workbench:counterexample`・LLM 1 回・body なし）→ `{available, facts[], challenges: [{id, kind:"counterexample", detail_kind, detail_kind_label, statement, statement_body, evidence_quote, document_id, document_title, title, status, status_label, response_note, frame_revision, created_at, updated_at}], dropped: bool}`。`detail_kind` = `does_not_fit\|straddles\|axis_cannot_distinguish\|missing_region`（DB の kind は `counterexample` のまま・`statement` の頭に `〔ラベル〕`）。`evidence_quote` は渡した資料の逐語の部分文字列だけ（違えばその項目を落とし `dropped:true`）。生きたノードなし・範囲に読める論文なしは 422、`WORKBENCH_CHALLENGE_MAX_CALLS_PER_DAY`（既定 20）超過は 429（422 の検査の後・LLM の前で消費）。LLM の失敗は 200 + `available:false` + 事実文（指摘ゼロの成功とは事実文で区別） |
+| POST | `/api/me/workbench/frames/{id}/rival` | 対立する枠（§7・`workbench:rival_frame`・LLM 1 回・body なし）→ `{available, facts[], rival: <GET /frames/{id} と同じ形> \| null, compare: <GET compare と同じ形（a = 元の枠・b = 対立する枠）> \| null}`。`origin='ai_rival'`・`rival_of_frame_id` = 元の枠・範囲は元の枠と同じで保存し、続けて当てはまりを計算する（`WORKBENCH_FIT_MAX_CALLS_PER_DAY` を消費）。AI の説明（どこで切り方が違うか）は `question` の後ろに「（AI による切り方の違いの説明）」で添える。範囲に読める論文なしは 422、`WORKBENCH_RIVAL_MAX_CALLS_PER_DAY`（既定 10）超過は 429。LLM の失敗・置けるノードが残らない場合は 200 + `available:false`（枠は作らない） |
+
+対立する枠（`origin='ai_rival'`）は**読み取りとしまう操作だけ**（WB4）: ノードの追加・変更、置き方の `PUT`、`PATCH` の題・問い・範囲は
+409（事実文）。`PATCH {status}` と `POST /fit`・`POST /challenges` は受け付ける。本人の枠へ写す・ノードを複製する API は無い。
+
 ### 構造の降下路（`routes/descent.py`、読み取り専用）
 
 足場ダイヤル・楽屋の降下エンジン（`docs/features/structure_descent_design.md`。実体は
@@ -391,7 +433,7 @@ intention / 軽量アンカーは行削除せず状態遷移のみで保持す�
 
 | メソッド | パス | 権限 | 説明 |
 |---|---|---|---|
-| GET | `/api/learning/courses/{course_id}/descent/ladder` | 受講者本人 | 足場ダイヤルの梯子（想起プロンプト→stage 骨格事実文→記号の定義・スコープ・表記ゆれ→出典リビール。素材が無い段は返さず、全段不成立は `available: false`） |
+| GET | `/api/learning/courses/{course_id}/descent/ladder` | 受講者本人 | 足場ダイヤルの梯子（想起プロンプト→stage 骨格事実文→記号の定義・スコープ・表記ゆれ→出典リビール。素材が無い段は返さず、全段不成立は `available: false`。出典リビールの各手順は、凍結版の手法のカードに解決できたときだけ `method_card {card_key, level, name, mark, document_id?, step_ref?}`（`step_ref` = `{derivation_id}:{step_id}`。学習者向けカード API の `step` 引数に渡す番地で、表示投影の番地キーとして残る）） |
 | GET | `/api/learning/courses/{course_id}/descent/backstage-path` | 受講者本人 | 楽屋の降下路（notation_patterns → 記号定義 → generic 説明。宣言文「ここでの質問と閲覧は集計に入りません…」同梱） |
 
 > `element_type` は `equation` / `component` / `claim` のみ（他は 422）。書き込みメソッドなし。
@@ -670,8 +712,34 @@ TEACHER で、**書き込み系はコース所有者 / SYSTEM_ADMIN のみ**（`
 | GET | `/api/admin/documents/{id}/sections/{sid}/components` | TEACHER + document 閲覧権 | セクション単位の theory_components（0件ならドキュメント全体にフォールバック） |
 | GET | `/api/admin/documents/{id}/component-graph` | TEACHER + document 閲覧権 | 保存済み TheoryOperationGraph の正規化返却（無ければ決定論的に構築） |
 | GET | `/api/admin/documents/{id}/paper-layer` | TEACHER + document 閲覧権 | 理論操作グラフの論文層（フレーム→論文 / 論文→フレーム / 被覆）の読み時射影。LLM 0回・保存なし |
-| GET | `/api/admin/documents/{id}/theory-modules` | TEACHER + document 閲覧権 | 理論モジュール（式の操作に「接点の狭さ」で境目を入れた外枠・内側のモジュール・共有の基礎・結果の吸い込み口・主張の並びの目印）の読み時導出。LLM 0回・保存なし。導出できない教材は `available:false` + 事実文で 200。正本は [理論モジュール層](../features/theory_module_layer_design.md) |
+| GET | `/api/admin/documents/{id}/theory-modules` | TEACHER + document 閲覧権 | 理論モジュール（式の操作に「接点の狭さ」で境目を入れた外枠・内側のモジュール・共有の基礎・結果の吸い込み口・主張の並びの目印）の読み時導出。LLM 0回・保存なし。導出できない教材は `available:false` + 事実文で 200。手法の型の読み取り（migration 105）を表示にだけ反映する（`members[].kind_reading` / `members[].method_card.reading` / 確定で族が変わったときの `members[].analysis_family` / `modules[].primary_mark` / トップ `kind_legend`。 手法のカード §22.5（名前のある手法）: `members[].method_link`（`{id, status, status_label, name, origin_label, quote}` か null）と、結び付けがあれば `members[].method_card` が名前のある手法を指す（`level: "named"`・`link: confirmed|candidate`・印は親の型の印・族は変えない）。確定した読み取りだけが族を変える・保存行と指紋には渡さない — [手法のカード](../features/method_cards_design.md) §21.4）。正本は [理論モジュール層](../features/theory_module_layer_design.md) |
 | GET | `/api/admin/documents/{id}/theory-modules/related` | TEACHER + document 閲覧権 | 保存済みの外枠モジュールごとに、構造の指紋（工程の型と受け渡す式の形）が完全一致するモジュールを持つ**閲覧できる**論文のタイトルを列挙。閲覧できない論文にもある事実は `hidden`（真偽値）と事実文だけ・件数と指紋は返さない・教員が見送った組は出さない。LLM 0回・書き込みなし。保存行が無い / 規則の版が違うときは `available:false` + 事実文。正本は [理論モジュール層](../features/theory_module_layer_design.md) §13.7 |
+| POST | `/api/admin/documents/{id}/theory-modules/names/propose` | TEACHER + document 編集権 | 部品（外枠・内側のまとまり・母線・結果の吸い込み口）の短い名前の候補を作る（`routes/theory_part_names.py`・body `{model?, language?}`・日次上限 `THEORY_PART_NAMES_MAX_CALLS_PER_DAY`・素材が無ければ AI を呼ばず 200 + 事実文・LLM 失敗も 200 + 事実文）。応答 `{status, created[{id,part_key,part_kind,name,status,origin}], skipped_facts, facts, dropped}`。倒すのは候補だけ（確定・見送り済みは保持）。正本は [理論の構成図](../features/theory_architecture_diagram_design.md) §12 |
+| GET | `/api/admin/documents/{a}/compare/{b}` | TEACHER + 両 document 閲覧可（不可視と不在は同じ 404） | 2 本の論文の式の形・記号・手続きを「両方にある / A だけ / B だけ」に分ける読み時導出（`routes/paper_compare.py`・保存なし・LLM 0 回）。正本は [2 本の論文を並べて比べる](../features/paper_pair_compare_design.md) |
+| POST | `/api/admin/documents/{id}/theory-modules/names` | TEACHER + document 編集権 | 教員が白紙から名前を付ける（body `{part_key, name}` → 201・origin=teacher・approved） |
+| PATCH | `/api/admin/theory-part-names/{name_id}` | TEACHER + 行の document の編集権（不在・権限なしは 404） | body `{action: approve\|dismiss\|rename, name?}`。rename は新しい行（teacher・approved）を作り旧行を superseded に。DELETE は無い |
+| GET | `/api/admin/method-cards` | TEACHER | 手法のカードの一望（系統 → 族 → 型 → 名前のある手法。`routes/method_cards.py`・読み取り専用・LLM 0 回）。応答 `{groups: [{group, label, families: [{card_ref, kinds: [{…card_ref, named: [named_ref…]}], named: [named_ref…]}]}]}`（参照は `{card_key, level, name, mark, available}`・名前のある手法の参照は `{card_key, level: "named", name, mark（親の型の印）, parent_card_key, available, status_label}`・族を親にする名前のある手法は族の行の `named`・件数なし）。正本は [手法のカード](../features/method_cards_design.md) §20.3 |
+| GET | `/api/admin/method-cards/unclear-insights` | TEACHER | 手法のカードの「まだ分からない」の k-匿名の集約（Phase 4・§9.1・MC-O2・制度指標 `method-card-unclear`・`{card_key}` のルートより前に宣言）。カード × 版の単位で人数を数え、k 未満は返さず件数はレンジだけ・取り消し済みは数えない・個人・時刻は返さない。応答 `{items: [{card_key, card_ref, name, version_no, count_range, newer_version_frozen, fact}], facts, indicator_id}`（集約の正本は `core/method_cards/unclear.py::aggregate_unclear`）。正本は [手法のカード](../features/method_cards_design.md) §9.1 |
+| GET | `/api/admin/method-cards/{card_key}` | TEACHER（`document_id` + `step` を付けるときは document 閲覧権・不可視と不在は同じ 404） | カードの DTO（欄・兄弟の `contrast_line`・出所ラベル・`glossary`・`requires`。`intent` は返さない）。`step` = `{derivation_id}:{step_id}` で §6.4 の `context`（入力の式 → 出力の式・逐語根拠 2 件まで・事実文）を足す。未取込・語彙に無いキーは 404 ではなく `available:false` + 事実文。手順に型の読み取りがあれば `context.reading = {status_label, name, quote, facts}`。`named:…` のカードは `aliases`・`parent_ref`・`siblings`（`compare_with` があればそれ、無ければ同じ親の兄弟）と `appears_in = {documents: [{document_id, title}], hidden, facts}`（確定の結び付けがある教材のうち閲覧できるものだけ・件数なし）を持つ。全カードに攻略の型のライブラリの欄 `concession`（手放すものの型のキー・無ければ `""`）・`concession_name`・`serves_strategies = [{card_key, name, concession_name}]`（取り込まれている攻略の型だけ・名前のある手法は親の型の `serves` を引き継ぐ・族は空）を足す。カードの確定・凍結は既存のライブラリ API | Phase 4: `prerequisites = [{name, card_ref}]`（確定済みの関係 `requires` の 1 段・先がカードなら参照・下書きの名前）|
+| POST | `/api/admin/documents/{id}/method-kinds/propose` | TEACHER + document 編集権 | 式の手順の手法の型の読み取り（AI・候補で保存。`routes/method_cards.py`・body `{model?}`・日次上限 `METHOD_KIND_MAX_CALLS_PER_DAY`（操作の回数）・対象が無ければ AI を呼ばず 200 + 事実文・LLM 失敗も 200 + 事実文で何も保存しない）。手順 20 件の束ごとに 1 コール・1 操作 4 コールまで。行のある手順（候補・確定・見送り）には作らない。応答 `{status, created[{id, step_ref, status, status_label, family_label, name, mark, quote, family_differs, analysis_family_label, origin_label, card_ref}], coverage{population, processed, truncated, reasons, unit}, facts, dropped}`。正本は [手法のカード](../features/method_cards_design.md) §21 |
+| POST | `/api/admin/documents/{id}/method-kinds` | TEACHER + document 編集権 | 教員が手で型（または族）を付ける `{step, card_key}`（`card_key` は `family:…` / `kind:…`）。確定で入り、前の生きている読み取りは superseded。201 `{reading}` |
+| PATCH | `/api/admin/method-step-kinds/{reading_id}` | TEACHER + 行の document の編集権 | `{action: approve \| dismiss}`（候補 → 確定 / 候補・確定 → 見送り）。不在・権限なしは同じ 404、判断済みは 409。DELETE ルートは無い |
+| POST | `/api/admin/documents/{id}/method-names` | TEACHER + document 編集権 | 教員が手で式の手順を名前のある手法に結ぶ `{step, card_key}`（`card_key` は `named:…` だけ・取り込み済みのカードだけ・手順の実効の族と同じ族のカードだけ = 422）。同一性リンク（`instance_element_type='derivation_step'`・`manual_curation`）を作って同じ操作の中で確定する。同じ手法の候補があればそれを確定・別の手法の生きている結び付けがあれば 409・見送り / 取り消し済みの組は 409（候補に戻すのは既存の同一性リンクの API）。201 `{link{id, status, status_label, name, origin_label, quote, step_ref}, card_ref}`。判断（確定・見送り・取り消し・候補に戻す）は `/api/admin/deliberation/identity-links/{id}/…`。正本は [手法のカード](../features/method_cards_design.md) §22 |
+| GET | `/api/learning/courses/{cid}/method-cards/{card_key}` | 受講（`get_accessible_course_data`） | 手法のカードの学習者向け DTO（Phase 4・MC-O1・`routes/method_cards_learning.py`・`LearnerDisplayRoute`・LLM 0 回）。**凍結版のカードだけ**（同梱カードは候補で入り凍結されていないので、教員が確定 → 凍結するまで `available:false` + 事実文 `{available:false, card_key, card_ref:null, facts}` — 画面はボタンを出さない）。キー: `available, card_key, card_ref, level, family, family_label, group, group_label, path_label, name, mark, aliases?, status_label, version_no, one_line, contrast_line, keeps, loses, use_when, breaks_when, general_form, sketch, picture, glossary, prerequisites[{name, card_ref}], siblings, parent_ref, children, facts`（兄弟・親・子・前提も凍結版を持つものだけ・`entry_id` / 攻略の型の欄 / `frozen` は返さない）。`document_id` + `step`（`{derivation_id}:{step_id}`）を付けると `context = {available, step_formulas, evidence, facts, reading?, step_card}`（document は**このコースのソースの中だけ**・それ以外は不可視と不在を区別しない 404・読み取りと結び付けは確定済みだけ・`step_card` はこの手順の凍結版のカードへの参照か null）。式と絵の仕様は `display_projection.VERBATIM_KEYS` で素通し |
+| POST | `/api/learning/courses/{cid}/method-cards/{card_key}/unclear` | 受講 | 「まだ分からない」の 1 タップ（痕跡 kind `card_unclear`・payload はカードのキー・版・段だけ・自由記述なし）。201 `{ok, recorded, trace_id, fact}`。凍結版の無いカードは 404。同じカード・同じ版に有効な痕跡があればそれを返す（増やさない）。教員ロールは痕跡にしない（`recorded:false` + 事実文）。正本は [手法のカード](../features/method_cards_design.md) §9.1 |
+| POST | `/api/learning/method-cards/unclear/{trace_id}/withdraw` | 本人 | 「まだ分からない」の取り消し（`dismissed` 遷移のみ・行を消さない）。他人の行・不在は同じ 404。`{ok, fact}` |
+| POST | `/api/admin/documents/{id}/method-names/draft` | TEACHER + document 編集権 | 手順 1 つの名前のある手法の原案（AI・1 コール・`{step, model?}`）。順は 権限 → モデル検証 → 材料 → 日次上限 `METHOD_NAME_MAX_CALLS_PER_DAY`（AI を呼ぶ直前）→ 生成 → 保存 → 監査（`library_entry` / `method_name.draft`）。生きている結び付けのある手順は AI を呼ばず 200 + 事実文。`decision` = existing（候補のリンクだけ）/ new（候補のエントリ `mc\|named\|d-…` + 候補のリンク・同じ正規化名のカードがあればそれを使う）/ none（何も保存しない）。上限超過 429・LLM 失敗は 200 + 事実文で何も保存しない。応答 `{status: saved\|skipped\|none\|failed, decision, link\|null, card_ref\|null, facts}` |
+| GET | `/api/learning/courses/{cid}/attack-patterns/{strategy_key}` | 受講（`get_accessible_course_data`） | 攻略の型のカードの学習者向け DTO（Phase 3・AK-O1・`routes/attack_patterns_learning.py`・`LearnerDisplayRoute`・LLM 0 回）。**凍結版のカードだけ**（同梱カードは候補で入り凍結されていないので、凍結されるまで `{available:false, card_key, card_ref:null, facts}`）。キー: `available, card_key, card_ref{card_key,name,concession_name}, name, status_label, version_no, obstacles[{key,name,tell}], any_obstacle, any_obstacle_name, concession, concession_name, concession_meaning, concession_varies, general_form, move_line, pays_line, tell_line, fails_when, methods[{card_key,level,name,mark}]（凍結版のある手法のカードだけ）, methods_facts, alternatives[{card_key,name,concession_name,shared_obstacles}]（凍結版だけ）, alternatives_facts, papers[{document_id,title}]（このコースの教材の中で確定した読み取りを持つ教材の題だけ）, papers_facts, facts`。`entry_id` / `frozen` / `origin` / `intent` / 閲覧できない教材の真偽は返さない |
+| GET | `/api/learning/courses/{cid}/documents/{did}/attack-storyline` | 受講 + document がこのコースのソース（それ以外は不可視と不在を区別しない 404） | 論文の筋（確定した攻略の読み取りだけ）。`{available, document_id, storyline: [row], facts, label}`、確定が無ければ `{available:false, storyline:[], facts}`（区画を出させない）。`row = {ordered, stage_label, obstacle_kind, obstacle_name, obstacle_tell, obstacle_claims[{text}], concession_kind, concession_name, concession_claims[{text}], methods[{card_key,level,name,mark}], facts, strategy?{card_key,name,concession_name}, predict_options?[{card_key,name}]}`。`strategy` は攻略の型のカードに凍結版があるときだけ（無ければキー自体を付けず、トップの `facts` に「攻略の型の名前は、そのカードを教員が確認するまで表示しません。」）。`predict_options` は筋に出る凍結版の攻略の型が 2 つ以上のときだけ（名前順・正解・正誤の欄なし — 予想は保存しない）。主張の ID・stable_key・教員名・見送り・候補は返さない |
+| GET | `/api/learning/documents/{ref}/attack-storyline` | document 閲覧（`resolve_document_access.can_view`・不可視と不在は同じ 404） | document 直付けの discuss 向けの同じ筋。discuss の開幕（コース版・document 直付け版）の `documents[]` には、確定した読み取りを持つ論文にだけ `attack_storyline_available: true` が付く（確定ゼロならキー自体なし・LLM 0 回のまま） |
+| GET | `/api/admin/attack-patterns` | TEACHER | 攻略の表（`routes/attack_patterns.py`・読み取り専用・LLM 0 回）。応答 `{rows: [{obstacle_key, obstacle_name, obstacle_tell, strategies: [strategy_ref], used_strategies: [strategy_ref], papers: [{document_id, title}], facts}], any_obstacle: {name, strategies}, vocab: {obstacle_kinds: [{key, name, tell}], concession_kinds: [{key, name, meaning}]}, facts}`。行は妨げの型ごと（`other` を除く・語彙の順。2 軸の升には置かない）、妨げが空のカードは「どの妨げにも使われる」の段。`strategy_ref = {card_key, name, concession, concession_name, concession_varies, obstacles: [{key, name}], status_label}`。カードの無い行は事実文。`used_strategies` / `papers` は確定した攻略の読み取り（閲覧できる教材だけ）から。例の無い行は「このコーパスの中では例がありません。」、閲覧できない教材にもあるときはトップの `facts` に真偽の 1 文。数（本数・割合）を返さない。正本は [攻略の型のライブラリ](../features/attack_pattern_library_design.md) §8 / §9 |
+| GET | `/api/admin/attack-patterns/compare?about=&obstacle=` | TEACHER | 同じ対象（`about` = ライブラリのエントリ ID）または同じ妨げ（`obstacle`）についての確定した攻略の読み取りを攻略の型ごとに並べる。どちらも無ければ 422。応答 `{about: {entry_id, name} | null, obstacle: {key, name} | null, groups: [{strategy: strategy_ref | null, strategy_facts, obstacles: [{key, name}], papers: [{document_id, title}]}], papers_hidden, facts}`。閲覧できる教材だけ・件数なし。`{strategy_key}` のルートより前に宣言 |
+| GET | `/api/admin/attack-patterns/{strategy_key}` | TEACHER | カード 1 枚（`strategy_key` = `strategy:{slug}`）。応答 `{available, card_key, card_ref, entry_id, name, status_label, frozen, obstacles: [{key, name, tell}], any_obstacle, any_obstacle_name（妨げが空のときの段の名前 = 攻略の表の `any_obstacle.name` と同じ文字列・妨げがあれば空）, concession, concession_name, concession_meaning, concession_varies, move_line, pays_line, tell_line, fails_when, general_form, origin, methods: [{…手法のカードの参照, inherited}], methods_facts, alternatives: [{…strategy_ref, shared_obstacles}], alternatives_facts, papers: [{document_id, title}], papers_hidden, papers_facts, facts}`。`intent` は返さない。実現する手法は手法のカードの `serves` から読み時に並べる（名前のある手法は親の型の `serves` を引き継ぎ `inherited: true`）。現れる論文は確定した攻略の読み取り（閲覧できる教材の題だけ・閲覧できない教材は真偽）。未取込・形の違うキーは 404 ではなく `available:false` + 事実文 |
+| GET | `/api/admin/documents/{id}/attack-readings` | TEACHER + document 閲覧権（不可視と不在は同じ 404） | 教材の攻略。応答 `{storyline: [{reading_id, ordered, stage_label, obstacle_name, strategy_name, strategy_card_key, concession_name, facts}], storyline_facts, readings: [reading], candidates: [reading], reverse_lookup: [...], reverse_lookup_label, material: {obstacle_claims: [{stable_key, text}], concession_claims, steps: [{stable_key, step_ref, operation_label, method_name}], strategies: [{card_key, name, concession_name}], obstacle_kinds, concession_kinds, truncated, facts（切り詰めたときの事実文）}, facts, can_edit（教材の編集権限。画面は false なら読み取り・確定・見送り・付け替え・手で作るを事前に無効にして理由を出す）}`。手放すものがカード由来の行は `facts` に「手放すものは攻略の型のカードのものです。」。`reading = {id, status, status_label, origin_label, obstacle_kind, obstacle_name, obstacle_tell, obstacle_claims: [{stable_key, claim_id, text}], strategy: strategy_ref | null, concession_kind, concession_name, concession_from_card, steps: [{stable_key, step_ref, operation_label, stage_key, stage_label, method}], concession_claims, about: [{entry_id, name}], stage_key, stage_label, refs_replaced, facts}`（`readings` = 確定・`candidates` = 候補）。参照は読むたびに live 行へ解決し、解決できない参照は落として「元の文は解析のやり直しで置き換わりました。」。筋は確定した読み取りを手順の理論の段階の順に、決まらないものは末尾に「順は決められません。」。逆引きの出所ラベルは必ず添える |
+| POST | `/api/admin/documents/{id}/attack-readings/propose` | TEACHER + document 編集権 | AI の攻略の読み取り（`{model?}`・候補で保存）。順は 権限 → モデル検証 → 材料 → 日次上限（`ATTACK_READING_MAX_CALLS_PER_DAY`・AI を呼ぶ直前）→ 生成（1 コール + 修復 1 回まで）→ 保存 → 監査（`attack_reading`）。応答 `{status: saved \| skipped \| failed, created: [reading], coverage, facts, dropped, dropped_handles}`。上限超過は 429、LLM 失敗は 200 + 事実文。行のある読み取りは読み直さず、倒すのは候補だけ |
+| POST | `/api/admin/documents/{id}/attack-readings` | TEACHER + document 編集権 | 教員が手で 1 行作る（`{obstacle_kind, obstacle_claim_keys, strategy_key?, step_keys, concession_claim_keys, concession_kind?}`・参照は当該教材の live 行の stable_key・その場で確定）。201 `{reading}`。語彙外・参照の不在・根拠ゼロは 422、同じ読み取りの確定があれば 409 |
+| PATCH | `/api/admin/attack-readings/{reading_id}` | TEACHER + 行の document の編集権（不在・権限なしは同じ 404） | `{action: approve \| dismiss \| reassign, reason?, strategy_key?, obstacle_kind?, concession_kind?}`。見送りは理由必須（422）。付け替えは前の行を superseded にして確定の新しい行を入れる。状態の衝突は 409。応答 `{reading}`。DELETE なし。確定の `reason` は任意で、監査の記録にだけ残す（2026-12-04） |
+| GET | （上の攻略の型の 4 本の追補） | TEACHER | 攻略の型の教員の面の追補（2026-12-04・ks_loop 第 1 周 担当 C・IK-1320〜1322）: 可視集合は `services.list_research_visible_document_ids`（論文単位で開ける論文だけ・コース経由を含めない）。`/attack-patterns` はトップに `confirmed_label` / `candidate_label`、各行に `candidate_strategies` / `candidate_papers`（確定の段に無いものだけ）。`/attack-patterns/compare` は `confirmed_label` / `candidate_groups` / `candidate_label`。`/attack-patterns/{strategy_key}` は `candidate_papers` / `candidate_papers_label`、`papers[]` と `candidate_papers[]` の各行に任意で `concessions`（読み取り自身の手放したもの）/ `methods`（使った手順の手法）。`attack-readings` の主張 `{…, source_quote?, source_quote_label?, section_id?}`（在りかから決定論で選んだ論文の逐語）。2 本の論文の比較の `attacks` は `candidates: {both, a_only, b_only, label, facts}` を足し、事実文の主語は論文の題。学習者向けの経路は確定だけのまま（AK-O1）。 |
 | PATCH | `/api/admin/claims/{claim_id}` | TEACHER + document 編集権 | claim の全項目更新（review_status 遷移は監査、rejected は伝播、承認時は R層 item オーサリングを非同期起動） |
 | POST | `/api/admin/claims/{claim_id}/review` | TEACHER + document 編集権 | **遷移専用**（本文フィールドを一切変更しない）。グラフ対話レビュー画面の claim 承認の実体で、フル upsert の PATCH を画面から使うと同時編集を巻き戻すため分離した。`review_status` は許可4語彙のみ（語彙外 422）、非 UUID の claim_id は 404。副作用（監査 / 却下伝播 / 承認時の R層オーサリング起動）は PATCH と共通 |
 
@@ -994,6 +1062,20 @@ SL層 `support_paths` + claim つまづきサマリー（k-匿名集約の再利
 |---|---|---|---|
 | GET | `/api/admin/documents/{document_ref}/seminar-brief` | TEACHER + document 閲覧権（`_ensure_document_viewable`・404 fail-closed） | 4区画の合成ビュー: ①脆い前提（未検証×下流影響「高」。`dependent_count` 等の生数値は落とし、load 段階ラベル・challenge_count_label・SL 4キーの段階表示のみ・上位8件）②一点吊りの支持線（`level=single` の事実文・上限5）③晴れ間（「このコーパスの中では検証記録が見つかりません。」の閉世界固定文, SL1・上限8）④学習者からの問い（v1 は空欄予約, SB3）。document / course 対応が解決できないときは `{available: false, reason}` の正直縮退で 200 |
 
+### 知識の空間（`routes/knowledge_space.py` router）
+
+いま立っている点（論文・分野の地図の領域と概念・攻略の型・手法・式の形・そのほかのライブラリのエントリ）の周りを、
+種類をまたいで 1 つ先までたどる読み取り専用の層（正本: [知識の空間](../features/knowledge_space_design.md) §4、不変条項 KS1〜KS10）。
+書き込み・保存・埋め込み呼び出しなし（LLM を呼ぶのは talk の 1 本だけ・1 往復 1 コール）。権能は `research.read`（`core/route_capabilities.py` に宣言・研究者・教員・管理者に開く）。
+論文の可視性は route が `list_visible_document_ids` を引き、core の読み取り（`core/knowledge_space/sources.py`）に
+`allowed_document_ids=` で渡す（読めない論文は点・線・濃さの勘定・予告のどこにも入らない）。`TeacherDisplayRoute`。
+
+| メソッド | パス | 権限 | 説明 |
+|---|---|---|---|
+| GET | `/api/admin/knowledge-space/neighborhood?node={ref}` | `research.read` | `ref` = `paper:{document_id}` / `entry:{library_entry_id}` / `field:{domain_key}:{node_id}`。応答 `{center, groups[{key, rel, label, truncated, items[{node, sure, status_label, note, note_kind, note_kind_label, notes[{role_label, text, kind, kind_label}], context_facts[], folded, preview[{…, sure}], open?}]}], legend}`。`note_kind` = `paper_text`（論文の文）/ `analysis_summary`（解析の要約）/ `none`。`open` は中心が論文で手法・攻略の型のカードを開くときだけ（`document_id`・手法なら `step_ref`）。`context_facts` は観点（位置づけ）・この論文で手放すもの（攻略の型）。読める論文は論文単位で開ける論文だけ（`list_research_visible_document_ids`・コース経由を含めない）。同じ論文の別の取り込みは題に形式と取り込み日を添え、濃さでは 1 本と数える。点は `{ref, type, sub, type_label, name, label, level, fill, solid, provenance, provenance_label, line, extra, has_children}`（中心だけ `facts` と `open`）。まとまりは placed → appears → serves → family → contains の順・各 40 件まで（超えたら `truncated`）・予告は 3 件まで。濃さ `fill` は 4 段（数は返さない）。名前のある手法は中心が親でないとき親の型へ畳む（`folded`）。参照の形が違う・点が無い・論文が読めない はどれも同じ 404・`node` 省略は 422・読み込み失敗は 503 |
+| GET | `/api/admin/knowledge-space/search?q={text}` | `research.read` | 名前・別名・1 行の説明・読める論文の題に対する決定論の照合（正規化の完全一致 → 部分一致 → 2 文字の重なり・非LLM）。応答 `{results[node…], fact?}`（8 件まで・`fact` は 0 件のときだけ）。`q` が空・200 字超は 422 |
+| POST | `/api/admin/knowledge-space/talk` | `research.read` | 行き先を持ち手で選ぶ対話（§4.3・KS8）。要求 `{node, message, history[{role, content}], trail?[ref]}`。候補はサーバが決定論で作る（発話を語に割った検索の結果 → 通ってきた場所 `trail`（新しい方から 8 個・索引に無いものは捨てる）→ いまの場所の 1 つ先（線の文を出所の種別つきで材料に入れる）・重複なし・16 個まで・持ち手 `K1…`）、AI は持ち手で選ぶだけで候補に無い持ち手は捨てる。応答 `{reply, stance_label, destinations[{node, reason}], move_to(node or null), degraded}`（`destinations` は 4 件まで・`stance_label` は「AIの読み（未確認）」、縮退時は null）。`message` が空・600 字超は 422 / `node` の解決は neighborhood と同じ 404 / その後に日次の上限（`KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY` 既定 60・本人キー）を消費し、超過は 429（数の無い事実文）。履歴は `window_history`（8 往復・各 500 字）を通すだけで保存しない。LLM の失敗は `degraded: true` + 固定文 + 検索の上位を行き先にして 200。feature `admin:knowledge_space_talk`・scene `knowledge_space`（`KNOWLEDGE_SPACE_LLM_MODEL`・空は fast） |
+
 ### 検証シミュレーション（`routes/simulation_bridge.py` admin_router）
 
 理論モジュール 1 つを LLM が Python の理論プログラム候補に翻訳し、教員が組んだ実験機の配線（L層の凍結版部品）と
@@ -1059,6 +1141,37 @@ DTO は射影が記号キーを落とさないよう `[{symbol, value}]` / `[{sy
 | GET | `/api/learning/courses/{course_id}/simulation/runs` / `/api/learning/simulation/runs/{run_id}` | 本人の run だけ |
 | POST | `/api/learning/simulation/runs/{run_id}/share` | 共有（`shared_at` を刻む・冪等）。初回だけ、成功した run の観測系の主張の台帳に `simulation_candidates` を追記（`created_by` = 学習者・確定は教員 = SB13） |
 | POST | `/api/learning/simulation/runs/{run_id}/propose-revision` | 本人の配線の改訂候補（`origin='llm_candidate'`・本人所有の candidate。学習者向けの確定経路は v1.1 では持たない） |
+
+### 論文の図解（`routes/visual_explainer.py` router / `routes/visual_explainer_audio.py` admin_router・learning_router、PV層）
+
+論文 1 本を 4〜6 枚の図と図ごとの音声解説で一望させる層（正本: [features/paper_visual_explainer_design.md](../features/paper_visual_explainer_design.md) §11、
+不変条項 PV1〜PV10・migration 099）。**2026-11-13 時点は骨組みだけ**（ルーターの登録まで。エンドポイントは第 1 波で足す）。
+3 つのルーターはどれも自分のプレフィックス（`/api/admin` / `/api/learning`）を持ち、main.py が直接 include する。学習側は
+`LearnerDisplayRoute` で、図の仕様は DTO のキー `plate_spec`（`display_projection.VERBATIM_KEYS`）にまとめて射影を素通しにする。
+
+| メソッド | パス | 権限 | 説明 |
+|---|---|---|---|
+| GET | `/api/admin/documents/{id}/visual-explainer` | 教員・閲覧 | 図の行（候補・承認済み・見送り）、鮮度、音声の有無、照合の指摘 |
+| POST | `/api/admin/documents/{id}/visual-explainer/propose` | 教員・編集 | 生成 + 照合（AI 2 回）。body `{use_findings?}`。上限超過は 429、素材なしは 422 |
+| PATCH | `/api/admin/visual-plates/{plate_id}` | 教員・編集 | 説明文・読み上げ原稿の編集（新しい行を作って旧行を倒す） |
+| GET | `/api/admin/visual-plates/catalog` | 教員 | 絵の部品ライブラリの目録（§20。`core/visual_explainer/catalog.py::build_catalog`。型ごとの名前・グループ・描かれるもの・使いどころ・1 本の上限・仕様の JSON schema・部品キー・舞台の横長の配置の有無・見本の仕様、札の語彙と見本。LLM 0 回・DB 非アクセス。見本の正本は `core/visual_explainer/catalog_samples.json`） |
+| POST / GET | `/api/admin/visual-plates/{plate_id}/audio` | 教員・編集 / 閲覧 | 1 枚ぶんの音声の生成（承認済みのみ）/ 試聴 |
+| GET | `/api/learning/courses/{course_id}/visual-plates/{plate_id}/audio` / `/api/learning/documents/{ref}/visual-plates/{plate_id}/audio` | 学習者 | キャッシュの配信だけ（範囲・承認・原稿のハッシュの不一致はすべて同じ 404） |
+
+承認・見送り・一括は既存の説明レビュー API（`routes/element_explanations.py`）に乗る。
+
+#### 音声解説つきの動画（`routes/visual_explainer_video.py`、§17・migration 100）
+
+承認済みの図を順に写し、図ごとの読み上げと文ごとの強調を重ねた MP4。生成は教員の明示操作だけで、描画は別コンテナ
+`video-renderer`。`GET …/visual-explainer` の応答には `video: {status, status_label, stale, stale_notice?, notice,
+degraded, has_video, can_generate, renderer_configured}` が足される（画面は手動の「更新」で読み直す）。
+
+| メソッド | パス | 権限 | 説明 |
+|---|---|---|---|
+| POST | `/api/admin/documents/{id}/visual-explainer/video` | 教員・編集 | 動画の作成を始める（202 `{status, status_label, notice}`）。承認済みの図なし 422・描画の仕組みが未設定 503・作成中 409・日次上限 429（`detail` は日本語の事実文） |
+| GET | `/api/admin/documents/{id}/visual-explainer/video` | 教員・閲覧 | 試写（`video/mp4`。無ければ 404） |
+| GET | `/api/learning/courses/{course_id}/documents/{document_id}/visual-video` | 学習者 | コースの開幕からの配信（受講できるコースのソース・`ready`・いまの承認済みの図とハッシュ一致。欠ければ同じ 404。AI・音声合成・描画を呼ばない） |
+| GET | `/api/learning/documents/{ref}/visual-video` | 学習者 | document 直付けの開幕からの配信（閲覧可・条件は同上） |
 
 ### W層 — 要素検討ワークスペース `/api/admin/deliberation`（`routes/deliberation.py`）
 

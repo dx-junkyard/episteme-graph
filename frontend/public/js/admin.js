@@ -518,6 +518,16 @@
       var simulationBtn = m.document_id
         ? '<button class="ls-menu-item admin-simulation-bridge-btn" type="button" data-ui-anchor="materials.row-simulation" data-document-id="' + escHtml(m.document_id) + '" data-title="' + escHtml(m.title || m.filename || "教材") + '" title="理論モジュールをコード化し、実験機の配線を通した模擬観測と比べます（一致は検証ではなく候補です）">検証シミュレーション…</button>'
         : "";
+      // 2 本の論文の部品を並べて比べる（paper_pair_compare_design.md §7）。クリックは admin-paper-compare.js が拾う。
+      var paperCompareBtn = m.document_id
+        ? '<button class="ls-menu-item admin-paper-compare-btn" type="button" data-ui-anchor="materials.row-paper-compare" data-document-id="' + escHtml(m.document_id) + '" data-title="' + escHtml(m.title || m.filename || "教材") + '" title="ほかの論文と、式の形・記号・手続きを「両方にある / 片方だけ」に分けて並べます（読み取り専用）">ほかの論文と並べて比べる…</button>'
+        : "";
+      // 論文の図解（paper_visual_explainer_design.md §10.1）: AI が作った図の候補を原文の出所・照合の
+      // 指摘と並べて確かめ、承認・見送り・説明文と原稿の編集・音声の生成を行う（document_id が必要。
+      // 閲覧できる教員に出す。生成・承認などの編集操作の権限はサーバ側が判定する）。
+      var visualExplainerBtn = m.document_id
+        ? '<button class="ls-menu-item admin-visual-explainer-btn" type="button" data-ui-anchor="materials.row-visual-explainer" data-document-id="' + escHtml(m.document_id) + '" data-title="' + escHtml(m.title || m.filename || "教材") + '" title="AI が論文から作った図解の候補を、原文の出所・照合の指摘と並べて確かめ、承認します">図解…</button>'
+        : "";
       // 束の取り込み（knowledge_transfer_design.md P4-1 / §4.3）: 別インスタンスで
       // 書き出した束（zip）をこの教材の知識として取り込む。取り込みは編集権限が要る操作で、
       // 実行前に必ず dry-run（確認）を挟む（document_id が必要）。
@@ -571,6 +581,8 @@
             landscapeBtn +
             seminarBriefBtn +
             simulationBtn +
+            paperCompareBtn +
+            visualExplainerBtn +
             referenceHealthBtn +
             importBtn +
             estimateBtn +
@@ -674,6 +686,25 @@
       btn.addEventListener("click", function () {
         if (window.SimulationBridge) {
           window.SimulationBridge.open(this.getAttribute("data-document-id"), this.getAttribute("data-title"));
+        }
+      });
+    });
+
+    // 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）。⋯ メニューのパネルが click の伝播を
+    // 止めるので、document への委譲ではなく項目に直接付ける（IK-1271）。
+    tbody.querySelectorAll(".admin-paper-compare-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (window.PaperCompare) {
+          window.PaperCompare.openPicker(this.getAttribute("data-document-id"), this.getAttribute("data-title"));
+        }
+      });
+    });
+
+    // 論文の図解（paper_visual_explainer_design.md §10.1）: 教員の確認画面
+    tbody.querySelectorAll(".admin-visual-explainer-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (window.VisualExplainer) {
+          window.VisualExplainer.open(this.getAttribute("data-document-id"), this.getAttribute("data-title"));
         }
       });
     });
@@ -961,18 +992,27 @@
     });
   }
 
-  function runMaterialPipeline(materialId, stage) {
+  function runMaterialPipeline(materialId, stage, allowLlmBackfill) {
     if (!materialId) return;
     var label = stage ? (materialPipelineStages.find(function (s) { return s[0] === stage; }) || ["", stage])[1] : "パイプライン全実行";
     showUploadStatus(label + "を開始しています...", "info");
+    var payload = { start_stage: stage || "" };
+    if (allowLlmBackfill) payload.allow_llm_backfill = true;
     apiFetch("/admin/materials/" + encodeURIComponent(materialId) + "/document-pipeline/run", {
       method: "POST",
-      body: JSON.stringify({ start_stage: stage || "" }),
+      body: JSON.stringify(payload),
     })
       .then(function (res) {
         if (!res.ok) {
           return res.json().then(function (body) {
-            throw new Error((body && body.detail) || label + "を開始できませんでした");
+            var detail = body && body.detail;
+            // IK-1294: 前の AI の段を補う必要があるときは、費用が発生することを事実文で示して確認を取る。
+            if (res.status === 409 && detail && detail.code === "llm_backfill_required") {
+              var err409 = new Error(detail.message || "");
+              err409.llmBackfill = detail;
+              throw err409;
+            }
+            throw new Error((typeof detail === "string" && detail) || label + "を開始できませんでした");
           }, function () {
             throw new Error(label + "を開始できませんでした");
           });
@@ -995,6 +1035,14 @@
         pollMaterialPipelineTask(materialId, data.task_id);
       })
       .catch(function (err) {
+        if (err && err.llmBackfill && !allowLlmBackfill) {
+          if (window.confirm((err.llmBackfill.message || "") + "\n\nAI で前の段を作り直してから流し直しますか？")) {
+            runMaterialPipeline(materialId, stage, true);
+          } else {
+            showUploadStatus(label + "は開始していません（AI の呼び出しは発生していません）。", "info");
+          }
+          return;
+        }
         showUploadStatus((err && err.message) || label + "を開始できませんでした", "error");
         loadMaterialPipelineStatus(materialId);
       });
@@ -2368,6 +2416,12 @@
   var _libraryEntriesDebounceTimer = null;
 
   function initKnowledgeLibraryTab() {
+    // IK-1210〜1213: 所在・一望・分野の付け替え・確定の 1 回化（admin-library-tools.js）。
+    if (window.LibraryTools) window.LibraryTools.init({ apiFetch: apiFetch, escHtml: escHtml, mathHtml: _libraryMathHtml });
+    var overviewBtn = document.getElementById("library-overview-btn");
+    if (overviewBtn) overviewBtn.addEventListener("click", function () { toggleLibraryOverview(); });
+    var overviewCandidatesEl = document.getElementById("library-overview-include-candidates");
+    if (overviewCandidatesEl) overviewCandidatesEl.addEventListener("change", function () { loadLibraryOverview(); });
     onTabActivate("knowledge-library", function () {
       loadLibraryDomains();
       loadLibraryEntries();
@@ -2393,6 +2447,24 @@
     if (typeEl) typeEl.addEventListener("change", function () { loadLibraryEntries(); });
     var retiredEl = document.getElementById("library-include-retired");
     if (retiredEl) retiredEl.addEventListener("change", function () { loadLibraryEntries(); });
+  }
+
+  // IK-1211: 共通部品 × 論文の一望（行 = 部品、行内 = 現れる論文の題。数は出さない）。
+  function toggleLibraryOverview() {
+    var wrap = document.getElementById("library-overview");
+    if (!wrap) return;
+    wrap.hidden = !wrap.hidden;
+    if (!wrap.hidden) loadLibraryOverview();
+  }
+
+  function loadLibraryOverview() {
+    var host = document.getElementById("library-overview-body");
+    if (!host || !window.LibraryTools) return;
+    var candEl = document.getElementById("library-overview-include-candidates");
+    window.LibraryTools.loadOverview(host, {
+      includeCandidates: !!(candEl && candEl.checked),
+      domainKey: _libraryTabState.selectedDomain,
+    }, function (entryId) { selectLibraryEntry(entryId); });
   }
 
   function loadLibraryDomains() {
@@ -2464,13 +2536,17 @@
     var qs = params.length ? ("?" + params.join("&")) : "";
 
     apiFetch("/admin/library/entries" + qs)
-      .then(function (res) { return res.ok ? res.json() : { entries: [] }; })
+      .then(function (res) {
+        // IK-1218: 失敗を「エントリがありません」に見せない（サーバが落ちている間に空に見えた）。
+        if (!res.ok) throw new Error("status " + res.status);
+        return res.json();
+      })
       .then(function (data) {
         _libraryTabState.entries = (data && data.entries) || [];
         renderLibraryEntriesList();
       })
       .catch(function () {
-        listEl.innerHTML = '<div style="padding:8px;color:var(--color-text-danger);font-size:12.5px">読み込みに失敗しました</div>';
+        listEl.innerHTML = '<div class="library-load-failed">エントリの一覧を読み込めませんでした。サーバに届かない可能性があります（登録が消えたわけではありません）。時間をおいてタブを開き直してください。</div>';
       });
   }
 
@@ -2570,6 +2646,11 @@
 
       '<div id="library-detail-status" class="upload-status" style="display:none;margin-bottom:8px"></div>' +
 
+      // IK-1212: 分野の付け替え（候補の分野が誤っていても直せる）。
+      (window.LibraryTools ? window.LibraryTools.domainEditorHtml(entry) : '') +
+      // IK-1213: 式の候補は一致した形を数式で（JSON の生値ではなく）。
+      (b.matched_form_latex ? '<div class="library-detail-form">一致した形: ' + _libraryMathHtml("$" + b.matched_form_latex + "$") + '</div>' : '') +
+
       '<label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:2px">名称</label>' +
       '<input type="text" id="lib-detail-name" value="' + escHtml(entry.name) + '" style="width:100%;padding:5px 8px;font-size:13px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-background-secondary);color:var(--color-text-primary);margin-bottom:8px;box-sizing:border-box">' +
 
@@ -2613,9 +2694,11 @@
           '</div>';
       }
     } else {
+      // IK-1213: 生の JSON は既定で畳む（読む必要のある情報は上の各欄と下の区画に出す）。
       html +=
-        '<label style="font-size:12px;color:var(--color-text-secondary);display:block;margin-bottom:2px">body (JSON)</label>' +
-        '<textarea id="lib-detail-body-json" rows="6" style="width:100%;padding:5px 8px;font-size:12px;font-family:monospace;border:1px solid var(--color-border);border-radius:4px;background:var(--color-background-secondary);color:var(--color-text-primary);margin-bottom:8px;box-sizing:border-box">' + escHtml(JSON.stringify(b, null, 2)) + '</textarea>';
+        '<details class="library-detail-raw"><summary>内部の記述データ（上級者向け・JSON）</summary>' +
+        '<textarea id="lib-detail-body-json" rows="6" style="width:100%;padding:5px 8px;font-size:12px;font-family:monospace;border:1px solid var(--color-border);border-radius:4px;background:var(--color-background-secondary);color:var(--color-text-primary);margin-bottom:8px;box-sizing:border-box">' + escHtml(JSON.stringify(b, null, 2)) + '</textarea>' +
+        '</details>';
     }
 
     // exemplar_images は含有承認済みの画像のみを指すが、v1 は件数テキスト表示に留める（画像自体は figures API 経由でのみ配信）。
@@ -2623,9 +2706,9 @@
     html +=
       '<div style="font-size:11.5px;color:var(--color-text-tertiary);margin-bottom:8px">例示画像 ' + exemplarCount + ' 件（含有承認済み）</div>' +
 
+      // IK-1213: 由来は論文の題名で（UUID の列を出さない）。閲覧できない論文は題名を出さない（サーバが落とす）。
       '<div style="font-size:11.5px;color:var(--color-text-secondary);margin-bottom:8px">' +
-        '<div>provenance — 由来教材: ' + ((entry.source_document_ids || []).length ? (entry.source_document_ids || []).map(escHtml).join(", ") : "なし") + '</div>' +
-        '<div>由来コンポーネント: ' + ((entry.source_component_ids || []).length ? (entry.source_component_ids || []).map(escHtml).join(", ") : "なし") + '</div>' +
+        '<div>由来の論文: ' + ((entry.source_document_titles || []).length ? (entry.source_document_titles || []).map(function (t) { return '『' + _libraryMathHtml(t) + '』'; }).join(" ") : "なし（手で作ったエントリか、閲覧できる論文がありません）") + '</div>' +
       '</div>' +
 
       // N29: retired は読み取り専用（サーバ側も 409 でブロックする）。保存は無効化し、
@@ -2677,6 +2760,11 @@
     var restoreBtn = document.getElementById("lib-detail-restore");
     if (restoreBtn) restoreBtn.addEventListener("click", function () { restoreLibraryEntry(entry.id); });
 
+    if (window.LibraryTools) window.LibraryTools.bindDomainEditor(entry, function () {
+      selectLibraryEntry(entry.id);
+      loadLibraryDomains();
+      loadLibraryIdentityCandidates();
+    });
     renderLibraryRegistrySections(entry);
     loadLibraryVersions(entry.id);
   }
@@ -2852,6 +2940,8 @@
     instrument_model: "装置モデル",
     noise_source: "ノイズ源",
     signal_processing: "信号処理の工夫",
+    equation: "式",
+    strategy: "攻略の型",
   };
   var _libraryLabelKindLabels = {
     preferred: "主ラベル",
@@ -2863,6 +2953,7 @@
     related: "関連",
     exact_match: "同じ",
     close_match: "近い",
+    requires: "前提",
   };
   var _libraryJustificationLabels = {
     manual_curation: "教員の判断",
@@ -2872,6 +2963,7 @@
     corpus_cooccurrence: "コーパス内の共起",
     llm_candidate: "AI の候補",
     structural_match: "構造の一致",
+    skeleton_match: "記号を読み替えた形の一致",
   };
   var _libraryReviewStatusLabels = {
     candidate: "候補",
@@ -2983,9 +3075,57 @@
       })
       .then(function (data) { renderLibraryIdentityCandidates(data || {}); })
       .catch(function () {
-        // fail-soft: 区画ごと畳む（「候補なし」と断定しない）。
-        el.innerHTML = "";
+        // IK-1218: 「候補なし」と断定せず、読み込めなかった事実を言う（見出しだけ残して黙らない）。
+        el.innerHTML = '<div class="library-load-failed">同一性の候補を読み込めませんでした。サーバに届かない可能性があります（候補が消えたわけではありません）。時間をおいてタブを開き直してください。</div>';
       });
+  }
+
+  // §12.5: 数式の描画は原稿スタジオと共有の正本（graphView.inlineMathHtml）に委ねる。
+  // 読み込まれていなければ平文で出す（式の記述を落とさない）。
+  function _libraryMathHtml(text) {
+    var gv = window.LectureStudio && window.LectureStudio.graphView;
+    if (gv && typeof gv.inlineMathHtml === "function") return gv.inlineMathHtml(text);
+    return escHtml(text);
+  }
+
+  // 式の候補の 1 行: 一致の段（サーバの訳語を素通し）・一致した部分・この論文での式。
+  function _libraryEquationMatchHtml(match) {
+    if (!match) return "";
+    var html = '<div data-identity-equation-match style="font-size:11px;color:var(--color-text-secondary)">';
+    if (match.tier_label) {
+      html += '<span style="border:1px solid var(--color-border-tertiary);border-radius:8px;padding:0 6px;margin-right:4px">' + escHtml(match.tier_label) + '</span>';
+    }
+    if (match.reconstructed) {
+      html += '<span style="color:var(--color-text-tertiary)">（PDF から復元した式）</span>';
+    }
+    html += '</div>';
+    if (match.subexpression) {
+      html += '<div data-identity-equation-part style="font-size:11.5px">一致した部分: ' + _libraryMathHtml("$" + match.subexpression + "$") + '</div>';
+    }
+    if (match.notation) {
+      html += '<div data-identity-equation-notation style="font-size:11.5px">この論文での式: ' + _libraryMathHtml("$" + match.notation + "$") + '</div>';
+    }
+    return html;
+  }
+
+  // 記号の対応: 同じ形に結ばれた見える行どうしを、置き換えた位置で並べた表（サーバが組む）。
+  function _libraryEquationSymbolTablesHtml(tables) {
+    if (!tables || !tables.length) return "";
+    var html = '<div data-identity-equation-symbols style="font-size:11px;margin-top:4px">' +
+      '<div style="color:var(--color-text-secondary)">記号の対応（同じ位置にある記号を横に並べています）</div>';
+    tables.forEach(function (table) {
+      html += '<table style="border-collapse:collapse;margin:2px 0"><tr>' +
+        (table.columns || []).map(function (title) {
+          return '<th style="font-weight:normal;color:var(--color-text-tertiary);padding:1px 6px;text-align:left">' + escHtml(title) + '</th>';
+        }).join("") + '</tr>' +
+        (table.rows || []).map(function (row) {
+          return '<tr>' + row.map(function (sym) {
+            return '<td style="padding:1px 6px">' + (sym ? _libraryMathHtml("$" + sym + "$") : "") + '</td>';
+          }).join("") + '</tr>';
+        }).join("") +
+        '</table>';
+    });
+    return html + '</div>';
   }
 
   function renderLibraryIdentityCandidates(data) {
@@ -3002,10 +3142,12 @@
       el.innerHTML = html;
       return;
     }
+    _libraryTabState.identityCards = {};
     candidates.forEach(function (c) {
       var entry = c.entry || {};
       var links = c.links || [];
       var titles = c.supporting_titles || [];
+      _libraryTabState.identityCards[entry.id] = c;
       html += '<div class="library-identity-card" data-entry-id="' + escHtml(entry.id) + '" style="border:1px solid var(--color-border-tertiary);border-radius:4px;padding:8px;background:var(--color-background-primary)">' +
         '<div style="font-size:12.5px;font-weight:600;color:var(--color-text-primary)">' + escHtml(entry.name || "") +
           _libraryReviewChipHtml(entry.review_status) +
@@ -3017,6 +3159,14 @@
       if (titles.length) {
         html += '<div style="font-size:11.5px;color:var(--color-text-secondary);margin-bottom:4px">この候補を支持する論文: ' +
           titles.map(escHtml).join(" / ") + '</div>';
+      }
+      // §12.5: 式の候補は一致した形（数式）と、名前が仮であることの一文（サーバの文を素通し）。
+      if (entry.matched_form_latex) {
+        html += '<div data-identity-equation-form style="font-size:12px;color:var(--color-text-primary);margin-bottom:4px">一致した形: ' +
+          _libraryMathHtml("$" + entry.matched_form_latex + "$") + '</div>';
+      }
+      if (entry.name_provisional_note) {
+        html += '<div data-identity-name-provisional style="font-size:11px;color:var(--color-text-tertiary);margin-bottom:4px">' + escHtml(entry.name_provisional_note) + '</div>';
       }
       // 第 5 波: サーバの事実文（確定済みで結び付きだけ残る / 旧規則の候補）を素通し。
       if (entry.links_pending_note) {
@@ -3043,7 +3193,7 @@
         var isCandidate = link.status === "candidate" && link.decidable !== false;
         html += '<div class="library-identity-link-row" style="font-size:11.5px;padding:3px 0">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">' +
-          '<span>' + escHtml(link.document_title || inst.document_id || "") +
+          '<span><span class="library-identity-paper-title">' + _libraryMathHtml(link.document_title || "") + '</span>' +
             (versionLabel ? '<span data-identity-version style="color:var(--color-text-tertiary)">・' + escHtml(versionLabel) + '</span>' : '') +
             (typeLabel ? ' <span style="color:var(--color-text-tertiary)">' + escHtml(typeLabel) + '</span>' : '') +
             (expression ? '「' + escHtml(expression) + '」' : '') +
@@ -3059,6 +3209,11 @@
           '</div>' +
           (link.undecidable_note ? '<div data-identity-undecidable style="font-size:11px;color:var(--color-text-secondary)">' + escHtml(link.undecidable_note) + '</div>' : '') +
           (link.instance_summary ? '<div data-identity-summary style="font-size:11px;color:var(--color-text-tertiary)">要約: ' + escHtml(link.instance_summary) + '</div>' : '') +
+          // IK-1210: 論文での所在（章の見出し・印字番号）とグラフレビューの入口。
+          (window.LibraryTools ? window.LibraryTools.locationHtml(link.location_line, inst.document_id, link.document_title) : '') +
+          // IK-1216: 構造の一致の候補は、両側のモジュールの中身（工程・受け取る式・生む式）を並べる。
+          (window.LibraryTools && link.module_view ? window.LibraryTools.moduleViewHtml(link.module_view) : '') +
+          _libraryEquationMatchHtml(link.equation_match) +
           (link.reason ? '<div data-identity-reason style="font-size:11px;color:var(--color-text-tertiary)">' + escHtml(link.reason) + '</div>' : '') +
           // IK-0953: 判断した行の印・判断した人・日付（〔確定〕 確定: 名前・日付）。
           (link.decision_line ? '<div data-identity-decision style="font-size:11px;color:var(--color-text-secondary)">' + escHtml(link.decision_line) + '</div>' : '') +
@@ -3068,6 +3223,7 @@
           _libraryIdentityRestoreHtml(link, link.link_id) +
         '</div>';
       });
+      html += _libraryEquationSymbolTablesHtml(entry.equation_symbol_tables);
       if (c.hidden_count) {
         html += '<div style="font-size:11px;color:var(--color-text-tertiary)">閲覧できない論文由来の候補が別にあります。</div>';
       }
@@ -3092,6 +3248,7 @@
       html += '</div>';
     });
     el.innerHTML = html;
+    if (window.LibraryTools) window.LibraryTools.bindOpenButtons(el);
 
     el.querySelectorAll(".library-identity-link-confirm").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -3114,10 +3271,21 @@
     });
     el.querySelectorAll(".library-entry-confirm").forEach(function (btn) {
       btn.addEventListener("click", function () {
+        var entryId = this.getAttribute("data-entry-id");
+        var card = (_libraryTabState.identityCards || {})[entryId];
+        // IK-1213: 名前の確認と、結び付きの確認（外したい行だけ外す）を 1 回のダイアログで。
+        if (window.LibraryTools && card) {
+          window.LibraryTools.openConfirmDialog(card, function (facts) {
+            loadLibraryIdentityCandidates();
+            loadLibraryEntries();
+            _libraryShowOutcomeFacts("library-identity-candidates", facts || []);
+          });
+          return;
+        }
         // IK-0917 / IK-0982: 概念の確定の前に、結び付きは別の判断であることを問う（文言はサーバ）。
         var question = this.getAttribute("data-confirm-question") || "";
         if (question && !window.confirm(question)) return;
-        decideLibraryEntryReview(this.getAttribute("data-entry-id"), "confirmed", "");
+        decideLibraryEntryReview(entryId, "confirmed", "");
       });
     });
     el.querySelectorAll(".library-entry-dismiss").forEach(function (btn) {
@@ -3254,7 +3422,7 @@
             '<option value="hidden">' + escHtml(_libraryLabelKindLabels.hidden) + '</option>' +
           '</select>' +
           '<input type="text" id="library-label-text" placeholder="ラベルを入力..." style="flex:1;min-width:120px;font-size:11.5px;padding:2px 6px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-background-secondary);color:var(--color-text-primary)">' +
-          '<button type="button" id="library-label-add" class="admin-action-btn" style="font-size:11px;padding:1px 7px">追加</button>' +
+          '<button type="button" id="library-label-add" data-cap-anchor="knowledge-library.labels" class="admin-action-btn" style="font-size:11px;padding:1px 7px">追加</button>' +
         '</div>' +
       '</div>' +
 
@@ -3267,6 +3435,7 @@
             '<option value="related">' + escHtml(_libraryRelationKindLabels.related) + '</option>' +
             '<option value="exact_match">' + escHtml(_libraryRelationKindLabels.exact_match) + '</option>' +
             '<option value="close_match">' + escHtml(_libraryRelationKindLabels.close_match) + '</option>' +
+            '<option value="requires">' + escHtml(_libraryRelationKindLabels.requires) + '</option>' +
           '</select>' +
           // IK-0868: 相手は ID の手入力ではなく、名前で検索して候補から選ぶ（ID は送信値にだけ持つ）。
           '<input type="text" id="library-relation-query" placeholder="相手の名前・別名で検索..." style="flex:1;min-width:120px;font-size:11.5px;padding:2px 6px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-background-secondary);color:var(--color-text-primary)">' +
@@ -3274,7 +3443,11 @@
           '<select id="library-relation-object" style="font-size:11.5px;padding:2px 6px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-background-secondary);color:var(--color-text-primary)" disabled><option value="">（先に検索してください）</option></select>' +
           // IK-1063: 関係を足す理由（任意。行と監査に残り、別の教員が読み返せる）。
           '<input type="text" id="library-relation-reason" placeholder="関係を足す理由（任意）" style="flex:1 1 100%;font-size:11.5px;padding:2px 6px;border:1px solid var(--color-border);border-radius:4px;background:var(--color-background-secondary);color:var(--color-text-primary)">' +
-          '<button type="button" id="library-relation-add" class="admin-action-btn" style="font-size:11px;padding:1px 7px">追加</button>' +
+          // IK-1214: 足した本人がその場で確定する（既定でオン・外すと従来どおり候補として残る）。
+          '<label data-ui-anchor="knowledge-library.relation-confirm-now" style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--color-text-secondary)">' +
+            '<input type="checkbox" id="library-relation-confirm-now" checked> 足した私の判断として、この場で確定する' +
+          '</label>' +
+          '<button type="button" id="library-relation-add" data-cap-anchor="knowledge-library.relations" class="admin-action-btn" style="font-size:11px;padding:1px 7px">追加</button>' +
         '</div>' +
         '<div id="library-relation-search-facts" style="font-size:11px;color:var(--color-text-tertiary);margin-top:2px" hidden></div>' +
       '</div>' +
@@ -3366,6 +3539,7 @@
           object_entry_id: objectId,
           kind: kindEl ? kindEl.value : "related",
           reason: relationReasonEl ? relationReasonEl.value.trim() : "",
+          confirm: !!(document.getElementById("library-relation-confirm-now") || {}).checked,
         }),
       })
         .then(function (res) {
@@ -3382,6 +3556,22 @@
 
     var reviewConfirm = document.getElementById("library-entry-review-confirm");
     if (reviewConfirm) reviewConfirm.addEventListener("click", function () {
+      // IK-1213: 候補カードと同じ確認ダイアログ（名前の確認 + 結び付きの確認を 1 回で）。
+      if (window.LibraryTools) {
+        var b = entry.body || {};
+        var card = (_libraryTabState.identityCards || {})[entry.id] || {
+          entry: { id: entry.id, name: entry.name, name_provisional: !!b.name_provisional, matched_form_latex: b.matched_form_latex || "" },
+          links: [],
+          supporting_titles: entry.source_document_titles || [],
+        };
+        window.LibraryTools.openConfirmDialog(card, function (facts) {
+          loadLibraryIdentityCandidates();
+          loadLibraryEntries();
+          selectLibraryEntry(entry.id);
+          _libraryShowOutcomeFacts("library-identity-candidates", facts || []);
+        });
+        return;
+      }
       // IK-0917 / IK-0982: 概念の確定と結び付きの確定は別の判断（文言はサーバ）。
       if (entry.review_confirm_question && !window.confirm(entry.review_confirm_question)) return;
       decideLibraryEntryReview(entry.id, "confirmed", "", function () { selectLibraryEntry(entry.id); });
@@ -3409,11 +3599,11 @@
   function _libraryEntryReviewButtonsHtml(reviewStatus) {
     var style = 'style="font-size:11px;padding:1px 7px"';
     if (reviewStatus === "candidate") {
-      return '<button type="button" id="library-entry-review-confirm" class="admin-action-btn" ' + style + '>確定にする</button>' +
-        '<button type="button" id="library-entry-review-dismiss" class="admin-action-btn" ' + style + '>見送る</button>';
+      return '<button type="button" id="library-entry-review-confirm" data-cap-anchor="knowledge-library.entry-review" class="admin-action-btn" ' + style + '>確定にする</button>' +
+        '<button type="button" id="library-entry-review-dismiss" data-cap-anchor="knowledge-library.entry-review" class="admin-action-btn" ' + style + '>見送る</button>';
     }
     if (reviewStatus === "dismissed") {
-      return '<button type="button" id="library-entry-review-restore" class="admin-action-btn" ' + style + '>候補に戻す</button>';
+      return '<button type="button" id="library-entry-review-restore" data-cap-anchor="knowledge-library.entry-review" class="admin-action-btn" ' + style + '>候補に戻す</button>';
     }
     return "";
   }
@@ -3462,6 +3652,8 @@
         }
         _libraryBindBoundLinkActions(target, entryId);
         if (symbolsEl) _libraryBindBoundLinkActions(symbolsEl, entryId);
+        // IK-1210: 各行に論文での所在（章・式番号）とグラフレビューの入口を足す。
+        if (window.LibraryTools) window.LibraryTools.decorateBoundParts(target, entryId);
       })
       .catch(function () {
         _libraryHideSection("library-bound-parts-list");
@@ -10674,6 +10866,40 @@
       });
     }
 
+    // 研究者アカウントの作成（研究者ロール §11・SYSTEM_ADMIN）
+    var researcherForm = document.getElementById("researcher-form");
+    if (researcherForm) {
+      researcherForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var rUsername = document.getElementById("researcher-username").value.trim();
+        var rEmail = document.getElementById("researcher-email").value.trim();
+        var rPassword = document.getElementById("researcher-password").value;
+        var rMsg = document.getElementById("researcher-msg");
+        if (!rUsername || !rPassword) return;
+        rMsg.textContent = "作成中...";
+        rMsg.className = "upload-status upload-status-info";
+        apiFetch("/admin/users/researcher", {
+          method: "POST",
+          body: JSON.stringify({ username: rUsername, email: rEmail || rUsername + "@learning.local", password: rPassword }),
+        })
+          .then(function (res) {
+            if (res.status === 409) throw { detail: "そのユーザー名かメールアドレスは既に使用されています" };
+            if (!res.ok) return res.json().then(function (d) { throw d; });
+            return res.json();
+          })
+          .then(function (data) {
+            rMsg.textContent = "研究者「" + data.username + "」を作成しました。";
+            rMsg.className = "upload-status upload-status-success";
+            researcherForm.reset();
+            alLoadUsers("researchers");
+          })
+          .catch(function (err) {
+            rMsg.textContent = "作成に失敗しました: " + (err.detail || "不明なエラー");
+            rMsg.className = "upload-status upload-status-error";
+          });
+      });
+    }
+
     // アカウントライフサイクル（一覧・停止・再開・パスワード再設定・利用状況・削除予約・移管）
     alInitAccountLifecycle();
   }
@@ -10701,6 +10927,16 @@
       msgId: "al-teachers-msg",
       searchId: "al-teachers-search",
       refreshId: "al-teachers-refresh"
+    },
+    // 研究者ロール §11: 研究者の一覧は教員管理タブ（SYSTEM_ADMIN のみ）に置く。
+    researchers: {
+      role: "researcher",
+      label: "研究者",
+      tab: "teachers",
+      listId: "al-researchers-list",
+      msgId: "al-researchers-msg",
+      searchId: "al-researchers-search",
+      refreshId: "al-researchers-refresh"
     }
   };
 
@@ -10717,6 +10953,14 @@
     },
     teachers: {
       list: "teachers.user-list",
+      suspend: "teachers.user-suspend",
+      reset: "teachers.user-reset",
+      activity: "teachers.user-activity",
+      remove: "teachers.user-delete",
+      transfer: "teachers.user-transfer"
+    },
+    researchers: {
+      list: "teachers.researcher-list",
       suspend: "teachers.user-suspend",
       reset: "teachers.user-reset",
       activity: "teachers.user-activity",
@@ -10852,6 +11096,10 @@
         }
         if (a.transfer) {
           btns.push(alActionBtn("transfer", a.transfer, "移管…", uid, uname));
+        }
+        // 研究者ロール §11: ロールの変更（学生 ⇄ 研究者 ⇄ 教員）。自分自身と管理者は対象外。
+        if (!locked && u.role !== "SYSTEM_ADMIN") {
+          btns.push(alActionBtn("role", "teachers.user-role-change", "ロールを変える…", uid, uname));
         }
       }
     }
@@ -11389,6 +11637,57 @@
     if (action === "deletion") { alOpenDeletionModal(scope, uid, uname); return; }
     if (action === "cancel-deletion") { alCancelDeletion(scope, uid, uname); return; }
     if (action === "transfer") { alOpenTransferModal(scope, uid, uname); return; }
+    if (action === "role") { alOpenRoleChangeModal(scope, uid, uname); return; }
+  }
+
+  // 研究者ロール §11: ロールの変更。選べるロールと名前はサーバの応答（/api/me/capabilities の
+  // role_options）で、画面にロールの表を持たない。変更すると相手は入り直しになる。
+  function alOpenRoleChangeModal(scope, uid, uname) {
+    var existing = document.getElementById("al-role-modal");
+    if (existing) existing.remove();
+    var options = (window.AdminCapabilities && window.AdminCapabilities.roleOptions()) || [];
+    var optionHtml = "";
+    for (var i = 0; i < options.length; i++) {
+      optionHtml += '<option value="' + escHtml(options[i].role) + '">' + escHtml(options[i].label) + '</option>';
+    }
+    var overlay = document.createElement("div");
+    overlay.id = "al-role-modal";
+    overlay.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1000";
+    overlay.innerHTML =
+      '<div style="background:var(--color-background-primary);border:1px solid var(--color-border);border-radius:8px;padding:22px;min-width:380px;max-width:480px">' +
+        '<h3 style="margin:0 0 12px;font-size:15px;color:var(--color-text-primary)">ロールを変える</h3>' +
+        '<p style="font-size:12.5px;color:var(--color-text-secondary);margin:0 0 10px">「' + escHtml(uname) + '」のロールを選びます。' +
+          '変更するとこのアカウントは一度ログアウトされ、入り直すと新しいロールで使えます。' +
+          'コースを所有する教員は、先にコースを移管してください。論文・グループ・受講の状態は変わりません。</p>' +
+        '<select id="al-role-select" style="width:100%;padding:6px;font-size:13px;margin-bottom:12px">' + optionHtml + '</select>' +
+        '<div id="al-role-modal-msg" class="upload-status"></div>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">' +
+          '<button type="button" id="al-role-cancel" class="admin-action-btn">やめる</button>' +
+          '<button type="button" id="al-role-submit" class="admin-action-btn">変更する</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    document.getElementById("al-role-cancel").addEventListener("click", function () { overlay.remove(); });
+    document.getElementById("al-role-submit").addEventListener("click", function () {
+      var role = document.getElementById("al-role-select").value;
+      var msg = document.getElementById("al-role-modal-msg");
+      msg.textContent = "変更しています...";
+      msg.className = "upload-status upload-status-info";
+      apiFetch("/admin/users/" + encodeURIComponent(uid) + "/role", {
+        method: "POST",
+        body: JSON.stringify({ role: role })
+      })
+        .then(alExpectOk)
+        .then(function () {
+          overlay.remove();
+          alSetMessage(scope, "「" + uname + "」のロールを変更しました。", "success");
+          Object.keys(AL_SCOPES).forEach(function (s) { alLoadUsers(s); });
+        })
+        .catch(function (err) {
+          msg.textContent = "変更できませんでした: " + alErrorDetail(err);
+          msg.className = "upload-status upload-status-error";
+        });
+    });
   }
 
   // Copilot 道案内（G8）: 一覧の行に描かれた操作ボタンの代表1件を返す。
@@ -11424,7 +11723,7 @@
         });
       }
       // 取得はタブを開いたときだけ（ポーリングしない）。
-      onTabActivate(scope, function () { alLoadUsers(scope); });
+      onTabActivate(cfg.tab || scope, function () { alLoadUsers(scope); });
     });
   }
 
@@ -11432,6 +11731,12 @@
   function setupRoleBasedUI() {
     // Redirect STUDENT to learning page
     if (state.role === "STUDENT") {
+      window.location.href = "/";
+      return false;
+    }
+    // 研究者ロール §9.2: 研究の面を読めないアカウントは学習画面へ戻す（判定はサーバの応答）。
+    var caps = window.AdminCapabilities;
+    if (caps && !caps.has("research.read")) {
       window.location.href = "/";
       return false;
     }
@@ -11454,8 +11759,23 @@
       activateTabView("error-analysis");
     }
 
+    // 開けないタブを隠す（開けるタブの一覧はサーバの応答。既存の出し分けに重ねるだけ）。
+    if (caps) {
+      var staticTabs = tabsEl.querySelectorAll(".admin-tab[data-tab]");
+      for (var ti = 0; ti < staticTabs.length; ti++) {
+        var tabKey = staticTabs[ti].dataset.tab;
+        if (caps.canOpenTab(tabKey)) continue;
+        staticTabs[ti].style.display = "none";
+        var closedPanel = document.getElementById("tab-" + tabKey);
+        if (closedPanel) closedPanel.classList.remove("vis");
+      }
+      var roleEl = document.getElementById("admin-role-label");
+      if (roleEl) roleEl.textContent = caps.roleLabel() ? "（" + caps.roleLabel() + "）" : "";
+      caps.observe();
+    }
+
     // Show student management tab for TEACHER
-    if (state.role === "TEACHER" || state.role === "SYSTEM_ADMIN") {
+    if (caps ? caps.canOpenTab("students") : (state.role === "TEACHER" || state.role === "SYSTEM_ADMIN")) {
       var studentTab = document.createElement("button");
       studentTab.className = "admin-tab";
       studentTab.dataset.tab = "students";
@@ -11494,7 +11814,7 @@
     }
 
     // Show schema evolution tab for TEACHER/SYSTEM_ADMIN
-    if (state.role === "TEACHER" || state.role === "SYSTEM_ADMIN") {
+    if (caps ? caps.canOpenTab("schema") : (state.role === "TEACHER" || state.role === "SYSTEM_ADMIN")) {
       var schemaTab = document.createElement("button");
       schemaTab.className = "admin-tab";
       schemaTab.dataset.tab = "schema";
@@ -11588,7 +11908,29 @@
           '</form>' +
           '<div id="teacher-msg" class="upload-status"></div>' +
         '</div>' +
-        alAccountSectionHtml("teachers");
+        alAccountSectionHtml("teachers") +
+        // 研究者ロール §11: 研究者アカウント（研究の面だけを使えるアカウント）の作成と一覧。
+        '<div class="admin-section" style="margin-top:24px">' +
+          '<h3 class="admin-section-title">研究者アカウント追加</h3>' +
+          '<p style="color:var(--color-text-secondary);font-size:12.5px;margin:0 0 10px">' +
+            '研究者は、論文の取り込み・グラフレビュー・手法のカード・共通ライブラリなど研究の面を使えます。' +
+            'コース・学習者の集約・学生のアカウントには届きません。' +
+          '</p>' +
+          '<form id="researcher-form" data-ui-anchor="teachers.researcher-form" class="admin-user-form">' +
+            '<div class="admin-form-row">' +
+              '<label>ユーザー名 <input id="researcher-username" type="text" required placeholder="researcher_name"></label>' +
+            '</div>' +
+            '<div class="admin-form-row">' +
+              '<label>メールアドレス <input id="researcher-email" type="email" placeholder="researcher@example.com"></label>' +
+            '</div>' +
+            '<div class="admin-form-row">' +
+              '<label>パスワード <input id="researcher-password" type="password" required placeholder="パスワード"></label>' +
+            '</div>' +
+            '<button type="submit" class="admin-action-btn">研究者を作成</button>' +
+          '</form>' +
+          '<div id="researcher-msg" class="upload-status"></div>' +
+        '</div>' +
+        alAccountSectionHtml("researchers");
       tabsEl.parentElement.appendChild(teacherPanel);
     }
 
@@ -13860,7 +14202,29 @@
     '</div>';
   }
 
+  // 研究者ロール §9: 権能（できること）の応答を読んでから画面を組み立てる。取得できなければ
+  // 何も開かず、事実文だけを出す（画面にロール名 → できること の表を持たない）。
+  function renderCapabilitiesUnavailable() {
+    var main = document.querySelector(".admin-main") || document.body;
+    var box = document.getElementById("cap-unavailable");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "cap-unavailable";
+      box.className = "upload-status upload-status-error";
+      box.style.margin = "24px";
+      main.insertBefore(box, main.firstChild);
+    }
+    box.textContent = "このアカウントでできることを確認できませんでした。ページを読み込み直してください。";
+  }
+
   function initApp() {
+    if (window.AdminCapabilities && !window.AdminCapabilities.isLoaded()) {
+      window.AdminCapabilities.load(apiFetch, function (ok) {
+        if (!ok) { renderCapabilitiesUnavailable(); return; }
+        initApp();
+      });
+      return;
+    }
     // Role-based access control
     if (!setupRoleBasedUI()) return;
 
@@ -14002,9 +14366,29 @@
       if (window.GraphReview) {
         window.GraphReview.init({ apiFetch: apiFetch, escHtml: escHtml, getToken: getAuthToken });
       }
+      // 手法のカード（method_cards_design.md §20.4）— グラフレビューの理論モジュール層から開く。
+      if (window.MethodCard) {
+        window.MethodCard.init({ apiFetch: apiFetch });
+      }
       // 検証シミュレーション（simulation_bridge_design.md §7）— 教材行の ⋯ メニューから開く。
       if (window.SimulationBridge) {
         window.SimulationBridge.init({ apiFetch: apiFetch, escHtml: escHtml, getToken: getAuthToken });
+      }
+      // 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）— 教材行の ⋯ メニューから開く。
+      if (window.PaperCompare) {
+        window.PaperCompare.init({ apiFetch: apiFetch, escHtml: escHtml });
+      }
+      // 知識の空間（knowledge_space_design.md §6）— グラフレビューの「知識の空間で見る」から開く。
+      if (window.KnowledgeSpace) {
+        window.KnowledgeSpace.init({ apiFetch: apiFetch, escHtml: escHtml });
+      }
+      // 論文の図解（paper_visual_explainer_design.md §10.1）— 教材行の ⋯ メニューと説明レビューキューから開く。
+      if (window.VisualExplainer) {
+        window.VisualExplainer.init({ apiFetch: apiFetch });
+      }
+      // 絵の部品の一覧（paper_visual_explainer_design.md §20）— 図解のモーダルの「部品の一覧」から開く。
+      if (window.PlatesGallery) {
+        window.PlatesGallery.init({ apiFetch: apiFetch });
       }
     }
     initStumbles();
@@ -14189,6 +14573,14 @@
       // 検証シミュレーション: 教材行の「検証シミュレーション…」ボタン（⋯メニュー内）。
       simulation_bridge_button: function (id) {
         return _matRowActionAnchor(id, ".admin-simulation-bridge-btn");
+      },
+      // 2 本の論文を並べて比べる: 教材行の「ほかの論文と並べて比べる…」ボタン（⋯メニュー内）。
+      paper_compare_button: function (id) {
+        return _matRowActionAnchor(id, ".admin-paper-compare-btn");
+      },
+      // 論文の図解: 教材行の「図解…」ボタン（⋯メニュー内）。
+      visual_explainer_button: function (id) {
+        return _matRowActionAnchor(id, ".admin-visual-explainer-btn");
       },
       // 開幕素材レビュー（discuss の「議論のきっかけ」）: 要素インベントリ内の
       // 「説明レビュー」ボタン。インベントリを開くまでは DOM に存在しないので、
@@ -14383,6 +14775,13 @@
     });
 
     // --- 画面コンテキスト（現在の選択・可視要素） ---
+    // IK-1177: 前提の地図で開いている台帳の参照（種類・対象・論文だけ — SA1）。サーバが学生に見える
+    // 一行を台帳から引く（doubt.learner_view）。開いていなければ ledger_target を載せない。
+    AA.registerScreenContext("doubt-atlas", function () {
+      var lt = (window.DoubtAtlas && typeof window.DoubtAtlas.getOpenLedgerTarget === "function")
+        ? window.DoubtAtlas.getOpenLedgerTarget() : null;
+      return { selection: lt ? { ledger_target: lt } : {}, visible_entities: [] };
+    });
     AA.registerScreenContext("lecture-studio", function () {
       return window.LectureStudio ? window.LectureStudio.getScreenContext() : {
         selection: { chunk_id: null, course_id: null },

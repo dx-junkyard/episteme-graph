@@ -492,9 +492,14 @@ def _chat(ctx: _Ctx, *, topic_id: Optional[str] = None, template: Optional[str] 
     screen = simulation_screen_context(s, ctx.args.get("simulation_run_id"), tid,
                                        mode=str(body.get("screen_mode") or "chat"))
     opened = open_context_selection(s, tid, voice=str(body.get("screen_mode") or "") == "voice")
-    if screen is None and (opened or s.scratch.get("personal_map_seen") or s.scratch.get("atlas_last_node")
+    # IK-1188: 出典タブで記帳のある台帳の一行を読んだ直後の問いは、その対象の参照を visible_entities に載せる（app.js
+    # screenContextEntities と同じ・参照だけ）。送った往復で落とす（app.js は次の回答の出典カードで描き直す）
+    source_refs = list(s.scratch.pop("source_card_ledger_refs", None) or [])
+    if screen is None and (opened or source_refs or s.scratch.get("personal_map_seen") or s.scratch.get("atlas_last_node")
                            or s.scratch.get("personal_map_view")):
         screen = learning_screen_context(s, tid, mode=str(body.get("screen_mode") or "chat"))
+    if screen is not None and source_refs:
+        screen["visible_entities"] = source_refs + list(screen.get("visible_entities") or [])
     if screen is not None and opened:
         screen["selection"].update(opened)
     if screen is not None:
@@ -761,7 +766,7 @@ def _chat_history(ctx: _Ctx) -> None:
 
 
 def _corpus_discuss(ctx: _Ctx) -> None:
-    doc = ctx.args.get("document_id") or ctx.session.latest("corpus_documents") or ctx.session.latest("documents")
+    doc = _doc_arg(ctx) or ctx.session.latest("corpus_documents") or ctx.session.latest("documents")
     _mark_voice_discuss(ctx)
     _chat(ctx, topic_id=f"_doc:{doc}", overrides={"document_id": doc}, intent_mode="discuss")
 
@@ -1182,7 +1187,7 @@ def _upload_url(ctx: _Ctx) -> None:
 
 
 def _graph_open(ctx: _Ctx) -> None:
-    doc = ctx.args.get("document_id") or ctx.session.latest("documents")
+    doc = _doc_arg(ctx) or ctx.session.latest("documents")
     status, body = ctx.main(overrides={"document_id": doc} if doc else None)
     if status == 200 and doc:
         ctx.session.remember("graph_documents", doc)
@@ -1208,6 +1213,16 @@ def _graph_open(ctx: _Ctx) -> None:
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
 
+def _doc_arg(ctx: "_Ctx") -> str:
+    """ペルソナが引数で渡した ``document_id`` は UUID の形のときだけ採用する。
+
+    第 26 周（sim-sandbox E-0006）: 教員ペルソナが material_hint の語「Cepheus B」を document_id に入れ、
+    graph-sessions の URL に題名の断片が入って 404 → blocked になった。画面は文書 id しか送れないので、
+    UUID でない値は「画面で開いている文書」（呼び出し側の fallback）に戻す。"""
+    v = str(ctx.args.get("document_id") or "").strip()
+    return v if v and _UUID_RE.match(v) else ""
+
+
 def deliberation_target_id(node: dict) -> str:
     """admin-graph-review.js ``deliberationTargetId`` の写し: DB UUID → 代表要素 → linked_component_ids の先頭。
     どれも無ければ空（画面はリクエストせず事実文を出す）。第 14 周: main ノード id をそのまま送り 404 になった。"""
@@ -1225,7 +1240,7 @@ def deliberation_target_id(node: dict) -> str:
 
 def _graph_chat(ctx: _Ctx) -> None:
     s = ctx.session
-    doc = ctx.args.get("document_id") or s.latest("graph_documents") or s.latest("documents")
+    doc = _doc_arg(ctx) or s.latest("graph_documents") or s.latest("documents")
     sid = s.maps.setdefault("graph_sessions", {}).get(doc or "")
     if not sid:
         status, body = ctx.call("POST", "/api/admin/deliberation/documents/{document_id}/graph-sessions",
@@ -1469,19 +1484,36 @@ def _group_add(ctx: _Ctx) -> None:
     ctx.main(json={"username": ctx.args.get("username"), "email": ctx.args.get("email")})
 
 
+def copilot_screen_context(s: PersonaSession, tab: str) -> dict:
+    """Copilot に送る画面文脈（admin-assistant.js collectScreenContext と同じ形）。
+
+    IK-1177: 台帳を開いている（前提の地図の点・検証シミュレーションの［台帳を開く］= ``doubt_target``）なら、
+    画面と同じく ``selection.ledger_target`` に参照だけ（種類・対象・論文）を載せる。文字列は送らない（SA1）。
+    """
+    sc: dict = {"tab": tab}
+    target = s.scratch.get("doubt_target")
+    if isinstance(target, dict) and target.get("target_type") and target.get("target_id"):
+        sc["selection"] = {"ledger_target": {
+            "target_type": str(target["target_type"]),
+            "target_id": str(target["target_id"]),
+            "document_id": str(target.get("document_id") or ""),
+        }}
+    return sc
+
+
 def _copilot(ctx: _Ctx) -> None:
     s = ctx.session
     history = s.history_for("copilot")
     message = str(ctx.args.get("message") or "")
     status, body = ctx.main(json={"message": message, "history": history[-8:],
-                                  "screen_context": {"tab": str(ctx.args.get("tab") or "")}})
+                                  "screen_context": copilot_screen_context(s, str(ctx.args.get("tab") or ""))})
     if status == 200 and isinstance(body, dict):
         history.append({"role": "user", "content": message})
         history.append({"role": "assistant", "content": str(body.get("answer", ""))})
 
 
 def _discuss_review(ctx: _Ctx) -> None:
-    doc = ctx.args.get("document_id") or ctx.session.latest("documents")
+    doc = _doc_arg(ctx) or ctx.session.latest("documents")
     ctx.main(params={"role": "discussion_seed"}, overrides={"document_id": doc} if doc else None)
 
 
@@ -1703,7 +1735,7 @@ def _atlas_neighbors(ctx: _Ctx) -> None:
 
 def _doc_of(ctx: _Ctx) -> str:
     s = ctx.session
-    return str(ctx.args.get("document_id") or s.latest("graph_documents") or s.latest("documents") or "")
+    return str(_doc_arg(ctx) or s.latest("graph_documents") or s.latest("documents") or "")
 
 
 def _doc_view(ctx: _Ctx) -> None:
@@ -1823,8 +1855,26 @@ def _node_chat(ctx: _Ctx) -> None:
                    "screen_context": screen}, overrides={"session_id": sid})
 
 
+def claim_hint_candidates(session: PersonaSession) -> list[dict]:
+    """``claim_hint`` で指せる主張（sim-sandbox E-0012）: 検証シミュレーションの観測系の主張（overview の
+    ``observation_targets``）と、直前に開いた主張の台帳（``doubt_target``）。純関数。"""
+    rows = [{"claim_id": str(t.get("claim_id")), "label": str(t.get("label") or "")}
+            for t in session.scratch.get("sim_targets") or [] if isinstance(t, dict) and t.get("claim_id")]
+    t = session.scratch.get("doubt_target")
+    if isinstance(t, dict) and t.get("target_type") == "claim" and t.get("target_id"):
+        rows.append({"claim_id": str(t["target_id"]), "label": str(t.get("label") or "")})
+    return rows
+
+
 def _approve_claim(ctx: _Ctx) -> None:
-    cid = ctx.args.get("claim_id") or ctx.session.latest("claims")
+    cid = ctx.args.get("claim_id")
+    hint = str(ctx.args.get("claim_hint") or "").strip().casefold()
+    if not cid and hint:
+        hit = next((r for r in claim_hint_candidates(ctx.session) if hint in r["label"].casefold()), None)
+        if hit is None:
+            return ctx.missing("claim_hint")
+        cid = hit["claim_id"]
+    cid = cid or ctx.session.latest("claims")
     if not cid:
         return ctx.missing("claim_id")
     ctx.main(json={"review_status": str(ctx.args.get("review_status") or "teacher_approved")},

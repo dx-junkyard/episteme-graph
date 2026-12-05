@@ -1,0 +1,706 @@
+[
+ {
+  "key": "kind:defines.as_combination",
+  "level": "kind",
+  "family": "defines",
+  "name": "組み合わせで定める",
+  "card": {
+   "one_line": "既にある量の和・差・積・比を、新しい名前の量として定める。",
+   "contrast_line": "材料は既にある量どうしで、それを四則で組み合わせる。",
+   "keeps": "元の量と、それらの間の関係はそのまま残る。",
+   "loses": "何も失われない（等価な書き換え）。",
+   "use_when": "同じ組み合わせが何度も出てくるとき、1 つの記号にまとめて式を読みやすくする。比にして単位をそろえるときにも使う。",
+   "breaks_when": "元の量の一方が零や無限大になると、比などの組み合わせが意味を持たなくなる。",
+   "general_form": {
+    "before": "a,\\ b",
+    "after": "c \\equiv a-b",
+    "step_label": "既にある量の差で $c$ を定める"
+   },
+   "sketch": {
+    "type": "combine_blocks",
+    "labels": {
+     "parts": [
+      "$a$",
+      "$b$"
+     ],
+     "ops": [
+      "−"
+     ],
+     "result": "$c \\equiv a-b$"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "量の四則演算"
+  ],
+  "examples": [
+   {
+    "item_id": "P03-015",
+    "what": "この論文では、二つの量の差を一つの記号にまとめ、その差が零かどうかを調べるために使っている。",
+    "show_input": false,
+    "quote": "where $\\chi \\equiv \\Phi-\\Psi$ is the gravitational slip"
+   }
+  ],
+  "intent": {
+   "must": [
+    "既にある量の和・差・積・比に名前を付ける",
+    "情報は増えも減りもしない"
+   ],
+   "not": [
+    "組み合わせると新しい情報が加わる"
+   ]
+  }
+ },
+ {
+  "key": "kind:defines.as_average",
+  "level": "kind",
+  "family": "defines",
+  "name": "平均として定める",
+  "card": {
+   "one_line": "多数の値やゆらぎの平均（期待値）を、新しい量として定める。",
+   "contrast_line": "材料は多数の値やゆらぎで、それらを平均して 1 つにまとめる。",
+   "keeps": "値をどう並べ替えても、平均の値は変わらない。",
+   "loses": "個々の値のばらつきや並び方は、平均の値からは読めなくなる。",
+   "use_when": "ばらつく量から、再現できる特徴を取り出したいときに使う。分散や相関のように、積の平均を取ることも多い。",
+   "breaks_when": "平均を取る集団が決まらないと値が定まらない。1 組の標本の平均で期待値の代わりにするには、場所によらず性質が同じという仮定が要る。",
+   "general_form": {
+    "before": "x\\sim p(x)",
+    "after": "\\langle x\\rangle \\equiv \\int x\\,p(x)\\,dx \\;\\approx\\; \\frac{1}{N}\\sum_{i} x_i",
+    "step_label": "期待値で定め、標本平均で見積もる"
+   },
+   "sketch": {
+    "type": "points_mean",
+    "labels": {
+     "samples": "多数の値",
+     "mean": "平均"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "平均と分散",
+   "確率分布"
+  ],
+  "examples": [
+   {
+    "item_id": "P32-055",
+    "what": "この論文では、密度のゆらぎ δ を二点で掛けて集団で平均し、二点の値のそろい方を表す相関関数を定めている（観測では空間の平均で代用する）。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "多数の値やゆらぎを平均して 1 つの量にする",
+    "個々の値の情報は平均からは読めない"
+   ],
+   "not": [
+    "平均を取れば元の値が全部分かる"
+   ]
+  }
+ },
+ {
+  "key": "kind:defines.by_integral_transform",
+  "level": "kind",
+  "family": "defines",
+  "name": "積分・変換で定める",
+  "card": {
+   "one_line": "関数を積分やフーリエ変換で足し合わせ、別の変数の関数として定める。",
+   "contrast_line": "材料は関数全体で、それを積分して別の変数の関数に移す。",
+   "keeps": "逆変換ができる変換なら、元の関数の情報はすべて残る。",
+   "loses": "逆変換ができる変換なら何も失われない。範囲を限った積分は、範囲外の情報を失う。",
+   "use_when": "元の変数では入り組んだ計算が、変換した変数で簡単になるときに使う。範囲を区切って足し合わせた量を作るときにも使う。",
+   "breaks_when": "積分が収束しないと定義できない。変換の向きや係数の決め方がそろっていないと、他の式と食い違う。",
+   "general_form": {
+    "before": "f(x)",
+    "after": "\\tilde f(k) \\equiv \\int f(x)\\,e^{-ikx}\\,dx",
+    "step_label": "フーリエ変換で $\\tilde f$ を定める"
+   },
+   "sketch": {
+    "type": "transform_pair",
+    "labels": {
+     "left": "元の関数",
+     "right": "別の変数の関数",
+     "rule": "変換 ⇄ 逆変換"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "積分",
+   "フーリエ変換"
+  ],
+  "examples": [
+   {
+    "item_id": "P12-020",
+    "what": "この論文では、空間の各点での値をフーリエ変換し、波数ごとの成分として扱うために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "関数全体を積分して別の変数の関数にする",
+    "逆変換できれば情報は失われない"
+   ],
+   "not": [
+    "変換すると元の関数とは別の情報になる"
+   ]
+  }
+ },
+ {
+  "key": "kind:defines.by_decomposition",
+  "level": "kind",
+  "family": "defines",
+  "name": "分解して定める",
+  "card": {
+   "one_line": "量を成分や基底に分け、その一つ一つの成分を新しい量として定める。",
+   "contrast_line": "材料は 1 つの量で、それを成分に切り分けた一片を新しい量にする。",
+   "keeps": "全部の成分を足し戻せば、元の量に戻る。",
+   "loses": "全部の成分を残すなら何も失われない。一部の成分だけを使うと、残りの成分の情報を失う。",
+   "use_when": "成分ごとに式が分かれて、別々に扱えるようになるときに使う。向きや対称性の違う部分を分けたいときにも使う。",
+   "breaks_when": "分け方が一通りに決まらないと、成分の意味が取り方によって変わる。成分どうしが式の中で混ざると、分けた利点が消える。",
+   "general_form": {
+    "before": "f",
+    "after": "f=\\sum_{n} c_n\\,e_n",
+    "step_label": "基底 $e_n$ の成分 $c_n$ として定める"
+   },
+   "sketch": {
+    "type": "split_parts",
+    "labels": {
+     "whole": "元の 1 つの量",
+     "parts": [
+      "成分 A",
+      "成分 B",
+      "成分 C"
+     ],
+     "rule": "基底で分ける"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "ベクトルの成分",
+   "基底での展開"
+  ],
+  "examples": [
+   {
+    "item_id": "P32-044",
+    "what": "この論文では、向きを持つ量を勾配の部分と発散のない部分に分け、それぞれを別の成分として扱っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "1 つの量を成分に分け、その成分を新しい量にする",
+    "全成分を足せば元に戻る"
+   ],
+   "not": [
+    "一部の成分だけ使っても情報は失われない"
+   ]
+  }
+ },
+ {
+  "key": "kind:defines.by_derivative",
+  "level": "kind",
+  "family": "defines",
+  "name": "微分で定める",
+  "card": {
+   "one_line": "別の量の変化率（微分・対数微分）を、新しい量として定める。",
+   "contrast_line": "材料は別の量の変わり方で、その変化率を新しい量にする。",
+   "keeps": "元の量と、それがどう変わるかの関係は残る。",
+   "loses": "微分した量だけでは、元の量の定数分（基準の値）が分からなくなる。",
+   "use_when": "量そのものより、その変わる速さや割合が式に効くときに使う。対数微分は、相対的な変化の割合を表したいときに使う。",
+   "breaks_when": "元の量がなめらかに変わらないと、微分が定まらない。元の量が零になる点では対数微分が定義できない。",
+   "general_form": {
+    "before": "a(t)",
+    "after": "H \\equiv \\frac{d\\ln a}{dt}=\\frac{\\dot a}{a}",
+    "step_label": "対数微分で $H$ を定める"
+   },
+   "sketch": {
+    "type": "tangent_slope",
+    "labels": {
+     "curve": "元の量",
+     "point": "その点",
+     "tangent": "変化率"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "微分",
+   "対数"
+  ],
+  "examples": [
+   {
+    "item_id": "P08-022",
+    "what": "この論文では、宇宙の大きさを表す量 a(t) の時間変化の割合を対数微分 ȧ/a で表し、膨張の速さ H として定めている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "別の量の変化率を新しい量にする",
+    "元の量の定数分は微分から分からない"
+   ],
+   "not": [
+    "微分した量だけで元の量が決まる"
+   ]
+  }
+ },
+ {
+  "key": "kind:defines.assume_form",
+  "level": "kind",
+  "family": "defines",
+  "name": "形を仮定して置く",
+  "card": {
+   "one_line": "関数の形を先に仮定し、少数のパラメータで表して置く。",
+   "contrast_line": "材料は既にある量ではなく、先に仮定した関数の形である。",
+   "keeps": "仮定した形の中では、パラメータを動かして調べられる。",
+   "loses": "仮定した形に入らない関数の可能性は、はじめから調べられなくなる。",
+   "use_when": "関数を一般のままでは扱えないときに、少数のパラメータに絞って計算を進める。前例のある形を置いて比べるときにも使う。",
+   "breaks_when": "本当の関数が仮定した形から外れていると、結論も外れる。パラメータを増やしすぎると、何を調べたか分からなくなる。",
+   "general_form": {
+    "before": "f(x)=\\ ?",
+    "after": "f(x)=a+b\\,x^{2}",
+    "step_label": "形を仮定し $a,\\ b$ だけを残す"
+   },
+   "sketch": {
+    "type": "replace_shape",
+    "labels": {
+     "complex": "本当の関数（未知）",
+     "simple": "仮定した形",
+     "diff": "形の外のずれ"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "関数とパラメータ"
+  ],
+  "examples": [
+   {
+    "item_id": "P11-015",
+    "what": "この論文では、二次式の形を置いた先行研究を挙げ、形を仮定しない自分たちの方法と比べるために使っている。",
+    "show_input": true,
+    "quote": "considered a quadratic nonminimal coupling"
+   }
+  ],
+  "intent": {
+   "must": [
+    "関数の形を仮定して少数のパラメータで置く",
+    "仮定した形の外の可能性は調べられない"
+   ],
+   "not": [
+    "形を仮定しても一般の場合を調べたことになる"
+   ]
+  }
+ },
+ {
+  "key": "kind:defines.choose_frame",
+  "level": "kind",
+  "family": "defines",
+  "name": "取り方を選ぶ",
+  "card": {
+   "one_line": "座標・基準・自由度の取り方を選び、式の書き方を一つに決める。",
+   "contrast_line": "材料は量ではなく、自由に選べる座標や基準の選び方である。",
+   "keeps": "取り方によらない量の値は、どの選び方でも同じに残る。",
+   "loses": "何も失われない（等価な書き換え）。ただし取り方によって見かけの値が変わる量がある。",
+   "use_when": "自由に選べる部分を固定すると、式が短くなったり計算が楽になったりするときに使う。比べる相手と取り方をそろえるときにも使う。",
+   "breaks_when": "選んだ取り方が、調べたい状況で取れないことがある。取り方によって変わる量を、取り方によらない量として読むと誤る。",
+   "general_form": {
+    "before": "A \\sim A+\\partial\\chi",
+    "after": "\\partial\\cdot A=0",
+    "step_label": "自由に変えられる部分を条件で一つに選ぶ"
+   },
+   "sketch": {
+    "type": "two_views",
+    "labels": {
+     "object": "取り方によらない量",
+     "view_a": "取り方 A",
+     "view_b": "取り方 B",
+     "same": "量の値は同じに残る"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "座標の取り替え",
+   "自由に選べる量（自由度）"
+  ],
+  "examples": [
+   {
+    "item_id": "P32-006",
+    "what": "この論文では、計量の取り方を一つに選び、二つの量だけで変化を表すために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "自由に選べる取り方を一つに決める",
+    "取り方によらない量は変わらない"
+   ],
+   "not": [
+    "取り方を選ぶと結果の中身が変わる"
+   ]
+  }
+ },
+ {
+  "key": "kind:defines.apply_definition",
+  "level": "kind",
+  "family": "defines",
+  "name": "定義を当てはめる",
+  "card": {
+   "one_line": "既にある定義を、いまの式の量に当てはめて書き下す。",
+   "contrast_line": "新しい量は作らず、既にある定義を材料にいまの式へ書き下す。",
+   "keeps": "定義が表す量そのものは変わらない。",
+   "loses": "何も失われない（等価な書き換え）。",
+   "use_when": "一般の定義を、いま扱っている具体的な量で表したいときに使う。定義から計算できる形に直すときにも使う。",
+   "breaks_when": "当てはめる量が、定義の前提（単位や条件）を満たしていないと誤る。",
+   "general_form": {
+    "before": "F \\equiv -\\frac{dV}{dx},\\quad V=\\tfrac12 k x^{2}",
+    "after": "F=-k x",
+    "step_label": "定義に具体的な $V$ を当てはめる"
+   },
+   "sketch": {
+    "type": "slot_insert",
+    "labels": {
+     "host": "$F \\equiv -dV/dx$",
+     "piece": "$V=\\tfrac12 kx^2$",
+     "result": "$F=-kx$",
+     "note": "定義を当てはめる"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "その量の定義"
+  ],
+  "examples": [
+   {
+    "item_id": "P10-032",
+    "what": "この論文では、明るさと等級を結ぶ既知の定義を当てはめ、求めた明るさを等級に直すために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "既にある定義をいまの量に当てはめる",
+    "新しい量は作らない"
+   ],
+   "not": [
+    "定義を当てはめると新しい定義が生まれる"
+   ]
+  }
+ },
+ {
+  "key": "kind:derives.by_calculation",
+  "level": "kind",
+  "family": "derives",
+  "name": "計算を進めて求める",
+  "card": {
+   "one_line": "既にある式から、積分・展開・整理などの計算を進めて結果を得る。",
+   "contrast_line": "手がかりは手元の式だけで、そこから計算を進めて結果を得る。",
+   "keeps": "計算が正しければ、元の式が言っていることはそのまま残る。",
+   "loses": "近似を入れなければ何も失われない。積分では、決まらない定数や関数が残る。",
+   "use_when": "元の式から、知りたい量を直接表す形を得たいときに使う。条件式を解いて関数を求めるときにも使う。",
+   "breaks_when": "途中で近似を入れたことを忘れると、結果が使える範囲を誤る。積分の定数を決める条件が無いと、結果が一つに決まらない。",
+   "general_form": {
+    "before": "f'(x)=2x",
+    "after": "f(x)=x^{2}+C",
+    "step_label": "積分を進めて $f$ を得る"
+   },
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "$f'(x)=2x$",
+      "$\\int 2x\\,dx$",
+      "$f(x)=x^2+C$"
+     ],
+     "moves": [
+      "積分を進める",
+      "定数 $C$ が残る"
+     ]
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "積分と微分"
+  ],
+  "examples": [
+   {
+    "item_id": "P01-003",
+    "what": "この論文では、ある条件式を変数で積分し、未知の関数を任意関数を含む形で求めるために使っている。",
+    "show_input": true
+   }
+  ],
+  "intent": {
+   "must": [
+    "手元の式から計算で結果を得る",
+    "積分では決まらない定数が残る"
+   ],
+   "not": [
+    "計算で得た結果は元の式に無い情報を含む"
+   ]
+  }
+ },
+ {
+  "key": "kind:derives.from_principle",
+  "level": "kind",
+  "family": "derives",
+  "name": "原理・保存則から導く",
+  "card": {
+   "one_line": "保存則・対称性など、式の外にある原理から量の間の関係を導く。",
+   "contrast_line": "手がかりは式の外にある原理で、そこから量の関係を得る。",
+   "keeps": "原理と、導くときに置いた他の仮定がともに成り立つ範囲で、導いた関係は成り立つ。",
+   "loses": "原理が保証しない部分（具体的な値や細かい仕組み）は決まらない。",
+   "use_when": "どの状況でも成り立つ関係を、細かい仕組みを知らずに得たいときに使う。運動や変化を表す式を立てるときにも使う。",
+   "breaks_when": "前提とした原理が成り立たない状況では、関係も成り立たない。量が他の成分とやり取りする（湧き出し・吸い込みがある）と、その量だけの保存は成り立たない。",
+   "general_form": {
+    "before": "\\frac{d}{dt}\\int_a^b \\rho\\,dx = j(a)-j(b)",
+    "after": "\\partial_t\\rho+\\partial_x j=0",
+    "step_label": "どの区間 $[a,b]$ でも成り立つ保存から、局所の式を導く"
+   },
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "原理（保存則）",
+      "どの領域でも成立",
+      "量の間の関係"
+     ],
+     "moves": [
+      "前提にする",
+      "局所の式へ"
+     ]
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "保存則",
+   "対称性"
+  ],
+  "examples": [
+   {
+    "item_id": "P03-039",
+    "what": "この論文では、暗黒エネルギーが物質とやり取りしないとし、膨張する空間での保存の式（総エネルギーは一定でない）から密度の減り方を導いている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "原理や保存則から量の関係を導く",
+    "原理が崩れれば関係も崩れる"
+   ],
+   "not": [
+    "原理から具体的な値まで決まる"
+   ]
+  },
+  "glossary": [
+   {
+    "term": "$w_\\phi$",
+    "gloss": "圧力と密度の比（暗黒エネルギーの性質を表す数）"
+   },
+   {
+    "term": "$\\mathcal{H}$",
+    "gloss": "共形時間で測った膨張の速さ（例の ′ は共形時間での微分）"
+   }
+  ]
+ },
+ {
+  "key": "kind:derives.by_fitting",
+  "level": "kind",
+  "family": "derives",
+  "name": "当てはめで決める",
+  "card": {
+   "one_line": "データや別の計算結果に合うように、値や関数を決める。",
+   "contrast_line": "手がかりは外から来たデータで、それに合うように値を決める。",
+   "keeps": "当てはめる前の式の形は変わらない。",
+   "loses": "決めた値には誤差が付き、データに無い範囲の正しさは保証されない。",
+   "use_when": "式の中の値を、理屈だけでは決められないときに使う。複雑な計算の結果を簡単な式で表したいときにも使う。",
+   "breaks_when": "式の形が合っていないと、当てはめた値に意味が無くなる。データの範囲の外へ使うと外れやすい。",
+   "general_form": {
+    "before": "y_i\\pm\\sigma_i,\\quad f(x;a)",
+    "after": "a^{\\ast}=\\arg\\min_{a}\\sum_i \\frac{\\bigl[y_i-f(x_i;a)\\bigr]^{2}}{\\sigma_i^{2}}",
+    "step_label": "誤差 $\\sigma_i$ で重みを付けた差が最小になる $a$ を選ぶ"
+   },
+   "sketch": {
+    "type": "points_fit",
+    "labels": {
+     "data": "データ",
+     "model": "合うように決めた式",
+     "others": "ほかの値の候補"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "誤差と最小二乗",
+   "カイ二乗（χ²）"
+  ],
+  "examples": [
+   {
+    "item_id": "P26-007",
+    "what": "この論文では、入力値の分かったシミュレーションの模擬データへの当てはめで構造の成長の強さ fσ8 を決め、入力値を誤差（±）の範囲で再現するか確かめている。",
+    "show_input": false,
+    "quote": "$f\\sigma_8=0.4435\\pm0.0194$ against an input $f\\sigma_8=0.4506$"
+   }
+  ],
+  "intent": {
+   "must": [
+    "データに合うように値を決める",
+    "決めた値には誤差が付く"
+   ],
+   "not": [
+    "当てはめた値は理論から導いた値と同じ確かさを持つ"
+   ]
+  }
+ },
+ {
+  "key": "kind:constrains.fix_value",
+  "level": "kind",
+  "family": "constrains",
+  "name": "値を固定する",
+  "card": {
+   "one_line": "パラメータに 1 つの値を与え、その値に固定する。",
+   "contrast_line": "1 つのパラメータに値を与え、動かせる自由度そのものを減らす。",
+   "keeps": "固定しない他のパラメータは、自由に動かせるまま残る。",
+   "loses": "固定した値以外の場合は、調べられなくなる。",
+   "use_when": "一般の式から、特別な場合を取り出したいときに使う。値の分かっているパラメータを入れて計算を進めるときにも使う。",
+   "breaks_when": "固定した値が実際の値と違うと、結論も違ってくる。固定した値が特別な点（零など）だと、一般の場合とふるまいが変わることがある。",
+   "general_form": {
+    "before": "f(x;a,b)",
+    "after": "f(x;a,b{=}0)",
+    "step_label": "$b$ に値を与えて固定する"
+   },
+   "sketch": {
+    "type": "fix_knob",
+    "labels": {
+     "fixed": "固定する値",
+     "free": "残る値",
+     "note": "固定した値以外は調べない"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "パラメータ"
+  ],
+  "examples": [
+   {
+    "item_id": "P03-043",
+    "what": "この論文では、一般の式の関数の一つに値を与え、よく知られた特別な場合を取り出すために使っている。",
+    "show_input": false,
+    "quote": "correspond to fixing $G_4=1/2$"
+   }
+  ],
+  "intent": {
+   "must": [
+    "パラメータに値を与えて固定する",
+    "固定しない場合は調べられない"
+   ],
+   "not": [
+    "固定した値で一般の場合も分かる"
+   ]
+  }
+ },
+ {
+  "key": "kind:constrains.impose_condition",
+  "level": "kind",
+  "family": "constrains",
+  "name": "条件を課す",
+  "card": {
+   "one_line": "満たすべき条件（収束・実数・保存など）を課し、許される候補を絞る。",
+   "contrast_line": "満たすべき条件を課し、許される候補の集まりを絞る。",
+   "keeps": "条件を満たす候補は、すべてそのまま残る。",
+   "loses": "条件を満たさない候補は、はじめから外される。",
+   "use_when": "式が意味を持つために必要な条件を確かめるときに使う。候補が多すぎるとき、条件で数を減らすのにも使う。",
+   "breaks_when": "課した条件が強すぎると、正しい候補まで外してしまう。条件の前提が成り立たないと、絞り込みに意味が無くなる。",
+   "general_form": {
+    "before": "f(x)=a\\,x^{p}",
+    "after": "\\int_0^{1} f\\,dx<\\infty \\;\\Rightarrow\\; p>-1",
+    "step_label": "収束を課して $p$ を絞る"
+   },
+   "sketch": {
+    "type": "sieve_conditions",
+    "labels": {
+     "candidates": "候補",
+     "condition": "満たすべき条件",
+     "remain": "条件を満たす候補"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "収束",
+   "不等式"
+  ],
+  "examples": [
+   {
+    "item_id": "P21-030",
+    "what": "この論文では、級数が収束するための条件を課し、使えるパラメータの範囲を絞るために使っている。",
+    "show_input": true,
+    "quote": "requires $\\operatorname{Re} c_1>\\tfrac12$"
+   }
+  ],
+  "intent": {
+   "must": [
+    "条件を課して許される候補を絞る",
+    "条件に合わない候補は外れる"
+   ],
+   "not": [
+    "条件を課しても候補は減らない"
+   ]
+  }
+ },
+ {
+  "key": "kind:constrains.restrict_domain",
+  "level": "kind",
+  "family": "constrains",
+  "name": "範囲を限る",
+  "card": {
+   "one_line": "式が使える変数の範囲や領域を限る。",
+   "contrast_line": "式の中身は変えず、使ってよい変数の範囲を絞る。",
+   "keeps": "限った範囲の中では、式はそのまま成り立つ。",
+   "loses": "範囲の外での式のふるまいは、扱えなくなる。",
+   "use_when": "式が一部の範囲でしか成り立たない、または必要ないときに使う。積分や和を一部の領域に分けて扱うときにも使う。",
+   "breaks_when": "範囲の境目で式のふるまいが急に変わると、境目の扱いで結果が変わる。範囲の外の寄与が大きいと、限ったことで結果が欠ける。",
+   "general_form": {
+    "before": "f(x),\\ x\\in\\mathbb{R}",
+    "after": "f(x),\\ x>x_0",
+    "step_label": "式を使う範囲を限る"
+   },
+   "sketch": {
+    "type": "interval_domain",
+    "labels": {
+     "allowed": "使える範囲",
+     "outside": "扱えない範囲",
+     "boundary": "境目",
+     "x": "変数"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "変数の範囲（定義域）"
+  ],
+  "examples": [
+   {
+    "item_id": "P21-038",
+    "what": "この論文では、積分の変数をある値より大きい範囲に限り、その範囲からの寄与だけを別に計算するために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "式を使う変数の範囲を限る",
+    "範囲の外は扱えなくなる"
+   ],
+   "not": [
+    "範囲を限っても範囲外の結果が分かる"
+   ]
+  }
+ }
+]

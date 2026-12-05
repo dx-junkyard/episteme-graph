@@ -507,16 +507,21 @@ class DerivationChainAgent:
                 continue
             chain_counter += 1
             steps: list[DerivationStep] = []
-            prev_claim_id: str | None = None
+            # The first claim is the starting point, not a derivation from
+            # nothing. Keep it as the input of the first transition.
+            prev_claim_id = getattr(section_claims[0], "claim_id", None)
 
-            for step_idx, claim in enumerate(section_claims, start=1):
+            for step_idx, claim in enumerate(section_claims[1:], start=1):
                 claim_id = getattr(claim, "claim_id", None) or f"claim_{step_idx}"
                 claim_type = getattr(claim, "claim_type", "unknown") or "unknown"
                 operation = _CLAIM_TYPE_TO_OPERATION.get(claim_type, "infer_intermediate_claim")
                 operation, operation_subtype, subtype_source = self._resolve_step_operation(operation)
 
                 # Evidence IDs for this claim
-                source_ev_ids: list[str] = list(getattr(claim, "source_evidence_ids", []) or [])
+                source_ev_ids = list(dict.fromkeys(
+                    list(getattr(section_claims[step_idx - 1], "source_evidence_ids", []) or [])
+                    + list(getattr(claim, "source_evidence_ids", []) or [])
+                ))
 
                 steps.append(DerivationStep(
                     step_id=f"step_{step_idx:03d}",
@@ -526,7 +531,7 @@ class DerivationChainAgent:
                     operation_subtype=operation_subtype,
                     subtype_source=subtype_source,
                     required_claim_ids=[prev_claim_id] if prev_claim_id else [],
-                    assumption_refs=list(claim_id for c2 in section_claims[:step_idx - 1]
+                    assumption_refs=list(claim_id for c2 in section_claims[:step_idx]
                                         if getattr(c2, "claim_type", "") == "assumption"
                                         for claim_id in [getattr(c2, "claim_id", "")]),
                     reason=getattr(claim, "review_note", "") or "",
@@ -536,6 +541,7 @@ class DerivationChainAgent:
                     assumption_ids=[],
                     source_evidence_ids=source_ev_ids,
                     review_status="teacher_review_required",
+                    review_reason="source_order_only",
                 ))
                 prev_claim_id = claim_id
 
@@ -544,7 +550,7 @@ class DerivationChainAgent:
                 document_id=document_id,
                 source_section_ids=[section_id],
                 steps=steps,
-                teaching_takeaway=f"Logical progression through {len(steps)} claims in section {section_id}",
+                teaching_takeaway=f"Candidate progression through {len(section_claims)} claims in section {section_id}; source order alone does not establish a derivation",
                 blackbox_policy_suggestion={},
                 source_scope={"section_id": section_id},
                 linked_component_ids=[],

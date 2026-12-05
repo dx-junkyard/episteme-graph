@@ -19,7 +19,7 @@
 | **なぜこのシステムが必要か**を知りたい（外部ステークホルダー向け） | [サービスデザイン](service_design.md) — 現状認識 → 課題 → gap → UX → 機能への対応表 |
 | **vision → UX → feature のつながりをヒアリングし、機能を見直したい** | [機能見直しとヒアリング](feature_review.md) — 利用場面・質問の順序・既存機能と検証の限界・未決の判断点・回答の記録様式 |
 | **どの層が何の機能で、どの migration か**を知りたい | [レイヤー索引表](architecture/layer_registry.md) |
-| 開発ルール・各層の実装規約を知りたい | [CLAUDE.md](../CLAUDE.md)（リポジトリルート） |
+| 開発ルール・各層の実装規約を知りたい | [AGENTS.md](../AGENTS.md)（リポジトリルート。`CLAUDE.md` は取り込み 1 行） |
 | 過去の課題が**どんな原因の型**で、**どう見つかり・どう解かれたか**を引きたい | [課題ナレッジ](issue_knowledge/README.md) — 4 軸の座標（処理・構造・接続・統制）・発見観点・解決観点・型の辞書・索引 |
 | コーディングエージェントが回す**改善サイクル**の段・規律・自律と人の線引きを知りたい | [改善サイクル（運用規約）](architecture/improvement_cycle.md) — 発見 → 選別 → 設計 → 実装 → 検証 → 是正 → 記録 → 体系の育成。サイクル自身の課題も課題ナレッジへ |
 | 課題ナレッジが**本当に効いているか**（蓄積と活用の検証・想起シートの導入）を知りたい | [課題ナレッジの効果検証 2026-10-02](architecture/issue_knowledge_effectiveness_review_2026-10-02.md) — 記録から確認できた蓄積と活用の差・導入した読み込み経路（`issue_knowledge/recall.md`・設計書の pre-mortem 節・索引 §14.5） |
@@ -222,9 +222,15 @@ PDF アップロード（ファイル / URL 指定 / arXiv ディスカバリー
   ／[グラフ対話レビュー（教材起点のグラフ確認・承認画面）](features/graph_dialogue_review_design.md)
   ／[グラフの論文層（フレームに論文を肉付けする層）](features/graph_paper_layer_design.md)
   ／[理論モジュール層（式の操作に「接点の狭さ」で境目を入れる中間層）と claim チェーンの位置づけ（**設計中**・オーナー判断待ち）](features/theory_module_layer_design.md)
+  ／[理論の構成図（理論モジュールをアイコンと構成図の文法で見せ、押すと詳細と論文での該当箇所へ移る）](features/theory_architecture_diagram_design.md)
+  ／[手法のカード（アイコンの中の違いを型で分け、説明の行き先を 1 枚にする。**設計中**・オーナー判断待ち）](features/method_cards_design.md)
+  ／[攻略の型のライブラリ（論文が何に阻まれ、何を手放して進んだかを型で並べる。**設計中**・実装未着手）](features/attack_pattern_library_design.md)
+  ／[2 本の論文の部品を並べて比べる（式の形・記号・手続きを「両方にある / 片方だけ」に分ける読み時導出）](features/paper_pair_compare_design.md)
   ／[知識オブジェクト層（構造化成果を stable_key 付きの一級の行にし、再解析を supersede 遷移にする層。知識構造の見直し Phase 1）](features/knowledge_objects_design.md)
   ／[学ぶ単位の一級化（論文の「教える単位」を `learning_units` の行にし、コース topic をその並びにする層。知識構造の見直し Phase 2）](features/learning_units_design.md)
   ／[概念レジストリ（`library_entries` を軸に、概念を SKOS 語彙でリンクする層。同一性候補・別名・関係・地図との対応。知識構造の見直し Phase 3）](features/concept_registry_design.md)
+  ／[共通ライブラリの全体構想（論文をまたいで「同じ形」を同じものとして扱う場所。語・式・手続き・前提・確かめ方の 5 層、育ち方、論文との接続。**設計中**・オーナー判断待ち）](features/shared_library_vision_design.md)
+  ／[作業台（利用者が自分の部品と枠を立て、コーパスと AI にぶつけて鍛える場。当てはまりの計算・反例役・対立する枠。**設計中**）](features/workbench_design.md)
   ／[主張の概念接地（主張の `concepts` 欄に分野の言葉を供給する。Phase 3 の追補 K-2。記号は概念マップに出さない）](features/claim_concept_grounding_design.md)
   ／[知識の転用層（束の往復 export JSON-LD + import・RAG への構造 1 hop・参照の健全性・版の語彙・D/C層の表現語彙。知識構造の見直し Phase 4）](features/knowledge_transfer_design.md)
   ／[画面文脈アダプター（AI 対話に「いま見ている画面」を渡す層）](features/assistant_screen_adapter_design.md)
@@ -241,6 +247,9 @@ PDF アップロード（ファイル / URL 指定 / arXiv ディスカバリー
 
 - [認証・権限・開示範囲](features/auth-visibility.md)
   ／[アカウントライフサイクル管理（一覧・停止・削除・リセット・利用実績照会）](features/account_lifecycle_management_design.md)
+  ／[研究者ロール（研究の面を使えて、教える面と学習者の集約には届かないロール。ロールは「できること」の束として 1 か所に宣言。**実装済み**・RC-O1〜O3 は裁定待ち）](features/researcher_role_design.md)
+  ／[画面の全体構成（道具のタブをやめ、対象（論文・コース・部品）のページに面として置く。上の帯を 3 ページで共通にし、出し分けは権能の応答から。**設計中**・PG-O1 / PG-O2 は裁定待ち）](features/screen_structure_design.md)
+  ／[知識の空間（いま立っている部品の周りを、種類をまたいでたどる画面。グラフレビューから切り替える。読み取り専用・視点起点・対話で行き先を探す。**実装済み（v1）**）](features/knowledge_space_design.md)
   ／[オブジェクトスコープ権限是正（Security Phase 3）指示書](features/security_and_context_phase3_implementation_directive.md)
   ・[完了報告](features/security_and_context_phase3_completion_report.md)
 - [URL指定による教材取得（取得先ドメイン許可リスト + SSRF ガード）](features/url_material_upload_design.md)
@@ -274,6 +283,7 @@ PDF アップロード（ファイル / URL 指定 / arXiv ディスカバリー
 - [研究調査による再審 2026-09-04（討論の結論を関連研究と照合し、支持 / 条件付き支持 / 要修正 / 未証明を区別。中心比喩を「答責の階段」から「検証可能な判断の循環を学ぶ、保護された共有地」へ置き換え、14原則の改訂案と 12か月 pilot を提示）](architecture/vision-research-evaluation-and-reframed-direction-2026-09-04.md)
 - [ビジョン草案「問いが公の知へ育つ共有地」（復元版, 2026-09-04）](architecture/vision-draft-2026-09-04.md) — 原本消失のため討論記録から §骨格を復元したもの。**正本ではない**（正本は [vision.md](vision.md)）。各節の「→ 再審後の扱い」が採用/不採用の対応表を兼ねる
 - [段階的翻訳レイヤー（E層・**未実装**）](features/exposition_layer_design.md)
+- [論文の図解（Paper Visual Explainer・PV層）](features/paper_visual_explainer_design.md) — 取り込み済みの論文を 4〜6 枚の図と図ごとの音声解説で一望する。図は閉じた語彙の仕様で保存し、教員が原文と並べて確かめた図だけを学習者に出す（PV1〜PV10・見本と原本照合の記録つき）。§17 = 承認済みの図に読み上げと文ごとの強調を重ねた音声解説つきの動画（migration 100・描画コンテナ `video-renderer`）
 
 ### 調査・レビュー記録（完了済みのスナップショット）
 

@@ -29,8 +29,18 @@ from typing import Any, Iterable, Mapping
 from core.element_vocab import THEORY_STAGE_LABELS as _ELEMENT_STAGE_LABELS
 from core.element_vocab import operation_label as _vocab_operation_label
 
+from core.method_cards.resolve import card_ref_for_family, card_ref_for_operation, card_ref_for_step
+from core.text_hygiene import strip_control_sequences
 from core.theory_modules.schema import (
+    canvas_math,
+    SINK_HEADING,
+    STAGE_HINTS,
     plain_math,
+    icon_family_catalog,
+    icon_group_catalog,
+    primary_family_of,
+    icon_family_for_edge_type,
+    icon_family_label,
     BACKING_INFERRED,
     BACKING_ORDER,
     CLAIM_CHAIN_TYPES,
@@ -147,6 +157,130 @@ def _classify_operation(operation: str) -> tuple[str, bool]:
         return "", False
 
 
+def _step_family(step) -> str:
+    """手順の族（構成図のアイコン）。A層が読めない環境は ``other``。"""
+    return icon_family_for_edge_type(getattr(step, "edge_type", "") or "")
+
+
+def analysis_family_for_operation(operation: str) -> str:
+    """操作の語 → 解析上の族（構成図のアイコンと同じ導出。手法の型の読み取りの材料が使う公開口）。
+
+    ``_classify_operation`` → ``icon_family_for_edge_type`` の順で、``_collect_steps`` の手順の族と
+    必ず一致する。A層が読めない環境は ``other``。
+    """
+    return icon_family_for_edge_type(_classify_operation(str(operation or "").strip())[0])
+
+
+def _reading_for_step(step, step_readings: Mapping[str, Mapping] | None) -> Mapping | None:
+    """成員の手順（重複除去済み）の読み取り。出現のどれかに確定があれば確定、無ければ最初の候補。"""
+    if not step_readings:
+        return None
+    found: list[Mapping] = []
+    for derivation_id, step_id in getattr(step, "occurrences", []) or []:
+        # 合成 ID だけで引く（裸の step_id はチェーンごとに振り直されるので照合に使わない）。
+        reading = step_readings.get(_step_ref(derivation_id, step_id))
+        if isinstance(reading, Mapping) and reading not in found:
+            found.append(reading)
+    for reading in found:
+        if str(reading.get("status") or "") == "confirmed":
+            return reading
+    return found[0] if found else None
+
+
+def _link_for_step(step, step_links: Mapping[str, Mapping] | None) -> Mapping | None:
+    """成員の手順（重複除去済み）の名前のある手法の結び付け（§22.3）。確定があれば確定、無ければ最初の候補。"""
+    if not step_links:
+        return None
+    found: list[Mapping] = []
+    for derivation_id, step_id in getattr(step, "occurrences", []) or []:
+        link = step_links.get(_step_ref(derivation_id, step_id))
+        if isinstance(link, Mapping) and link not in found:
+            found.append(link)
+    for link in found:
+        if str(link.get("status") or "") == "confirmed":
+            return link
+    return found[0] if found else None
+
+
+def _method_link_dto(link: Mapping | None) -> dict | None:
+    from core.method_cards.projection import method_link_dto
+
+    return method_link_dto(link)
+
+
+def _effective_family(step, reading: Mapping | None) -> str:
+    """手順の族の実効値（**この関数だけ**が決める）。確定した読み取りだけが族を変える。"""
+    from core.method_cards.resolve import reading_family
+
+    if isinstance(reading, Mapping) and str(reading.get("status") or "") == "confirmed":
+        family = reading_family(reading)
+        if family:
+            return family
+    return _step_family(step)
+
+
+def _kind_reading_dto(reading: Mapping | None, analysis_family: str) -> dict | None:
+    from core.method_cards.projection import kind_reading_dto
+
+    return kind_reading_dto(reading, analysis_family)
+
+
+def _primary_mark(member_rows: list[dict], primary_family: str) -> dict | None:
+    """主役の族の手順がすべて同じ型のときだけ ``{mark, name, reading}``（候補が混じれば ``candidate``）。"""
+    from core.method_cards.resolve import kind_level_ref
+
+    # 名前のある手法の参照は親の型の段に戻して比べる（印は親の型の印 — §22.1）。
+    refs = [kind_level_ref(row.get("method_card")) for row in member_rows if row.get("family") == primary_family]
+    if not refs or any(not isinstance(ref, dict) or ref.get("level") != "kind" for ref in refs):
+        return None
+    if len({ref.get("card_key") for ref in refs}) != 1:
+        return None
+    # 候補が別の族の型を指しているとき（族の読み直しが未確定）は、主役のバッジの絵柄と印の族が食い違うので付けない。
+    if not str(refs[0].get("card_key") or "").startswith("kind:" + primary_family + "."):
+        return None
+    statuses = [ref.get("reading") for ref in refs]
+    if "candidate" in statuses:
+        reading = "candidate"
+    elif "confirmed" in statuses:
+        reading = "confirmed"
+    else:
+        reading = None
+    return {"mark": refs[0].get("mark"), "name": refs[0].get("name"), "reading": reading}
+
+
+def _kind_legend(modules: list[dict]) -> list[dict]:
+    """この図に現れている型の参照の列（語彙の順・件数なし）。候補だけで現れる型は ``reading: candidate``。"""
+    from core.method_cards import vocab as mc_vocab
+    from core.method_cards.resolve import kind_level_ref
+
+    seen: dict[str, dict] = {}
+    statuses: dict[str, set] = {}
+    for module in modules:
+        for member in module.get("members") or []:
+            ref = kind_level_ref(member.get("method_card"))
+            if not isinstance(ref, dict) or ref.get("level") != "kind":
+                continue
+            key = str(ref.get("card_key") or "")
+            seen.setdefault(key, ref)
+            statuses.setdefault(key, set()).add(ref.get("reading"))
+    order = {mc_vocab.card_key_for_kind(row[0]): index for index, row in enumerate(mc_vocab.METHOD_KINDS)}
+    legend: list[dict] = []
+    for key in sorted(seen, key=lambda k: (order.get(k, len(order)), k)):
+        ref = seen[key]
+        found = statuses[key]
+        if found <= {"candidate"}:
+            reading = "candidate"
+        elif "confirmed" in found:
+            reading = "confirmed"
+        else:
+            reading = None
+        legend.append({
+            "card_key": key, "level": ref.get("level"), "name": ref.get("name"), "mark": ref.get("mark"),
+            "reading": reading,
+        })
+    return legend
+
+
 def _stage_order() -> list[str]:
     cg = _a_layer()
     if cg is not None:
@@ -164,6 +298,11 @@ def _operation_label(operation: str) -> str:
         return label
     head = op.lower().replace("-", "_").split("_", 1)[0]
     return _vocab_operation_label(head)
+
+
+def operation_display_label(operation: str) -> str:
+    """操作の語の日本語名（公開口。同一性リンクの行の表示名などが使う。未知は ""）。"""
+    return _operation_label(operation)
 
 
 # ---------------------------------------------------------------------------
@@ -687,8 +826,9 @@ def _is_synthesized_claim(claim: dict) -> bool:
     return bool(_SYNTHESIZED_CLAIM_TEXT_RE.match(str(claim.get("text") or "")))
 
 
-_SYNTH_DEFINES_RE = re.compile(r"defines\s+(\$[^$]+\$)")
-_SYNTH_DEPENDS_RE = re.compile(r",\s*(\$[^$]+\$)\s+depends on")
+# 記号は ``$…$`` で区切られているとは限らない（旧 artifact は ``defines FoM.`` — IK-1295）。
+_SYNTH_DEFINES_RE = re.compile(r"defines\s+(\$[^$]+\$|[^\s$.,;]+)")
+_SYNTH_DEPENDS_RE = re.compile(r",\s*(\$[^$]+\$|[^\s$.,;]+)\s+depends on")
 
 
 def _symbol_of_synthesized(text: str) -> str:
@@ -704,10 +844,53 @@ def _symbol_of_synthesized(text: str) -> str:
 # （事実文・保存行・グラフレビューの DTO が同じ関数を通る — TM10）。
 
 
+SUMMARY_SOURCE_EXPLANATION = "explanation"
+SUMMARY_SOURCE_SUMMARY = "summary"
+
+#: 説明文の文頭の定型（札の見出しでは落とす）。
+_EXPLANATION_LEAD_RE = re.compile(r"^(?:この(?:短い|長い|一連の)?式(?:群)?(?:は|では)、|ここでは、)")
+
+#: 説明の本文に文字として残った Unicode エスケープ（``\\u03b4``）。そのまま ``plain_math`` に通すと
+#: バックスラッシュだけ落ちて「u03b4」が見出しに出た（改善ループ第 2 周の実機確認）。
+_LITERAL_UNICODE_ESCAPE_RE = re.compile(r"\\u([0-9a-fA-F]{4})")
+
+
+def _first_sentence(body: str) -> str:
+    """説明の最初の 1 文（「。」まで）から、文頭の定型を落としたもの。"""
+    text = _LITERAL_UNICODE_ESCAPE_RE.sub(lambda m: chr(int(m.group(1), 16)), str(body or ""))
+    text = " ".join(text.split())
+    end = text.find("。")
+    sentence = text[: end + 1] if end >= 0 else text
+    return _EXPLANATION_LEAD_RE.sub("", sentence).strip()
+
+
+_UNNUMBERED_PREFIX = "番号なし: "
+
+
+def _strip_unnumbered_prefix(label: str) -> str:
+    """「番号なし: 本文」は接頭辞を外して中身だけにする（中身が無い「番号なし」単独はそのまま）。
+    理論モジュール DTO の中だけの規則で、論文層の ``equation_display_label`` は変えない。"""
+    if label.startswith(_UNNUMBERED_PREFIX) and label[len(_UNNUMBERED_PREFIX):].strip():
+        return label[len(_UNNUMBERED_PREFIX):].strip()
+    return label
+
+
+_JAPANESE_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+
+
 class _Labels:
     """式の表示ラベル・主張本文・部品名の索引（読むだけ）。"""
 
-    def __init__(self, artifacts: dict):
+    def __init__(self, artifacts: dict, equation_explanations: Mapping[str, Mapping] | None = None):
+        # 式ごとの日本語の説明（二層説明 contextual。{equation_id: {"body", "status"}}）。
+        # 札の見出し・式の要約の最優先の材料。無ければ従来どおり英語要約に縮退する。
+        self.equation_explanations: dict[str, dict] = {}
+        for eq_key, entry in (equation_explanations or {}).items():
+            body = str(_mapping(entry).get("body") or "").strip()
+            if str(eq_key or "").strip() and body:
+                self.equation_explanations[str(eq_key).strip()] = {
+                    "body": body, "status": str(_mapping(entry).get("status") or ""),
+                }
         equation_payload = _mapping(artifacts.get("equation_semantics"))
         records = _dicts(equation_payload.get("records")) or _dicts(equation_payload.get("equations"))
         self.equation_records: dict[str, dict] = {}
@@ -733,8 +916,51 @@ class _Labels:
             return equation_display_label(record)
         label = _paper_equation_display_label(record)
         if label == "番号なし" or contains_internal_id(label):
-            return equation_display_label(record)
-        return label
+            return _strip_unnumbered_prefix(equation_display_label(record))
+        return _strip_unnumbered_prefix(label)
+
+    @staticmethod
+    def _japanese_sentence(body: Any) -> str:
+        """説明の最初の 1 文。日本語（かな・漢字）を含まなければ ""（IK-1276: 解析言語が英語の教材で
+        札・帯の見出しに英語の説明が出ていた。札・詳細の日本語の欄に英語を出さない規律の 1 箇所）。"""
+        text = _Labels._clean_summary(_first_sentence(str(body or "")))
+        return text if text and _JAPANESE_RE.search(text) else ""
+
+    @staticmethod
+    def _clean_summary(raw: Any) -> str:
+        text = plain_math(strip_control_sequences(str(raw or ""))).strip()
+        if not text or contains_internal_id(text):
+            return ""
+        return text
+
+    def equation_summary_info(self, eq_id: str) -> tuple[str, str]:
+        """(要約, 出所)。出所は ``explanation``（日本語の説明の最初の 1 文）/ ``summary``（英語要約）/ ``""``。
+        内部 ID を含むものは空にする（TM10）。長さは切らない（描画側が幅に合わせる）。"""
+        entry = self.equation_explanations.get(eq_id)
+        if entry:
+            text = self._japanese_sentence(entry["body"])
+            if text:
+                return text, SUMMARY_SOURCE_EXPLANATION
+        record = self.equation_records.get(eq_id)
+        text = self._clean_summary(_mapping(_mapping(record).get("semantics")).get("summary"))
+        if text:
+            return text, SUMMARY_SOURCE_SUMMARY
+        return "", ""
+
+    def equation_headline(self, eq_ids: Iterable[str]) -> tuple[str, str]:
+        """帯・水色の札の見出し。日本語の説明の最初の 1 文だけ（英語要約へは落とさない）。
+        複数の式を渡したときは最初に説明が取れたもの。無ければ ("", "")。"""
+        for eq_id in eq_ids:
+            entry = self.equation_explanations.get(eq_id)
+            if not entry:
+                continue
+            text = self._japanese_sentence(entry["body"])
+            if text:
+                return text, SUMMARY_SOURCE_EXPLANATION
+        return "", ""
+
+    def equation_summary(self, eq_id: str) -> str:
+        return self.equation_summary_info(eq_id)[0]
 
     def equation_item(self, eq_id: str) -> dict:
         return {"equation_id": eq_id, "display_label": self.equation_label(eq_id)}
@@ -752,6 +978,7 @@ class _Labels:
         item = self.equation_item(eq_id)
         item["latex_snippet"] = snippet
         item["defined_symbols"] = symbols
+        item["summary"], item["summary_source"] = self.equation_summary_info(eq_id)
         return item
 
     def mask_equation_ids(self, text: str, *, printed_only: bool) -> str:
@@ -816,7 +1043,8 @@ class _Labels:
             if rank[0]:
                 break
             text = clean_text(claim.get("text"))
-            if text and not contains_internal_id(text):
+            # 英語の主張本文は札・詳細の日本語の欄に出さない（IK-1276）。記号の列挙へ落とす。
+            if text and not contains_internal_id(text) and _JAPANESE_RE.search(text):
                 return truncate_snippet(text, THEORY_OBJECT_MAX)
         # 2) 合成主張は定型文（「… defines $S$.」「…, $T$ depends on …」）なので本文を
         #    そのまま並べず、対象の記号だけを取り出して列挙する（最大 THEORY_OBJECT_LABELS_MAX）。
@@ -828,7 +1056,8 @@ class _Labels:
             return "、".join(symbols[:THEORY_OBJECT_LABELS_MAX])
         for _rank, claim in candidates:  # 2) 式 ID を印字番号に置き換えられる本文
             text = self.mask_equation_ids(clean_text(claim.get("text")), printed_only=True)
-            if text:
+            # 英語の本文（合成主張の定型文を含む）は札・事実文に出さない（IK-1276 / IK-1295）。
+            if text and _JAPANESE_RE.search(text):
                 return truncate_snippet(text, THEORY_OBJECT_MAX)
         labels = _dedup(self.equation_label(eq) for eq in equations[:THEORY_OBJECT_LABELS_MAX])
         return truncate_snippet("、".join(labels), THEORY_OBJECT_MAX)
@@ -890,9 +1119,17 @@ def _module_dto(
     parent_key: str | None,
     isolated_reason: str | None,
     stage_order: list[str],
+    step_readings: Mapping[str, Mapping] | None = None,
+    step_links: Mapping[str, Mapping] | None = None,
 ) -> dict:
     ordered = [flow.steps[index] for index in sorted(members)]
     inputs, outputs, to_sink = flow.interface(members)
+    # 手法の型の読み取り（§21.3）。**族の実効値はここだけ**で決める: 確定した読み取りだけが族を変える
+    # （候補は変えない）。保存行（_module_record）・指紋は step.edge_type を読むので影響しない（TM11 / TM12）。
+    readings_of = [_reading_for_step(step, step_readings) for step in ordered]
+    # 名前のある手法の結び付け（§22.3）は行き先だけを変え、族は変えない。
+    links_of = [_link_for_step(step, step_links) for step in ordered]
+    families_of = [_effective_family(step, reading) for step, reading in zip(ordered, readings_of)]
     used_foundation = [eq for eq in flow.consumed(members) if eq in flow.foundation]
     representative = outputs or to_sink or [eq for eq in flow.produced(members) if eq not in flow.foundation] \
         or flow.produced(members)
@@ -926,17 +1163,33 @@ def _module_dto(
     assumptions = _dedup(a for step in ordered for a in step.assumptions)
 
     member_rows = []
-    for step in ordered:
-        member_rows.append({
+    for step, reading, link, family in zip(ordered, readings_of, links_of, families_of):
+        analysis_family = _step_family(step)
+        row = {
             "step_refs": [_step_ref(did, sid) for did, sid in step.occurrences],
             "node_ids": list(step.node_ids),
             "operation_label": _operation_label(step.operation),
+            "family": family,
+            # 手法のカードへの参照（説明文は載せない = MC3。解決は core/method_cards/resolve.py だけ）。
+            "method_card": card_ref_for_step(step.operation, analysis_family, reading, link),
+            # 型の読み取り（候補・確定）。無ければ None。
+            "kind_reading": _kind_reading_dto(reading, analysis_family),
+            # 名前のある手法の結び付け（候補・確定・§22.5）。無ければ None。
+            "method_link": _method_link_dto(link),
             "stage_key": step.stage,
             "input_labels": [labels.equation_label(eq) for eq in step.inputs],
             "output_labels": [labels.equation_label(eq) for eq in step.outputs],
-        })
+        }
+        if family != analysis_family:
+            row["analysis_family"] = analysis_family  # 確定で族が変わったときだけ
+        member_rows.append(row)
 
     subtitle = _module_subtitle(labels, outputs or representative)
+    headline, headline_source = "", ""
+    for eq in _dedup(list(outputs) + list(to_sink) + list(flow.produced(members))):
+        headline, headline_source = labels.equation_summary_info(eq)
+        if headline:
+            break
     return {
         "module_key": key,
         "level": level,
@@ -944,7 +1197,19 @@ def _module_dto(
         "label": label,
         "visual_label": visual_label,
         "process_verbs": verbs,
+        "process_icons": [
+            {"family": fam, "label": icon_family_label(fam), "method_card": card_ref_for_family(fam)}
+            for fam in _dedup(families_of)
+        ],
+        # 構成図の主役のバッジ（設計書 §13 IC1）: 成員の手順で最も多い族（同数は成員の順で早い方）。
+        "primary_family": primary_family_of(families_of),
+        # 主役の族の手順がすべて同じ型のときだけ、その型の印（§21.4）。
+        "primary_mark": _primary_mark(member_rows, primary_family_of(families_of)),
         "theory_object": theory_object,
+        "visual_theory_object": canvas_math(theory_object),
+        # 札の 3 行目（代表の式の解析による要約。無ければ空。切り詰めは描画側）。
+        "headline": headline,
+        "headline_source": headline_source,
         "stage_keys": stage_keys,
         "dominant_stage": dominant,
         "source_backing_status": backing,
@@ -1200,6 +1465,9 @@ def _unavailable(document_id: str, facts: list[str], claim_sequence: list[str]) 
         "edges": [],
         "sinks": [],
         "foundations": [],
+        "icon_families": icon_family_catalog(),
+        "icon_groups": icon_group_catalog(),
+        "stage_hints": dict(STAGE_HINTS),
         "claim_sequence_node_ids": claim_sequence,
     }
 
@@ -1258,8 +1526,17 @@ def build_theory_modules(
     artifacts: dict,
     graph_json: dict,
     equation_stable_keys: Mapping[str, str] | None = None,
+    equation_explanations: Mapping[str, Mapping] | None = None,
+    step_readings: Mapping[str, Mapping] | None = None,
+    step_links: Mapping[str, Mapping] | None = None,
 ) -> dict:
     """理論モジュール DTO（設計書 §8.1）を組み立てる。入力は一切 mutate しない。
+
+    ``step_readings``（手順の参照キー ``{derivation_id}:{step_id}`` → 型の読み取り。手法のカード §21.3）は
+    **表示の DTO だけ**に反映する（確定した読み取りだけが族を変える）。保存用出力
+    （:func:`build_theory_module_records`）・stable_key・構造の指紋には渡さない（TM11 / TM12）。
+    ``step_links``（手順の参照キー → 名前のある手法の結び付け。手法のカード §22.3）も同じく表示の DTO だけに
+    反映し、族は変えない。
 
     ``equation_stable_keys``（agent equation ID → equation stable_key。§13.3）は
     ``module_key`` の材料にだけ使う。呼び出し側は ``persistence.equation_stable_key_map`` で
@@ -1268,7 +1545,10 @@ def build_theory_modules(
     """
     doc_id = str(document_id or "")
     try:
-        dto, _records = _build(doc_id, _mapping(artifacts), _mapping(graph_json), _key_map(equation_stable_keys))
+        dto, _records = _build(
+            doc_id, _mapping(artifacts), _mapping(graph_json), _key_map(equation_stable_keys),
+            equation_explanations, step_readings, step_links,
+        )
         return dto
     except Exception:  # noqa: BLE001 — 読み時射影の失敗で画面を壊さない
         return _unavailable(doc_id, [FACT_BUILD_FAILED], [])
@@ -1312,11 +1592,67 @@ def _key_map(value: Mapping[str, str] | None) -> dict[str, str]:
     return out
 
 
+#: 論文層の「導いたこと」に当たる支持構造の節（中心命題と並べて結果の式の材料にする）。
+THESIS_RESULT_SUPPORT_SECTIONS = ("direct_supports", "diagnostic_consequences")
+#: 結果として挙げる式の上限（中心命題に近いものから）。
+THESIS_RESULT_EQUATIONS_MAX = 3
+
+
+def _distinguish_sink_headings(sink_rows: list[dict], sinks: list, labels: "_Labels") -> None:
+    """同じ見出しになる吸い込み口の札を、それぞれの結果の式が定める記号（無ければ式の呼び名）で
+    区別する（IK-1279: 結果の札 5 枚が「論文全体の結果をまとめる」で並び見分けられなかった）。
+    重複の検出はここ 1 箇所。見出しが 1 枚だけのときは変えない。"""
+    counts: dict[str, int] = {}
+    for row in sink_rows:
+        counts[row.get("heading", "")] = counts.get(row.get("heading", ""), 0) + 1
+    def _marks(eq_ids: list[str]) -> list[str]:
+        marks: list[str] = []
+        for eq_id in eq_ids:
+            detail = labels.equation_detail(eq_id) if eq_id else {}
+            symbols = [s for s in detail.get("defined_symbols") or [] if s]
+            text = canvas_math(symbols[0]) if symbols else canvas_math(labels.equation_label(eq_id))
+            if text and text not in marks:
+                marks.append(text)
+            if len(marks) >= 2:
+                break
+        return marks
+
+    for index, row in enumerate(sink_rows):
+        heading = row.get("heading", "")
+        if counts.get(heading, 0) < 2:
+            continue
+        outputs = [str(_mapping(item).get("equation_id") or "") for item in row.get("output_equations") or []]
+        marks = _marks([eq for eq in outputs if eq])
+        if marks:
+            row["heading"] = f"{heading}（{'、'.join(marks)}）"
+            continue
+        # 結果の式を持たない手順は、工程の言葉と受け取る式の記号で区別する。
+        inputs = list(getattr(sinks[index], "inputs", []) or []) if index < len(sinks) else []
+        marks = _marks(inputs)
+        op = str(row.get("operation_label") or "")
+        if marks:
+            row["heading"] = f"{heading}（{op + ': ' if op else ''}{'、'.join(marks)}）"
+
+
+def thesis_result_equation_ids(artifacts: Mapping[str, Any]) -> list[str]:
+    """中心命題 → 直接の支持 → 診断の帰結に結ばれた式 ID（出現順・重複なし・推定しない）。"""
+    thesis = _mapping(_mapping(artifacts).get("thesis_reconstruction"))
+    out: list[str] = list(_ids(_mapping(thesis.get("central_thesis")).get("equation_ids")))
+    support = _mapping(thesis.get("support_structure"))
+    for key in THESIS_RESULT_SUPPORT_SECTIONS:
+        for entry in _dicts(support.get(key)):
+            out.extend(_ids(entry.get("equation_ids")))
+    return _dedup(out)
+
+
 def _build(
     document_id: str,
     artifacts: dict,
     graph_json: dict,
     equation_stable_keys: Mapping[str, str],
+    equation_explanations: Mapping[str, Mapping] | None = None,
+    step_readings: Mapping[str, Mapping] | None = None,
+    step_links: Mapping[str, Mapping] | None = None,
 ) -> tuple[dict, dict]:
     """(DTO, 保存用出力) を組み立てる。両者は同じ内部結果から作り、``module_key`` が一致する。"""
     facts: list[str] = []
@@ -1346,7 +1682,7 @@ def _build(
         # 式の手順が 0 = 今回の解析の結果。保存側は旧行を superseded にする（TM14 の後半）。
         return _unavailable(document_id, facts, claim_sequence), _records_payload(persistable=True)
 
-    labels = _Labels(artifacts)
+    labels = _Labels(artifacts, equation_explanations)
     if not labels.equation_records:
         _add_fact(FACT_NO_EQUATIONS)
     if not labels.claims:
@@ -1421,6 +1757,7 @@ def _build(
         outer_dto = _module_dto(
             flow=flow, labels=labels, members=members, level=LEVEL_OUTER, key=key,
             parent_key=None, isolated_reason=reason, stage_order=stage_order,
+            step_readings=step_readings, step_links=step_links,
         )
         modules.append(outer_dto)
         records.append(_module_record(
@@ -1445,6 +1782,7 @@ def _build(
                     inner_members, INNER_INTERFACE_LIMIT, _inner_width(inner_handoffs, {index}),
                 ),
                 stage_order=stage_order,
+                step_readings=step_readings, step_links=step_links,
             )
             modules.append(inner_dto)
             records.append(_module_record(
@@ -1470,39 +1808,71 @@ def _build(
                         "target": target_key,
                         "level": level,
                         "equation_labels": [labels.equation_label(eq) for eq in passed],
+                        # 構成図の線のツールチップ（プレーンテキスト）用。$…$ を札と同じ規則で落とす。
+                        "visual_equation_labels": [canvas_math(labels.equation_label(eq)) for eq in passed],
                     })
 
     _edges_for(outer_keys, LEVEL_OUTER, {})
     inner_parent = {m["module_key"]: m["parent_module_key"] for m in modules if m["level"] == LEVEL_INNER}
     _edges_for(inner_keys, LEVEL_INNER, inner_parent)
 
+    thesis_equations = thesis_result_equation_ids(artifacts)
     sink_rows: list[dict] = []
     for sink in sinks:
         from_keys = _dedup(
             key for members, key in outer_keys
             if set(flow.produced(members)) & set(sink.inputs)
         )
-        output_labels = [labels.equation_label(eq) for eq in sink.outputs]
+        # IK-1251: 論文全体をまとめる手順の「結果」は、論文層の「導いたこと」（中心命題・直接の支持・
+        # 診断の帰結）に結ばれた式がこの手順に入っていればそれを優先する（決定論）。無ければ従来どおり
+        # A層の手順の出力（入力の多い式が結果に見えることがある）。
+        in_sink = set(sink.inputs) | set(sink.outputs)
+        preferred = [eq for eq in thesis_equations if eq in in_sink][:THESIS_RESULT_EQUATIONS_MAX]
+        result_equations = preferred or list(sink.outputs)
+        output_labels = [labels.equation_label(eq) for eq in result_equations]
         operation_label = _operation_label(sink.operation)
+        sink_headline, sink_headline_source = labels.equation_headline(result_equations)
         sink_rows.append({
             "operation_label": operation_label,
+            "headline": sink_headline,
+            "headline_source": sink_headline_source,
+            "family": icon_family_for_edge_type(_classify_operation(sink.operation)[0]),
+            "primary_family": icon_family_for_edge_type(_classify_operation(sink.operation)[0]),
+            "method_card": card_ref_for_operation(
+                sink.operation, icon_family_for_edge_type(_classify_operation(sink.operation)[0])
+            ),
+            "heading": SINK_HEADING,
+            "output_equations": [labels.equation_item(eq) for eq in result_equations],
+            # 結果の式をどこから選んだか（thesis = 論文層の「導いたこと」に結ばれた式 / step = 手順の出力）。
+            "result_source": "thesis" if preferred else "step",
             "input_labels": [labels.equation_label(eq) for eq in sink.inputs],
             "output_labels": output_labels,
             # ノード（プレーンテキスト）用。$…$ をモジュールの visual_label と同じ規則で落とす。
-            "visual_label": plain_math(
+            "visual_label": canvas_math(
                 f"{operation_label} → {', '.join(output_labels)}" if operation_label and output_labels
                 else operation_label or ", ".join(output_labels)
             ),
+            # 水色の札の 2 行目「結果の式: …」用（操作名を含めない）。
+            "visual_outputs": canvas_math(", ".join(output_labels)),
             "source_module_keys": from_keys,
         })
+    _distinguish_sink_headings(sink_rows, sinks, labels)
     if sink_rows:
         _add_fact(FACT_SINKS)
 
     foundation_rows: list[dict] = []
     for eq in sorted(flow.foundation, key=lambda e: (min(flow.consumers.get(e, [0])), e)):
+        detail = labels.equation_detail(eq)
+        bus_headline, bus_headline_source = labels.equation_headline([eq])
         foundation_rows.append({
             "equation_id": eq,
+            "headline": bus_headline,
+            "headline_source": bus_headline_source,
             "display_label": labels.equation_label(eq),
+            # 構成図の母線（キャンバスはプレーンテキスト）用。$…$ を札と同じ規則で落とす。
+            "visual_label": canvas_math(labels.equation_label(eq)),
+            "latex_snippet": detail["latex_snippet"],
+            "defined_symbols": detail["defined_symbols"],
             "producer_module_keys": _dedup(
                 key for members, key in outer_keys if eq in set(flow.produced(members))
             ),
@@ -1523,6 +1893,11 @@ def _build(
         "edges": edges,
         "sinks": sink_rows,
         "foundations": foundation_rows,
+        "icon_families": icon_family_catalog(),
+        "icon_groups": icon_group_catalog(),
+        # この図に現れている型（手法のカード §21.4・件数なし）。
+        "kind_legend": _kind_legend(modules),
+        "stage_hints": dict(STAGE_HINTS),
         "claim_sequence_node_ids": claim_sequence,
     }
     return dto, _records_payload(

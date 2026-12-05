@@ -140,15 +140,44 @@ store には手を入れない）。同梱の初期部品は `backend/library_co
 status 遷移」。1 要素:
 
 ```
-{candidate_id, run_id, program_id, wiring_id, statement, level, facts: [...],
+{candidate_id, run_id, program_id, wiring_id, wiring_name, condition, statement, level, level_axis,
+ facts: [...], compared: [{symbol, reference_value, obtained_value, relative_diff, unit, axis,
+ obtained_kind}], compared_absent: [symbol...], module_label,
  reconstructed_inputs: bool, status: "candidate" | "confirmed" | "dismissed",
  detector_version: "simulation-bridge/v1", created_at, created_by,
  confirmed_by?, confirmed_at?, dismissed_by?, dismissed_at?}
 ```
 
-確定時に `verification_scopes` へ **`system` 軸に配線名・`condition` 軸に入力条件**を持つ
-スコープを 1 件追加し、`verification_status` が `untested` / `unknown` なら
-`indirectly_supported` へ上げる（それ以上には上げない = SB1）。`evidence_lines` には書かない。
+`statement` と `level` が言う比較の軸は `comparator.statement_axis` が決める: 一致（理論の出力と模擬観測）が測れていれば一致の軸、
+一致が未測定で記載値との一致が測れていれば記載値の軸（`level_axis: "reference"`・文は「…について、模擬観測は論文の記載値と一致しています。」）。
+配線なしで記載値と比べた実行は、共有が記載値の軸を理由に候補を作るのに、文と段階が「一致の度合いは測れませんでした / unmeasured」に
+なっていた（IK-1165・2026-11-06）。文は閉世界で数値を持たない（SB1）。修正前に保存された run の文は共有時に `service.candidate_statement` が直す。
+
+確定時に `verification_scopes` へ **`system` 軸に配線名・`condition` 軸に入力条件・`precision` 軸に比べた量
+（「M_max: 出力 2.07138 と記載値 2.07（相対差 0.45%）」、量ごとの句を「・」でつなぐ）・`domain` 軸に理論モジュール名**
+を持つスコープを 1 件追加し（控えとして `compared` も残す）、`verification_status` が `untested` / `unknown` なら
+`indirectly_supported` へ上げる（それ以上には上げない = SB1）。`evidence_lines` には書かない。学生向けの一行は
+`compared` のあるスコープで「この内容には検証シミュレーションの記録があります（配線なし（模擬観測は理論の出力そのもの）の実行 1 回で、M_max の出力 2.07138 M☉ を
+論文の記載値 2.062 M☉ と比べ、相対差 0.45%。記録された条件: …）。シミュレーションの一致は検証ではなく、分析の妥当性の候補にとどまります。」
+と、どんな実行で何の値を何の値と比べた記録かを言い、末尾に検証シミュレーション画面と同じ SB1 の固定文（`schema.FACT_NOT_VERIFICATION`）
+を置く（IK-1164 ③ / IK-1187。値と単位は `precision` 軸と同じ規則 = `quantity.learner_simulation_record_line`。配線ありなら
+「配線『名前』の実行 1 回で」。確定スコープは候補 1 件 = 実行 1 回から作るので「1 回」は固定。スコープが複数なら画面が
+「記録された検証スコープ: …」を併記する既存の規則に従う）。
+
+**比べた量と記帳先の対応（IK-1164 ①②・2026-11-07）。** `compared`（run の比較が持つ「何を何と比べたか」）は
+`core/simulation_bridge/quantity.py` が作る。
+
+- ① 記帳先: 観測系の主張の一覧に、論文の結果の量の文（stakes_ledger_design §4.1 の D 段・`identified_via =
+  "result_claim"`・`result_quantities`）を加える。学習者の選択肢（実行前は採用したプログラムの `io_contract.outputs`、
+  共有時は run の `compared` と理論の出力の記号）で、`result_quantities` のどれかが同じ量（`quantity.same_quantity` —
+  TeX の書体命令・`_{}^` を除き、綴りのギリシャ文字名を文字に寄せた鍵の一致。部分一致では当てない）の D だけを出し、
+  「この論文の結果の文（M_max）」を添える。A〜C 段は従来どおり全部出す。教員の「観測を仮に倒す」の一覧は D も返し、
+  `identified_via` で見分ける。教員の検証シミュレーションの概要（`GET /admin/simulation/documents/{id}/overview` の
+  `observation_targets`）は **D を出力の記号で絞らずに全部返し**、学習者側と同じ `note`（その文の `result_quantities` 全部を
+  名指し）と `result_quantities` を添える（IK-1183）。出力の記号による絞り込みは学習者が記帳先を選ぶときの規則で、教員の
+  一覧は共有された run の候補の主張の名前を引く一覧でもある（学習者がどの記号で選んだかは教員の側に無い）。
+- ② 比べた記号が主張の本文・正規化文・概念名（小さな別名表 `QUANTITY_ALIASES`）のどれにも現れなければ、候補の
+  `facts` の先頭と共有の応答に「比べた量（M_max）はこの主張の本文に現れません。」を出す（共有・確定は止めない）。
 
 ## 5. 各部品の規則
 
@@ -200,6 +229,8 @@ status 遷移」。1 要素:
   の内・`op` 語彙外は drop。全 drop なら提案なし（事実文）。通った変更で新しい
   `instrument_wirings` 行（`origin='llm_candidate'`・`parent_wiring_id`・`review_status='candidate'`）
   を作る。教員が確定するまで run に使えない。
+- add の slot 名は LLM の案を読まず、常にシステムが `{entry_type}_{n}`（`revision._new_slot`）で振る
+  （変わってはならない名前を LLM に作らせない — 利用者の規則 2026-11-07・IK-1180）。
 - feature `simulation:revision` / env `SIMULATION_REVISION_MAX_CALLS_PER_DAY`（既定 20）。
 
 ### 5.5 sandbox（`sim-runner`）
@@ -242,6 +273,15 @@ run / 台帳候補の遷移）。DELETE ルート無し。
 ④[台帳に候補として記帳] / [改訂案を求める]。アンカー `materials.row-simulation` +
 `simulation.{generate,program-decide,wiring-new,run,ledger-candidate,propose-revision}` +
 マニュアル `docs/manual/teacher/27-admin-simulation-bridge.md`。
+
+**主張の台帳を開く（IK-1182 / IK-1172・2026-11-07）**: ③の観測系の主張の各行（チェック欄の label の外）に［台帳を開く］、
+④の共有された実行の候補の主張ごとに［この主張の台帳を開く］を置き、前提の地図と同じ台帳の区画（`doubt-atlas.js`
+`renderNodeLedgerSection`・対象 `claim`・`?document_id=` 開いている教材）をその場に描く。論文の結果の文（§4.5 ① の D 段）は
+原稿スタジオの支える主張・前提の地図の点（負荷の計算できた高負荷の点と確定した前提だけ）に出ないため、教員が結果の文に
+根拠の線（外部検証を含む）・検証状態を記帳する経路はここになる。台帳の区画はシミュレーションの候補を描かないので、候補の
+確定・見送りは④の［確定する］［見送る］の 1 つだけ。確定したコードが無く③の実行の欄が出ないときも、主張の一覧と
+［台帳を開く］は出す。アンカー `simulation.open-claim-ledger`。共有で作る台帳行の `course_id` は前提の地図・未検証合意
+リストの範囲に効かない（範囲はコースの教材の document 集合 — IK-0852）ので変えていない。
 
 ## 8. 環境変数
 
@@ -353,7 +393,7 @@ SB6 の読み替え: 本人には自分の run の数値（相対差・分離比
 | POST / GET | `.../simulation/wirings` | 本人の配線（`origin='learner'`・`confirmed` で作成） |
 | POST | `.../simulation/runs` | `{program_id, wiring_id?, prediction?, values, params, instrument_params?, reference?, seed?}` → 実行・比較・痕跡 1 行 |
 | GET | `.../simulation/runs` / `/api/learning/simulation/runs/{id}` | 本人の run のみ |
-| POST | `/api/learning/simulation/runs/{id}/share` | SB13 |
+| POST | `/api/learning/simulation/runs/{id}/share` | SB13。本文 `{claim_ids?}` は run の `observation_claim_ids` の部分集合だけ（外れる主張は 422 = 観測系の主張は実行のときに決まる。IK-1174） |
 | POST | `/api/learning/simulation/runs/{id}/propose-revision` | 本人の配線の改訂候補（feature `learning:simulation_revision`） |
 
 教員側 `routes/simulation_bridge.py` は残し、所有者＝教員本人の行 + 学習者が共有した run（`shared: true`）を

@@ -790,6 +790,8 @@ class TestReachabilityFixes20260903:
             "material_landscape_button",
             # 2026-09-05: ゼミ前ブリーフも「⋯」メニュー内なので同じ規律に載せる。
             "seminar_brief_button",
+            # 2026-11-13: 論文の図解も「⋯」メニュー内。
+            "visual_explainer_button",
         }
         problems = []
         for cap in caps.all_capabilities():

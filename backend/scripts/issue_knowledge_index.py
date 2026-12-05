@@ -611,7 +611,7 @@ def _looks_like_code_landing(item: str, root: Path) -> bool:
     if COMMIT_HASH_RE.match(plain):
         return True
     path = re.split(r"\s|§|#|::", plain, maxsplit=1)[0]
-    if not path or path.startswith("docs/") or path == "CLAUDE.md" or path.endswith(".md"):
+    if not path or path.startswith("docs/") or path in ("CLAUDE.md", "AGENTS.md") or path.endswith(".md"):
         return False
     return (root / path).exists()
 
@@ -810,8 +810,8 @@ def validate_entry(
         target = _resolve_source(root, src)
         if not target.exists():
             errs.append(f"sources のパスが実在しない: `{src}`")
-        elif not str(target.resolve()).startswith(str((root / "docs").resolve())) and target.resolve() != (root / "CLAUDE.md").resolve():
-            errs.append(f"sources は docs/ 配下（または CLAUDE.md）に限る: `{src}`")
+        elif not str(target.resolve()).startswith(str((root / "docs").resolve())) and target.resolve() not in ((root / "CLAUDE.md").resolve(), (root / "AGENTS.md").resolve()):
+            errs.append(f"sources は docs/ 配下（または AGENTS.md / CLAUDE.md）に限る: `{src}`")
 
     fc = m["feature_context"]
     if not isinstance(fc, dict):

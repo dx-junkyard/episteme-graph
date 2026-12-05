@@ -1,0 +1,597 @@
+{
+ "kind:defines.as_combination": {
+  "concession": "nothing",
+  "serves": [
+   "strategy:rechoose-representation"
+  ],
+  "note": ""
+ },
+ "kind:defines.as_average": {
+  "concession": "detail",
+  "serves": [
+   "strategy:project-to-few"
+  ],
+  "note": ""
+ },
+ "kind:defines.by_integral_transform": {
+  "concession": "detail",
+  "serves": [
+   "strategy:rechoose-representation"
+  ],
+  "note": "逆変換できる場合は等価だが、loses の書き出しが条件付きなので範囲を限った積分の情報落ちを取り detail とした。"
+ },
+ "kind:defines.by_decomposition": {
+  "concession": "detail",
+  "serves": [
+   "strategy:separate-independent-parts"
+  ],
+  "note": "全成分を残せば等価。一部の成分だけ使う場合の情報落ちを取り detail。"
+ },
+ "kind:defines.by_derivative": {
+  "concession": "detail",
+  "serves": [
+   "strategy:rechoose-representation"
+  ],
+  "note": "失うのは基準の定数分。detail と other で迷った。"
+ },
+ "kind:defines.assume_form": {
+  "concession": "scope",
+  "serves": [
+   "strategy:absorb-into-coefficients",
+   "strategy:assume-distribution"
+  ],
+  "note": "仮定した形の外を調べない＝scope。assurance とも読める。"
+ },
+ "kind:defines.choose_frame": {
+  "concession": "nothing",
+  "serves": [
+   "strategy:rechoose-representation"
+  ],
+  "note": ""
+ },
+ "kind:defines.implicitly": {
+  "concession": "other",
+  "serves": [],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。"
+ },
+ "kind:defines.apply_definition": {
+  "concession": "nothing",
+  "serves": [],
+  "note": ""
+ },
+ "kind:normalizes.divide_by_reference": {
+  "concession": "other",
+  "serves": [
+   "strategy:rechoose-representation"
+  ],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。"
+ },
+ "kind:normalizes.fix_convention": {
+  "concession": "nothing",
+  "serves": [
+   "strategy:rechoose-representation"
+  ],
+  "note": ""
+ },
+ "kind:normalizes.absorb_into_coefficient": {
+  "concession": "determination",
+  "serves": [
+   "strategy:absorb-into-coefficients"
+  ],
+  "note": ""
+ },
+ "kind:approximates.truncate_order": {
+  "concession": "detail",
+  "serves": [
+   "strategy:truncate-expansion"
+  ],
+  "note": ""
+ },
+ "kind:approximates.take_limit": {
+  "concession": "scope",
+  "serves": [
+   "strategy:drop-small-terms"
+  ],
+  "note": "端から離れた所を言わない＝scope。消える補正は detail とも読める。serves は弱い当て。"
+ },
+ "kind:approximates.neglect_term": {
+  "concession": "detail",
+  "serves": [
+   "strategy:drop-small-terms"
+  ],
+  "note": ""
+ },
+ "kind:approximates.replace_simpler": {
+  "concession": "detail",
+  "serves": [
+   "strategy:simple-configuration"
+  ],
+  "note": "simple-configuration は配置の置き換えで、式・分布の置き換えとは完全には重ならない。"
+ },
+ "kind:substitutes.insert_expression": {
+  "concession": "scope",
+  "serves": [],
+  "note": ""
+ },
+ "kind:substitutes.change_variables": {
+  "concession": "other",
+  "serves": [
+   "strategy:rechoose-representation"
+  ],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。"
+ },
+ "kind:substitutes.rewrite_by_identity": {
+  "concession": "nothing",
+  "serves": [
+   "strategy:rechoose-representation"
+  ],
+  "note": ""
+ },
+ "kind:solves.simultaneous": {
+  "concession": "other",
+  "serves": [],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。"
+ },
+ "kind:solves.order_by_order": {
+  "concession": "detail",
+  "serves": [
+   "strategy:truncate-expansion"
+  ],
+  "note": ""
+ },
+ "kind:solves.numerical": {
+  "concession": "detail",
+  "serves": [
+   "strategy:solve-numerically"
+  ],
+  "note": ""
+ },
+ "kind:solves.for_unknown": {
+  "concession": "nothing",
+  "serves": [],
+  "note": ""
+ },
+ "kind:eliminates.solve_and_substitute": {
+  "concession": "other",
+  "serves": [],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。"
+ },
+ "kind:eliminates.combine_to_cancel": {
+  "concession": "other",
+  "serves": [
+   "strategy:combine-to-cancel"
+  ],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。 攻略の型 combine-to-cancel は nothing。"
+ },
+ "kind:eliminates.integrate_out": {
+  "concession": "detail",
+  "serves": [
+   "strategy:marginalize"
+  ],
+  "note": "loses は結びつきの情報落ち（detail）だが、攻略の型 marginalize は determination で食い違う。"
+ },
+ "kind:derives.by_calculation": {
+  "concession": "other",
+  "serves": [],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。"
+ },
+ "kind:derives.from_principle": {
+  "concession": "scope",
+  "serves": [],
+  "note": "原理が保証しない部分は言わない＝scope。determination とも読める。"
+ },
+ "kind:derives.by_fitting": {
+  "concession": "determination",
+  "serves": [
+   "strategy:absorb-into-coefficients",
+   "strategy:surrogate-model"
+  ],
+  "note": "loses の中身（データの外の保証なし）は assurance にも当たる。"
+ },
+ "kind:derives.by_estimate": {
+  "concession": "assurance",
+  "serves": [],
+  "note": "結果を目安として扱う＝assurance。細かい補正は detail とも読める。"
+ },
+ "kind:constrains.fix_value": {
+  "concession": "scope",
+  "serves": [
+   "strategy:borrow-external",
+   "strategy:simple-configuration"
+  ],
+  "note": ""
+ },
+ "kind:constrains.impose_condition": {
+  "concession": "scope",
+  "serves": [
+   "strategy:impose-conditions"
+  ],
+  "note": ""
+ },
+ "kind:constrains.restrict_domain": {
+  "concession": "scope",
+  "serves": [
+   "strategy:restrict-scope"
+  ],
+  "note": ""
+ },
+ "named:alcock-paczynski": {
+  "concession": "other",
+  "serves": [
+   "strategy:model-the-measurement"
+  ],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。"
+ },
+ "named:cholesky-factorization": {
+  "concession": "other",
+  "serves": [
+   "strategy:separate-independent-parts"
+  ],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。"
+ },
+ "named:euler-lagrange-equation": {
+  "concession": "other",
+  "serves": [],
+  "note": "loses は「端で経路を固定すれば…何も近似しない」で実質等価だが書き出しが違うため other。serves は親と同じ（親も空）。"
+ },
+ "named:fourier-transform": {
+  "concession": "nothing",
+  "serves": [
+   "strategy:separate-independent-parts",
+   "strategy:rechoose-representation"
+  ],
+  "note": ""
+ },
+ "named:gaussian-smoothing": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:helmholtz-decomposition": {
+  "concession": "other",
+  "serves": [],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。 serves は親と同じ。"
+ },
+ "named:integration-by-parts": {
+  "concession": "other",
+  "serves": [],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。 serves は親と同じ。"
+ },
+ "named:laplace-transform": {
+  "concession": "nothing",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:limber-approximation": {
+  "concession": "detail",
+  "serves": [
+   "strategy:drop-small-terms"
+  ],
+  "note": ""
+ },
+ "named:mellin-barnes-representation": {
+  "concession": "other",
+  "serves": [
+   "strategy:rechoose-representation",
+   "strategy:separate-independent-parts"
+  ],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。"
+ },
+ "named:noether-theorem": {
+  "concession": "other",
+  "serves": [],
+  "note": "loses は「近似はしない」で実質等価だが書き出しが違うため other。serves は親と同じ（親も空）。"
+ },
+ "named:post-newtonian-expansion": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:renormalization": {
+  "concession": "determination",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:shooting-method": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:truncated-svd": {
+  "concession": "detail",
+  "serves": [
+   "strategy:project-to-few",
+   "strategy:surrogate-model"
+  ],
+  "note": ""
+ },
+ "named:analytic-continuation": {
+  "concession": "other",
+  "serves": [],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。 親が族なので serves の引き継ぎ先は無い（空）。"
+ },
+ "named:cluster-expansion": {
+  "concession": "detail",
+  "serves": [
+   "strategy:truncate-expansion",
+   "strategy:separate-independent-parts"
+  ],
+  "note": ""
+ },
+ "named:fftlog": {
+  "concession": "detail",
+  "serves": [
+   "strategy:reusable-form"
+  ],
+  "note": ""
+ },
+ "named:game": {
+  "concession": "assurance",
+  "serves": [
+   "strategy:vary-one-condition"
+  ],
+  "note": "設定を変えて散らばりを見る点で vary-one-condition に当てたが弱い。"
+ },
+ "named:gram-schmidt": {
+  "concession": "nothing",
+  "serves": [
+   "strategy:separate-independent-parts",
+   "strategy:rechoose-representation"
+  ],
+  "note": ""
+ },
+ "named:in-in-formalism": {
+  "concession": "detail",
+  "serves": [
+   "strategy:truncate-expansion"
+  ],
+  "note": "表式は厳密、実際の打ち切りの誤差を取り detail。"
+ },
+ "named:jeffreys-prior": {
+  "concession": "assurance",
+  "serves": [
+   "strategy:marginalize"
+  ],
+  "note": "推定が事前の選択に依存＝assurance。"
+ },
+ "named:leapfrog": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:linear-interpolation": {
+  "concession": "detail",
+  "serves": [
+   "strategy:surrogate-model"
+  ],
+  "note": ""
+ },
+ "named:method-of-regions": {
+  "concession": "detail",
+  "serves": [
+   "strategy:truncate-expansion",
+   "strategy:separate-independent-parts"
+  ],
+  "note": ""
+ },
+ "named:particle-mesh": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:press-schechter": {
+  "concession": "scope",
+  "serves": [
+   "strategy:simple-configuration",
+   "strategy:assume-distribution"
+  ],
+  "note": "「ハローの形や合体の履歴は入らない」は §4.2 の例どおり detail とも読める。"
+ },
+ "named:renormalization-group": {
+  "concession": "detail",
+  "serves": [
+   "strategy:impose-conditions"
+  ],
+  "note": "条件そのものは等価、実際の打ち切りの誤差を取り detail。"
+ },
+ "named:slow-roll": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:wick-decomposition": {
+  "concession": "other",
+  "serves": [
+   "strategy:assume-distribution",
+   "strategy:rechoose-representation"
+  ],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。"
+ },
+ "named:born-approximation": {
+  "concession": "detail",
+  "serves": [
+   "strategy:truncate-expansion"
+  ],
+  "note": ""
+ },
+ "named:conformal-transformation": {
+  "concession": "other",
+  "serves": [],
+  "note": "loses は「古典的には失われない」で書き出しが違うため other。serves は親と同じ。"
+ },
+ "named:fisher-matrix": {
+  "concession": "assurance",
+  "serves": [
+   "strategy:assume-distribution"
+  ],
+  "note": "不確かさの見積もりの保証が無いまま使う＝assurance。親が族なので明示した。"
+ },
+ "named:gauge-choice": {
+  "concession": "other",
+  "serves": [],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。 serves は親と同じ。"
+ },
+ "named:halo-model": {
+  "concession": "detail",
+  "serves": [
+   "strategy:simple-configuration",
+   "strategy:separate-independent-parts"
+  ],
+  "note": ""
+ },
+ "named:infrared-resummation": {
+  "concession": "detail",
+  "serves": [
+   "strategy:treat-part-separately"
+  ],
+  "note": ""
+ },
+ "named:lagrangian-perturbation-theory": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:least-squares": {
+  "concession": "assurance",
+  "serves": [],
+  "note": "loses は最尤との一致の保証が崩れる話で assurance。親は determination。serves は親と同じ。"
+ },
+ "named:mcmc": {
+  "concession": "detail",
+  "serves": [
+   "strategy:marginalize"
+  ],
+  "note": "有限標本のゆらぎが誤差として残る＝detail。assurance とも読める。"
+ },
+ "named:moment-matching": {
+  "concession": "detail",
+  "serves": [
+   "strategy:assume-distribution"
+  ],
+  "note": ""
+ },
+ "named:peak-background-split": {
+  "concession": "detail",
+  "serves": [
+   "strategy:separate-independent-parts"
+  ],
+  "note": ""
+ },
+ "named:quasi-static-approximation": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:scoccimarro-estimator": {
+  "concession": "detail",
+  "serves": [
+   "strategy:model-the-measurement"
+  ],
+  "note": ""
+ },
+ "named:svt-decomposition": {
+  "concession": "nothing",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:yamamoto-estimator": {
+  "concession": "scope",
+  "serves": [
+   "strategy:project-to-few"
+  ],
+  "note": "広角効果を「扱わない」＝scope。"
+ },
+ "named:canonical-normalization": {
+  "concession": "other",
+  "serves": [],
+  "note": "条件付き等価（loses が条件付きの『何も失われない』で始まる）。書き出しが「何も失われない」でないため nothing を付けず other とした。 serves は親と同じ。"
+ },
+ "named:einstein-de-sitter-approximation": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:flat-sky-approximation": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:gaussian-process": {
+  "concession": "assurance",
+  "serves": [
+   "strategy:surrogate-model"
+  ],
+  "note": ""
+ },
+ "named:hartlap-correction": {
+  "concession": "assurance",
+  "serves": [
+   "strategy:mock-realizations"
+  ],
+  "note": "親が族なので明示した。"
+ },
+ "named:integrating-out": {
+  "concession": "detail",
+  "serves": [
+   "strategy:absorb-into-coefficients",
+   "strategy:truncate-expansion"
+  ],
+  "note": "親 integrate_out の serves（marginalize）は場の理論の積分には合わないので明示した。"
+ },
+ "named:laplace-approximation": {
+  "concession": "detail",
+  "serves": [
+   "strategy:marginalize",
+   "strategy:truncate-expansion"
+  ],
+  "note": ""
+ },
+ "named:legendre-projection": {
+  "concession": "nothing",
+  "serves": [
+   "strategy:project-to-few"
+  ],
+  "note": "loses は「何も失われない。ただし高い多重極を捨てると…」。"
+ },
+ "named:mean-field-ansatz": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:nelder-mead": {
+  "concession": "assurance",
+  "serves": [],
+  "note": "親と同じ"
+ },
+ "named:plane-parallel-approximation": {
+  "concession": "scope",
+  "serves": [
+   "strategy:simple-configuration"
+  ],
+  "note": ""
+ },
+ "named:regularised-perturbation-theory": {
+  "concession": "detail",
+  "serves": [
+   "strategy:treat-part-separately"
+  ],
+  "note": "親が族なので明示した。"
+ },
+ "named:separation-of-variables": {
+  "concession": "scope",
+  "serves": [
+   "strategy:separate-independent-parts"
+  ],
+  "note": ""
+ },
+ "named:taylor-expansion": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ。loses の書き出しは条件付きの一致で、打ち切りの誤差を取った。"
+ },
+ "named:zeldovich-approximation": {
+  "concession": "detail",
+  "serves": [],
+  "note": "親と同じ"
+ }
+}

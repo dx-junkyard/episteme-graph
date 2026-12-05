@@ -15,6 +15,7 @@ from episteme_graph.agents.equation_selection import (
 )
 from episteme_graph.agents.id_canonicalization import (
     canonicalize_claim_refs,
+    claim_aliases_from_accepted_claims,
     legacy_claim_id_for_span,
 )
 
@@ -45,11 +46,7 @@ class DSLLinkingInputBuilder:
             thesis=thesis,
         )
         accepted_claims = claim_selection.selected
-        aliases = {
-            c["legacy_claim_id"]: c["claim_id"]
-            for c in accepted_claims
-            if c.get("legacy_claim_id") and c.get("claim_id") != c.get("legacy_claim_id")
-        }
+        aliases = claim_aliases_from_accepted_claims(accepted_claims)
         return DSLLLMInput(
             document_id=qualified_claims.document_id,
             accepted_claims=accepted_claims,

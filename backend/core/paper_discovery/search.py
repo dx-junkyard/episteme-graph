@@ -61,6 +61,67 @@ def _group(terms: list[str]) -> str:
     return "(" + " OR ".join(cleaned) + ")"
 
 
+#: 長い句の「語のすべて」照合で語として数えない機能語（:func:`keyphrase_content_words`）。
+#: 検索語の語彙ではなく英語の機能語の一般表（domain-independent）。
+_PHRASE_FUNCTION_WORDS = frozenset(
+    "a an the of and or in on at to for from by with into via as".split()
+)
+#: 語のすべての照合に倒す句の最小の内容語数（radar 設計書 §26・IK-1225）。
+RELAXED_PHRASE_MIN_CONTENT_WORDS = 3
+
+
+def keyphrase_content_words(text: Any) -> list[str]:
+    """句の内容語（機能語を除いた語・表示形のまま・出現順）。"""
+    return [
+        w for w in re.split(r"\s+", str(text or "").replace('"', "").strip())
+        if w and w.casefold() not in _PHRASE_FUNCTION_WORDS
+    ]
+
+
+def _is_distinctive_word(word: str, index: int) -> bool:
+    """句の中で主題を担う語の手がかり（ハイフン・数字・語中の大文字・2 語目以降の大文字）。"""
+    if "-" in word or any(ch.isdigit() for ch in word):
+        return True
+    if any(ch.isupper() for ch in word[1:]):
+        return True
+    return index > 0 and word[:1].isupper()
+
+
+def keyphrase_matches_all_words(text: Any) -> bool:
+    """長い句を「語のすべて」でも照合するか（純関数・radar 設計書 §26・IK-1225）。
+
+    arXiv の ``all:"…"`` は句の完全一致で、``Horndeski theory of gravity`` のような
+    言い回しの句は同じ主題の論文（``Horndeski gravity`` / ``Horndeski theories``）に
+    1 件も当たらない（T2 所見 7）。内容語が :data:`RELAXED_PHRASE_MIN_CONTENT_WORDS` 語以上で、
+    ``of`` を挟む複合語か、主題を担う語（ハイフン語・数字・語中や 2 語目以降の大文字 —
+    ``N-body`` / ``Horndeski``）を含む句だけ、完全一致に加えて「内容語のすべてを含む」も
+    照合の対象にする。内容語がすべて小文字の一般語の句（``Linear perturbation theory``）は
+    完全一致のまま（語のすべてに倒すと網が一般語に広がる）。
+    """
+    raw = str(text or "").replace('"', "").strip()
+    words = keyphrase_content_words(raw)
+    if len(words) < RELAXED_PHRASE_MIN_CONTENT_WORDS:
+        return False
+    if re.search(r"\bof\b", raw, flags=re.IGNORECASE):
+        return True
+    return any(_is_distinctive_word(w, i) for i, w in enumerate(words))
+
+
+def keyphrase_query_term(text: Any) -> str:
+    """1 つのキーフレーズの arXiv 検索項（完全一致 + 長い句は内容語の AND・§26）。
+
+    検索項と画面の一致チップ（:func:`matched_keyphrases`）は同じ規則で決める
+    （:func:`keyphrase_matches_all_words`）。各語は引用符で囲む（``N-body`` の
+    ハイフンを演算子に読ませない）。
+    """
+    phrase = str(text or "").replace('"', "").strip()
+    exact = 'all:"{}"'.format(phrase)
+    if not keyphrase_matches_all_words(phrase):
+        return exact
+    words = " AND ".join('all:"{}"'.format(w) for w in keyphrase_content_words(phrase))
+    return "({} OR ({}))".format(exact, words)
+
+
 def build_search_query(
     categories: Any = None,
     keyphrases: Any = None,
@@ -81,7 +142,7 @@ def build_search_query(
     """
     category_terms = [f"cat:{c}" for c in normalize_categories(categories)]
     phrase_terms = [
-        'all:"{}"'.format(p["text"].replace('"', ""))
+        keyphrase_query_term(p["text"])
         for p in normalize_keyphrases(keyphrases)
         if p.get("enabled", True)
     ]
@@ -159,7 +220,15 @@ def matched_keyphrases(entry_payload: dict, keyphrases: list[dict]) -> list[str]
         if not phrase.get("enabled", True):
             continue
         text = str(phrase.get("text") or "").strip()
-        if text and text_mentions_alias(haystack, _match_form(text)):
+        if not text:
+            continue
+        if text_mentions_alias(haystack, _match_form(text)):
+            hits.append(text)
+        elif keyphrase_matches_all_words(text) and all(
+            text_mentions_alias(haystack, _match_form(word))
+            for word in keyphrase_content_words(text)
+        ):
+            # 検索項と同じ規則（§26）: 長い句は内容語のすべてで当たっても一致とする。
             hits.append(text)
     return hits
 

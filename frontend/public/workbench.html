@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<!-- 作業台（docs/features/workbench_design.md §8）。
+     学習画面・管理画面の上部から開く独立ページ。ページのスクロールは通常どおり（learn-page は付けない）。
+     data-ui-anchor は付けない — このページにはインスペクト・モードが無く、
+     アンカーの双方向網羅テストの対象ファイルにも入れていない（入口の2ボタンだけがアンカーを持つ）。 -->
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Episteme Graph — 作業台</title>
+  <link rel="stylesheet" href="/css/styles.css?v=pv8-library-20261123-ak3-20261203">
+  <link rel="stylesheet" href="/css/workbench.css?v=workbench-20261127-2-attack-20261203-1">
+  <!-- 式（部品の内容・論文の式）を描く。呼び出しは共有の口 math-macros.js（EGMath）を通す。
+       読み込めなければ文字のまま出す（workbench.js の mathNode）。 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+</head>
+<body class="wb-body">
+  <div class="wb-app">
+    <div class="topbar wb-topbar">
+      <div class="topbar-l">
+        <span class="logo">Episteme Graph</span>
+        <span class="sep">/</span>
+        <span class="crse">作業台</span>
+      </div>
+      <div class="topbar-r">
+        <a href="/" class="topbar-btn wb-link" id="wb-back-learning">学習画面へ</a>
+        <span class="topbar-sep wb-admin-only" aria-hidden="true" hidden>|</span>
+        <a href="/admin.html" class="topbar-btn wb-link wb-admin-only" id="wb-back-admin" hidden>管理画面へ</a>
+        <span class="topbar-sep" aria-hidden="true">|</span>
+        <span id="wb-username" class="topbar-username"></span>
+      </div>
+    </div>
+
+    <nav class="wb-tabs" role="tablist" aria-label="作業台の面">
+      <button type="button" class="wb-tab on" data-wb-tab="frames" role="tab" aria-selected="true">枠</button>
+      <button type="button" class="wb-tab" data-wb-tab="parts" role="tab" aria-selected="false">部品</button>
+      <button type="button" class="wb-tab" data-wb-tab="papers" role="tab" aria-selected="false">論文</button>
+    </nav>
+
+    <!-- 操作の結果・失敗の事実文（role=status）。文字は JS が textContent で入れる。 -->
+    <div class="wb-flash" id="wb-flash" role="status" hidden></div>
+
+    <main class="wb-main">
+      <!-- 枠の面 -->
+      <section class="wb-face" id="wb-face-frames" data-wb-face="frames">
+        <div class="wb-frames-home" id="wb-frames-home">
+          <div class="wb-section-head">
+            <h2>自分の枠</h2>
+            <button type="button" class="wb-btn wb-btn-ghost" id="wb-frames-refresh">更新</button>
+          </div>
+          <p class="wb-lead">枠は、あなたが立てた問いと、論文を並べ直すための軸・領域・概念です。
+            作った枠に論文がどれだけ収まり、どれがはみ出すかを確かめながら、枠を直していきます。</p>
+          <form class="wb-card wb-form" id="wb-frame-create">
+            <h3>枠を作る</h3>
+            <label>題<input type="text" name="title" maxlength="200" placeholder="例: 観測の偏りで並べ直す"></label>
+            <label>問い（何を問うか）<textarea name="question" rows="2" maxlength="2000" placeholder="この枠で確かめたい問いを 1 つ書きます"></textarea></label>
+            <fieldset class="wb-scope">
+              <legend>範囲</legend>
+              <label class="wb-inline"><input type="radio" name="scope_mode" value="all_visible" checked> 読める論文すべて</label>
+              <label class="wb-inline"><input type="radio" name="scope_mode" value="selected"> 選んだ論文</label>
+              <div class="wb-scope-docs" id="wb-scope-docs" hidden></div>
+            </fieldset>
+            <button type="submit" class="wb-btn wb-btn-primary">枠を作る</button>
+          </form>
+          <div id="wb-frame-list" class="wb-list"></div>
+        </div>
+        <div class="wb-frame-view" id="wb-frame-view" hidden></div>
+      </section>
+
+      <!-- 部品の面 -->
+      <section class="wb-face" id="wb-face-parts" data-wb-face="parts" hidden>
+        <div class="wb-section-head">
+          <h2>自分の部品</h2>
+          <button type="button" class="wb-btn wb-btn-ghost" id="wb-parts-refresh">更新</button>
+        </div>
+        <p class="wb-lead">部品は、あなたが論文から見抜いた形（語・式・手続き・前提・確かめ方）です。
+          何に使えて、何が成り立つ必要があり、どこで使えなくなるかを書き、論文での現れ方を結びます。</p>
+        <form class="wb-card wb-form" id="wb-part-create">
+          <h3>部品を作る</h3>
+          <label>層
+            <select name="layer">
+              <option value="term">語</option>
+              <option value="equation">式</option>
+              <option value="procedure">手続き</option>
+              <option value="assumption">前提</option>
+              <option value="verification">確かめ方</option>
+              <option value="attack_reading">攻略の読み</option>
+            </select>
+          </label>
+          <!-- 攻略の読み（攻略の型のライブラリ §11）: 層で「攻略の読み」を選んだときだけ workbench.js が中身を組む。 -->
+          <div class="wb-attack-fields" id="wb-attack-fields" hidden></div>
+          <label>名前<input type="text" name="name" maxlength="200" required></label>
+          <label>内容<textarea name="statement" rows="3" maxlength="4000"></textarea></label>
+          <div class="wb-iface-fields" id="wb-iface-fields">
+          <p class="wb-hint">次の 4 つは、1 行に 1 項目ずつ書きます。</p>
+          <label>何に使えるか（受け取るもの）<textarea name="inputs" rows="2"></textarea></label>
+          <label>何が成り立つ必要があるか<textarea name="assumptions" rows="2"></textarea></label>
+          <label>何が得られるか<textarea name="outputs" rows="2"></textarea></label>
+          <label>どこで使えなくなるか<textarea name="not_applicable" rows="2"></textarea></label>
+          </div>
+          <div class="wb-actions">
+            <button type="button" class="wb-btn wb-btn-ghost" id="wb-part-lookup">共通ライブラリで似た項目を探す</button>
+            <button type="submit" class="wb-btn wb-btn-primary">部品を作る</button>
+          </div>
+          <div class="wb-library-box" id="wb-part-library"></div>
+        </form>
+        <div id="wb-part-list" class="wb-list"></div>
+      </section>
+
+      <!-- 論文の面 -->
+      <section class="wb-face" id="wb-face-papers" data-wb-face="papers" hidden>
+        <div class="wb-section-head">
+          <h2>読める論文</h2>
+          <button type="button" class="wb-btn wb-btn-ghost" id="wb-papers-refresh">更新</button>
+        </div>
+        <form class="wb-card wb-form" id="wb-paper-upload">
+          <h3>論文を取り込む</h3>
+          <p class="wb-hint">PDF か TeX の .tar.gz を選びます。取り込んだ論文はあなただけが読めます。
+            一日に取り込める回数には上限があります。解析が終わるまで時間がかかります。</p>
+          <input type="file" name="file" accept=".pdf,.tar.gz,.tgz,application/pdf,application/gzip" required>
+          <button type="submit" class="wb-btn wb-btn-primary">論文を取り込む</button>
+        </form>
+        <div id="wb-paper-list" class="wb-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/js/math-macros.js?v=math1-20261126"></script>
+  <script src="/js/disclosure-note.js?v=disclosure-20260910-1"></script>
+  <script src="/js/workbench.js?v=workbench-20261127-2-attack-20261203-1"></script>
+</body>
+</html>

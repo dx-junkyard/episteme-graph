@@ -1647,6 +1647,51 @@ def list_visible_document_ids(user_id: str) -> set[str]:
         return set()
 
 
+#: 研究の面の可視集合（論文単位で開ける論文）。``list_visible_document_ids`` の (a)〜(d) と同じ条件で、
+#: (e) コース経由（公開テンプレート・受講・コースの共有のソース）を含めない。
+_RESEARCH_VISIBLE_DOCUMENTS_SQL = """
+    SELECT d.id::text
+    FROM documents d
+    WHERE d.uploaded_by = CAST(:uid AS uuid)
+       OR d.visibility = 'public'
+       OR (
+           d.visibility = 'group' AND d.group_id IS NOT NULL AND EXISTS (
+               SELECT 1 FROM group_members gm2
+               WHERE gm2.group_id = d.group_id AND gm2.user_id = CAST(:uid AS uuid)
+           )
+       )
+       OR EXISTS (
+           SELECT 1 FROM object_group_permissions ogp
+           JOIN group_members gm3 ON gm3.group_id = ogp.group_id
+           WHERE ogp.object_type = 'document'
+             AND ogp.object_id = d.id::text
+             AND ogp.permission IN ('viewer', 'editor')
+             AND gm3.user_id = CAST(:uid AS uuid)
+       )
+"""
+
+
+def list_research_visible_document_ids(user_id: str) -> set[str]:
+    """研究の面（知識の空間・攻略の型など、論文を横に並べる教員・研究者の面）で読める document.id の集合。
+
+    論文単位で開ける論文だけ = ``list_visible_document_ids`` の直接の可視 (a)〜(d)（所有・public・
+    グループ・object_group_permissions(document)）。**コース経由の開示 (e) を含めない** — コース経由は
+    学習者の RAG のための判断（discuss §6.1）で、研究の面の行き先（グラフレビュー等の
+    ``_ensure_document_viewable``）が開けない論文を空間に出さないため（知識の空間 第 1 周 B1）。
+    ``list_visible_document_ids`` 自体は変えない。例外時は空集合（fail-closed）。
+    """
+    try:
+        session = _pg_session()
+        try:
+            rows = session.execute(sa_text(_RESEARCH_VISIBLE_DOCUMENTS_SQL), {"uid": user_id}).fetchall()
+            return {str(row[0]) for row in rows if row[0]}
+        finally:
+            session.close()
+    except Exception as exc:
+        logger.warning("list_research_visible_document_ids failed (fail-closed, empty set): %s", exc)
+        return set()
+
+
 def topic_source_document_ids(topic: dict | None) -> set[str]:
     """トピックが束ねる論文（document.id のテキスト表現）の集合（IK-0472・読み取り専用）。
 
@@ -2157,6 +2202,96 @@ def resolve_formula_placeholders(text: object, formulas: object) -> str:
     return _FORMULA_REF_RE.sub(_replace, body)
 
 
+#: IK-1191: ``search_chunks_with_metadata`` の行の ``matched_by`` の値。
+MATCHED_BY_TEXT = "text"
+MATCHED_BY_SUMMARY_JA = "summary_ja"
+
+
+def search_chunks_sql(dim: int, doc_filter_sql: str = "", *, summary_in_focus: bool = False) -> str:
+    """``search_chunks_with_metadata`` の 1 本の SQL（IK-1191 で本文と日本語の要約の 2 つの近傍）。
+
+    score = ``GREATEST(本文の類似度, 要約の類似度)``。ただし要約（``embedding_ja``）の類似度を使うのは
+    **焦点の論文（``:summary_doc_ids`` = ``prefer_document_ids``。版の兄弟を含む）の行だけ**
+    （``summary_in_focus=True`` のとき）。焦点の外の行と、焦点が無い検索（``summary_in_focus=False``）は
+    本文の類似度だけ（要約の側は -1）。同じ分野の論文の日本語の要約どうしは類似度の底が 0.30 前後まで
+    上がり、焦点の外にまで要約の一致を許すと無関係な論文が採用下限 0.30 を越えるため（第 9 周の探り）。
+    候補は本文の近傍と（焦点の論文の）要約の近傍をそれぞれの HNSW 索引で ``:limit`` 件ずつ引いた和で、
+    可視性・非本文の節の述語は両方に同じものを掛ける。
+    列の並びは従来の 11 列のあとに ``matched_by`` を足しただけ（行の添字を使う後段は不変）。
+    """
+    q = f"CAST(:query_vector AS halfvec({dim}))"
+    text_dist = f"(c.embedding::halfvec({dim}) <=> {q})"
+    ja_dist = f"(c.embedding_ja::halfvec({dim}) <=> {q})"
+    in_focus = "c.document_id = ANY(CAST(:summary_doc_ids AS uuid[]))"
+    if summary_in_focus:
+        summary_branch = f"""
+            UNION
+            (SELECT c.id
+             FROM chunks c
+             LEFT JOIN documents d ON c.document_id = d.id
+             WHERE c.embedding IS NOT NULL
+               AND c.embedding_ja IS NOT NULL
+               AND {in_focus}
+             {doc_filter_sql}
+             {_NON_CONTENT_SECTION_FILTER_SQL}
+             ORDER BY {ja_dist}
+             LIMIT :limit)"""
+        ja_score = f"CASE WHEN {in_focus} THEN COALESCE(1 - {ja_dist}, -1) ELSE -1 END"
+    else:
+        summary_branch = ""
+        ja_score = "CAST(-1 AS double precision)"
+    return f"""
+        WITH candidates AS (
+            (SELECT c.id
+             FROM chunks c
+             LEFT JOIN documents d ON c.document_id = d.id
+             WHERE c.embedding IS NOT NULL
+             {doc_filter_sql}
+             {_NON_CONTENT_SECTION_FILTER_SQL}
+             ORDER BY {text_dist}
+             LIMIT :limit){summary_branch}
+        ),
+        scored AS (
+            SELECT c.id,
+                   c.text,
+                   COALESCE(d.title, '') AS source_title,
+                   COALESCE(d.filename, '') AS source_file,
+                   1 - {text_dist} AS text_score,
+                   {ja_score} AS ja_score,
+                   c.material_id,
+                   COALESCE(c.source_metadata->>'section_title', '') AS section_title,
+                   c.formulas,
+                   c.document_id,
+                   COALESCE(d.source_url, '') AS source_url,
+                   COALESCE(d.source_path, '') AS source_path
+            FROM chunks c
+            JOIN candidates ON candidates.id = c.id
+            LEFT JOIN documents d ON c.document_id = d.id
+        )
+        SELECT id,
+               text,
+               source_title,
+               source_file,
+               GREATEST(text_score, ja_score) AS score,
+               material_id,
+               section_title,
+               formulas,
+               document_id,
+               source_url,
+               source_path,
+               CASE WHEN ja_score > text_score THEN '{MATCHED_BY_SUMMARY_JA}' ELSE '{MATCHED_BY_TEXT}' END AS matched_by
+        FROM scored
+        ORDER BY GREATEST(text_score, ja_score) DESC
+        LIMIT :limit
+    """
+
+
+def _matched_by(row) -> str:
+    """検索の行の ``matched_by``（12 列目。古い形の行・不明な値は ``text``）。"""
+    value = row[11] if len(row) > 11 else None
+    return MATCHED_BY_SUMMARY_JA if value == MATCHED_BY_SUMMARY_JA else MATCHED_BY_TEXT
+
+
 def search_chunks_with_metadata(
     query: str,
     top_k: int = 8,
@@ -2187,6 +2322,10 @@ def search_chunks_with_metadata(
     ``core.source_versions.collapse_paper_versions`` で 1 行に畳む（``prefer_document_ids`` =
     焦点の論文の版を先に残し、次に AI が復元した式の少ない版）。畳んだ行は ``version_note``
     （事実文）を持つ。
+    IK-1191: score は本文の類似度と、取り込み時に作った日本語の要約（``chunks.embedding_ja``）の
+    類似度の大きい方（:func:`search_chunks_sql`）。要約の類似度は ``prefer_document_ids``（焦点の論文と
+    その版）の行にだけ使い、それ以外の行・焦点の無い検索は本文の類似度だけ。どちらが勝ったかを ``matched_by``
+    （``text`` / ``summary_ja``）に持つ。問いの埋め込みは従来どおり 1 回、SQL も 1 本。
     """
     if allowed_document_ids is not None and len(allowed_document_ids) == 0:
         return []
@@ -2216,27 +2355,12 @@ def search_chunks_with_metadata(
                 # なりうるため、text[] → uuid[] の明示 CAST を挟む。
                 doc_filter_sql = "AND c.document_id = ANY(CAST(:doc_ids AS uuid[]))"
                 params["doc_ids"] = list(allowed_document_ids)
+            # IK-1191 第 2 版: 日本語の要約の一致は焦点の論文（prefer_document_ids）の中だけで使う。
+            summary_doc_ids = sorted({str(d) for d in (prefer_document_ids or ()) if d})
+            if summary_doc_ids:
+                params["summary_doc_ids"] = summary_doc_ids
             rows = session.execute(
-                sa_text(f"""
-                    SELECT c.id,
-                           c.text,
-                           COALESCE(d.title, '') AS source_title,
-                           COALESCE(d.filename, '') AS source_file,
-                           1 - (c.embedding::halfvec({dim}) <=> CAST(:query_vector AS halfvec({dim}))) AS score,
-                           c.material_id,
-                           COALESCE(c.source_metadata->>'section_title', '') AS section_title,
-                           c.formulas,
-                           c.document_id,
-                           COALESCE(d.source_url, '') AS source_url,
-                           COALESCE(d.source_path, '') AS source_path
-                    FROM chunks c
-                    LEFT JOIN documents d ON c.document_id = d.id
-                    WHERE c.embedding IS NOT NULL
-                    {doc_filter_sql}
-                    {_NON_CONTENT_SECTION_FILTER_SQL}
-                    ORDER BY c.embedding::halfvec({dim}) <=> CAST(:query_vector AS halfvec({dim}))
-                    LIMIT :limit
-                """),
+                sa_text(search_chunks_sql(dim, doc_filter_sql, summary_in_focus=bool(summary_doc_ids))),
                 params,
             ).fetchall()
             from core.learning_experience import attach_tiers, approved_chunk_ids
@@ -2273,6 +2397,9 @@ def search_chunks_with_metadata(
                         section_title=(row[6] if len(row) > 6 else "") or "",
                         text=row[1],
                     ),
+                    # IK-1191: score が本文と日本語の要約のどちらの類似度か（chat_context ログ用。
+                    # 学習者 DTO には載せない）。
+                    "matched_by": _matched_by(row),
                 }
                 for row in kept_rows
             ]
@@ -4490,6 +4617,9 @@ def get_interest_traces(user_id: str, course_id: str, topic_id: str | None = Non
                   -- 検証シミュレーション層 v1.1（SB15）: verification_attempt は「動かして確かめた」
                   -- 試行の記録であって発話ではない。「問いの軌跡」には出さない（台帳には出る）
                   AND kind <> 'verification_attempt'
+                  -- 手法のカード Phase 4（§9.1）: card_unclear は「まだ分からない」の1タップであって
+                  -- 発話ではない。「問いの軌跡」には出さない（台帳には出る）
+                  AND kind <> 'card_unclear'
                 ORDER BY
                     CASE status WHEN 'revisited' THEN 0 WHEN 'open' THEN 1 ELSE 2 END,
                     created_at DESC
@@ -4527,9 +4657,11 @@ def aggregate_interest_dashboard(course_id: str, topic_title_map: dict | None = 
     # 混ぜない（センチネル course_id のため実際には一致しないが、除外を明示する）。
     # verification_attempt（検証シミュレーション層 v1.1 SB12/SB15）は本人の試行の記録で、
     # 教員向け集約を作らない（作るなら k-匿名 + 指標カタログ）。
+    # card_unclear（手法のカード Phase 4）は専用のカード × 版の k-匿名集約
+    # （core/method_cards/unclear.py::aggregate_unclear）だけが読む — コース単位の本集計には混ぜない。
     _dashboard_excluded_kinds = (
         "('help_usage', 'intention', 'anchor_mark', 'backstage_question', "
-        "'frontier_interest', 'verification_attempt')"
+        "'frontier_interest', 'verification_attempt', 'card_unclear')"
     )
     session = _pg_session()
     try:

@@ -68,9 +68,82 @@ _PLAIN_GREEK = {
     "langle": "⟨", "rangle": "⟩", "cdots": "⋯", "ldots": "…", "dots": "…", "parallel": "∥",
     "perp": "⊥", "prime": "′", "to": "→", "leq": "≤", "geq": "≥", "le": "≤", "ge": "≥",
     "sim": "∼", "approx": "≈", "propto": "∝", "neq": "≠",
+    # 矢印・関係（``\\rightarrow`` は下の ``\\right`` の除去に先に食われて「arrow」になっていた）。
+    "rightarrow": "→", "leftarrow": "←", "longrightarrow": "→", "Rightarrow": "⇒", "mapsto": "↦",
+    "leftrightarrow": "↔", "equiv": "≡", "simeq": "≃", "ll": "≪", "gg": "≫",
+    "int": "∫", "sum": "Σ", "prod": "Π", "sqrt": "√",
+    # 関数名は前後を空ける（``p\\sin\\theta`` が「psinθ」と 1 語に読めていた）。
+    "sin": " sin ", "cos": " cos ", "tan": " tan ", "ln": " ln ", "log": " log ", "exp": " exp ",
     # 添字の印（``\\mathcal{L}_\\star`` → 「L_⋆」 — 印は落とさず字にする。IK-0835）。
     "star": "⋆", "ast": "∗",
 }
+
+
+_PLAIN_FRAC_HEAD_RE = re.compile(r"\\[dt]?frac(?![A-Za-z])\s*")
+_PLAIN_FRAC_COMPOUND_RE = re.compile(r"[\s+\-=/]")
+
+
+def _balanced_group(text: str, start: int) -> tuple[str, int] | None:
+    """``text[start]`` が ``{`` のとき、対応する ``}`` までの中身と次の位置を返す。"""
+    if start >= len(text) or text[start] != "{":
+        return None
+    depth = 0
+    for index in range(start, len(text)):
+        char = text[index]
+        if char == "{" and (index == 0 or text[index - 1] != "\\"):
+            depth += 1
+        elif char == "}" and text[index - 1] != "\\":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1:index], index + 1
+    return None
+
+
+def _expand_fractions(text: str, depth: int = 0) -> str:
+    """``\\frac{分子}{分母}`` を「分子/分母」に開く（波括弧の入れ子を数える）。
+
+    分子・分母が 1 項でなければ括弧で囲む。対応する波括弧が取れない分数はそのまま残す
+    （後段の命令名の除去に任せる — 例外を出さない）。
+    """
+    if depth > 4:
+        return text
+    out: list[str] = []
+    position = 0
+    while True:
+        match = _PLAIN_FRAC_HEAD_RE.search(text, position)
+        if match is None:
+            out.append(text[position:])
+            break
+        numerator = _balanced_group(text, match.end())
+        denominator = None
+        if numerator is not None:
+            gap = numerator[1]
+            while gap < len(text) and text[gap].isspace():
+                gap += 1
+            denominator = _balanced_group(text, gap)
+        if numerator is None or denominator is None:
+            out.append(text[position:match.end()])
+            position = match.end()
+            continue
+
+        def _term(value: str) -> str:
+            value = _expand_fractions(value, depth + 1).strip()
+            return f"({value})" if _PLAIN_FRAC_COMPOUND_RE.search(value) else value
+
+        out.append(text[position:match.start()])
+        out.append(f"{_term(numerator[0])}/{_term(denominator[0])}")
+        position = denominator[1]
+    return "".join(out)
+
+
+def _expand_tex_for_plain(text: str) -> str:
+    """A層の正本（``agents/tex_package_macros``）を関数内 import で使う（SA層解決器の推移的純粋性
+    検査は backend だけを sys.path に置くので、読めない環境では元のまま返す）。"""
+    try:
+        from episteme_graph.agents.tex_package_macros import expand_package_macros, split_glued_commands
+    except Exception:  # noqa: BLE001
+        return text
+    return split_glued_commands(expand_package_macros(text))
 
 
 def plain_math(text: str) -> str:
@@ -80,6 +153,9 @@ def plain_math(text: str) -> str:
     ``theory_object`` の ``$…$`` を数式として描く。
     """
     out = str(text or "").replace("$", "")
+    # パッケージの命令（\\vb v / \\qty(…) / \\dd）は標準の LaTeX に開いてから落とす（「vb v」の残骸を
+    # 出さない）。詰まって保存された命令（\\barW）は分け直す（IK-1220 / IK-1222）。
+    out = _expand_tex_for_plain(out)
     # 二重化した区切り（JSON 由来の ``\\Theta`` / TeX の改行 ``\\``）を先に畳む
     # （第 14 周: 「\Θ^2_GW\」の残骸）。関係記号は読める記号へ（``z\mid Λ`` →「z | Λ」）。
     out = re.sub(r"\\\\+(?=[A-Za-z])", r"\\", out)
@@ -89,6 +165,8 @@ def plain_math(text: str) -> str:
     # （第 17 周: 波括弧だけ消えて「\Θ^2_GW\」が残った）。
     out = re.sub(r"\\[{}]", "", out)
     out = re.sub(r"\\([_%&#])", r"\1", out)
+    # 分数は中身を「分子/分母」に開く（``\\frac{Z_2}{2!b_1}`` が「fracZ_22!b_1」になっていた）。
+    out = _expand_fractions(out)
     # 記号名の置換は装飾コマンドを剥がす前に行う（剥がした後だと ``\\cdot\\vec{k}`` が
     # ``\\cdotk`` になって名前の境界が消える）。
     out = re.sub(r"\\([A-Za-z]+)", lambda m: _PLAIN_GREEK.get(m.group(1), m.group(0)), out)
@@ -96,13 +174,52 @@ def plain_math(text: str) -> str:
         out = _PLAIN_WRAPPERS_RE.sub(r"\1", out)
         out = _PLAIN_WRAPPERS_BARE_RE.sub(lambda m: m.group(1) or m.group(2) or "", out)
     out = FONT_SWITCH_RE.sub("", out)
-    out = re.sub(r"\\(?:left|right|,|;|!|quad|qquad)", "", out)
+    out = re.sub(r"\\(?:left|right|quad|qquad)(?![A-Za-z])|\\[,;!]", "", out)
     out = re.sub(r"\\([A-Za-z]+)", r"\1", out)
     out = out.replace("{", "").replace("}", "")
     # 名前の付かない残りのバックスラッシュ（``\ `` 等）は表示に出さない。
     out = out.replace("\\", "")
     return re.sub(r"\s+", " ", out).strip()
 
+
+
+# ---------------------------------------------------------------------------
+# キャンバス用の記号の整形（構成図）。plain_math は変えない（保存行・事実文が通るため）。
+# ---------------------------------------------------------------------------
+
+_SUBSCRIPTS = dict(zip("0123456789+-=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ"))
+_SUPERSCRIPTS = dict(zip(
+    "0123456789+-=()abcdefghijklmnoprstuvwxyz",
+    "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ",
+))
+_SCRIPT_TOKEN_RE = re.compile(r"([_^])(?:\(([0-9A-Za-z])\)|([0-9A-Za-z]))(?![0-9A-Za-z])")
+_PLACEMENT_RESIDUE_RE = re.compile(r"^\s*\[[A-Za-z]\]\s*")
+
+
+def canvas_math(text: Any) -> str:
+    """キャンバスの札・帯用の記号の整形。``plain_math`` の結果に対し、``_`` / ``^`` の直後が
+    英数字 1 文字（または括弧つきの 1 文字）で、対応する Unicode の下付き・上付きがあるものだけ置き換える。
+    置き換え不能な添字が 1 つでもあれば全体を元のまま返す（半端に崩さない）。先頭の ``[b]`` のような
+    配置指定の残骸は落とす。"""
+    out = _PLACEMENT_RESIDUE_RE.sub("", plain_math(text))
+    ok = True
+
+    def _replace(match: "re.Match[str]") -> str:
+        nonlocal ok
+        table = _SUBSCRIPTS if match.group(1) == "_" else _SUPERSCRIPTS
+        char = match.group(2) or match.group(3)
+        mapped = table.get(char)
+        if mapped is None:
+            ok = False
+            return match.group(0)
+        if match.group(2):  # 括弧つき
+            return table["("] + mapped + table[")"]
+        return mapped
+
+    replaced = _SCRIPT_TOKEN_RE.sub(_replace, out)
+    if not ok or re.search(r"[_^]", replaced):
+        return out
+    return replaced
 
 
 # ---------------------------------------------------------------------------
@@ -485,3 +602,129 @@ def cap_symbol_list(names: list[str], limit: int) -> list[str]:
     if len(names) <= limit:
         return list(names)
     return list(names[:limit]) + [SYMBOL_LIST_TRUNCATED_MARK]
+
+
+# ---------------------------------------------------------------------------
+# 構成図のアイコンの族（AD1 / AD7）
+#
+# 族のキーは A層 ``component_graph.schema.classify_operation`` の edge_type をそのまま使い、
+# ラベルは ``core.element_vocab.OPERATION_LABELS`` から代表の動詞キーで引く（新しい訳語表を
+# 作らない）。設計: ``docs/features/theory_architecture_diagram_design.md`` §3。
+# ---------------------------------------------------------------------------
+
+#: 順序つきの ``(family, 代表の動詞キー)``。凡例と絵柄表の並びの正本。
+ICON_FAMILIES: tuple[tuple[str, str], ...] = (
+    ("defines", "define"),
+    ("constructs", "construct"),
+    ("normalizes", "normalize"),
+    ("linearizes", "linearize"),
+    ("approximates", "approximate"),
+    ("substitutes", "substitute"),
+    ("solves", "solve"),
+    ("eliminates", "eliminate"),
+    ("derives", "derive"),
+    ("constrains", "constrain"),
+    ("diagnoses", "diagnose"),
+    ("compares", "compare"),
+)
+ICON_FAMILY_OTHER = "other"
+ICON_FAMILY_OTHER_LABEL = "その他の操作"
+
+_ICON_FAMILY_KEYS = {family for family, _verb in ICON_FAMILIES}
+
+
+def icon_family_for_edge_type(edge_type: Any) -> str:
+    """edge_type → 族。表に無いもの（``requires_review`` / ``transforms`` / 空 / 未知）は ``other``。"""
+    key = str(edge_type or "").strip()
+    return key if key in _ICON_FAMILY_KEYS else ICON_FAMILY_OTHER
+
+
+def icon_family_label(family: Any) -> str:
+    """族の日本語ラベル（``element_vocab.operation_label`` から。``other`` だけ定数）。"""
+    from core.element_vocab import operation_label
+
+    key = str(family or "").strip()
+    for fam, verb in ICON_FAMILIES:
+        if fam == key:
+            return operation_label(verb)
+    return ICON_FAMILY_OTHER_LABEL
+
+
+#: 工程の系統（設計書 §13 IC3）。``(group, 系統名, 属する族)`` の順序つき表。系統は族を 4 つにまとめた
+#: 色・外形の区別で、``other`` はどの系統にも入れない。系統名の正本はここ（JS に書かない）。
+ICON_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("place", "置く", ("defines", "constructs")),
+    ("transform", "変える", ("normalizes", "linearizes", "approximates", "substitutes")),
+    ("reduce", "絞る", ("solves", "eliminates", "derives")),
+    ("check", "確かめる", ("constrains", "diagnoses", "compares")),
+)
+
+
+def icon_group_for_family(family: Any) -> str | None:
+    """族 → 系統のキー。``other`` と表に無い族は ``None``（どの系統にも入れない）。"""
+    key = str(family or "").strip()
+    for group, _label, families in ICON_GROUPS:
+        if key in families:
+            return group
+    return None
+
+
+def icon_group_catalog() -> list[dict]:
+    """``[{group, label, families}]``（表の順）。件数は載せない。"""
+    return [
+        {"group": group, "label": label, "families": list(families)}
+        for group, label, families in ICON_GROUPS
+    ]
+
+
+def primary_family_of(families: Any) -> str:
+    """成員の手順の族の列から、最も多い族（同数は列の中で早く現れた方）。空なら ``other``。"""
+    counts: dict[str, int] = {}
+    order: list[str] = []
+    for fam in families or []:
+        key = str(fam or "").strip() or ICON_FAMILY_OTHER
+        if key not in counts:
+            counts[key] = 0
+            order.append(key)
+        counts[key] += 1
+    named = [key for key in order if key != ICON_FAMILY_OTHER]
+    if not named:
+        return ICON_FAMILY_OTHER
+    order = named  # other は数えない（other しか無いときだけ other）
+    best = order[0]
+    for key in order[1:]:
+        if counts[key] > counts[best]:
+            best = key
+    return best
+
+
+#: 区画（段階）の名前の下に出す 1 文（構成図）。分野の語は入れない。キー集合は A層
+#: ``THEORY_STAGES`` と一致させる（テストで固定）。日本語の段階名は ``element_vocab`` が正本。
+STAGE_HINTS: tuple[tuple[str, str], ...] = (
+    ("theory_basis", "出発点になる定義と仮定"),
+    ("observation_model", "観測をどう式にするか"),
+    ("observable_construction", "観測できる量を組み立てる"),
+    ("equation_system", "式どうしを組み合わせる"),
+    ("elimination", "不要な量を消す"),
+    ("consistency_relation", "満たすべき関係を導く"),
+    ("diagnostic_application", "関係を使って確かめる・比べる"),
+)
+
+#: 結果の吸い込み口の札の見出し（構成図）。
+SINK_HEADING = "論文全体の結果をまとめる"
+
+
+def icon_family_catalog() -> list[dict]:
+    """``[{family, label, method_card}]``（表の順 + 末尾に other）。件数は載せない。
+
+    ``method_card`` は手法のカードへの参照（``core/method_cards/resolve.py`` が唯一の解決器・
+    ``other`` は ``None``）。説明文は載せない（MC3）。循環を避けて関数の中で import する。
+    """
+    from core.method_cards.resolve import card_ref_for_family
+
+    rows = [
+        {"family": fam, "label": icon_family_label(fam), "method_card": card_ref_for_family(fam)}
+        for fam, _verb in ICON_FAMILIES
+    ]
+    rows.append({"family": ICON_FAMILY_OTHER, "label": ICON_FAMILY_OTHER_LABEL, "method_card": None})
+    return rows

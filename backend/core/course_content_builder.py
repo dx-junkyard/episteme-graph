@@ -335,7 +335,7 @@ def _load_latest_artifacts(session, document_ids: list[str]) -> dict[str, dict]:
     from core.document_pipeline.persistence import resolve_artifact_runs
 
     artifacts: dict[str, dict] = {}
-    resolved = resolve_artifact_runs(session, document_ids)
+    resolved = resolve_artifact_runs(session, document_ids, exclude_stages=("component_graph",))
     for document_id, info in resolved.items():
         stage_outputs = info.get("stage_outputs")
         doc_artifacts = stage_outputs.get("_artifacts") if isinstance(stage_outputs, dict) else None
@@ -1257,6 +1257,10 @@ def _collect_structured_content(
 #
 # 読み手（``core.element_context._resolve_claim``）は3形すべてを受け、この順に狭める。
 # 旧教材の素の ID は ``legacy_ids`` で従来どおり解決する（推測はしない）。
+#
+# IK-1178（2026-11-07）: span_id は LLM でなくシステムが位置から振る
+# （``span_{start}_{end}_{block_id}``）ようになり、新しい run の agent claim_id は論文内で一意。
+# 上の 3 段は ``claim_span_007`` 形の旧行・旧教材のために残す（新しい ID はどの段でも 1 行に着地する）。
 
 
 def _load_claim_address_rows(session, document_ids: list[str]) -> list[dict]:

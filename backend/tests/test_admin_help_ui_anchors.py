@@ -274,7 +274,31 @@ class TestAdminUiAnchorsModule:
         #   取り消した同一性リンクを理由を書いて候補に戻す — IK-1062）。
         # 第 25 周 面 D 第 8 波（2026-10-28）: +1 = lecture-studio.audio-request-copy（共有コースで
         #   音声を所有者に頼む文を写す — IK-1071）。
-        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 409
+        # sim-sandbox E-0013（2026-11-07）: +1 = simulation.open-claim-ledger（検証シミュレーションの観測系の主張・
+        #   共有された実行の候補の主張から主張の台帳を開く — IK-1182 / IK-1172）。
+        # 論文の図解（2026-11-13・paper_visual_explainer_design.md §10.1）: +18 = materials.row-visual-explainer /
+        #   visual-explainer.*（確認画面の操作 15）/ deliberation.visual-plate-{group,open}（説明レビューキュー）。
+        # 論文の図解の動画（2026-11-18・paper_visual_explainer_design.md §17.5）: +5 = visual-explainer.video
+        #   （区画）/ visual-explainer.video-{generate,refresh,preview,download}。
+        # 作業台（2026-11-21・workbench_design.md §8）: +1 = header.workbench（ヘッダーの「作業台」リンク）。
+        # 理論の構成図（2026-11-23・theory_architecture_diagram_design.md §7）: +1 =
+        #   graph-review.module-paper-location（部品の詳細の「論文の順で開く」）。
+        # 2 本の論文を並べて比べる（2026-11-27・paper_pair_compare_design.md §7）: +5 = materials.row-paper-compare /
+        #   paper-compare.{modal,partner-select,open-graph,library-propose}。
+        # 構成図の短い名前（2026-11-23・§12.6）: +2 = graph-review.module-names-propose（ツールバー）/
+        #   graph-review.module-name-edit（詳細ペインの名前の操作）。
+        # 名前のある手法（2026-12-01・method_cards_design.md §22.6）: +4 = graph-review.method-name-{pick,draft,decide}
+        #   / graph-review.method-catalog（手法の一覧）。
+        # 手法のカード Phase 4（2026-12-02・§9.1）: +1 = graph-review.method-unclear-insights（一覧の集約の区画）。
+        # 攻略の型のライブラリ Phase 2（2026-12-03・attack_pattern_library_design.md §10）: +10 =
+        #   graph-review.attack-{section,propose,row,decide,reassign,reverse,manual,manual-submit} /
+        #   method-card.attack-compare / paper-compare.attacks。
+        # 知識の空間（2026-12-04・knowledge_space_design.md §6）: +7 = graph-review.open-knowledge-space /
+        #   knowledge-space.{canvas,list,spread,unfocus,open-target,talk}。
+        # ks_loop 第 1 周 担当 C（2026-12-04・IK-1321）: +1 = graph-review.attack-source（候補の原文と在りか）。
+        # ks_loop 第 1 周 担当 B（2026-12-04・IK-1328）: +2 = knowledge-space.{search,compare}。
+        # ks_loop 第 2 周 担当 Y（2026-12-04・IK-1345）: +1 = graph-review.attack-confirm-reason（確定の理由）。
+        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 491
 
     def test_resolve_against_real_docs_has_no_broken_mapping_for_system_admin(self):
         """docs/manual/{teacher,system_admin}/ の実データに対し、マップした全アンカーが解決できる。"""

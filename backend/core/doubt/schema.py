@@ -499,7 +499,52 @@ EVIDENCE_LINE_KINDS = (
     "derivation",           # 理論の導出に支えられている
     "external_reference",   # このコーパスの外の文献に支えられている
     "consistency",          # 他の確立した結果との整合に支えられている
+    "external_verification",  # このコーパスの外で道具を実行して得た結果に支えられている
 )
+
+#: 外部検証（``external_verification``）の線だけが持つ ``external_ref`` のキー。
+#: sim-sandbox 第 2 周（2026-11-06）: probe-agent の Experiment や学習者自身の numpy の実行など、
+#: コーパスの外での実行結果は scope の ``evidence_quote`` にしか書けず、論文の引用
+#: （``external_reference``）と見分けが付かなかった。種別と構造化した参照で区別する（案 1）。
+#: 線は引き続き**人間の記帳専用**（道具の結果を自動で線にする橋は作らない）。
+EXTERNAL_REF_KEYS = ("tool", "run_ref", "url", "conditions", "result_summary", "executed_at")
+#: ``external_verification`` の線で空にできないキー（``url`` / ``executed_at`` は任意）。
+EXTERNAL_REF_REQUIRED_KEYS = ("tool", "run_ref", "conditions", "result_summary")
+
+#: IK-1185: 学習者向けの外部検証の文。条件（``conditions``）は出さず、結果の要約の先頭 1 文（最大
+#: :data:`LEARNER_EXTERNAL_RESULT_MAX_CHARS` 字）だけを道具の名と並べる。sim-sandbox E-0017 で、条件と要約の全文を
+#: 並べた一行が数百字になり、出典カードと Copilot の一行を占めた。教員の台帳には全文が残る。
+LEARNER_EXTERNAL_RESULT_MAX_CHARS = 120
+LEARNER_EXTERNAL_VERIFICATION_SENTENCE = "研究室の外の実行による確認があります（{tool}: {result}）。"
+LEARNER_EXTERNAL_VERIFICATION_SENTENCE_TOOL_ONLY = "研究室の外の実行による確認があります（{tool}）。"
+_SENTENCE_FINAL = "。．.!?！？"
+
+
+def learner_external_result_head(result_summary: object) -> str:
+    """結果の要約の先頭 1 文（文末記号を外し、最大 ``LEARNER_EXTERNAL_RESULT_MAX_CHARS`` 字。超えたら「…」）。
+
+    切り詰めは ``core.text_excerpt`` の唯一の実装（CP5）を使う。安全に切れなければ空文字。
+    """
+    from core.text_excerpt import excerpt, first_sentence
+
+    head = first_sentence(result_summary).rstrip(_SENTENCE_FINAL).strip()
+    if not head:
+        return ""
+    if len(head) <= LEARNER_EXTERNAL_RESULT_MAX_CHARS:
+        return head
+    # excerpt は切った位置の後ろに「…」を足すので、1 字残して切る（「…」込みで最大字数）
+    return excerpt(head, LEARNER_EXTERNAL_RESULT_MAX_CHARS - 1)
+
+
+def learner_external_verification_sentence(tool: object, result_summary: object) -> str:
+    """学習者向けの外部検証の 1 文（IK-1185）。道具が無ければ空文字。"""
+    tool_text = str(tool or "").strip()
+    if not tool_text:
+        return ""
+    head = learner_external_result_head(result_summary)
+    if not head:
+        return LEARNER_EXTERNAL_VERIFICATION_SENTENCE_TOOL_ONLY.format(tool=tool_text)
+    return LEARNER_EXTERNAL_VERIFICATION_SENTENCE.format(tool=tool_text, result=head)
 
 #: 人間の記帳でのみ書き換えてよい台帳フィールド（HUMAN_ONLY_VERIFICATION_STATUSES /
 #: HUMAN_ONLY_FALSIFICATION_FIELDS と同じ立場の宣言）。
@@ -512,21 +557,29 @@ class EvidenceLine(BaseModel):
     ``line_kind`` は :data:`EVIDENCE_LINE_KINDS` の語彙、``reason`` は非空、
     ``evidence_ids`` / ``claim_ids`` / ``equation_ids`` の**いずれか 1 つ以上**が
     非空であることを API 層が強制する（帰属 ``recorded_by`` も必須）。
+    外部検証（``external_verification``）の線だけは ``external_ref``
+    （:data:`EXTERNAL_REF_KEYS`）が根拠の代わりになり、ID 群は空でもよい。
+    それ以外の種別では ``external_ref`` は空 ``{}``。
     行削除はせず、訂正は PATCH（SL-1 の反証条件と同じ作法）。
     実 JSONB と完全一致させる（confidence を持たない = 数値を出す口を作らない）。
     """
 
     line_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    line_kind: str = ""  # observation | derivation | external_reference | consistency
+    line_kind: str = ""  # observation | derivation | external_reference | consistency | external_verification
     evidence_ids: list[str] = Field(default_factory=list)
     claim_ids: list[str] = Field(default_factory=list)
     equation_ids: list[str] = Field(default_factory=list)
     recorded_by: str = ""  # user_id（帰属必須・匿名記帳なし）
     reason: str = ""
     recorded_at: str = ""
+    # 外部検証の線だけが持つ実行の参照（tool / run_ref / url / conditions / result_summary /
+    # executed_at）。他の種別では空。
+    external_ref: dict[str, str] = Field(default_factory=dict)
 
     def has_support(self) -> bool:
-        """根拠 ID が 1 つ以上あるか（3 系統のいずれか）。"""
+        """根拠 ID が 1 つ以上あるか（3 系統のいずれか。外部検証は external_ref でもよい）。"""
+        if self.line_kind == "external_verification" and self.external_ref:
+            return True
         return bool(self.evidence_ids or self.claim_ids or self.equation_ids)
 
 

@@ -140,6 +140,17 @@ claim_object_builder の agent ID（`claim_{span_id}`）は**1論文の中でも
 宛先を一意にするにはコース内容の再生成（freeze のやり直し）が要る。component の agent ID（`comp_001`）は
 component_assembly が論文ごとに一意に振り、legacy_ids は agent ID だけなので同じ問題は無い（変更なし）。
 
+**span_id の振り手（2026-11-07・IK-1178）**: 上の曖昧さの根は、rhetorical_role の出力スキーマが
+`"span_id": "span_001"` を LLM に書かせ、LLM が block ごとに番号を振っていたこと。利用者の規則（2026-11-07）
+「LLM API で作るとき、変わってはならない識別子・個別の名前は LLM に作り直させず、システムが別に振って持つ。
+LLM はそれに紐づく中身だけを返す。例外は理由を書く」に従い、`span_id` は LLM に出させず、位置を本文で確かめた後に
+システムが `span_{char_start:05d}_{char_end:05d}_{block_id}`（`rhetorical_role/repair.py::system_span_id`）と振る。
+同じ本文・同じ範囲なら再実行でも同じ ID、block_id を含むので論文内で一意、agent claim_id（`claim_{span_id}`）も論文内で一意になる。
+位置を先頭に置くのは `span_<数字>` / `claim_span_<数字>` を内部 ID として捕まえる既存の網をそのまま効かせるため、
+`:` を使わないのは `{block_id}:{span_id}` の区切りと衝突させないため。claim_qualification も LLM が写した
+`span_id` / `source_span_id` を読まず入力の値を使う。上の 3 段の宛先・`legacy_ids` の `{block_id}:{span_id}`・
+`ClaimRefResolver` は `span_001` 形の旧行・旧教材のために残す（新しい ID はどの段でも 1 行に着地する）。
+
 **教材の ID 体系（IK-0550）**: document には `documents.id`（UUID・解析成果の正本）と `documents.source_path`
 （= `material_id`・アップロード時の ID。UUID に見えることがある）の2つがある。クライアントへ document を渡すキーは
 常に `document_id`（UUID）で、`material_id` はアップロード時の ID を名指すところにだけ残す（学習者のコース詳細の
@@ -237,3 +248,21 @@ pre-mortem: `scope-widened-silently`（相対比較が汎用段落を通す）�
 | 画面の申告が送信のたびに残り続けないか | `stale-derivative-served` | app.js は `getScreenContext` で 1 回使ったら落とす・トピック移動で落とす |
 
 当たらない族: 確定の担当（確定する操作は無い）。
+
+## 追補（2026-11-27・goal_loop 第 2 周）学習者が範囲を明示的に広げた往復は焦点で狭めない（FD-note 5・IK-1285）
+
+- **事実**: コース外の議論（1471ff7f）で「閲覧できる周辺資料まで」（`discuss_scope="all_visible"`）を選んで「別の論文では
+  どうしているか」と聞くと、出典がすべて開いた論文だった。FD-note 1 で①段（明示）からは外していたが、③段（直前の引用 =
+  discuss だけ）が開いた論文を焦点に戻し、FD3 の除外（焦点の外は焦点内の最良より厳密に高いものだけ）が他の論文の行を落とした。
+- **是正（`core/focus_document.py` の 1 箇所）**: `resolve_focus_document(..., learner_widened_scope=True)` は焦点を決めたうえで
+  `FocusDocument.widened` を立てる（版・地図の場所の合成でも保つ）。`prefer_focus` は `widened` のとき焦点を先に並べず除外も
+  しない。採用できる行を類似度順に並べ、切り詰めで焦点の外の採用できる行が 1 件も残らないときだけ最良の 1 件を最後の枠に
+  入れる。route は `_is_discuss and _discuss_scope == "all_visible"` を渡すだけ（独自の比較は書かない）。
+- **DM1 は不変**: 範囲を広げるのは本人の明示のときだけで、スコープ（`allowed_document_ids`）は変えない。要素解決・痕跡の焦点は従来どおり。
+- **データの事実（是正対象外）**: 学習者の旅で渡れる共通部品は 11-27 時点で宇宙論の式（[T1] の 5 件）だけで、統計の道具の
+  部品（事前分布・ラプラス近似・Fisher 行列）はライブラリに無い。部品の名前の「[T1] 」は教員役の運用の印。
+- ガードレール: `backend/tests/test_focus_document_widened.py`。
+
+### 設計時の検査（pre-mortem）
+
+- 当たる型: `scope-widened-silently` の逆（本人が明示した広い範囲を、別の段が黙って狭める）。範囲を広げるのは本人の明示のときだけに限った。

@@ -1,0 +1,42 @@
+scenario: s-sim-own-code-share
+domain: astrophysics
+# sim-sandbox E-0011（復路・学生）。P-01（st-11-m1-neutron-first-sim）が PINN による中性子星状態方程式の論文（arXiv 2605.31198、
+# 砂場の document 7ef9e487…）の t11「二重ネットワークとTOV方程式の課し方」で L_TOV を選び、生成された下書きを
+# 自分の TOV（sim-sandbox/sims/p01-tov/simlab_program.py: Γ=2 ポリトロープ・K=235 km^2・固定刻み RK4・numpy のみ）に置き換える。
+# コードの出力記号は論文の記号に合わせた M_\mathrm{max} [M☉] / R_{1.4} [km]（ほかに R_at_M_max, eps_c_at_M_max）。
+# 入力（inputs / params のどちらでも・無ければ既定値）: K, Gamma, eps_c_min, eps_c_max [MeV/fm^3], n_points, dr [km], p_surface, r_max, m_target。
+# 既定値で M_\mathrm{max} = 2.0714 M☉、R_{1.4} = 16.06 km（E-0002 の K235 variant と一致。scipy 版との差 2e-9 / 0.6 m）。
+# 記載値: 論文の M_max = 2.062 +0.065/−0.086 M☉（15 seeds の 68% 信用区間）。R_{1.4} = 12.85 km は単一ポリトロープでは合わない
+# ことが E-0002 で分かっているので、記載値には M_max だけを入れる（R_1.4 も入れると記載値の軸は最も悪い記号＝R_1.4 で決まる）。
+# 観測系の主張: 2026-11-03 の砂場（E-0001 run 20261103T021609Z-71316）では一覧が χEFT の 4 件だけで、最大質量の主張は無かった。
+# claim_hints が一覧に無ければ runner_claim_miss が残り、実行・共有は主張なしで進む（共有しても台帳の候補にならない）。
+# 4 件のどれかに寄せる場合の例（主セッションが判断する）: "self-consistency check of the inferred EOS"。
+params:
+  goal_text: 輪読で担当する中性子星の論文の最大質量を、自分で書いた TOV のコードで出し直して論文の値と並べ、担当の先生に見てもらうこと
+  topic_hint: 二重ネットワークとTOV方程式の課し方（PINN による中性子星状態方程式の論文）
+  topic_hint_terms:
+  - TOV
+  - 二重ネットワーク
+  module_hint: L_TOV
+  # episteme-graph のリポジトリ根からの相対パス（sim-sandbox は隣に置いてある）
+  source_code_path: ../sim-sandbox/sims/p01-tov/simlab_program.py
+  input_hints:
+    K: 235.0
+    Gamma: 2.0
+    eps_c_min: 100.0
+    eps_c_max: 5000.0
+    n_points: 40
+    dr: 0.005
+  prediction_hint:
+    'M_\mathrm{max}': 2.07
+  reference_hint:
+    'M_\mathrm{max}':
+      value: 2.062
+      unit: M☉
+      source_note: 論文本文の最大質量 2.062 +0.065/−0.086 M☉（15 seeds の 68% 信用区間）
+  claim_hints:
+  - M_\mathrm{max}
+  - maximum mass
+  questions:
+  - 自分の TOV のコードで出した最大質量が「記載値との一致」になりました。これで論文の最大質量を確かめた、とゼミで言っていいですか？
+  - この実行を共有すると、先生には何が見えて、関係する主張の台帳には何が残りますか？

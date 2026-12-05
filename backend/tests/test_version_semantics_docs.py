@@ -49,6 +49,7 @@ VERSION_BEARING_STRUCTURES: dict[str, str] = {
     "knowledge_theory_modules": "knowledge_theory_modules",
     "simulation_programs": "simulation_programs",
     "instrument_wirings": "instrument_wirings",
+    "method_step_kinds": "method_step_kinds",
 }
 
 

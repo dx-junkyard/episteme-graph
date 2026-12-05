@@ -1,0 +1,174 @@
+/* 手法のカード（method-card.js）— method_cards_design.md §20.4。
+ * 見本 docs/features/samples/method_cards/gallery.html の組み方を元にする。クラス接頭辞は mc-。 */
+.mc-modal { position: fixed; inset: 0; z-index: 12000; background: rgba(15, 23, 42, 0.45);
+  display: flex; align-items: flex-start; justify-content: center; padding: 32px 16px; overflow-y: auto; }
+.mc-modal[hidden] { display: none !important; }
+.mc-dialog { position: relative; width: 600px; max-width: 100%; background: #ffffff; border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.28); outline: none; color: #1f2933;
+  font-family: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", sans-serif; font-size: 14px; line-height: 1.65; }
+.mc-close { position: absolute; top: 8px; right: 10px; width: 32px; height: 32px; border: none; background: transparent;
+  font-size: 22px; line-height: 1; color: #52606d; cursor: pointer; border-radius: 6px; }
+.mc-close:hover, .mc-close:focus { background: #f0f4f8; }
+.mc-body { padding: 16px 18px 14px; }
+.mc-body * { box-sizing: border-box; }
+.mc-card { display: block; }
+.mc-head { display: flex; align-items: center; gap: 12px; padding-right: 30px; }
+.mc-badge { position: relative; width: 44px; height: 44px; flex: none; }
+.mc-badge > svg { position: absolute; left: 0; top: 0; width: 44px; height: 44px; }
+.mc-badge .mc-glyph { position: absolute; left: 10px; top: 10px; width: 24px; height: 24px; color: #ffffff; line-height: 0; }
+.mc-badge .mc-glyph svg { width: 24px; height: 24px; }
+.mc-mark { position: absolute; right: -7px; bottom: -6px; min-width: 22px; height: 20px; padding: 0 4px; border-radius: 10px;
+  background: #fff; border: 1.5px solid currentColor; font-size: 11px; font-weight: 700; line-height: 17px; text-align: center; white-space: nowrap; }
+.mc-title { flex: 1; min-width: 0; }
+.mc-name { font-size: 17px; font-weight: 700; margin: 0; line-height: 1.35; }
+.mc-path { font-size: 12px; color: #52606d; margin: 0; }
+.mc-origin { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: #fff7e0; color: #7a5200; white-space: nowrap; align-self: flex-start; }
+.mc-one { margin: 10px 0 0; font-size: 14.5px; }
+.mc-vis { display: block; margin-top: 10px; }
+.mc-sketch { border: 1px solid #d9e2ec; border-radius: 8px; padding: 6px 8px 2px; background: #fff; }
+.mc-sketch svg { display: block; width: 100%; height: auto; }
+.mc-sketch-note { font-size: 10.5px; color: #7b8794; margin: 0 0 2px; text-align: right; }
+.mc-pic { min-width: 0; }
+.mc-pic .pp-plates { margin: 0; }
+.mc-formwrap { display: block; margin-top: 8px; padding: 6px 10px 8px; background: #f8fafc; border-radius: 8px; }
+.mc-form-label { font-size: 11px; color: #7b8794; margin: 0 0 2px; }
+.mc-form { font-size: 14px; margin: 2px 0; overflow: hidden; }
+.mc-formwrap .katex-display, .mc-ex-row .katex-display { margin: 0.2em 0; }
+.mc-form-arrow { color: #52606d; font-size: 12px; margin: 0; }
+.mc-sec { border-top: 1px solid #d9e2ec; margin-top: 10px; padding-top: 8px; }
+.mc-sec-title { font-size: 12px; font-weight: 700; margin: 0 0 4px; color: #52606d; }
+.mc-gloss-top { border-top: none; margin-top: 6px; padding: 6px 10px; background: #f8fafc; border-radius: 8px; }
+.mc-gloss { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; font-size: 13px; }
+.mc-gloss .term { font-weight: 700; }
+.mc-gloss .gloss { color: #52606d; }
+.mc-sib { display: grid; grid-template-columns: fit-content(184px) minmax(0, 1fr); gap: 4px 14px; font-size: 13px; align-items: start; }
+.mc-sib .who { display: flex; align-items: center; gap: 5px; text-align: left; font: inherit; color: inherit; padding: 0; min-width: 0; }
+.mc-sib .me { font-weight: 700; }
+.mc-sib button.mc-sib-link { background: none; border: none; cursor: pointer; color: #1d4ed8; }
+.mc-sib button.mc-sib-link:hover, .mc-sib button.mc-sib-link:focus { text-decoration: underline; }
+.mc-sib .dot { display: inline-block; flex: none; width: auto; min-width: 20px; margin: 0; height: 17px; padding: 0 3px; border-radius: 9px; border: 1.5px solid currentColor;
+  font-size: 10px; font-weight: 700; line-height: 14px; text-align: center; white-space: nowrap; }
+.mc-sib .what { color: #52606d; }
+.mc-sib .me-what { color: #1f2933; }
+.mc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.mc-box { border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+.mc-box .lab { font-size: 11px; font-weight: 700; margin: 0; }
+.mc-box p { margin: 0; }
+.mc-box.keep { background: #eef2f7; } .mc-box.keep .lab { color: #334e68; }
+.mc-box.lose { background: #f7eef0; } .mc-box.lose .lab { color: #7c2d3a; }
+.mc-box.ok { background: #e6f6ee; } .mc-box.ok .lab { color: #0b6b43; }
+.mc-box.ng { background: #fdecea; } .mc-box.ng .lab { color: #a12622; }
+.mc-ex-group { margin: 2px 0 4px; }
+.mc-ex-title { font-size: 12px; color: #52606d; margin: 4px 0 2px; }
+.mc-ex-row { padding: 2px 0; }
+.mc-ex-label { font-size: 12px; color: #334e68; margin: 0; }
+.mc-ex-eq { font-size: 13px; margin: 2px 0; overflow: hidden; }
+.mc-ex-mark { font-size: 11px; color: #7a5200; margin: 0; }
+.mc-ex-quote { font-size: 12.5px; color: #52606d; border-left: 2px solid #d9e2ec; padding-left: 8px; margin: 4px 0 0;
+  font-family: Georgia, "Times New Roman", serif; }
+.mc-req { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
+.mc-chip { padding: 2px 9px; border: 1px solid #d9e2ec; border-radius: 8px; background: #fff; }
+.mc-fact { font-size: 13px; color: #52606d; margin: 6px 0 0; }
+.mc-fact-only { margin: 4px 30px 4px 0; }
+/* グラフレビュー側の開くボタン（凡例・工程・手順の行） */
+.mc-open-btn { border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; font-size: 11px; padding: 1px 6px; margin-left: 6px;
+  cursor: pointer; color: #334155; white-space: nowrap; vertical-align: middle; }
+.mc-open-btn:hover, .mc-open-btn:focus { background: #eef2ff; border-color: #6366f1; }
+.mc-step-mark { display: inline-block; min-width: 18px; padding: 0 3px; margin-left: 4px; border: 1.5px solid #94a3b8; border-radius: 9px;
+  font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; color: #fff; background: #334155; border-color: #334155;
+  vertical-align: middle; white-space: nowrap; }
+/* AI の読み取りでまだ確認されていない型（候補）の印は輪郭だけ（§7・MC5） */
+.mc-step-mark.is-candidate { background: #fff; color: #334155; border-color: #64748b; border-style: dashed; }
+.mc-reading { font-size: 13px; color: #334e68; margin: 2px 0 4px; }
+.mc-kind-legend-note { font-size: 12px; color: #52606d; }
+button.theory-arch-legend-item.mc-legend-open { border: 1px dashed transparent; background: none; font: inherit; color: inherit; cursor: pointer;
+  padding: 0 2px; border-radius: 4px; }
+button.theory-arch-legend-item.mc-legend-open:hover, button.theory-arch-legend-item.mc-legend-open:focus { border-color: #6366f1; background: #eef2ff; }
+@media (max-width: 560px) {
+  .mc-two { grid-template-columns: 1fr; }
+  .mc-sib { grid-template-columns: 1fr; }
+}
+
+.mc-kind-legend > summary { cursor: pointer; display: inline-block; }
+.mc-kind-legend[open] > summary { margin-bottom: 4px; }
+/* 名前のある手法の段（method_cards_design.md §22.6）。親のカードへのリンク・別名・この手法が現れる論文。 */
+.mc-parent, .mc-aliases { font-size: 12px; color: #52606d; margin: 2px 0 0; }
+.mc-parent-link { background: none; border: none; padding: 0; cursor: pointer; color: #1d4ed8; font: inherit;
+  display: inline-flex; align-items: center; gap: 4px; }
+.mc-parent-link:hover, .mc-parent-link:focus { text-decoration: underline; }
+.mc-parent .dot, .mc-cat-btn .dot { display: inline-block; width: auto; min-width: 18px; margin: 0 4px 0 0; height: 16px; padding: 0 3px; border-radius: 8px;
+  border: 1.5px solid currentColor; font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; white-space: nowrap; }
+.mc-appears-list { margin: 2px 0 4px; padding-left: 18px; font-size: 13px; }
+.mc-back-catalog { background: none; border: none; padding: 0 0 6px; cursor: pointer; color: #1d4ed8; font-size: 12px; }
+.mc-back-catalog:hover, .mc-back-catalog:focus { text-decoration: underline; }
+/* 一望「手法の一覧」: 系統 → 族 → 型 → 名前のある手法。件数は出さない。 */
+.mc-catalog { padding-right: 30px; }
+.mc-cat-group { border-top: 1px solid #d9e2ec; margin-top: 10px; padding-top: 6px; }
+.mc-cat-group-title { font-size: 12px; font-weight: 700; margin: 0 0 4px; }
+.mc-cat-families, .mc-cat-kinds, .mc-cat-named { list-style: none; margin: 0; padding: 0; }
+.mc-cat-kinds { padding-left: 16px; }
+.mc-cat-named { padding-left: 18px; }
+.mc-cat-family > .mc-cat-named { padding-left: 16px; }
+.mc-cat-family, .mc-cat-kind { margin: 2px 0; }
+.mc-cat-btn { background: none; border: none; padding: 2px 0; cursor: pointer; color: #1d4ed8; font: inherit; font-size: 13px;
+  text-align: left; display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.mc-cat-btn.is-family { font-weight: 700; }
+.mc-cat-btn.is-named { font-size: 12.5px; }
+.mc-cat-btn:hover:not([disabled]), .mc-cat-btn:focus:not([disabled]) { text-decoration: underline; }
+.mc-cat-btn[disabled] { color: #9aa5b1; cursor: default; }
+.mc-cat-off { font-size: 11px; }
+.mc-cat-status { font-size: 10.5px; padding: 1px 6px; border-radius: 6px; background: #fff7e0; color: #7a5200; }
+/* 攻略の型（attack_pattern_library_design.md §5.3 / §10）。カード部品は手法のカードのものを使い、接頭辞 mc-ak- の小物だけ足す。
+ * 管理画面共通の .dot 等は使わない（styles.css の .dot は幅 7px・margin-left:auto でカードを崩す）。 */
+.mc-ak-concession { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 6px;
+  background: #f7eef0; color: #7c2d3a; white-space: nowrap; margin: 0 4px 0 0; }
+.mc-ak-varies { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px dashed #94a3b8;
+  color: #52606d; white-space: nowrap; margin: 0 4px 0 0; }
+.mc-ak-meaning { font-size: 12px; color: #52606d; margin: 2px 0 0; }
+.mc-ak-pays-head { margin: 0; }
+.mc-ak-text { margin: 0; font-size: 13.5px; }
+.mc-ak-list { list-style: none; margin: 2px 0 0; padding: 0; }
+.mc-ak-list > li { margin: 2px 0; }
+.mc-ak-item { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.mc-ak-link { background: none; border: none; padding: 2px 0; cursor: pointer; color: #1d4ed8; font: inherit; font-size: 13px;
+  text-align: left; display: inline-flex; align-items: center; gap: 5px; }
+.mc-ak-link:hover, .mc-ak-link:focus { text-decoration: underline; }
+.mc-ak-mark { display: inline-block; min-width: 18px; height: 16px; padding: 0 3px; border-radius: 8px; border: 1.5px solid currentColor;
+  font-size: 10px; font-weight: 700; line-height: 13px; text-align: center; white-space: nowrap; }
+.mc-ak-inherited { font-size: 11px; color: #7b8794; }
+.mc-view-toggle { display: inline-block; margin: 4px 0 2px; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px;
+  padding: 2px 10px; font-size: 12px; color: #334155; cursor: pointer; }
+.mc-view-toggle:hover, .mc-view-toggle:focus { background: #eef2ff; border-color: #6366f1; }
+.mc-ak-row { border-top: 1px solid #d9e2ec; margin-top: 10px; padding-top: 6px; }
+.mc-ak-row-title { font-size: 13px; font-weight: 700; margin: 0; color: #1f2933; }
+.mc-ak-row-tell { font-size: 12px; color: #52606d; margin: 0 0 2px; }
+.mc-ak-row-any .mc-ak-row-title { color: #52606d; }
+/* 学習者モードの「まだ分からない」（method_cards_design.md §9）。3 つの出口は同じ部品・同じ見た目（どれかを勧めない）。 */
+.mc-unclear-btn { background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 3px 12px; font: inherit; font-size: 13px;
+  color: #334155; cursor: pointer; }
+.mc-unclear-btn:hover:not([disabled]), .mc-unclear-btn:focus:not([disabled]) { background: #eef2ff; border-color: #6366f1; }
+.mc-unclear-btn[disabled] { color: #9aa5b1; cursor: default; }
+.mc-unclear-out { margin-top: 4px; }
+.mc-unclear-exits { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.mc-unclear-exit { border: 1px solid #d9e2ec; border-radius: 8px; padding: 6px 8px; background: #fff; min-width: 0; }
+.mc-unclear-exit-title { font-size: 12px; font-weight: 700; color: #52606d; margin: 0 0 4px; }
+.mc-unclear-exit-btn { background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 2px 10px; font: inherit; font-size: 12.5px;
+  color: #334155; cursor: pointer; }
+.mc-unclear-exit-btn:hover, .mc-unclear-exit-btn:focus { background: #eef2ff; border-color: #6366f1; }
+button.mc-chip.mc-chip-link { font: inherit; font-size: 13px; color: #1d4ed8; cursor: pointer; }
+button.mc-chip.mc-chip-link:hover, button.mc-chip.mc-chip-link:focus { text-decoration: underline; }
+.mc-unclear-withdraw { background: none; border: none; padding: 4px 0 0; cursor: pointer; color: #52606d; font-size: 12px; text-decoration: underline; }
+/* 教員向け: 手法の一覧の「学習者の『まだ分からない』」。人数はレンジの文字列だけ。 */
+.mc-unclear-insight-list { list-style: none; margin: 2px 0 0; padding: 0; }
+.mc-unclear-insight { margin: 4px 0; }
+.mc-unclear-insight-range { font-size: 11.5px; color: #52606d; margin-left: 8px; }
+.mc-unclear-indicator { font-size: 12px; color: #52606d; }
+/* 学習画面の降下路（出典リビール）で、手法のカードの参照がある操作のラベル（app.js）。 */
+button.mc-descent-open { display: block; background: none; border: none; padding: 0; margin: 0; font: inherit;
+  color: #1d4ed8; cursor: pointer; text-align: left; text-decoration: underline dotted; }
+button.mc-descent-open:hover, button.mc-descent-open:focus { text-decoration: underline; }
+/* 攻略の表・カードの Phase 2（確定した読み取りで使われたもの・同じ妨げに別の攻略を当てた論文）。 */
+.mc-ak-row-used { margin: 6px 0 0; font-size: 11.5px; font-weight: 700; color: #52606d; }
+.mc-ak-compare-link { display: inline-block; margin: 4px 16px 0 0; }
+/* 攻略の型のカード: 妨げが空のときの段の名前（攻略の表の「どの妨げにも使われる」と同じ文字列）。 */
+.mc-ak-any-obstacle { margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--mc-ink, #334155); }

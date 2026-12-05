@@ -400,6 +400,38 @@ UI アンカー `sidebar.mode-sequential` / `sidebar.mode-discuss`）。入口�
 開き直せる（対話ファースト）。開幕画面末尾には「最初の一手」の定型チップ（押すとその文が
 そのまま送信される）、AI 応答のたびに分岐チップ「🔎 深掘り / 🧭 横展開」が付く。
 
+### 図で見る（論文の図解・PV層）
+正本は `docs/features/paper_visual_explainer_design.md`（PV1〜PV10・§9.4 再生・§10.2 画面）。
+開幕 DTO の `documents[].visual_plates`（教員が承認した図 + 出所ラベル「AI による図解（未確認）」と事実文
+`unreviewed_notice` を付けた承認前の図 — 照合が行われ指摘が付かなかった候補だけ。オーナー裁定 PV-O1。
+出せる図が無い document ではキー自体が付かない）を、論文の区画の「議論のきっかけ」の後に **既定で閉じた `<details>`
+「図で見る」**として出す（`discuss.js::renderVisualPlatesSection`）。開いたときに共有レンダラ
+`frontend/public/js/paper-plates.js`（`window.PaperPlates.render`）で 6 型（glance / chain / lanes /
+comparison / range / premises）を縦に描き、「▶ 音声解説つきで再生」が
+`PaperPlates.openPlayer` のスライド再生を開く。
+
+- 描画は**文字を `textContent`・数式だけ KaTeX**（`$…$` と `latex` の欄。描けなければ素の文字）。
+  仕様の文字列を `innerHTML` に入れない（PV3）。図ごとに題 → 図 → 説明文 → 論文の節 → 注記、
+  出所ラベルは DTO の `label`（「教員確認済みの図解」）。役割の色の凡例は
+  `label_vocab.PLATE_ROLE_LABELS` の逐語ミラー。
+- 再生は開くだけでは鳴らない（再生ボタンで始まる・PV9）。音声は図ごとに初回だけ
+  `GET /api/learning/courses/{course_id}/visual-plates/{plate_id}/audio`（document 直付けの開幕は
+  `GET /api/learning/documents/{ref}/visual-plates/{plate_id}/audio`）を呼んでメモリに持つ。
+  `has_audio` が偽・404・再生拒否の図は字幕とタイマーで進み「音声なし（字幕で進みます）」を出す
+  （時間換算はレクチャー再生 `simulatePlayback` と同じ値）。残り時間・割合・視聴の記録は作らない。
+- 開幕は送信のたびに描き直されるため、本人が開いた「図で見る」だけをメモリで覚えて
+  開いたまま描き直す（保存しない）。アンカーは `discuss.visual-plates` /
+  `discuss.visual-plates-play`。ガードレールは `test_paper_plates_ui_static.py`。
+- **音声解説つきの動画**（§17・migration 100）: 開幕 DTO の `documents[].visual_video = {"available": true}`
+  （教員が作った動画が在り、いまの承認済みの図と一致するときだけキーが付く）のとき、「図で見る」の中、
+  「▶ 音声解説つきで再生」の隣に「🎬 動画で見る」（`discuss.visual-video-play`）と事実文「動画に入っているのは、
+  教員が確認した図だけです。」を出す（`discuss.js::renderVisualVideoEntry` / `bindVisualVideo`）。押したときに
+  1 回だけ `GET /api/learning/courses/{course_id}/documents/{document_id}/visual-video`（document 直付けの開幕は
+  `GET /api/learning/documents/{ref}/visual-video`）を `fetch` → `blob` で読み、全画面のオーバーレイに
+  `<video controls>`（自動再生しない・閉じるボタンと Esc・閉じたら object URL を解放）。失敗・404 は
+  「動画を取得できませんでした。」の 1 行で、区画はそのまま使える。視聴を記録しない・ポーリングしない。
+  ガードレールは `test_visual_explainer_video_ui_static.py`。
+
 ### 対話 — 歩調合わせ（revoice / uptake）
 discuss 専用のシステムプロンプト（`_get_discuss_system_prompt`）が発話タイプ別に応じる:
 
@@ -828,6 +860,32 @@ TR1〜TR7）。ヘッダの「わたしの記録」ボタン（`#my-records-btn`
   （偽のボタン・先取りの約束を出さない。TR5）。
 - 常設注記「この記録はあなたにだけ表示されます。成績評価には使用されません。」
   （わたしの地図と同文）。
+
+---
+
+## 6.6 作業台（自分の枠と部品）
+
+利用者が**自分の枠**（何を問うか・どう切るか — 軸・領域・概念のノード）と**自分の部品**を立て、
+読める論文に当てはめて「置けた・はみ出した」を確かめる場（正本:
+[workbench_design.md](workbench_design.md) WB1〜WB8）。学生を含む全ロールが使え、中身は本人にだけ見える。
+2026-11-21 時点で**バックエンドのみ**（`/api/me/workbench/...`・migration 102）。画面（`workbench.html`）は後続。
+
+- **当てはまり**: 「計算する」でノード（領域・概念）を埋め込み、論文ごとの重心と比べて最も近いノードに置く。
+  届かなければはみ出し。本人が置いた論文は動かさない。計算のたびに記録を 1 行足し、前回との差
+  （新しく置けた・新しくはみ出した論文）を返す。埋め込みが作れないとき（上限・障害）は事実文を返し、
+  本人が置いた分だけを数える。
+- **数は本人に見せる**（WB6）。置けた数・はみ出した数・増減は本人の画面に出る。教員向けの集約・順位は無い。
+- **論文の取り込み**: 学生も論文（PDF / TeX）を取り込める（1 日の上限つき・本人だけが読める）。取り込んだ論文は
+  教員の教材一覧や「次にやること」には混ざらない。
+- **部品の共有**: 自分の部品を「共通ライブラリの候補に出す」と、教員の確認待ちの候補エントリになる
+  （確定は教員 — WB2）。
+- **AI の 2 つの役割**（§7・どちらも 1 回の呼び出し・日ごとの上限つき）: 「反例を探す」は、範囲の論文の題・中心命題と
+  枠のノードから、どこにも収まらない / またがる / 軸で区別できない / 対応する領域が無い、を**渡した資料の逐語の根拠つき**で
+  指摘させる（根拠が逐語でない指摘は落とす）。「対立する枠を作る」は、本人の枠と違う切り方の枠を別の枠（AI が作った枠）として
+  保存し、当てはまりを計算して本人の枠と並べる。AI は本人の枠を書かない — 対立する枠はノードも置き方も変えられず、
+  取り入れたい切り方は本人が自分の枠に書く（WB4）。AI の呼び出しの失敗は「指摘なし」と区別して事実文で返す。
+- 行は消さない（枠はしまう・ノードと部品は退かせる）。外部 AI に渡るのは、当てはまりの計算でのノードの名前と説明、
+  反例役・対立する枠での枠の問いとノード・範囲の論文の題と中心命題（可視性 6 軸の `workbench`）。
 
 ---
 

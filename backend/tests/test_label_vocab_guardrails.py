@@ -304,6 +304,9 @@ class TestNoLiteralRedefinition:
 # 日本語を含む**表（= 表示ラベル表）。訳語表以外（SQL 断片・英語語彙）は拾わない。
 
 _ALLOWED_VALUE_SPLITS = {
+    # 権能（研究者ロール）: 同じ権能のキーに「何ができるか」の名前と「無いときに誰のアカウントで
+    # 行うか」の事実文を別々に持つ。用途が違う（表示名 / 拒否の理由）。
+    ("core/role_policy.py::CAPABILITY_DENIED_TEXTS", "core/role_policy.py::CAPABILITY_LABELS"),
     # 記号の適用範囲: 教員向け・降下路の短い語（element_vocab）と、学生の記号の吹き出しの文
     # （symbol_lookup。使える範囲を断言せず「どこで定義されたか」を言う — IK-0961）。宛先が違う。
     ("core/element_vocab.py::SYMBOL_SCOPE_LABELS", "core/symbol_lookup.py::LEARNER_SYMBOL_SCOPE_LABELS"),

@@ -57,12 +57,20 @@ def document_run_artifacts(document_id: str) -> dict[str, Any]:
     選び方が全体で4種に分裂していた（知識構造の見直し 2026-09-12 C-8）ため、
     ``resolve_artifact_runs`` と同じ **adopted** ポリシに寄せた。意味の変化は
     「走行中・失敗中の run の成果物を成果物表示に使わない」こと。
+
+    表示・文脈の読み手が共有する入口なので、**理論操作グラフの生成ログ
+    （``component_graph``）の payload は既定で読まない**（IK-1207）。グラフは
+    ``theory_component_graphs`` の保存行が正本で、生成ログは同じ内容のまま式の多い論文で
+    数百メガバイトになり、1 回の読みで api-server を落とした。生成ログを読む必要がある
+    呼び出し側は :func:`core.document_pipeline.persistence.document_run_artifacts` を直接使う
+    （この入口の外部シグネチャは不変 — ``test_artifact_run_policy_guardrails.py``）。
     """
     from core.document_pipeline.persistence import (
+        GRAPH_LOG_STAGES,
         document_run_artifacts as _document_run_artifacts,
     )
 
-    return _document_run_artifacts(document_id)
+    return _document_run_artifacts(document_id, exclude_stages=GRAPH_LOG_STAGES)
 
 
 def equation_records(

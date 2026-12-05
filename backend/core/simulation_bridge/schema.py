@@ -225,6 +225,8 @@ SEPARATION_LEVELS: tuple[str, ...] = (
 
 FACT_CLOSED_WORLD_PREFIX = "このモデルと配線のもとでは、"
 FACT_NOT_VERIFICATION = "シミュレーションの一致は検証ではなく、分析の妥当性の候補にとどまります。"
+#: 配線なしで確定したときのスコープの ``system`` 軸（store が書き、学生向けの一行が読む — IK-1187）。
+NO_WIRING_SYSTEM_LABEL = "配線なし"
 FACT_RECONSTRUCTED_INPUTS = "入力の式に PDF から復元された式が含まれています。元の式と一致するかは確認されていません。"
 FACT_SANDBOX_UNREACHABLE = "実行環境に到達できません。管理者が sim-runner を起動しているか確認してください。"
 FACT_SANDBOX_NOT_CONFIGURED = "実行環境が構成されていません（SIM_RUNNER_URL が空です）。"
@@ -253,6 +255,10 @@ FACT_OUTPUTS_NOT_MATCHING_NAMED = (
 FACT_ADOPTED = "採用は、あなたがこの版を使うと決める操作です。教員の承認ではありません。"
 #: 本文の読める観測系の主張が 1 件も無い（R16・P-0008）。
 FACT_NO_OBSERVATION_TARGETS = "この論文には、本文の読める観測系の主張がまだありません。"
+#: IK-1181: 出力の記号（io_contract.outputs）が空のプログラムがあるとき、論文の結果の文（D段）を何で絞るかの事実文。
+FACT_RESULT_CLAIMS_BY_RUN_SYMBOLS = (
+    "出力の記号が未登録のプログラムがあるため、論文の結果の文は、実行で入れた記載値・予想と、これまでの実行の出力の記号で絞ります。"
+)
 #: 比較の 3 軸がすべて未測定の run を共有したとき（SB13 の読み替え・§14.1）。
 FACT_SHARED_UNMEASURED = "比較が測れていない実行なので、台帳の候補には記帳していません（共有はされています）。"
 

@@ -1,0 +1,785 @@
+[
+ {
+  "key": "kind:normalizes.divide_by_reference",
+  "level": "kind",
+  "family": "normalizes",
+  "name": "基準の量で割る",
+  "card": {
+   "one_line": "量を、基準になる量で割って比の形に直す。",
+   "contrast_line": "基準の量との比に直すので、単位や全体の大きさによらない数になる。",
+   "keeps": "式が表す関係。基準が共通の正の定数なら、量どうしの大小関係も変わらない。",
+   "loses": "基準の値を別に持っていれば何も失われない（等価な書き換え）。",
+   "use_when": "大きさの違う量を同じ目盛りで比べたいとき。式を基準からのずれで読みたいとき。",
+   "breaks_when": "基準が零に近い・符号を変える所では比が意味を持たない。基準が量ごとに違うと大小関係が変わりうる。",
+   "general_form": {
+    "before": "x",
+    "after": "\\nu = x / x_0",
+    "step_label": "基準の量 $x_0$ で割る"
+   },
+   "sketch": {
+    "type": "ruler_rescale",
+    "labels": {
+     "top": "元の単位",
+     "bottom": "基準を 1 とした目盛り",
+     "span": "量 $x$",
+     "unit": "基準 $x_0$ = 1"
+    },
+    "options": {
+     "ratio": "one_and_half"
+    }
+   }
+  },
+  "requires": [
+   "比と割合"
+  ],
+  "examples": [
+   {
+    "item_id": "P10-022",
+    "what": "この論文では、密度のゆらぎを、その質量での典型的な大きさ σ で割り、高さ ν を作っている。σ は質量ごとに違うので、質量の違うゆらぎの大小は割ると変わりうる。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "基準の量との比に直す操作",
+    "単位や全体の大きさによらない数になる",
+    "大小が保たれるのは基準が共通のときだけ"
+   ],
+   "not": [
+    "割ることで情報が失われる近似だと思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:normalizes.fix_convention",
+  "level": "kind",
+  "family": "normalizes",
+  "name": "係数の約束を決める",
+  "card": {
+   "one_line": "式の中の係数や因子をどこに置くかを、約束として決める。",
+   "contrast_line": "式の中身は変えず、係数や因子の置き場所を約束として決めるだけ。",
+   "keeps": "約束を揃えれば、どの書き方でも同じ結果になること。",
+   "loses": "何も失われない（等価な書き換え）。",
+   "use_when": "定義や変換で定数因子の置き場所を固定したいとき。別の文献の式と係数を突き合わせるとき。",
+   "breaks_when": "約束の違う式を混ぜて使うと、因子がずれた結果になる。",
+   "general_form": {
+    "before": "f(x) = \\int g(k)\\, e^{ikx}\\,dk",
+    "after": "f(x) = \\int g(k)\\, e^{ikx}\\,\\frac{dk}{2\\pi}",
+    "step_label": "因子 $2\\pi$ の置き場所を決める"
+   }
+  },
+  "requires": [
+   "フーリエ変換"
+  ],
+  "examples": [
+   {
+    "item_id": "P06-042",
+    "what": "この論文では、二点の平均と線形のパワースペクトルを結ぶ式で、$(2\\pi)^3$ の因子の置き方を決めるために使っている。",
+    "show_input": true
+   }
+  ],
+  "intent": {
+   "must": [
+    "中身ではなく書き方の約束を決める",
+    "約束が違うと因子がずれる"
+   ],
+   "not": [
+    "約束を変えると物理の結果が変わると思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:normalizes.absorb_into_coefficient",
+  "level": "kind",
+  "family": "normalizes",
+  "name": "係数に吸収する",
+  "card": {
+   "one_line": "式に残る都合の悪い部分を、係数の定義に含め直す。",
+   "contrast_line": "消したい部分を係数に含め直すので、係数の意味そのものが変わる。",
+   "keeps": "測れる量どうしの関係と、そこから出る予言。",
+   "loses": "係数を理論から計算する道。係数は観測や当てはめで決める必要が出る。",
+   "use_when": "計算に発散や、分からない小さな寄与が残るとき。くりこみがこの型の代表。",
+   "breaks_when": "含め直す先の係数が式に無いと吸収できない。吸収に要る係数が増え続けると、予言の力がなくなる。",
+   "general_form": {
+    "before": "a + \\Delta",
+    "after": "a_{\\mathrm{new}} \\equiv a + \\Delta",
+    "step_label": "都合の悪い部分 $\\Delta$ を係数に含める"
+   },
+   "sketch": {
+    "type": "absorb_coeff",
+    "labels": {
+     "coeff": "元の係数",
+     "extra": "都合の悪い部分",
+     "new_coeff": "測って決める係数",
+     "note": "係数に含める"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "係数を当てはめで決める"
+  ],
+  "examples": [
+   {
+    "item_id": "P06-046",
+    "what": "この論文では、発散しやすい部分を差し引いた演算子に合わせ、偏りの係数を定義し直すために使っている。",
+    "show_input": true,
+    "quote": "we thus obtain a renormalized set of operators, which are accompanied by the renormalized bias coefficients, $[c_{a,b}]$"
+   }
+  ],
+  "intent": {
+   "must": [
+    "都合の悪い部分を係数の中に移す",
+    "その係数は計算でなく測って決める"
+   ],
+   "not": [
+    "発散や寄与が消えてなくなったと思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:approximates.truncate_order",
+  "level": "kind",
+  "family": "approximates",
+  "name": "次数で打ち切る",
+  "card": {
+   "one_line": "小さい量のべきで展開し、ある次数より上の項を捨てる。",
+   "contrast_line": "小さい量のべきの次数を基準に、ある次数より上をまとめて捨てる。",
+   "keeps": "残した次数までの振る舞い。",
+   "loses": "捨てた次数より上の寄与。誤差はおよそ次のべきの項の大きさ（係数にもよる）。",
+   "use_when": "小さい量があり、その低い次数で振る舞いが決まるとき。必要な精度に合わせて次数を選ぶ。",
+   "breaks_when": "展開に使う量が小さくないと捨てた項が効く。漸近級数（途中まで良くなり先で発散する級数）では、誤差が減って増えに転じる次数で止めるのが最適。",
+   "general_form": {
+    "before": "f(\\epsilon) = \\sum_{n} a_n \\epsilon^n",
+    "after": "f(\\epsilon) \\simeq a_0 + a_1 \\epsilon",
+    "step_label": "$\\epsilon$ の 1 次で打ち切る"
+   },
+   "sketch": {
+    "type": "terms_drop",
+    "labels": {
+     "terms": [
+      "$a_0$",
+      "$a_1\\epsilon$",
+      "$a_2\\epsilon^2$",
+      "$a_3\\epsilon^3$"
+     ],
+     "drop_from": 3,
+     "keep": "1 次まで残す",
+     "drop": "高い次数を捨てる"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "べき級数に展開する"
+  ],
+  "examples": [
+   {
+    "item_id": "P20-061",
+    "what": "この論文では、運動項の極（係数が発散する点）の近くでポテンシャルを (f₀−f) の 1 次まで展開し、傾き ε₀ を求めている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "次数を基準に高い項をまとめて捨てる",
+    "展開する量が小さいときだけ使える",
+    "漸近級数では打ち切る次数に最適な所がある"
+   ],
+   "not": [
+    "捨てた項は厳密に零だと思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:approximates.take_limit",
+  "level": "kind",
+  "family": "approximates",
+  "name": "極限をとる",
+  "card": {
+   "one_line": "量を零や無限大などの端の値へ寄せ、そのときの形を使う。",
+   "contrast_line": "量を端の値へ寄せ、そのときに残る振る舞いだけを取り出す。",
+   "keeps": "端の値に近い所での主な振る舞い。",
+   "loses": "端から離れた所での振る舞いと、端へ寄るにつれ消える補正。",
+   "use_when": "量がとても大きい、または小さい場面を考えるとき。式が端で簡単な形になるとき。",
+   "breaks_when": "実際の値が端に十分近くないと、消した補正が効く。極限のとり方の順序で結果が変わることがある。",
+   "general_form": {
+    "before": "f(x, \\epsilon)",
+    "after": "\\lim_{\\epsilon \\to 0} f(x,\\epsilon) = f_0(x)",
+    "step_label": "$\\epsilon \\to 0$ の極限をとる"
+   },
+   "sketch": {
+    "type": "limit_arrow",
+    "labels": {
+     "family": "$f(x,\\epsilon)$",
+     "limit": "$f_0(x)$",
+     "param": "$\\epsilon \\to 0$"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "極限"
+  ],
+  "examples": [
+   {
+    "item_id": "P18-022",
+    "what": "この論文では、大きいスケールで伝達関数が 1 に近づく極限をとり、偏りの補正の波数への依存を取り出すために使っている。",
+    "show_input": true,
+    "quote": "On sufficiently large scales, $T(k)\\rightarrow 1$, and therefore $\\Delta b_{\\rm PNG}\\propto f_{\\rm NL} k^{-2}$."
+   }
+  ],
+  "intent": {
+   "must": [
+    "量を端の値に寄せて形を簡単にする",
+    "端から離れた所では使えない"
+   ],
+   "not": [
+    "極限の式がすべての値で成り立つと思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:approximates.neglect_term",
+  "level": "kind",
+  "family": "approximates",
+  "name": "小さい項を落とす",
+  "card": {
+   "one_line": "他の項と比べて小さいと見た項を、式から落とす。",
+   "contrast_line": "他と比べて小さいと見た項を名指しで 1 つずつ落とす。",
+   "keeps": "残した項がつくる主な振る舞い。",
+   "loses": "落とした項の寄与。それが誤差になる。",
+   "use_when": "ある項が他よりはっきり小さいと分かっているとき。式を解ける形に簡単にしたいとき。",
+   "breaks_when": "落とした項が別の条件では大きくなる。小さい項どうしが打ち消し合わず積み重なると効く。",
+   "general_form": {
+    "before": "a + b + \\eta",
+    "after": "a + b",
+    "step_label": "小さい項 $\\eta$ を落とす"
+   },
+   "sketch": {
+    "type": "terms_drop",
+    "labels": {
+     "terms": [
+      "$a$",
+      "$b$",
+      "$\\eta$"
+     ],
+     "drop_from": 3,
+     "keep": "主な項",
+     "drop": "小さい項（誤差）"
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P01-067",
+    "what": "この論文では、波長が地平線より十分短いとして、場と重力のゆらぎの時間微分を空間微分に比べて落としている（密度ゆらぎの時間微分は残す）。",
+    "show_input": false,
+    "show_formula": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "小さいと見た項を選んで落とす",
+    "落とした項の寄与が誤差になる"
+   ],
+   "not": [
+    "仮定でゼロになる項を消すのと同じだと思う。"
+   ]
+  },
+  "glossary": [
+   {
+    "term": "地平線",
+    "gloss": "その時点で光が届く距離の目安。波長がこれより十分短い範囲で使う"
+   }
+  ]
+ },
+ {
+  "key": "kind:approximates.replace_simpler",
+  "level": "kind",
+  "family": "approximates",
+  "name": "簡単な形で置き換える",
+  "card": {
+   "one_line": "式や分布を、扱いやすい簡単な形で置き換える。",
+   "contrast_line": "形そのものを、扱いやすい別の関数や分布で置き換える。",
+   "keeps": "置き換えた形が合わせた性質（平均や幅など）。",
+   "loses": "元の形と置き換えた形の違い。合わせなかった性質は再現されない。",
+   "use_when": "元の形が複雑で計算が進まないとき。いくつかの性質だけを再現すれば足りるとき。",
+   "breaks_when": "合わせなかった性質が結果に効く所では外れる。置き換えた形の当てはまる範囲を出ると使えない。",
+   "general_form": {
+    "before": "p(x)",
+    "after": "p(x) \\simeq \\frac{x^{a-1} e^{-x/b}}{\\Gamma(a)\\, b^a}",
+    "step_label": "扱いやすい分布で置き換える"
+   },
+   "sketch": {
+    "type": "replace_shape",
+    "labels": {
+     "complex": "元の形",
+     "simple": "簡単な形",
+     "diff": "合わせなかった違い"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "確率分布の平均と分散"
+  ],
+  "examples": [
+   {
+    "item_id": "P23-033",
+    "what": "この論文では、速度の分散の分布をガンマ分布で置き換え、平均と分散を合わせて形を決めるために使っている。",
+    "show_input": true
+   }
+  ],
+  "intent": {
+   "must": [
+    "扱いやすい形に取り替える近似",
+    "合わせた性質しか再現されない"
+   ],
+   "not": [
+    "置き換えた形が元の形と同じだと思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:substitutes.insert_expression",
+  "level": "kind",
+  "family": "substitutes",
+  "name": "式を入れる",
+  "card": {
+   "one_line": "別に求めた式を、式の中のその量の所へ入れる。",
+   "contrast_line": "別に求めた式を、式の中の量の所へそのまま入れる。",
+   "keeps": "入れた式が成り立つ範囲での関係。",
+   "loses": "元の式の一般さ。入れた式が成り立つ場合に限った関係になり、それ以外の場合は表さない。",
+   "use_when": "量どうしの関係が分かっていて、式を少ない量で書きたいとき。",
+   "breaks_when": "入れた式の成り立つ条件を外れると、入れた後の式も成り立たない。",
+   "general_form": {
+    "before": "f(x, y),\\; y = g(x)",
+    "after": "f(x, g(x))",
+    "step_label": "$y$ に $g(x)$ を入れる"
+   },
+   "sketch": {
+    "type": "slot_insert",
+    "labels": {
+     "host": "$f(x,\\,y)$",
+     "piece": "$y = g(x)$",
+     "result": "$f(x,\\,g(x))$",
+     "note": "別に求めた式を入れる"
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P08-037",
+    "what": "この論文では、成長率の山での関係に、減速の量 q を表す式 q=(1+3w_T)/2 を入れ、分母を w_T（全体の状態方程式）で書き直している。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "分かっている式を量の所に入れる",
+    "入れた式が成り立つ場合に限った関係になる"
+   ],
+   "not": [
+    "代入後の式が元の式と同じだけ一般に成り立つと思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:substitutes.change_variables",
+  "level": "kind",
+  "family": "substitutes",
+  "name": "変数を取り替える",
+  "card": {
+   "one_line": "式を表す変数を別の変数に取り替え、微分には取り替えの因子 dx/dt を掛ける。",
+   "contrast_line": "式の中身ではなく、式を表す変数そのものを取り替える。",
+   "keeps": "式が表す関係そのもの。",
+   "loses": "変換が一対一で微分できる範囲なら何も失われない（等価な書き換え）。",
+   "use_when": "別の変数で書くと式が簡単になるとき。式の形が変数の選び方によっていると気づいたとき。",
+   "breaks_when": "新旧の変数が一対一でない所や、微分できない・dx/dt がゼロになる所では書き直しが成り立たない。",
+   "general_form": {
+    "before": "\\frac{df}{dt}",
+    "after": "\\frac{df}{dt} = \\frac{dx}{dt}\\,\\frac{df}{dx}",
+    "step_label": "変数を $t$ から $x$ に取り替える"
+   }
+  },
+  "requires": [
+   "微分の連鎖律"
+  ],
+  "examples": [
+   {
+    "item_id": "P08-061",
+    "what": "この論文では、成長率の式を密度の比を変数として書き直し、式の形を簡単にするために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "変数だけを取り替える等価な書き換え",
+    "微分には取り替えの因子が付く"
+   ],
+   "not": [
+    "変数を変えると式の内容が変わると思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:substitutes.rewrite_by_identity",
+  "level": "kind",
+  "family": "substitutes",
+  "name": "恒等式で書き換える",
+  "card": {
+   "one_line": "いつでも成り立つ関係を使って、式の形を書き換える。",
+   "contrast_line": "量は入れ替えず、いつでも成り立つ関係で式の形だけを変える。",
+   "keeps": "式の値と意味。",
+   "loses": "何も失われない（等価な書き換え）。",
+   "use_when": "式を別の形にすると性質が見えやすくなるとき。式どうしを同じ形に揃えて比べたいとき。",
+   "breaks_when": "使う関係が実は特別な条件でしか成り立たないと、書き換えが誤りになる。",
+   "general_form": {
+    "before": "\\sin^2 x",
+    "after": "\\tfrac{1}{2}\\,(1 - \\cos 2x)",
+    "step_label": "恒等式で形を変える"
+   },
+   "sketch": {
+    "type": "two_forms",
+    "labels": {
+     "form_a": "$\\sin^2 x$",
+     "form_b": "$\\tfrac{1}{2}(1 - \\cos 2x)$",
+     "same": "いつでも等しい"
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P18-023",
+    "what": "この論文では、二階微分の行列の和を密度の式に書き換え、その波数への依存を読むために使っている。",
+    "show_input": true,
+    "quote": "whose trace obeys $\\mathrm{Tr} \\mathcal{H}=\\nabla^{-2}\\delta$"
+   }
+  ],
+  "intent": {
+   "must": [
+    "いつでも成り立つ関係で形だけを変える",
+    "値は変わらない"
+   ],
+   "not": [
+    "書き換えで近似が入ると思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:solves.simultaneous",
+  "level": "kind",
+  "family": "solves",
+  "name": "連立して解く",
+  "card": {
+   "one_line": "複数の式を同時に満たす量の値を求める。",
+   "contrast_line": "複数の式を同時に満たす値を一度に求める。",
+   "keeps": "どの式も満たされていること。",
+   "loses": "解が 1 つに決まるなら何も失われない（等価な書き換え）。",
+   "use_when": "知りたい量が複数の式に同時に現れるとき。線形なら、式の数と未知の量の数がそろうのが目安。",
+   "breaks_when": "式が独立でないと解が決まらず、矛盾すると解が無い。非線形では数がそろっても解が複数か、無いことがある。",
+   "general_form": {
+    "before": "a x + b y = c,\\; d x + e y = f",
+    "after": "x = \\frac{ce - bf}{ae - bd}",
+    "step_label": "2 つの式を同時に満たす $x$ を求める"
+   },
+   "sketch": {
+    "type": "intersect_lines",
+    "labels": {
+     "eq1": "式 1",
+     "eq2": "式 2",
+     "solution": "両方を満たす値",
+     "x": "$x$",
+     "y": "$y$"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "連立一次方程式"
+  ],
+  "examples": [
+   {
+    "item_id": "P08-039",
+    "what": "この論文では、山の条件と成長の解という 2 本の関係を同時に満たす密度の比 x を求めている（解は数値で出している）。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "すべての式を同時に満たす値を探す",
+    "線形なら式と未知の数がそろうのが目安",
+    "非線形では解が複数・無しもある"
+   ],
+   "not": [
+    "式と未知の数がそろえば解は必ず 1 つに決まると思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:solves.order_by_order",
+  "level": "kind",
+  "family": "solves",
+  "name": "次数ごとに解く",
+  "card": {
+   "one_line": "小さい量の次数ごとに方程式を分けて、低い次数から順に解く。",
+   "contrast_line": "小さい量の次数ごとに式を分け、低い次数の解を使って順に解く。",
+   "keeps": "解いた次数までの、展開としての正しさ。",
+   "loses": "解には、解かなかった高い次数の分の誤差が残る。",
+   "use_when": "式が小さい量で展開でき、そのままでは解けないとき。低い次数の解が次の次数の材料になる。",
+   "breaks_when": "展開に使う量が小さくないと高い次数が効く。級数は漸近的なことが多く、次数を上げても良くなるとは限らない。",
+   "general_form": {
+    "before": "L[f] = \\epsilon\\, N[f],\\; f = f_1 + \\epsilon f_2",
+    "after": "L[f_1] = 0,\\; L[f_2] = N[f_1]",
+    "step_label": "$L$ は線形の部分、$N$ は非線形の部分。次数ごとに分けて順に解く"
+   },
+   "sketch": {
+    "type": "ladder_orders",
+    "labels": {
+     "steps": [
+      "1 次の解",
+      "2 次の解",
+      "3 次の解"
+     ],
+     "carry": "下の解を使う"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "べき級数に展開する"
+  ],
+  "examples": [
+   {
+    "item_id": "P25-050",
+    "what": "この論文では、1 次の変位（粒子の位置のずれ）を材料に 2 次の変位を求めている。M⁽¹⁾ は 1 次の変位の勾配の行列で、係数 3/14 は EdS 近似での値。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "次数ごとに式を分ける",
+    "低い次数の解を次の次数で使う"
+   ],
+   "not": [
+    "高い次数ほど先に解くと思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:solves.numerical",
+  "level": "kind",
+  "family": "solves",
+  "name": "数値で解く",
+  "card": {
+   "one_line": "式を閉じた形で解かず、計算機で数として解を求める。",
+   "contrast_line": "式を閉じた形で解かず、計算機で数として解を求める。",
+   "keeps": "与えた値での解の数値。",
+   "loses": "パラメータを変えたときの解の形。数値の誤差も入る。",
+   "use_when": "式が閉じた形で解けないとき。微分方程式を刻んで積分する場合と、方程式の根を探す場合の両方を含む。",
+   "breaks_when": "刻みや精度が粗いと誤差が大きくなる。解が複数あると、どれに収まるかは出発点しだいになる。",
+   "sketch": {
+    "type": "grid_march",
+    "labels": {
+     "true_curve": "本当の解",
+     "steps": "計算機の解",
+     "step": "刻み",
+     "x": "変数"
+    },
+    "options": {}
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P08-039",
+    "what": "この論文では、山の条件 f=3/(1+4x) と成長の解 f(x) を等しいとおいた超越方程式（式の変形では解けない方程式）を数値で解き、x などの値を出している。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "閉じた形でなく数として解を得る",
+    "値ごとの解で、式の形は得られない"
+   ],
+   "not": [
+    "数値の解には誤差がないと思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:eliminates.solve_and_substitute",
+  "level": "kind",
+  "family": "eliminates",
+  "name": "解いて代入して消す",
+  "card": {
+   "one_line": "消したい量を一方の式で解き、他の式に入れて消す。",
+   "contrast_line": "消したい量を一方の式で解き、他の式へ入れて消す。",
+   "keeps": "残った量どうしの関係。",
+   "loses": "解が 1 つに決まるなら何も失われない。ただし式が 1 本減り、消した量を出すには元の式が要る。",
+   "use_when": "分からない量が複数の式に共通して現れるとき。観測できる量どうしの関係を出したいとき。",
+   "breaks_when": "消したい量について解けない式では使えない。解が複数あると、どの解を入れるかで結果が分かれる。",
+   "general_form": {
+    "before": "y = a x,\\; z = b x",
+    "after": "z = \\frac{b}{a}\\, y",
+    "step_label": "$x$ を解いて代入し消す"
+   },
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "$y=ax,\\ z=bx$",
+      "$x=y/a$",
+      "$z=\\frac{b}{a}y$"
+     ],
+     "moves": [
+      "一方を x で解く",
+      "もう一方へ入れる"
+     ]
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "連立方程式"
+  ],
+  "examples": [
+   {
+    "item_id": "P05-022",
+    "what": "この論文では、高い次数の偏りの係数（β）を一方の式で解いて代入し、観測できる統計量（S, K）どうしの関係を出している。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "一方の式で解き、他の式に入れる",
+    "残った量どうしの関係が得られる"
+   ],
+   "not": [
+    "消した量について近似をしていると思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:eliminates.combine_to_cancel",
+  "level": "kind",
+  "family": "eliminates",
+  "name": "組み合わせて打ち消す",
+  "card": {
+   "one_line": "式どうしを足す・引く・割るなどして、消したい量を打ち消す。",
+   "contrast_line": "式どうしを足す・引く・割ることで、消したい量を打ち消す。",
+   "keeps": "組み合わせた式に残る量の関係。",
+   "loses": "消す量が正確に同じ形で入るなら何も失われない。組み合わせる前の個々の式は見えなくなる。",
+   "use_when": "消したい量が複数の式に同じ形で入っているとき。比や差をとれば消えるとき。",
+   "breaks_when": "消したい量が式ごとに違う形で入っていると、打ち消し切れない。",
+   "general_form": {
+    "before": "y_1 = c\\, x_1,\\; y_2 = c\\, x_2",
+    "after": "\\frac{y_1}{y_2} = \\frac{x_1}{x_2}",
+    "step_label": "割って $c$ を打ち消す"
+   },
+   "picture": {
+    "plate_type": "elimination",
+    "spec": {
+     "tokens": [
+      {
+       "label": "共通の係数",
+       "role": "nuisance",
+       "fate": "eliminated"
+      },
+      {
+       "label": "量 1",
+       "role": "observable",
+       "fate": "kept"
+      },
+      {
+       "label": "量 2",
+       "role": "observable",
+       "fate": "kept"
+      }
+     ],
+     "steps": [
+      "2 つの式を割る",
+      "共通の係数が消える"
+     ],
+     "result_label": "量 1 と量 2 の比の関係"
+    }
+   }
+  },
+  "requires": [],
+  "examples": [
+   {
+    "item_id": "P07-004",
+    "what": "この論文では、銀河の密度を観測した振幅で割り、分からない線形の偏りを打ち消している。打ち消せるのは線形の偏りの範囲だけで、高い次数の偏りは残る。",
+    "show_input": true,
+    "quote": "That is, the linear bias cancels"
+   }
+  ],
+  "intent": {
+   "must": [
+    "比や差をとって共通の量を消す",
+    "同じ形で入っている量だけ消える"
+   ],
+   "not": [
+    "どんな量でも割れば消せると思う。"
+   ]
+  }
+ },
+ {
+  "key": "kind:eliminates.integrate_out",
+  "level": "kind",
+  "family": "eliminates",
+  "name": "積分して消す",
+  "card": {
+   "one_line": "見ない量について積分し、その量を式から消す（確率分布では周辺化と呼ぶ）。",
+   "contrast_line": "消したい量について積分し、その量のすべての値をならして消す。",
+   "keeps": "残した量についての全確率（足し合わせると 1 になること）。",
+   "loses": "見ない量と残した量の結びつき。残した量の山の頂点は、元の山の頂点とずれることがある。",
+   "use_when": "関心のない量が多く、残したい量だけの分布が欲しいとき。細かい自由度を積分して、粗い変数だけの式を作るときにも使う。",
+   "breaks_when": "積分の範囲や重み（データを見る前に置く事前の分布など）の選び方で結果が変わる。積分が収まらないと使えない。",
+   "general_form": {
+    "before": "p(x, y)",
+    "after": "p(x) = \\int p(x, y)\\, dy",
+    "step_label": "$y$ について積分して消す"
+   },
+   "picture": {
+    "plate_type": "projection_shadow",
+    "spec": {
+     "kept_label": "残す量",
+     "hidden_label": "見ない量",
+     "region": "banana",
+     "true_label": "2 変数の山の頂点",
+     "shadow_label": "積分した後の山",
+     "shift": "shifted",
+     "shift_label": "頂点の位置がずれる"
+    }
+   }
+  },
+  "requires": [
+   "確率分布",
+   "積分"
+  ],
+  "examples": [
+   {
+    "item_id": "P02-007",
+    "what": "この論文では、全体の事後分布を、関心のないパラメータについて積分して、知りたいパラメータだけの分布にするために使っている。",
+    "show_input": true
+   }
+  ],
+  "intent": {
+   "must": [
+    "見ない量について積分して消す",
+    "残した量の分布の形が変わりうる"
+   ],
+   "not": [
+    "見ない量の値をどこか 1 点に固定することだと思う。"
+   ]
+  }
+ }
+]

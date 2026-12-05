@@ -96,7 +96,7 @@ def _install_common(monkeypatch, *, artifacts=None, sessions=None, graph=None, b
         lambda doc, components: pytest.fail("stored graph があるときは build しない"),
     )
     monkeypatch.setattr(
-        tc, "_build_graph_reference_index", lambda doc, payload: {"claims": {"claim_a": {"text": "t"}}}
+        tc, "_build_graph_reference_index", lambda doc, payload, *_artifacts: {"claims": {"claim_a": {"text": "t"}}}
     )
 
     if artifacts is None:
@@ -269,10 +269,20 @@ class TestBuildPaperLayerForDocument:
 
         monkeypatch.setattr(tc, "_ensure_document_viewable", lambda doc, user: None)
         monkeypatch.setattr(tc, "build_paper_layer_for_document", _fake)
+        # 共通ライブラリとの結び付き（IK-1246）は DB の有無で付く・付かないが変わるため、
+        # 差し替えて決定的にする（DB のある CI では空の結び付きが付いて完全一致が崩れていた）。
+        monkeypatch.setattr(tc, "_resolve_document", lambda doc: {"id": doc})
+        monkeypatch.setattr(
+            tc, "shared_parts_for_document",
+            lambda doc, can_view: {"equation": {}, "theory_component": {}},
+        )
         result = tc.get_document_paper_layer(_DOC, current_user=_TEACHER)
         assert seen["doc"] == _DOC
         assert seen["kwargs"] <= {"artifacts_sink"}
-        assert result == {"available": True}
+        assert result == {
+            "available": True,
+            "shared_parts": {"equation": {}, "theory_component": {}},
+        }
 
     def test_shared_builder_has_no_permission_gate_of_its_own(self, monkeypatch):
         """ゲートは呼び出し側の責務（GET は _ensure_document_viewable を通す）。"""
@@ -365,3 +375,16 @@ class TestExistingGraphEndpointUntouched:
         assert len(routes) == 1
         assert routes[0].response_model is None
         assert "GET" in routes[0].methods
+
+
+def test_readable_detail_node_label_uses_japanese_operation_and_symbols():
+    """IK-1245: 式の詳細ノードは日本語の工程名 + 式の呼び名（内部 ID・英語の工程名なし）。"""
+    from routes.theory_components import readable_detail_node_label
+
+    records = {"eq_a": {"equation_id": "eq_a", "semantics": {"defined_symbols": ["\\Omega_s"]}}}
+    display, visual = readable_detail_node_label(
+        {"operation": "define", "output_equation_ids": ["eq_a"]}, records
+    )
+    assert display == "定義: $\\Omega_s$"
+    assert "Define" not in visual and "eq_a" not in visual
+    assert readable_detail_node_label({"operation": "zzz_unknown"}, records) == ("", "")

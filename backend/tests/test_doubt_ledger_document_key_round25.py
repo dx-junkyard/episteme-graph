@@ -466,7 +466,7 @@ class TestObservationTargetsScope:
         monkeypatch.setattr(doubt, "_course_scope_document_ids", lambda c, u: [_DOC_A, _DOC_B])
         monkeypatch.setattr(doubt, "_pg_session", lambda: _Session())
 
-        def _targets(_s, *, document_ids):
+        def _targets(_s, *, document_ids, **_kw):
             seen["ids"] = list(document_ids)
             return []
 

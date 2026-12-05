@@ -11,8 +11,11 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <!-- ?v=: レイアウト（1画面に収める）系の修正は CSS が古いままだと効かないので、
        atlas.css と同じくバージョンクエリでキャッシュを切る。 -->
-  <link rel="stylesheet" href="/css/styles.css?v=round25-doubt-w3-20261023">
+  <link rel="stylesheet" href="/css/styles.css?v=pv8-library-20261123-learn1255-20261126-ak3-20261203-walk2-20261203">
   <link rel="stylesheet" href="/css/atlas.css?v=ik0989-20261027-atlas5">
+  <!-- 論文の図解（docs/features/paper_visual_explainer_design.md §10.3）: 共有レンダラの見た目。 -->
+  <link rel="stylesheet" href="/css/paper-plates.css?v=pv8-library-20261123-1">
+  <link rel="stylesheet" href="/css/method-card.css?v=method-names-20261202-1-attack-20261202-1-learner-20261202-1-ak3-20261203-1">
 </head>
 <body>
   <div class="app">
@@ -37,6 +40,9 @@
         <!-- 主権台帳 v1（trace_registry_sovereignty_ledger_design.md §3.4）:
              本人の全痕跡の一覧と持ち出し。パネル本体は my-records.js が遅延生成する。 -->
         <button id="my-records-btn" data-ui-anchor="topbar.my-records" class="topbar-btn" title="わたしの記録を開く">わたしの記録</button>
+        <span class="topbar-sep" aria-hidden="true">|</span>
+        <!-- 作業台（docs/features/workbench_design.md §8）: 別ページ workbench.html を開くだけ。 -->
+        <a id="workbench-link" href="/workbench.html" data-ui-anchor="topbar.workbench" class="topbar-btn" style="text-decoration:none" title="作業台を開く（自分の枠と部品を立て、論文にぶつけて確かめる）">作業台</a>
         <span class="topbar-sep" aria-hidden="true">|</span>
         <!-- 学習UI再編 Phase 1（§4）: composer から画面全体トグルの定位置＝トップバーへ移設。
              ID・typed action 配線（support_action="usage_help"）は不変。
@@ -241,15 +247,16 @@
     <div class="discuss-landing-overlay" id="discuss-landing-region" hidden></div>
   </div>
 
-  <script src="/js/element-vocab.js?v=wave14-20260929-1"></script>
+  <script src="/js/element-vocab.js?v=method-names-20261201-1"></script>
   <!-- ↑ 要素種別の表示名の正本（admin_ux_issues_2026-08-01.md §3.3 Phase 0）。app.js より前に読み込む。 -->
+  <script src="/js/math-macros.js?v=math1-20261126"></script>
   <script src="/js/element-card.js?v=share-r2-20261023-1"></script>
   <!-- ↑ 統一パーツカード（§3.2）の編集不可バリアント。element-vocab.js の後・app.js より前。 -->
   <!-- 外部 AI 転送の常設事実文（docs/features/disclosure_axes_design.md, DA2）:
        入力欄のそばに1行だけ置く。文言はサーバ（GET /api/disclosure）が正本で、
        取得できないときは何も描かない。app.js が init() で注入するため先に読み込む。 -->
   <script src="/js/disclosure-note.js?v=disclosure-20260910-1"></script>
-  <script src="/js/app.js?v=round25-share-20261023-3-db3-atlas3-studio3-atlas4-doubt4-share4-studio4-studio5-chat5-doubt6-studio6-share6-doubt7-studio7-studio8-share8-doubt8-studio9-doubt10-studio10-chat10-chat11"></script>
+  <script src="/js/app.js?v=round25-share-20261023-3-db3-atlas3-studio3-atlas4-doubt4-share4-studio4-studio5-chat5-doubt6-studio6-share6-doubt7-studio7-studio8-share8-doubt8-studio9-doubt10-studio10-chat10-chat11-math1-learn1255-mc4-ak3-20261203-1-rc1"></script>
   <script src="/js/profile-name.js?v=round25-name5"></script>
   <script src="/js/atlas-fixture.js?v=ik1018-20261027-atlas6"></script>
   <script src="/js/atlas-data.js"></script>
@@ -269,14 +276,26 @@
        地図オーバーレイ L2 の「推定の糸」レイヤー（確定前の関係を点線で重ねる・既定オフ）。
        atlas-overlay.js のフックから呼ばれるので landscape-layer.js の後に読み込む。 -->
   <script src="/js/atlas-threads-layer.js?v=ik0989-20261027-atlas5"></script>
-  <script src="/js/reconstruction.js?v=ik0410-20260928"></script>
-  <script src="/js/discuss.js?v=round25-doubt-20261028-doubt7"></script>
+  <script src="/js/reconstruction.js?v=ik0410-20260928-math1"></script>
+  <!-- 論文の図解の共有レンダラとスライド再生（paper_visual_explainer_design.md §10.3）。
+       discuss.js の開幕「図で見る」が使うので、discuss.js より前に読み込む。 -->
+  <script src="/js/paper-plates.js?v=pv8-library-20261123-1-math1"></script>
+  <script src="/js/paper-plates-chart.js?v=pv8-library-20261123-1"></script>
+  <script src="/js/paper-plates-space.js?v=pv8-library-20261123-1"></script>
+  <script src="/js/paper-plates-matter.js?v=pv8-library-20261123-1"></script>
+  <!-- 手法のカード（method_cards_design.md §8.1 / Phase 4）: 学習・管理の共有部品。学習画面では
+       降下路の操作のラベルから学習者モードで開く（モーダル。1 画面レイアウトは変えない）。
+       絵柄の表は theory-architecture.js、下絵は method-card-sketch.js、図は paper-plates.js を使う。 -->
+  <script src="/js/theory-architecture.js?v=theory-architecture-20261130-method-kinds-2"></script>
+  <script src="/js/method-card-sketch.js?v=method-card-20261130-1"></script>
+  <script src="/js/method-card.js?v=method-kinds-20261130-named-20261201-1-attack-20261202-1-learner-20261202-1-ak3-20261203-1-ksc1-ksy2"></script>
+  <script src="/js/discuss.js?v=pv-video-20261118-1-learn1255-ak3-20261203-1"></script>
   <!-- 動かして確かめる（検証シミュレーション v1.1, simulation_bridge_design.md §14.4）:
        app.js の initApp（DOMContentLoaded）が SimulationLab.init を呼ぶため、同期読み込みで足りる。 -->
-  <script src="/js/simulation-lab.js?v=simulation-lab-20261004-round22"></script>
+  <script src="/js/simulation-lab.js?v=simulation-lab-20261004-round22-math1"></script>
   <!-- コーパス回遊層（docs/features/corpus_roaming_design.md §4.2）:
        コース非依存の「論文の海」（コーパス地図・論文リスト・地図の端・コース無し論文議論）。
        開幕画面は discuss.js を document 文脈で再利用するため、その後に読み込む。 -->
-  <script src="/js/corpus-sea.js?v=ik0847-ik0941-round25-20261023-atlas7"></script>
+  <script src="/js/corpus-sea.js?v=ik0847-ik0941-round25-20261023-atlas7-learn1255"></script>
 </body>
 </html>

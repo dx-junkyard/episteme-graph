@@ -190,28 +190,16 @@ def load_latest_graph(document_id: str) -> dict[str, Any]:
     """
     if not str(document_id or "").strip():
         return {}
+    # 読み出しの正本（辺は同じ工程の重複を畳み、DB 側で流しながら読む — IK-1207）。
+    from core.component_graph_read import load_latest_component_graph
+
     session = get_session()
     try:
-        row = session.execute(
-            sa_text(
-                """
-                SELECT graph_json, validation_results
-                FROM theory_component_graphs
-                WHERE document_id = :document_id
-                ORDER BY updated_at DESC
-                LIMIT 1
-                """
-            ),
-            {"document_id": document_id},
-        ).fetchone()
+        graph = load_latest_component_graph(document_id, session)
     finally:
         session.close()
-    if not row:
+    if not graph:
         return {}
-    graph = row[0] if isinstance(row[0], dict) else {}
-    if isinstance(graph, dict) and "validation_results" not in graph:
-        graph = dict(graph)
-        graph["validation_results"] = row[1] if isinstance(row[1], list) else []
     if not isinstance(graph, dict):
         return {}
     try:

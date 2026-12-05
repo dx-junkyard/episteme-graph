@@ -89,9 +89,22 @@ _ENTRY_SQL = """
     SELECT id::text, domain_key, entry_type, name
       FROM library_entries
      WHERE status = :active AND review_status = :confirmed
+       AND NOT (entry_type = ANY(:excluded_types))
        {entry_filter}
      ORDER BY name, id
 """
+
+#: IK-1215: 記号の候補を作らないエントリの種類 = 装置模型（実験機のシミュレーション部品）。
+#: 部品は信号への操作で、論文の記号（理論の量）と「同じもの」にはならない。定義の文に
+#: 「平均」「雑音」の語が現れただけで、宇宙論の記号が「平均化（N 回）」「ショット雑音」に
+#: 結び付いた（T1-8・S2-F11）。語の一致では種類の違いを越えられないので、規則の対象から外す。
+SYMBOL_RULE_EXCLUDED_ENTRY_TYPES = tuple(sorted(schema.INSTRUMENT_ENTRY_TYPES))
+#: 規則を改めて機械が倒した記号の候補の印（人の判断ではない — equation_groups と同じ作法）。
+SYMBOL_RULE_RETIRED_NOTE = (
+    "記号の候補の規則を改めたため（装置模型の部品には記号を結ばない）、機械が候補から外しました"
+    "（人の判断ではありません。記録は残しています）。"
+)
+SYMBOL_RULE_VERSION = "s-instrument-excluded-1"
 
 
 def _clean(value: Any) -> str:
@@ -132,6 +145,7 @@ def load_entry_surfaces(session: Any, entry_ids: Optional[Iterable[str]] = None)
     params: dict[str, Any] = {
         "active": schema.STATUS_ACTIVE,
         "confirmed": schema.REVIEW_STATUS_CONFIRMED,
+        "excluded_types": list(SYMBOL_RULE_EXCLUDED_ENTRY_TYPES),
     }
     if ids:
         params["entry_ids"] = ids
@@ -306,6 +320,14 @@ def derive_symbol_concept_candidates(
     """
     doc_ids = sorted({_clean(d) for d in document_ids or () if _clean(d)})
     stats: dict = {"symbols_scanned": 0, "links_created": 0, "truncated": False, "existing_matches": []}
+    try:
+        stats["retired_instrument_candidates"] = retire_instrument_symbol_candidates(session)
+    except Exception:  # noqa: BLE001 — 整理に失敗しても候補づくりは続ける
+        logger.warning("symbol concept rule: retire step failed (non-fatal)", exc_info=True)
+        try:
+            session.rollback()
+        except Exception:  # noqa: BLE001
+            pass
     if not doc_ids or limit <= 0:
         return stats
     try:
@@ -378,6 +400,45 @@ def derive_symbol_concept_candidates(
                 )
     _carry_over_same_paper_versions(session, rows, doc_ids, entries, stats, limit)
     return stats
+
+
+def retire_instrument_symbol_candidates(session: Any) -> bool:
+    """IK-1215: 装置模型の部品に張られた、誰も判断していない記号の候補を倒す（行は消さない）。
+
+    ``instance_element_type='symbol'`` ・``status='candidate'`` ・``decided_by IS NULL`` で、結び先が
+    :data:`SYMBOL_RULE_EXCLUDED_ENTRY_TYPES` の行 → ``rejected`` + evidence に機械の印
+    （``basis = rule_retired``。人の判断の書式で言わない）。人が判断した行には触らない。
+
+    Returns:
+        倒した行があったか（件数は画面に出さない）。
+    """
+    import json
+
+    mark = json.dumps(
+        [{"basis": "rule_retired", "rule_version": SYMBOL_RULE_VERSION, "note": SYMBOL_RULE_RETIRED_NOTE}],
+        ensure_ascii=False,
+    )
+    result = session.execute(
+        sa_text(
+            """
+            UPDATE element_identity_links l
+               SET status = 'rejected', decided_at = now(), updated_at = now(),
+                   evidence = COALESCE(l.evidence, '[]'::jsonb) || CAST(:mark AS jsonb)
+              FROM library_entries e
+             WHERE e.id = l.shared_part_id
+               AND e.entry_type = ANY(:excluded_types)
+               AND l.instance_element_type = 'symbol'
+               AND l.status = 'candidate'
+               AND l.decided_by IS NULL
+            RETURNING l.id
+            """
+        ),
+        {"mark": mark, "excluded_types": list(SYMBOL_RULE_EXCLUDED_ENTRY_TYPES)},
+    )
+    try:
+        return bool(result.fetchall())
+    except Exception:  # noqa: BLE001 — 偽のセッション（テスト）は行を返さない
+        return False
 
 
 #: IK-1153: create_candidate の既存の結果 → リンクの status。

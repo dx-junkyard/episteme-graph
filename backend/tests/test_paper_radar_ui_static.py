@@ -296,7 +296,7 @@ class TestDistanceBands:
         assert "distance_label =" not in body
 
     def test_no_threshold_literals(self):
-        for banned in ("0.45", "0.30", "cosine", "similarity"):
+        for banned in ("0.45", "0.30", "0.60", "0.50", "cosine", "similarity"):
             assert banned not in self.code, f"閾値・生値の痕跡: {banned}"
 
     def test_no_distance_key_to_band_label_table(self):

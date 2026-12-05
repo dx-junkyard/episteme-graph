@@ -74,11 +74,12 @@ def _body(request: httpx.Request) -> dict:
 
 def test_registry_has_all_sb_actions_with_handlers():
     ids = [a for a in REGISTRY if a.startswith(("learning.simlab.", "admin.simulation."))]
-    assert len(ids) == 14  # 第 22 周: ledger_candidate_dismiss
+    assert len(ids) == 15  # 第 22 周: ledger_candidate_dismiss / IK-1182: open_claim_ledger
     for aid in ids:
         assert aid in _HANDLERS, aid
         assert REGISTRY[aid].affordance in ("material.simulation-lab", "materials.row-simulation", "simulation.run",
-                                            "simulation.ledger-candidate", "simulation.ledger-candidate-decide")
+                                            "simulation.ledger-candidate", "simulation.ledger-candidate-decide",
+                                            "simulation.open-claim-ledger")
     assert REGISTRY["learning.simlab.generate"].llm_cost == "product"
     assert REGISTRY["learning.simlab.propose_revision"].llm_cost == "product"
 
@@ -145,6 +146,25 @@ def test_generate_edit_adopt_chain_uses_latest_program():
     assert seen[-1].url.path == "/api/learning/simulation/programs/p2/adopt"
     assert s.scratch["sim_programs_dto"][0]["review_status"] == "confirmed"
     assert "採用済み" in project_observation("learning.simlab.adopt", s.last_status, s.last_body)
+
+
+def test_edit_pastes_own_source_file_over_brain_text(tmp_path):
+    """source_code_path（手元の自分のコードのファイル）があれば全文を貼り付け、頭脳が書いた source_code より優先する。"""
+    own = "import numpy as np\n\n\ndef simulate(inputs, params):\n    return {'M_max': float(np.sqrt(4.0))}\n"
+    path = tmp_path / "own_program.py"
+    path.write_text(own, encoding="utf-8")
+    seen: list[httpx.Request] = []
+    client = _client(lambda r: httpx.Response(200, json={"program": {**PROGRAM, "id": "p2", "source_code": own}}), seen)
+    s = _session()
+    s.scratch["sim_programs_dto"] = [PROGRAM]
+    execute("learning.simlab.edit", {"source_code_path": str(path), "source_code": "写し間違えた本文"}, s, client)
+    assert seen[-1].url.path == "/api/learning/simulation/programs/p1/edit"
+    assert _body(seen[-1]) == {"source_code": own}
+    assert any("own_program.py" in n for n in s.scratch.get("runner_notes", []))
+    # 読めないパス（無い・.py でない）は HTTP を出さずに precondition
+    n = len(seen)
+    traces = execute("learning.simlab.edit", {"source_code_path": str(tmp_path / "missing.py")}, s, client)
+    assert traces[0].error == "precondition:source_code_path" and len(seen) == n
 
 
 def test_wiring_save_maps_part_names_to_catalog_and_chains_slots():

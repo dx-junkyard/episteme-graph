@@ -171,6 +171,12 @@ BLOCK_HEADER_LEARNING = (
     "根拠ではなく範囲の手がかり]"
 )
 
+#: IK-1190: 前の手で画面文脈として渡した出典カードの台帳の一行を、次の手へ運ぶときの見出し（引き直した事実）。
+BLOCK_HEADER_LEARNING_CARRIED = (
+    "[前の手の画面文脈 — 前の回答のときに学習者の出典カードに出ていた台帳の一行。サーバが台帳から引き直した事実。"
+    "根拠ではなく範囲の手がかり]"
+)
+
 # --- 選択箇所ブロック（§11.4）---------------------------------------------
 #
 # ``selection_text`` は**参照ではなく逐語テキスト**なので、``screen_context``
@@ -386,6 +392,47 @@ def selected_simulation_run_id(selection: Mapping[str, Any] | None) -> str:
     value = _clip_str(mapping.get(SELECTION_SIMULATION_RUN_ID_KEY), MAX_ID_CHARS)
     if value and _UUID_SHAPE.match(value):
         return value.lower()
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# 手法のカード（手法のカード Phase 4 = ``method_cards_design.md`` §8.2）
+#
+# 学習者（学習チャット）・教員（グラフレビュー）がカードを開いたまま尋ねると、カードが画面文脈として
+# 渡る。画面は ``selection.method_card_key`` を参照として渡すだけ（SA1）で、route がカードの DTO を
+# 権限内で組んで ``sources["method_card"]`` に入れる（学習者 = 凍結版だけ = MC-O1 / 教員 = 下書きも可）。
+# 解決器はその DTO の**一般の説明の欄**だけを事実文にする（論文固有の主張を一般の説明に混ぜない = MC4）。
+# ---------------------------------------------------------------------------
+
+#: 画面の ``selection`` でカードを指すキー。
+SELECTION_METHOD_CARD_KEY = "method_card_key"
+
+#: カードのキーの形（``family:{族}`` / ``kind:{族}.{型}`` / ``named:{slug}``）。形が違えば捨てる。
+_METHOD_CARD_KEY_SHAPE = re.compile(r"^(?:family|kind|named):[A-Za-z0-9_.\-]{1,120}$")
+
+#: カードから出す事実文の上限（行）と 1 行の文字上限（SA7 の予算はコード定数）。
+MAX_METHOD_CARD_FACTS = 8
+MAX_METHOD_CARD_FACT_CHARS = 200
+
+#: 事実文の定型（文言の正本はここ）。
+METHOD_CARD_OPEN_TEMPLATE = "画面では手法のカード『{name}』{path}が開かれています"
+METHOD_CARD_STATUS_TEMPLATE = "このカードの出所: {label}"
+METHOD_CARD_FIELD_TEMPLATES: tuple[tuple[str, str], ...] = (
+    ("one_line", "このカードの一言: {value}"),
+    ("contrast_line", "同じ系統の中での特徴: {value}"),
+    ("keeps", "変わらないもの: {value}"),
+    ("loses", "失われるもの: {value}"),
+    ("use_when", "使う場面: {value}"),
+    ("breaks_when", "効かなくなる条件: {value}"),
+)
+
+
+def selected_method_card_key(selection: Mapping[str, Any] | None) -> str:
+    """``selection.method_card_key`` がカードのキーの形ならそれを返す（それ以外は ``""``）。純関数・例外を出さない。"""
+    mapping = _as_mapping(selection) or {}
+    value = _clip_str(mapping.get(SELECTION_METHOD_CARD_KEY), MAX_ID_CHARS)
+    if value and _METHOD_CARD_KEY_SHAPE.match(value):
+        return value
     return ""
 
 

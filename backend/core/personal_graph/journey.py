@@ -96,6 +96,18 @@ FACT_CITED_RANGE_PREAMBLE = (
 )
 FACT_CITED_RANGE_NODE = "論文『{title}』には理論構成『{label}』があります。"
 
+#: [1'] のコース外の論文議論（センチネル ``_doc:``）段（IK-1257）: 議論した 1 論文が対象と
+#: 決まっているので、その論文の理論構成をたどる（どこに触れたかは主張しない）。
+FACT_DOCUMENT_RANGE_PREAMBLE = (
+    "コース外で議論したこの論文の理論構成をたどります（論文単位の対応）。"
+)
+
+#: [1'] の後の論文単位の共通部品の糸（IK-1257）。confirmed 同一性リンク → active な部品 →
+#: 他の閲覧可能な論文。主語は論文で、この記録の位置は主張しない（帰属の偽装をしない）。
+FACT_RANGE_PAPER_SHARED_PART = (
+    "論文『{own}』の中の共通部品『{name}』は、論文『{title}』にも現れます（論文どうしの対応です）。"
+)
+
 #: 区画（segment）に帰属した問いで、区画の本文に埋め込まれた部品が一意のときの前置き
 #: （IK-0920 ④。決定論 — 区画に部品が 1 つだけ埋め込まれている事実だけを言う）。
 FACT_SEGMENT_COMPONENT = "教材の選んだ箇所に埋め込まれた部品『{label}』からたどります。"
@@ -509,8 +521,10 @@ def build_person_journey(
         range_entries = [e for e in (topic_range.get("entries") or []) if isinstance(e, dict)]
         if range_entries:
             topic_label = str(topic_range.get("topic_label") or "")
-            cited_basis = topic_range.get("basis") == "cited"
-            if cited_basis:
+            cited_basis = topic_range.get("basis") in ("cited", "document")
+            if topic_range.get("basis") == "document":
+                preamble = FACT_DOCUMENT_RANGE_PREAMBLE
+            elif cited_basis:
                 preamble = FACT_CITED_RANGE_PREAMBLE
             elif topic_label:
                 preamble = FACT_TOPIC_RANGE_PREAMBLE.format(topic_label=topic_label)
@@ -536,6 +550,19 @@ def build_person_journey(
                         "id": str(entry.get("component_id") or ""),
                         "label": entry_label,
                     },
+                })
+            # 論文単位の共通部品の糸（呼び出し側が閲覧可否で絞り込み済み — IK-1257）。
+            for link in (topic_range.get("paper_links") or [])[:MAX_FANOUT_PER_SEGMENT]:
+                if not isinstance(link, dict) or not link.get("document_id"):
+                    continue
+                other_title = str(link.get("title") or "") or _UNTITLED_DOCUMENT_LABEL
+                steps.append({
+                    "fact": FACT_RANGE_PAPER_SHARED_PART.format(
+                        own=str(link.get("own_title") or "") or _UNTITLED_DOCUMENT_LABEL,
+                        name=str(link.get("name") or ""),
+                        title=other_title,
+                    ),
+                    "ref": {"kind": "document", "id": str(link["document_id"]), "label": other_title},
                 })
 
     # ---- [1] 論文ローカルグラフ -------------------------------------------------
@@ -974,6 +1001,8 @@ def _cited_range_for_node(
         from core.focus_document import resolve_focus_document
         from core.personal_graph import nearby, queries
 
+        from core.discuss.context import parse_document_context
+
         course_scope = nearby._documents_for_anchor(
             start_node, can_view_document=can_view_document, user_id=user_id
         )
@@ -983,6 +1012,12 @@ def _cited_range_for_node(
             previous_cited_document_ids=cited_docs,
         )
         document_ids = [d for d in focus.document_ids if can_view_document(user_id, d)]
+        basis = "cited"
+        sentinel_document_id = parse_document_context(start_node.course_id)
+        if not document_ids and sentinel_document_id and can_view_document(user_id, sentinel_document_id):
+            # コース外の論文議論は、引用が無くても議論した 1 論文が範囲（IK-1257）。
+            document_ids = [sentinel_document_id]
+            basis = "document"
         if not document_ids:
             return None
         titles = queries.fetch_document_titles(document_ids)
@@ -999,7 +1034,23 @@ def _cited_range_for_node(
                 })
         if not entries:
             return None
-        return {"topic_label": "", "entries": entries[:MAX_FANOUT_PER_SEGMENT], "basis": "cited"}
+        paper_links: list[dict] = []
+        for document_id in document_ids:
+            for name, title, other in nearby._shared_part_pairs(
+                document_id, center_node=None, can_view_document=can_view_document, user_id=user_id
+            ):
+                paper_links.append({
+                    "own_title": titles.get(document_id, ""),
+                    "name": name,
+                    "title": title,
+                    "document_id": other,
+                })
+        return {
+            "topic_label": "",
+            "entries": entries[:MAX_FANOUT_PER_SEGMENT],
+            "basis": basis,
+            "paper_links": paper_links[: nearby.MAX_SHARED_PART_THREADS],
+        }
     except Exception:
         return None
 

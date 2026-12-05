@@ -32,6 +32,45 @@ def canonical_claim_id_for_span(span: Any, claim_objects: Any | None = None) -> 
     section_id = str(getattr(span, "section_id", "") or "")
     legacy_id = legacy_claim_id_for_span(span)
 
+    # span_id is local to a block, not a document (or even a section) — for the
+    # LLM-numbered ``span_001`` ids of older runs. Since IK-1178 the span_id is
+    # assigned by the system from block_id + position and is document-unique;
+    # the text-based disambiguation below stays for old artifacts.
+    # Resolve repeated IDs by exact source/atomic text, never by list order.
+    candidates = [
+        c for c in getattr(claim_objects, "claims", []) or []
+        if span_id in [str(s) for s in getattr(c, "source_span_ids", []) or []]
+        and (not section_id or str(getattr(c, "section_id", "") or "") == section_id)
+    ]
+    source_texts = {_normalized_text(getattr(span, "text", ""))}
+    for atomic in getattr(span, "atomic_claims", []) or []:
+        if isinstance(atomic, dict):
+            source_texts.update(_normalized_text(atomic.get(k)) for k in ("text", "normalized_text"))
+    source_texts.discard("")
+    matching = [c for c in candidates if source_texts.intersection({
+        _normalized_text(getattr(c, "text", "")),
+        _normalized_text(getattr(c, "normalized_text", "")),
+    })]
+    if matching:
+        resolved = _resolve_span_claim_id(matching)
+        # A non-atomic record is not identity evidence for another block.
+        # Multiple matching records must explicitly belong to one hierarchy.
+        matching_ids = {str(getattr(c, "claim_id", "")) for c in matching}
+        hierarchy = len(matching_ids) == 1 or all(
+            str(getattr(c, "claim_id", "")) == resolved
+            or str(getattr(c, "parent_claim_id", "") or "") == resolved
+            or str(getattr(c, "claim_id", "")) in {
+                str(s) for root in matching
+                if str(getattr(root, "claim_id", "")) == resolved
+                for s in getattr(root, "subclaim_ids", []) or []
+            }
+            for c in matching
+        )
+        if resolved and hierarchy:
+            return resolved
+    if len({str(getattr(c, "claim_id", "")) for c in candidates}) > 1 and source_texts:
+        return legacy_id
+
     if section_id and span_id:
         match = lookup.get(("section_span", section_id, span_id))
         if match:
@@ -64,7 +103,7 @@ def canonicalize_claim_refs(
         return value
 
     out = dict(value)
-    for key in ("claim_ids", "linked_claim_ids", "evidence_claims", "required_claim_ids"):
+    for key in ("claim_ids", "linked_claim_ids", "evidence_claims", "required_claim_ids", "evidence_refs"):
         refs = out.get(key)
         if isinstance(refs, list):
             out[key] = _map_claim_ref_list(refs, lookup, aliases)
@@ -211,13 +250,15 @@ def canonicalize_derivation_claim_refs(
 
 def claim_aliases_from_accepted_claims(accepted_claims: list[dict]) -> dict[str, str]:
     """Build legacy/ref aliases from LLM input claims."""
-    aliases: dict[str, str] = {}
+    candidates: dict[str, set[str]] = defaultdict(set)
     for claim in accepted_claims or []:
         canonical = str(claim.get("claim_id") or "")
         legacy = str(claim.get("legacy_claim_id") or "")
         if canonical and legacy and canonical != legacy:
-            aliases[legacy] = canonical
-    return aliases
+            candidates[legacy].add(canonical)
+    # A source span can produce several atomic claims. Its old ID cannot
+    # truthfully identify one arbitrarily chosen child; leave it unresolved.
+    return {legacy: next(iter(ids)) for legacy, ids in candidates.items() if len(ids) == 1}
 
 
 def _claim_lookup(claim_objects: Any | None) -> dict[tuple[str, str] | tuple[str, str, str], str]:
@@ -318,6 +359,10 @@ def _unique(values: list[str]) -> list[str]:
         if value not in result:
             result.append(value)
     return result
+
+
+def _normalized_text(value: Any) -> str:
+    return " ".join(str(value or "").split())
 
 
 def annotate_claim_equation_link_asymmetries(claim_objects: Any, equations: Any) -> int:

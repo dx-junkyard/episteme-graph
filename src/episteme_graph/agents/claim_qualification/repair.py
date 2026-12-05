@@ -90,9 +90,11 @@ def _parse_record(raw: dict, llm_input: QualificationLLMInput) -> QualifiedSpanR
     apply_context_lint(atomic_claims)
 
     return QualifiedSpanRecord(
-        span_id=raw.get("span_id", llm_input.span_id),
-        block_id=raw.get("block_id", llm_input.block_id),
-        section_id=raw.get("section_id", llm_input.section_id),
+        # 識別子は入力の正本（rhetorical_role がシステムで振った span_id）を使い、LLM の
+        # 写しは読まない（IK-1178・利用者の規則 2026-11-07）。
+        span_id=llm_input.span_id,
+        block_id=llm_input.block_id,
+        section_id=llm_input.section_id,
         text=raw.get("text", llm_input.span_text),
         role_labels=list(raw.get("role_labels", llm_input.role_labels)),
         qualification=qualification,
@@ -151,7 +153,11 @@ def _normalize_atomic_claims(
             ).strip(),
             "atomicity": atomicity,
             "status": status,
-            "source_span_id": str(entry.get("source_span_id") or llm_input.span_id),
+            # 1 回の判定は 1 span なので出典 span は入力の span_id に決まる。LLM に写させた
+            # 値は読まない（長い span_id の写し間違いで出典が切れないように — IK-1178）。
+            "source_span_id": str(
+                getattr(llm_input, "span_id", None) or entry.get("source_span_id") or ""
+            ),
             "evidence_quote": str(entry.get("evidence_quote", "") or ""),
             "qualification_reason": str(
                 entry.get("qualification_reason", "")

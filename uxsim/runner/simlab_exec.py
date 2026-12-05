@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from uxsim.runner.state import PersonaSession, _clip, _error, _generic
@@ -344,12 +345,42 @@ def _edit(ctx) -> None:
         ctx.missing("program_id")
         return
     source = ctx.args.get("source_code")
+    path_arg = str(ctx.args.get("source_code_path") or "").strip()
+    if path_arg:
+        # 手元で書いた自分のコードのファイルを貼り付ける（sim-sandbox E-0011: ペルソナが別に書いた TOV を持ち込む）。
+        # ファイルが正本なので、頭脳が source_code に書いた本文より優先する。相対パスはリポジトリ根から読む
+        source = _read_source_file(path_arg)
+        if source is None:
+            ctx.missing("source_code_path")
+            return
+        ctx.session.scratch.setdefault("runner_notes", []).append(
+            f"runner_source_file: 自分のコードのファイル『{Path(path_arg).name}』の全文を貼り付けた")
     if not str(source or "").strip():
         ctx.missing("source_code")
         return
     status, body = ctx.main(json={"source_code": str(source)}, overrides={"program_id": str(program["id"])})
     if status == 200 and isinstance(body, dict):
         _put_front(ctx.session, "sim_programs_dto", "sim_programs", body.get("program"))
+
+
+#: 貼り付ける自分のコードの上限（製品の _SOURCE_MAX_CHARS と同じ桁。超えるファイルは読まない）
+SOURCE_FILE_MAX_CHARS = 40_000
+
+
+def _read_source_file(path_arg: str) -> Optional[str]:
+    """``source_code_path`` のファイル本文（.py・40,000 字以内）。相対パスは REPO_ROOT から。読めなければ None。"""
+    from uxsim.config import REPO_ROOT  # 遅延 import（config は軽いが、投影だけの利用者に読ませない）
+
+    path = Path(path_arg).expanduser()
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+    if path.suffix != ".py" or not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text if 0 < len(text) <= SOURCE_FILE_MAX_CHARS else None
 
 
 def _adopt(ctx) -> None:
@@ -629,6 +660,19 @@ def _claim_label(session: PersonaSession, claim_id: Any) -> str:
     return ""
 
 
+def _candidate_claim_label(session: PersonaSession, claim_id: Any) -> str:
+    """候補の主張のラベル。画面（区画 4）と同じく overview の観測系の主張のラベル → 無ければ共有 run を開いたときに
+    読んだ台帳の対象ラベル（sim-sandbox E-0013: 結果の文 9c458bf5 は overview の observation_targets に無く、
+    claim_hint が画面に出ている主張の名前に当たらなかった）。"""
+    label = _claim_label(session, claim_id)
+    if label:
+        return label
+    for c in _dto_list(session, "sim_ledger_candidates"):
+        if str(c.get("claim_id")) == str(claim_id) and c.get("_claim_label"):
+            return str(c["_claim_label"])
+    return ""
+
+
 def _shared_run(ctx) -> Optional[dict]:
     rows = _dto_list(ctx.session, "sim_shared_runs_dto")
     want = str(ctx.args.get("run_id") or "").strip()
@@ -650,18 +694,23 @@ def _admin_review_shared(ctx) -> None:
         rows = [r for r in _dto_list(ctx.session, "sim_shared_runs_dto") if r.get("id") != body["run"].get("id")]
         ctx.session.scratch["sim_shared_runs_dto"] = [body["run"]] + rows
         # 画面（admin-simulation-bridge.js 区画 4）は共有 run を選ぶと主張の台帳を 1 回読み、候補を並べる
-        candidates, decided = [], []
+        candidates, decided, shared_claims = [], [], []
         for cid in [str(c) for c in (body["run"].get("observation_claim_ids") or []) if str(c or "").strip()][:3]:
             st2, ledger = ctx.call("GET", "/api/admin/doubt/ledger/{target_type}/{target_id}",
                                    overrides={"target_type": "claim", "target_id": cid})
+            label = _claim_label(ctx.session, cid)
             if st2 == 200 and isinstance(ledger, dict):
                 # 画面: overview のラベル → 無ければ台帳の対象ラベル（target_label）
-                label = _claim_label(ctx.session, cid) or str(ledger.get("target_label") or "")
+                label = label or str(ledger.get("target_label") or "")
+            # IK-1182: 区画 4 の主張ごとの［この主張の台帳を開く］（候補の有無に関わらず主張の行に出る）
+            shared_claims.append({"claim_id": cid, "label": label})
+            if st2 == 200 and isinstance(ledger, dict):
                 for key, sink in (("simulation_candidates", candidates), ("simulation_candidates_decided", decided)):
                     for c in ledger.get(key) or []:
                         if isinstance(c, dict) and str(c.get("run_id") or "") == str(body["run"].get("id")):
                             sink.append({"claim_id": cid, "_claim_label": label, **c})
         ctx.session.scratch["sim_ledger_candidates"] = candidates
+        ctx.session.scratch["sim_shared_claims"] = shared_claims
         ctx.session.last_status, ctx.session.last_body = 200, {**body, "_ledger_candidates": candidates,
                                                                 "_ledger_decided": decided,
                                                                 "_can_decide_ledger": ctx.session.scratch.get(
@@ -680,7 +729,7 @@ def _pick_candidate(ctx, run: dict) -> tuple[str, str, str]:
         return "", "", "observation_claim_id"
     needle = str(ctx.args.get("claim_hint") or "").strip().lower()
     if needle:
-        hit = [c for c in claim_ids if needle in _claim_label(ctx.session, c).lower()]
+        hit = [c for c in claim_ids if needle in _candidate_claim_label(ctx.session, c).lower()]
         if not hit:
             return "", "", "claim_hint"
         claim_ids = hit
@@ -729,6 +778,58 @@ def _admin_ledger_dismiss(ctx) -> None:
     _decide_candidate(ctx, {"reason": reason})
 
 
+def claim_ledger_rows(session: PersonaSession) -> list[dict]:
+    """［台帳を開く］が出ている主張の並び（画面の上から）: 共有された実行の主張（区画 4）→ 観測系の主張（区画 3）。
+
+    同じ主張は 1 回だけ（先に出た方）。ラベルが無い主張は画面と同じく「（主張の本文を表示できません）」。純関数。
+    """
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for source in (_dto_list(session, "sim_shared_claims"), _dto_list(session, "sim_targets")):
+        for t in source:
+            cid = str(t.get("claim_id") or "").strip()
+            if not cid or cid in seen:
+                continue
+            seen.add(cid)
+            rows.append({"claim_id": cid, "label": str(t.get("label") or "").strip() or "（主張の本文を表示できません）",
+                         "note": str(t.get("note") or "").strip()})
+    return rows
+
+
+#: E-0016 run 1（20261106T231116Z-54522）手 6: 主張のラベルは論文の英語のまま画面に出るが、ペルソナは「最大質量」と日本語で
+#: 指して当たらなかった（画面では行のボタンを押すだけで、名前の照合は無い）。外したときは画面に並ぶ主張を番号つきで返す
+CLAIM_LEDGER_ROWS_HEAD = "（ハーネス: 画面で［台帳を開く］が出ている主張 — claim_hint に番号か本文の一部を渡す。これは画面の文ではない）"
+
+
+def _admin_open_claim_ledger(ctx) -> None:
+    """IK-1182 / IK-1172: ［この主張の台帳を開く］/［台帳を開く］（admin-simulation-bridge.js toggleClaimLedger）。
+
+    画面は前提の地図と同じ台帳の区画（doubt-atlas.js renderNodeLedgerSection・対象 claim・?document_id=開いている教材）
+    を描く。ここでは前提の地図の台帳を開くのと同じ経路（doubt_exec._open_ledger）を通し、開いている台帳の状態
+    （``doubt_target`` / ``doubt_ledger``）を置く。続く admin.doubt.* の記帳はこの主張に対して送られる。
+    """
+    from uxsim.runner import doubt_exec  # 遅延 import（循環回避）
+
+    rows = claim_ledger_rows(ctx.session)
+    # 行の横に出る注記（例「この論文の結果の文（M_max）」）も画面の文なので照合に使う
+    picked = doubt_exec.hint_pick(rows, ctx.args.get("claim_hint"), ("label", "note"))
+    if not picked and rows:
+        # E-0016 run 2 手 6: ペルソナがラベルを TeX の $ を落として写した（「N=15」と「$N=15$」）。$ を外して当て直す
+        bare = [{**r, "label": r["label"].replace("$", "")} for r in rows]
+        hit = doubt_exec.hint_pick(bare, str(ctx.args.get("claim_hint") or "").replace("$", ""), ("label", "note"))
+        picked = next((r for r in rows if hit and r["claim_id"] == hit["claim_id"]), None)
+    if not picked:
+        doubt_exec._missing(ctx, "sim_claim_ledger")
+        if rows:
+            listed = "\n".join(f"  {i}. {r['label'][:160]}" + (f"（{r['note']}）" if r.get("note") else "")
+                                for i, r in enumerate(rows, start=1))
+            ctx.session.last_body["_ui_fact"] = f"{ctx.session.last_body['_ui_fact']}\n{CLAIM_LEDGER_ROWS_HEAD}\n{listed}"
+        return
+    doubt_exec._open_ledger(ctx, {"target_type": "claim", "target_id": picked["claim_id"],
+                                  "label": "" if picked["label"].startswith("（") else picked["label"],
+                                  "document_id": str(ctx.session.scratch.get("sim_document_id") or "")})
+
+
 HANDLERS: dict[str, Callable[[Any], None]] = {
     "learning.simlab.open": _open,
     "learning.simlab.select_module": _select_module,
@@ -744,6 +845,7 @@ HANDLERS: dict[str, Callable[[Any], None]] = {
     "admin.simulation.review_shared_run": _admin_review_shared,
     "admin.simulation.ledger_candidate_confirm": _admin_ledger_confirm,
     "admin.simulation.ledger_candidate_dismiss": _admin_ledger_dismiss,
+    "admin.simulation.open_claim_ledger": _admin_open_claim_ledger,
 }
 
 
@@ -1018,6 +1120,9 @@ def _overview_lines(body: dict) -> list[str]:
 
 def project(action_id: str, status: Optional[int], body: Any) -> str:
     """SB層の応答をペルソナが読む画面の文に投影する。"""
+    if isinstance(body, dict) and isinstance(body.get("_ui_fact"), str) and body.get("_ui_fact"):
+        # 画面の言葉の事実文（主張の台帳の区画・対象が画面に無いことの文 — doubt_exec と同じ投影）
+        return _clip(body["_ui_fact"])
     if isinstance(body, dict) and body.get("_precondition"):
         return f"この操作に必要なものがまだ画面に無い（{body['_precondition']}）。"
     if isinstance(body, dict) and body.get("_sim_parts_unknown"):
@@ -1096,6 +1201,16 @@ def _admin_lines(action_id: str, body: dict) -> list[str]:
         wirings = [w for w in (body.get("wirings") or []) if isinstance(w, dict)]
         if wirings:
             lines.append("配線: " + " / ".join(str(w.get("name") or "") for w in wirings))
+        # IK-1182: 区画 3 の「観測系の主張」の各行の［台帳を開く］（確定したコードが無くても一覧は出る）
+        targets = [t for t in (body.get("observation_targets") or []) if isinstance(t, dict) and t.get("claim_id")]
+        if targets:
+            lines.append("観測系の主張:")
+            for t in targets[:TARGETS_SHOWN]:
+                note = str(t.get("note") or t.get("identified_via") or "").strip()
+                lines.append(f"  - {str(t.get('label') or '観測系の主張').strip()}" + (f"（{note}）" if note else "")
+                             + " ［台帳を開く］")
+            if len(targets) > TARGETS_SHOWN:
+                lines.append("  …")
         runs = [r for r in (body.get("runs") or []) if isinstance(r, dict)]
         lines.append("実行の記録:" if runs else "実行の記録: なし")
         for r in runs:
@@ -1123,6 +1238,7 @@ def _admin_lines(action_id: str, body: dict) -> list[str]:
                     lines.append(f"    ［確定する］［見送る］（押せない: {PANEL_LEDGER_DECIDE_NO_PERMISSION}）")
                 else:
                     lines.append("    ［確定する］［見送る理由（必須）を書いてから見送る］")
+                lines.append("    ［この主張の台帳を開く］")
             decided = [c for c in (body.get("_ledger_decided") or []) if isinstance(c, dict)]
             if decided:
                 lines.append("判断済みの候補:")

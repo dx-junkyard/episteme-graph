@@ -34,6 +34,7 @@ from core import coverage_facts
 from core import document_refs as _document_refs
 from core import element_explanations as element_explanations_store
 from core import privacy
+from core import role_policy as _role_policy
 from core.admin_assistant import capabilities as caps
 from core.admin_assistant import knowledge as admin_kb
 from core.course_data import course_atlas_binding_facts
@@ -109,6 +110,11 @@ RULE_COURSE_DELIVERED_UNREVIEWED = "course.delivered_unreviewed"
 # ある。保存済みの付録は読み時に付け直さない（スライド境界・音声の番号が黙って動くため）ので、
 # 教員に事実を見せて原稿スタジオの [付録を付け直す] へ道案内だけする（代行しない）。
 RULE_COURSE_TOPIC_APPENDIX_STALE = "course.topic_appendix_stale"
+
+# 手法のカード Phase 4（method_cards_design.md §9.1・MC-O2）: 受講者の「まだ分からない」の
+# k-匿名集約（カード × 版）に出たカードがあり、その版以降に凍結が無い。新しい版を凍結すれば
+# 消える（完了フラグを持たない = G1）。集約の正本は core/method_cards/unclear.py（同じ関数を読む）。
+RULE_METHOD_CARD_UNCLEAR_PENDING = "method_card.unclear_pending"
 
 # 利用者マニュアル KB（help_kb, manual_help_kb_design.md §4-1）: 需要側 + 供給側の
 # 両面計器。改善ループを閉じるための3ルール（2026-07-25 追加）。
@@ -208,6 +214,12 @@ RULE_CATALOG: dict[str, dict[str, str]] = {
     RULE_COURSE_TOPIC_APPENDIX_STALE: {
         "severity": SEVERITY_OPTIONAL,
         "capability_id": "lecture_studio.generate_audio",  # 道案内のみ（最初の 1 段だけ使う）
+    },
+    # 手法のカード Phase 4: 解消手段はナレッジライブラリでカードの下書きを直して凍結すること。
+    # 既存の guidance_only capability を再利用する（新 capability を作らない, G3）。
+    RULE_METHOD_CARD_UNCLEAR_PENDING: {
+        "severity": SEVERITY_RECOMMENDED,
+        "capability_id": "library.view_and_freeze",  # 道案内のみ
     },
     # manual_help_kb_design.md §4-1: 需要側 + 供給側の両面計器。
     RULE_MANUAL_HELP_GAPS_PENDING: {
@@ -1377,6 +1389,43 @@ def _eval_course_delivered_unreviewed(session, uid: str) -> list[tuple[NextStep,
     return out
 
 
+def _eval_method_card_unclear_pending(session, uid: str) -> list[tuple[NextStep, str]]:
+    """手法のカードの「まだ分からない」（method_cards_design.md §9.1・MC-O2）。
+
+    k-匿名の集約（``core/method_cards/unclear.py::aggregate_unclear`` — k 未満は返らない・件数は
+    レンジだけ）に出たカードのうち、声の版より新しい凍結版が無いものを 1 カード 1 件で点灯する。
+    新しい版を凍結すれば消える（完了フラグなし = G1）。件数を理由の文に書かない（G6 / MC7）。
+    特定教員の所有物に紐づかない全体計器のため ``uid`` は使わない。
+    """
+    del uid
+    from core.method_cards import store as method_card_store
+    from core.method_cards import unclear as method_card_unclear
+
+    rows = method_card_unclear.aggregate_unclear(session)
+    if not rows:
+        return []
+    cards = method_card_store.load_cards(session)
+    latest = {key: int(row.get("latest_version_no") or 0) for key, row in cards.items()}
+    out: list[tuple[NextStep, str]] = []
+    for row in method_card_unclear.pending_rows(rows, latest):
+        card_key = str(row.get("card_key") or "")
+        card = cards.get(card_key) or {}
+        name = str(card.get("name") or "") or card_key
+        version_no = int(row.get("version_no") or 0)
+        step = _make_step(
+            rule_id=RULE_METHOD_CARD_UNCLEAR_PENDING,
+            target_id=f"{card_key}@{version_no}",
+            title=f"手法のカード『{name}』を見直す",
+            reason=(
+                f"手法のカード『{name}』の版 {version_no} に、複数の受講者が「まだ分からない」を"
+                "示しています。この版より新しい版はまだ凍結されていません。"
+            ),
+            target={"card_key": card_key, "entry_id": str(card.get("entry_id") or "")},
+        )
+        out.append((step, ""))
+    return out
+
+
 def _eval_manual_help_gaps_pending(session, uid: str) -> list[tuple[NextStep, str]]:
     """需要側計器（manual_help_kb_design.md §4-1）: 学生 HELP ルートの
 
@@ -1564,6 +1613,7 @@ _RULE_EVALUATORS = {
     RULE_COURSE_PREREQUISITE_UNCOVERED: _eval_course_prerequisite_uncovered,
     RULE_COURSE_DELIVERED_UNREVIEWED: _eval_course_delivered_unreviewed,
     RULE_COURSE_TOPIC_APPENDIX_STALE: _eval_course_topic_appendix_stale,
+    RULE_METHOD_CARD_UNCLEAR_PENDING: _eval_method_card_unclear_pending,
     RULE_MANUAL_HELP_GAPS_PENDING: _eval_manual_help_gaps_pending,
     RULE_ASSISTANT_KB_UNDOCUMENTED: _eval_assistant_kb_undocumented,
     RULE_MANUAL_TODO_UNRESOLVED: _eval_manual_todo_unresolved,
@@ -1671,6 +1721,15 @@ def is_cue_pending(session, user_id: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+#: 道案内先の操作とは別に、ルールそのものが要る権能（研究者ロール §10）。コースの状態を見る
+#: ルールは、道案内先が研究者にも開いた操作（教材の追加・グラフレビュー）であっても、
+#: 教える権能を持つ人にだけ評価する。
+def rule_required_capability(rule_id: str) -> str:
+    if str(rule_id).startswith("course."):
+        return _role_policy.CAP_TEACH
+    return _role_policy.CAP_RESEARCH_READ
+
+
 def compute_next_steps(session, user: dict) -> dict:
     """状態から Next Steps を投影する（G1: 保存しない・毎回導出）。
 
@@ -1688,6 +1747,7 @@ def compute_next_steps(session, user: dict) -> dict:
     active_rules = [
         rule_id for rule_id, rule in RULE_CATALOG.items()
         if caps.can_access(rule["capability_id"], role)
+        and _role_policy.has_capability(role, rule_required_capability(rule_id))
     ]
     if not active_rules:
         return finalize_next_steps([], set())

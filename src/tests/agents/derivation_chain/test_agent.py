@@ -321,7 +321,12 @@ def test_claim_chain_generated_when_no_equations():
     assert len(chain_result.chains) == 1
     chain = chain_result.chains[0]
     assert chain.chain_type == "claim_chain"
-    assert len(chain.steps) == 2
+    assert len(chain.steps) == 1
+    assert chain.steps[0].input_claim_ids == ["claim_001"]
+    assert chain.steps[0].output_claim_ids == ["claim_002"]
+    assert chain.steps[0].assumption_refs == ["claim_001"]
+    assert chain.steps[0].source_evidence_ids == ["ev_0001"]
+    assert chain.steps[0].review_reason == "source_order_only"
     assert chain.steps[-1].operation == "infer_conclusion"
 
 

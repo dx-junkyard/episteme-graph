@@ -53,7 +53,7 @@ def _load_records(document_ids: list[str]) -> dict[str, list[dict]]:
     session = get_session()
     try:
         try:
-            resolved = resolve_artifact_runs(session, document_ids)
+            resolved = resolve_artifact_runs(session, document_ids, stages=("equation_semantics",))
         except Exception:  # noqa: BLE001
             session.rollback()
             resolved = {}

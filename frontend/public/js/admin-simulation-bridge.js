@@ -76,6 +76,10 @@
     proposal: null,
     ledgerCandidates: {}, // run_id -> {loading, error, items:[{claim_id, label, candidate}]}
     dismissReasons: {}, // candidate_id -> 見送りの理由（入力中の値）
+    // IK-1182 / IK-1172: 開いている主張の台帳（一覧ごとに 1 つ）。{claimId, el}。el は前提の地図と同じ台帳の区画
+    // （doubt-atlas.js renderNodeLedgerSection）を描いた要素で、renderAll の描き直しのあとも同じ要素を差し戻す。
+    claimLedger: { candidates: null, targets: null },
+    claimLedgerLast: "", // IK-1177: 最後に開いた一覧（"candidates" | "targets"）。Copilot の画面文脈に使う。
   };
 
   // -------------------------------------------------------------------------
@@ -303,6 +307,8 @@
     state.proposal = null;
     state.ledgerCandidates = {};
     state.dismissReasons = {};
+    state.claimLedger = { candidates: null, targets: null };
+    state.claimLedgerLast = "";
     var modal = ensureModal();
     modal.hidden = false;
     document.getElementById("simulation-title-text").textContent = state.title;
@@ -362,6 +368,7 @@
       renderWiringSection() +
       renderRunSection() +
       renderLedgerSection();
+    mountClaimLedgers(body);
     mountIndicatorLine(body);
   }
 
@@ -632,6 +639,87 @@
     return v === undefined || v === null ? fallback : v;
   }
 
+  function targetNoteHtml(t) {
+    if (t.note) return ' <span class="simulation-muted">（' + esc(t.note) + "）</span>";
+    if (t.identified_via) return ' <span class="simulation-muted">（' + esc(t.identified_via) + "）</span>";
+    return "";
+  }
+
+  // 確定したコードが無いとき（実行の欄を出さないとき）も、観測系の主張の一覧と［台帳を開く］は出す（IK-1182:
+  // 教員が論文の結果の文の台帳へ辿る道。チェック欄は実行の欄にしか置かない）。
+  function renderTargetsReadOnly() {
+    var targets = arr(ov().observation_targets);
+    if (!targets.length) return "";
+    return '<div class="simulation-card-head">観測系の主張</div><div class="simulation-claims">' + targets.map(function (t) {
+      return '<div class="simulation-claim-row"><span class="simulation-claim">' + esc(t.label || "観測系の主張") + targetNoteHtml(t) + "</span>" +
+        claimLedgerButtonHtml("targets", t.claim_id, "台帳を開く") + "</div>";
+    }).join("") + "</div>" + claimLedgerSlotHtml("targets");
+  }
+
+  // ---- 主張の台帳を開く（IK-1182 / IK-1172）------------------------------------
+  // 前提の地図の台帳と同じ区画（doubt-atlas.js renderNodeLedgerSection・対象の種類 "claim"）をその場に描く。
+  // 検証状態・スコープ・根拠の線（外部検証を含む）の記帳はその区画で行う。共有された実行の候補の確定・見送りは
+  // この画面の［確定する］［見送る］だけで行う（台帳の区画はシミュレーションの候補を描かない）。
+
+  function claimLedgerButtonHtml(list, claimId, label) {
+    var cur = state.claimLedger[list];
+    var isOpen = !!cur && String(cur.claimId) === String(claimId);
+    return '<button type="button" class="admin-action-btn simulation-claim-ledger-btn" data-sim-action="open-claim-ledger"' +
+      ' data-ledger-list="' + esc(list) + '" data-claim-id="' + esc(claimId) + '"' +
+      ' data-ui-anchor="simulation.open-claim-ledger"' + (isOpen ? ' aria-expanded="true"' : ' aria-expanded="false"') + ">" +
+      esc(isOpen ? "台帳を閉じる" : label) + "</button>";
+  }
+
+  function claimLedgerSlotKey(list, claimId) {
+    return list === "candidates" ? "candidates:" + String(claimId) : list;
+  }
+
+  function claimLedgerSlotHtml(list, claimId) {
+    return '<div class="simulation-claim-ledger" data-sim-claim-ledger-slot="' + esc(claimLedgerSlotKey(list, claimId)) + '"></div>';
+  }
+
+  function toggleClaimLedger(list, claimId) {
+    if (!claimId || (list !== "candidates" && list !== "targets")) return;
+    if (!window.DoubtAtlas || typeof window.DoubtAtlas.renderNodeLedgerSection !== "function") {
+      setNotice(list === "candidates" ? "ledgerDecide" : "run", "台帳の区画を読み込めていません。ページを再読み込みしてください。", "error");
+      renderAll();
+      return;
+    }
+    var cur = state.claimLedger[list];
+    state.claimLedger[list] = (cur && String(cur.claimId) === String(claimId)) ? null : { claimId: String(claimId), el: null };
+    if (state.claimLedger[list]) state.claimLedgerLast = list;
+    captureRunForm();
+    renderAll();
+  }
+
+  // 判断や記帳のあとに開いている台帳を読み直す（次の描き直しで区画を作り直す）。
+  function reloadClaimLedger(claimId) {
+    ["candidates", "targets"].forEach(function (list) {
+      var cur = state.claimLedger[list];
+      if (cur && String(cur.claimId) === String(claimId)) cur.el = null;
+    });
+  }
+
+  function mountClaimLedgers(body) {
+    if (!window.DoubtAtlas || typeof window.DoubtAtlas.renderNodeLedgerSection !== "function") return;
+    ["candidates", "targets"].forEach(function (list) {
+      var cur = state.claimLedger[list];
+      if (!cur) return;
+      var key = claimLedgerSlotKey(list, cur.claimId);
+      var slot = null;
+      Array.prototype.forEach.call(body.querySelectorAll("[data-sim-claim-ledger-slot]"), function (el) {
+        if (!slot && el.getAttribute("data-sim-claim-ledger-slot") === key) slot = el;
+      });
+      if (!slot) return;
+      if (!cur.el) {
+        cur.el = document.createElement("div");
+        cur.el.className = "simulation-claim-ledger-body";
+        window.DoubtAtlas.renderNodeLedgerSection(cur.el, "claim", cur.claimId, state.documentId || "");
+      }
+      slot.appendChild(cur.el);
+    });
+  }
+
   function renderRunSection() {
     var progs = confirmedPrograms();
     var html = '<section class="simulation-section" data-ui-anchor="simulation.run">' +
@@ -639,7 +727,7 @@
       noticeHtml("run");
     if (!progs.length) {
       html += '<p class="simulation-muted">確定したコードがまだありません。区画 1 でコードを確定すると実行できます。</p>';
-      return html + renderRunHistory() + "</section>";
+      return html + renderTargetsReadOnly() + renderRunHistory() + "</section>";
     }
     if (!state.runProgramId || !findById(progs, state.runProgramId)) state.runProgramId = String(progs[0].id);
     var wires = confirmedWirings();
@@ -660,9 +748,11 @@
     var claimsHtml = targets.length
       ? '<div class="simulation-claims">' + targets.map(function (t) {
           var checked = runFormValue("claims", t.claim_id, null, false);
-          return '<label class="simulation-claim"><input type="checkbox" data-run-claim="' + esc(t.claim_id) + '"' + (checked ? " checked" : "") + "> " +
-            esc(t.label || "観測系の主張") + (t.identified_via ? ' <span class="simulation-muted">（' + esc(t.identified_via) + "）</span>" : "") + "</label>";
-        }).join("") + "</div>"
+          // IK-1182: ［台帳を開く］はチェック欄の label の外に置く（押してもチェックが変わらない）。
+          return '<div class="simulation-claim-row"><label class="simulation-claim"><input type="checkbox" data-run-claim="' + esc(t.claim_id) + '"' + (checked ? " checked" : "") + "> " +
+            esc(t.label || "観測系の主張") + targetNoteHtml(t) + "</label>" +
+            claimLedgerButtonHtml("targets", t.claim_id, "台帳を開く") + "</div>";
+        }).join("") + "</div>" + claimLedgerSlotHtml("targets")
       : '<p class="simulation-muted">この教材では観測系の主張が見つかっていません。主張を選ばずに実行できます。</p>';
 
     function symbolInputs(list, group) {
@@ -943,8 +1033,10 @@
     html += '<ul class="simulation-ledger-list">' + arr(entry.items).map(function (it) {
       var label = it.label || claimLabel(it.claim_id) || "（主張の本文を表示できません）";
       var c = it.candidate;
+      var ledgerHtml = '<div class="simulation-actions">' + claimLedgerButtonHtml("candidates", it.claim_id, "この主張の台帳を開く") + "</div>" +
+        claimLedgerSlotHtml("candidates", it.claim_id);
       if (!c) {
-        return "<li><div>" + esc(label) + '</div><div class="simulation-muted">この実行の未処理の候補はありません（確定・見送り済みか、記帳されていません）。</div></li>';
+        return "<li><div>" + esc(label) + '</div><div class="simulation-muted">この実行の未処理の候補はありません（確定・見送り済みか、記帳されていません）。</div>' + ledgerHtml + "</li>";
       }
       var cid = String(c.candidate_id || "");
       var reason = state.dismissReasons[cid] || "";
@@ -957,7 +1049,7 @@
           '<input type="text" class="simulation-dismiss-reason" data-dismiss-reason="' + esc(cid) + '" placeholder="見送る理由（必須）" value="' + esc(reason) + '"' + (canDecide ? "" : " disabled") + ">" +
           '<button type="button" class="admin-action-btn" data-sim-action="ledger-dismiss" data-claim-id="' + esc(it.claim_id) + '" data-candidate-id="' + esc(cid) + '"' + (busy || reasonEmpty || !canDecide ? " disabled" : "") + ">見送る</button>" +
           '<span class="simulation-disabled-reason"' + (reasonEmpty && canDecide ? "" : " hidden") + ">見送るには理由を書いてください。</span>" +
-        "</div></li>";
+        "</div>" + ledgerHtml + "</li>";
     }).join("") + "</ul>";
     return html + renderDecidedLedgerCandidates(entry) + noticeHtml("ledgerDecide") + "</div>";
   }
@@ -1049,6 +1141,7 @@
       .then(function () {
         state.busy.ledgerDecide = false;
         delete state.ledgerCandidates[String(run.id)];
+        reloadClaimLedger(claimId);
         renderAll();
       });
   }
@@ -1218,6 +1311,7 @@
         captureRunForm();
         state.selectedRunId = btn.getAttribute("data-run-id");
         state.proposal = null;
+        state.claimLedger.candidates = null;
         state.step = "run";
         renderAll();
         break;
@@ -1229,6 +1323,9 @@
         decideLedgerCandidate(btn.getAttribute("data-claim-id"), btn.getAttribute("data-candidate-id"), "dismiss");
         break;
       case "revision": proposeRevision(); break;
+      case "open-claim-ledger":
+        toggleClaimLedger(btn.getAttribute("data-ledger-list"), btn.getAttribute("data-claim-id"));
+        break;
       default: break;
     }
   }
@@ -1419,16 +1516,36 @@
   // 画面文脈（参照だけを返す。画面の文字列は送らない — SA1）
   // -------------------------------------------------------------------------
 
+  // IK-1177: 開いている主張の台帳（参照だけ。最後に開いた一覧を優先し、無ければもう一方）。
+  function openLedgerTarget() {
+    var order = state.claimLedgerLast === "candidates" ? ["candidates", "targets"] : ["targets", "candidates"];
+    for (var i = 0; i < order.length; i++) {
+      var cur = state.claimLedger[order[i]];
+      if (cur && cur.claimId) {
+        return { target_type: "claim", target_id: String(cur.claimId), document_id: String(state.documentId || "") };
+      }
+    }
+    return null;
+  }
+
+  function isOpen() {
+    var modal = document.getElementById("simulation-bridge-modal");
+    return !!modal && !modal.hidden;
+  }
+
   function getScreenContext() {
     var run = state.overview ? selectedRun() : null;
+    var selection = {
+      document_id: String(state.documentId || ""),
+      program_id: String(state.runProgramId || ""),
+      wiring_id: String(state.runWiringId || ""),
+      run_id: run ? String(run.id || "") : "",
+    };
+    var ledgerTarget = openLedgerTarget();
+    if (ledgerTarget) selection.ledger_target = ledgerTarget;
     return {
       screen: SCREEN_CONTEXT_SCREEN,
-      selection: {
-        document_id: String(state.documentId || ""),
-        program_id: String(state.runProgramId || ""),
-        wiring_id: String(state.runWiringId || ""),
-        run_id: run ? String(run.id || "") : "",
-      },
+      selection: selection,
       view: { step: state.step },
       visible_entities: [],
     };
@@ -1447,6 +1564,7 @@
     },
     open: open,
     close: close,
+    isOpen: isOpen,
     getScreenContext: getScreenContext,
   };
 })();

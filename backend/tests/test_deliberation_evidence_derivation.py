@@ -160,6 +160,8 @@ class TestVocabulary:
         sql += (BACKEND / "db" / "082_concept_registry.sql").read_text(encoding="utf-8")
         # 086 = 理論モジュール層 Phase 1 が 'theory_module' を足す（theory_module_layer_design.md §13.8）。
         sql += (BACKEND / "db" / "086_theory_modules.sql").read_text(encoding="utf-8")
+        # 106 = 手法のカード Phase 3 が 'derivation_step' を足す（method_cards_design.md §22.2）。
+        sql += (BACKEND / "db" / "106_method_named_links.sql").read_text(encoding="utf-8")
         for element_type in IDENTITY_LINKABLE_ELEMENT_TYPES:
             assert f"'{element_type}'" in sql, element_type
         # §16「できないこと」: evidence / derivation は共通部品化の単位ではないので、

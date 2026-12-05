@@ -53,7 +53,7 @@ PD1〜PD8 をすべて継承したうえで、本層固有の条項を足す。
 | **PR1** | **起点は教材1件・候補は読み時導出** | seed の解決（arXiv ID・カテゴリ・要旨・重心）も候補一覧も毎回導出し、保存しない（PD5 継承）。レーダーのための新テーブル・新列を作らない（migration 0）。 |
 | **PR2** | **距離は段階ラベルのみ・測れないものにラベルを付けない** | cosine の生値は関数の外へ出さない（PD4 継承）。距離帯ラベルの正本は `core/label_vocab.py`。seed ベクトルが作れない・埋め込みに失敗した候補には距離ラベルを**付けず**、「距離を判定できませんでした」の区画へ正直に分離する（未測定を最遠帯に化けさせない — GradedScale の慎重側フォールバックをここでは使わない）。 |
 | **PR3** | **取り込みは既存の弁のみ** | レーダーは候補提示まで。取り込みは既存 `POST /api/admin/discovery/ingest`（≦5・同期）/ `POST /ingest-batch`（キュー）を教員が明示的に叩く（PD1/PD2 継承）。レーダー専用の取得・取り込みエンドポイントを作らない。 |
-| **PR4** | **比較文は AI の推定・非保存・出所明示** | 比較分析の出力は候補カード上の一時的な注釈で、DB に保存しない。各違いの記述は候補アブストラクトからの **verbatim `evidence_quote`** を必須とし（不一致はその項目のみ drop）、断定せず仮説文体で書く（W2/W3 同族）。「アブストラクトの比較に基づく AI の推定です。本文は確認されていません」の注意書きは**サーバ側の固定文**として必ず同梱する（LLM に書かせない）。 |
+| **PR4** | **比較文は AI の推定・非保存・出所明示** | 比較分析の出力は候補カード上の一時的な注釈で、DB に保存しない。各違いの記述は候補アブストラクトからの **verbatim `evidence_quote`** を必須とし（不一致はその項目のみ drop）、断定せず仮説文体で書く（W2/W3 同族。**2026-11-26 読み替え（§26）**: 「断定しない」は文ごとの推量形ではなく、下のサーバ固定の注意書き 1 つで満たし、本文は簡潔な断定調にする — グラフ対話レビュー §15 の裁定と同じ）。「アブストラクトの比較に基づく AI の推定です。本文は確認されていません」の注意書きは**サーバ側の固定文**として必ず同梱する（LLM に書かせない）。 |
 | **PR5** | **教員の明示操作のみ** | 検索も比較分析もボタン押下時だけ実行する。自動検索・自動比較・ポーリング・バッジ・G層ルールなし（PD8 継承）。worker / cron からレーダーを呼ぶ経路を作らない。 |
 | **PR6** | **外部 API は既存クライアント経由** | arXiv への到達は `arxiv_client.py` のみ（宛先定数 `export.arxiv.org`・モジュールレベル3秒スロットル — PD7 継承）。本層が追加する ID 指定取得（`id_list`）も同じスロットルを通る。 |
 | **PR7** | **閉世界の正直さ** | 候補一覧は「この検索条件で arXiv を検索した結果」であって「この論文に近い論文の全体」ではない。検索条件（query）と `closed_world_note` を常時表示し、fail-soft は事実文で degrade する（PD6 継承）。比較文は「アブストラクトの範囲で言えること」しか言わない。 |
@@ -1824,3 +1824,70 @@ paper_goal）/ `TestSeedKeyphraseSupply::test_title_keyphrases_rules`（題名�
 **ガードレール**: `test_paper_radar_core.py::TestKeyphraseSupplyTexAndVerbs`。
 
 **未確認**: 是正後の供給で検索し直した網（arXiv 呼び出しの予算で止めた）。
+
+## 26. 追補 — 教師ペルソナ T2 の使い込みの是正: 否定の文脈・長い句の検索・距離帯の校正・照合先の分野・比較の文体（2026-11-26・migration / env / アンカー / LLM / embedding / arXiv 呼び出しなし）
+
+**状態**: 実装済み（2026-11-26）。所見の出所は「uxsim/runs/goal_loop/r1/T2.md」の所見 7・8・9・12（起点 06b3d852 / 18f79546 / bf2204b2）。
+課題ナレッジ IK-1225〜IK-1231。
+
+| 所見 | 根 | 是正（すべて 1 箇所） |
+|---|---|---|
+| A 題名「… without dark matter」から dark matter が供給され、網の大半が暗黒物質の論文（IK-1225） | 名詞句の切り出しが否定・除外の文脈を区切りとしてしか見ない | `radar.split_negated_phrases`（否定語の正本は `_NEGATING_WORDS` / `_NEGATING_PAIRS`）で材料から外し、題名で否定された句は中心命題・要旨・主張の概念に肯定形で現れても供給しない（`supply_blocked_norms` / `is_blocked_phrase`）。承認済み部品・確認済み配置には掛けない（PD3） |
+| B 「Horndeski theory of gravity」が同じ主題の論文に 1 件も当たらない（IK-1226） | 供給は言い回しの複合語を保つ（§23）のに、検索式は句の完全一致だけ | `search.keyphrase_query_term`: 内容語 3 語以上で `of` を挟むか主題を担う語（ハイフン・数字・語中や 2 語目以降の大文字）を含む句は、完全一致に加えて内容語の AND（各語は引用符）。一致チップ・当たり外れの事実文も同じ判定 `keyphrase_matches_all_words`（`route-all-surfaces-through-one-point`）。小文字の一般語の句は完全一致のまま |
+| C offset / Mercury / Cubic / h/Mpc / two independent / Kurtosis consistency が供給される（IK-1227） | 検索語として使えるかの検査が、新しい名前・修飾語・単位の組・数詞・切れ端を区別しない | 同格（`We present X, a …` / `X (…)`）で論文自身が名付けた名前は使わない / 主張の概念の 1 語は題名・中心命題・要旨に現れるときだけ（`filter_concept_phrases`・一般語の表は作らない）/ 大文字の語が続く固有名の修飾語は 1 語で採らない / 単位の組は採らない / 数詞は句の区切り / 採った句と端で重なりつなぐと材料の句になる切れ端は採らず、語数の上限内なら長い句に置き換える |
+| D 50 件中 36 件が「近い」（IK-1228） | 閾値 0.45 / 0.30 は分野重心×要旨・マニュアル節のレジームからの流用（`threshold-reused-across-regimes`）。事実文も帯を「候補の中での比較」と、実装（起点との絶対の cosine）と違うことを言っていた | 実測で **0.60 / 0.50** に校正（`label_vocab.RADAR_DISTANCE_THRESHOLD_*`）。`NOTE_BAND_POPULATION` / `READING_NOTE_BANDS_AND_RELATIONS` を「起点の論文の本文と候補の要旨の近さ」に直した |
+| E 着地予測・新しい面がどの起点でも出ない（IK-1229） | 照合先の分野が教材を含むコースの `cartridge_id` だけ | コースが無いときは起点の生きている配置（`superseded` / `rejected` 以外）が最も多い分野（退役を除く）を照合先にする（`radar.placement_domain_key`・`seed.domain_source`）。そのとき照合できたら `FACT_RELATION_DOMAIN_FROM_PLACEMENT` を出す。索引が無いときの事実文に「分野の地図」タブで作れることを足した |
+| F 比較の文が推量形だらけ・関係の種類が全部「隣り合う話題」（IK-1230） | プロンプトの契約が文ごとの推量形を求め、関係の種類の決め方の順が無い | `compare.COMPARE_STYLE_RULE`（本文は簡潔な断定調・推定であることは固定の `CAVEAT` が示す）と `COMPARE_RELATION_ORDER_RULE`（同じ対象 → 同じ方法 → それ以外だけ adjacent）。PR4 の読み替えは §2 の表に注記 |
+
+**供給語の是正前後**（開発 DB・読み取りのみ・`radar.seed_keyphrase_candidates` を直接呼んだ。稼働中の API は使っていない）:
+
+| 起点 | 是正前 | 是正後 |
+|---|---|---|
+| 06b3d852 Horndeski 線形摂動 | Horndeski theory of gravity / Linear perturbation theory / **dark matter** / structure formation / large-scale structure / Refracted Gravity / CRG | **dark matter** が消えた（他は同じ。Horndeski theory of gravity は検索式で内容語の AND も引く） |
+| 18f79546 Mercury | **offset** / Horndeski gravity / relativistic N-body simulation / kinetic gravity braiding / **Mercury** / **Cubic** / Galileon | Horndeski gravity / relativistic N-body simulation / kinetic gravity braiding / Galileon |
+| bf2204b2 Two-loop | Two-loop matter power spectrum / kite integrals / Effective Field Theory of Large-Scale Structure / FFTLog / EFTofLSS / **h/Mpc** / baryon acoustic oscillations | **h/Mpc** が消えた |
+| 3ae398d3 Kurtosis | large-scale structure / consistency relation / gravity theories / **Kurtosis consistency** / density fluctuations / **two independent** / DHOST / Horndeski | large-scale structure / **Kurtosis consistency relation** / gravity theories / density fluctuations / DHOST theories / galaxy-bias parameters / Horndeski |
+| c795b2cf Fingers of God | Fingers of God / FoG / effective field theory | 不変 |
+
+**距離帯の実測**: 開発 DB の宇宙論の教材 5 本を起点に、他の教材 34 本の先頭チャンク（要旨の代用 — 埋め込み API を呼ばないため）と
+起点の本文重心（`ranking.document_centroid`）の cosine を 170 組取った。10% 点 0.42 / 25% 点 0.47 / 中央 0.54 / 75% 点 0.59 /
+90% 点 0.64（外れ値 1 本は先頭チャンクが本文でない教材）。Horndeski 起点では Galileon・修正重力の成長・Mercury が 0.60 以上、
+同じ分野の別主題（2 点以上の統計・バイアス）が 0.50〜0.60、2 ループ計算・BAO が 0.50 未満に分かれ、2 ループ起点では
+2 ループの論文 2 本だけが 0.60 以上で Horndeski 系は 0.50 未満だった。旧閾値 0.45 では約 8 割が「近い」に入る。
+
+### 26.1 pre-mortem
+
+| 変更の性質 | 型 | 本書での扱い |
+|---|---|---|
+| 閾値を別レジームから流用 | `threshold-reused-across-regimes` | 当たる（D の主型）。適用先（起点 1 本の本文重心 × 同じカテゴリの要旨）で分布を測って両側に出る値にした。別分野・別モデルでは同じ手順で測り直す（値は env にしない） |
+| 供給（上流）の誤りが網の主題外（下流）として現れる | `upstream-loss-masked-downstream` | 当たる（A・C）。帯や比較を読み替えず、供給の入口を直した |
+| 検索項と一致チップを別々に直すと食い違う | `rule-enforced-per-surface` | 当たる（B）。原理 `route-all-surfaces-through-one-point` を consulted — 判定関数 1 つを両方が通る |
+| 照合先を利用者の別の行為（コース作成）に依存 | `available-but-unwired` | 当たる（E）。配置からの経路を足し、出所を事実文で言う |
+| 否定語の表・名前の規則を新設 | `duplicate-canonical-sources` | 当たらない形にした（radar.py の定数 2 つが正本。分野語は入れない） |
+| 承認前の部品を重なりの材料にする | 確定の担当（`human-decision-authority`） | **実装しない**（§17 の「承認前の部品は使わない — PD3 / KR2」の解釈変更になる）。判断点 IK-1231 |
+
+当たらない族: 再実行と削除（読み時導出のみ・保存しない = PR1）/ 外部 API の予算（arXiv の呼び出し回数は不変。検索式は 1 回の検索の中で項が長くなるだけ）。
+
+### 26.2 判断点（実装しなかったもの）
+
+- **部品との重なりを承認前の部品にも広げるか**（IK-1231）: §17 は「承認前の部品は使わない（確定は人間 — PD3 / KR2）」と決めている。
+  未確認ラベル付きで出すのはこの解釈の変更なので実装しない。推奨は「使わない」— 承認前の部品は AI 比較（§22.5）の overlaps が
+  「承認前」と付けて受け止めている。開発 DB の部品名は「Horndeski action and field equations」のような説明的な長い名前で、要旨への部分一致で
+  当たる見込みも低い。
+- **網の取り方（新着順の先頭）**: 一般語が網を埋める根本（IK-0706 / IK-0760）は、arXiv の `sortBy=relevance` にすれば主題語の論文が先頭に
+  来うるが、帯と事実文の意味（新着の候補）と §14 の予算の判断を伴うので本追補では変えない。
+
+### 26.3 限界
+
+- `beyond` を否定として扱うため、ハイフンの無い「beyond Horndeski」のような理論名は題名の否定として落ちる。
+- 同格を伴わない名前の導入（`We developed X to …`）は拾わない。
+- 内容語の AND が arXiv で意図どおり当たるか・網をどれだけ広げるかは live で確かめていない（arXiv の呼び出しは禁止）。分野購読の検索式も
+  同じ規則で変わる。
+- 開発 DB にはアンカーベクトルが 0 行で、着地予測そのものは是正後も出ない（事実文が「コースに地図が無い」から「索引が無い」に変わる）。
+- 比較の文体・関係の種類は live の LLM で確かめていない。
+
+### 26.4 ガードレール
+
+`test_paper_radar_wave26.py`（否定の文脈・名前・修飾語・単位・数詞・切れ端・概念の 1 語・検索項と一致チップ・校正した帯・
+配置からの分野・比較の文体）/ `test_paper_radar_guardrails.py::TestCompareGuards`（契約フレーズを `本文は簡潔な断定調で書く` に更新）/
+`test_paper_radar_ui_static.py::test_no_threshold_literals`（新しい閾値も JS に持たない）。

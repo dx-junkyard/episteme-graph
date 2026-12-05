@@ -21,6 +21,16 @@ Focus on:
 5. preferring cartridge-normalized terminology when available
 
 Be conservative and evidence-based. If multiple thesis formulations are plausible, provide one primary thesis and alternatives.
+Preserve the source's epistemic strength and scope in every generated statement,
+including the central thesis, headline, and supporting entries. A possibility,
+tentative interpretation, forecast, or result conditional on assumptions must
+remain qualified in the statement itself; a confidence score or review note
+does not replace that qualification. Do not turn "may explain" into "explains",
+"potentially enables" into "enables", or a result within a tested regime into
+an unconditional general result. Distinguish demonstrated results from proposed
+mechanisms and future prospects. When input materials differ in strength, use
+the most specific source-backed formulation and explain the uncertainty in
+reason/review_notes rather than inventing a stronger conclusion.
 Return ONLY valid JSON matching the schema.
 """
 
@@ -124,7 +134,10 @@ class ThesisReconstructionPromptFactory:
             + json.dumps(previous_output, ensure_ascii=False, indent=2)
             + "\n\n## Validation Issues\n"
             + issue_text
-            + "\nReturn corrected JSON."
+            + "\nRecheck each generated statement against its cited input: preserve "
+            "possibility, conditions, tested regime, and limitations even if the "
+            "validation issues concern only structure. Repair must not strengthen "
+            "the source's conclusion. Return corrected JSON."
         )
         return [
             {"role": "system", "content": _SYSTEM_CONTENT},

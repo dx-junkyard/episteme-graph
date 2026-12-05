@@ -16,9 +16,11 @@ from core.admin_assistant.schema import (
     ROLE_SYSTEM_ADMIN,
     ROLE_TEACHER,
     Capability,
+    REQUIRED_ROLE_CAPABILITY,
     LocateStep,
-    role_satisfies,
+    role_satisfies,  # noqa: F401 — 互換のための再エクスポート
 )
+from core import role_policy as _role_policy
 
 # admin.js の data-tab に一致する既知スクリーン。locate_steps の妥当性検証にも使う。
 # G6 是正: knowledge-library / llm-usage は実装済みタブだが未登録で「構造的に案内不能」
@@ -782,6 +784,51 @@ _REGISTRY: list[Capability] = [
                   "検証提案にしたい疑義の「検証提案にする」ボタンを押します"),
         ),
     ),
+    # IK-1177: 層をまたぐ関係（C 層の承認と D 層の台帳・研究室の外の結果の置き場・台帳の記帳の学生からの
+    # 見え方）を答える節。以前は手順の節しか無く、これらの問いに検証シミュレーション・グラフレビュー・
+    # 検証状態の記帳・コースの公開の手順が返っていた。どれも画面の一か所を指す操作ではないので
+    # locate_steps を持たない（where 型の問いでも説明で答える = intent.heuristic_classify）。
+    Capability(
+        id="doubt.approval_vs_ledger",
+        # 単体の「承認」は他の画面の承認（スキーマ提案・グラフレビューの手順）にも当たるので複合語だけ。
+        keywords=('承認しても', '承認と台帳', '承認と検証', '承認したこと', '承認は台帳', '台帳と承認',
+                  'つながって', 'つながり', '明示的合意', '承認記録'),
+        screen="doubt-atlas",
+        title="主張の承認と台帳の記帳の関係を確かめる",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/doubt.md#approval-vs-ledger",
+        description="グラフレビューでの主張の承認と、台帳の記帳（検証状態・スコープ・根拠の線）は別の記録で、"
+                    "現在は承認しても台帳の検証状態・明示的合意は変わらない（明示的合意が数えるのは部品の説明への"
+                    "承認だけ）。承認と台帳がどうつながるか・承認で検証状態が変わるかの問いに答える。",
+    ),
+    Capability(
+        id="doubt.record_external_result",
+        keywords=('研究室の外', '外のツール', '外で確かめ', '外部で確かめ', '外部検証', '外部の結果',
+                  '道具の結果', 'probe-agent', 'numpy', 'どこに記帳', '記帳先', '置き場'),
+        screen="doubt-atlas",
+        title="研究室の外で確かめた結果を台帳に記帳する（外部検証）",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/doubt.md#external-verification",
+        description="研究室の外のツールで確かめた結果の置き場は、主張の台帳の根拠の線の種類「外部検証」"
+                    "（道具・実行の参照・条件・結果の要約）。論文の引用は「外部文献」で別の種類。"
+                    "記帳しても検証状態は自動では変わらない。",
+    ),
+    Capability(
+        id="doubt.learner_view",
+        # 「見える」「学生に見え」は library.what_students_see（凍結と学生の画面）の語なので持たない。
+        keywords=('学生には', '学生から', '学生にどう', '学生の画面', '学生の目', 'どの言葉', '言葉で',
+                  '区別', '学習者には', '学習者から'),
+        screen="doubt-atlas",
+        title="台帳の記帳が学生からどう見えるかを確かめる",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/doubt.md#learner-view",
+        description="台帳の記帳（検証状態・検証の記録・根拠の線・外部検証）と検証シミュレーションの判断が、"
+                    "学生の画面にどの言葉で出るか・出ないか（承認・見送りの理由・内部 ID は出ない）を示す。"
+                    "台帳を開いていれば、その対象の学生向けの一行を台帳から読んで示す。",
+    ),
     # --- R層（再構成ループ, lecture-studio） ---
     Capability(
         id="reconstruction.review_queue",
@@ -1347,6 +1394,77 @@ _REGISTRY: list[Capability] = [
                   precondition="material_menu_open"),
         ),
     ),
+    # 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）: 読み取り専用の比較で道案内のみ。
+    Capability(
+        id="materials.paper_compare",
+        screen="materials",
+        title="2 本の論文の部品を並べて比べる",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/materials.md#paper-compare",
+        description="2 本の論文の解析結果を、式の形・記号・手続き（理論モジュール）のそれぞれで「両方にある / "
+                    "A だけ / B だけ」に分けて並べる。読み取り専用で数値は出さない。一致は同じ道具の候補で、確定は"
+                    "ナレッジライブラリで行う。両方にある式の組から共通ライブラリに候補として出せる（両方の論文の"
+                    "編集権限が要る）。",
+        api={"method": "GET", "path": "/api/admin/documents/{document_a}/compare/{document_b}"},
+        locate_steps=(
+            _step("materials", "material_row:{material_id}", "対象の教材の行を選びます"),
+            _step("materials", "material_row_menu", "行の「⋯」メニューを開きます",
+                  precondition="material_selected"),
+            _step("materials", "paper_compare_button", "「ほかの論文と並べて比べる…」を押します",
+                  precondition="material_menu_open"),
+        ),
+    ),
+    # 知識の空間（knowledge_space_design.md §6）: 読み取り専用の近傍の画面で道案内のみ（KS1）。
+    Capability(
+        id="materials.knowledge_space",
+        screen="materials",
+        title="論文の周りの部品を、種類をまたいでたどる（知識の空間）",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/materials.md#knowledge-space",
+        description="グラフレビューの上の帯の「知識の空間で見る」から、いま開いている論文を中心に、分野での位置・"
+                    "攻略の型・手法・式の形・共通部品の候補を 1 つ先まで見て、点を押してたどる。読むだけの画面で、"
+                    "確定や承認は着いた先の画面（グラフレビュー・カード・ナレッジライブラリ・分野の地図）で行う。"
+                    "件数・数値は出さず、上下だけに意味がある（左右と奥行きに意味は無い）。右下の対話の窓に関心を"
+                    "書くと、AI が検索の結果と周りの点の中から行き先を選ぶ（対話の記録は保存しない）。",
+        api={"method": "GET", "path": "/api/admin/knowledge-space/neighborhood"},
+        locate_steps=(
+            _step("materials", "material_row:{material_id}", "対象の教材の行を選びます"),
+            _step("materials", "material_graph_review_button",
+                  "行のグラフのアイコン（グラフレビュー）を押し、上の帯の「知識の空間で見る」を押します",
+                  precondition="material_selected"),
+        ),
+    ),
+    # 論文の図解（paper_visual_explainer_design.md §10.1）: 道案内のみ。図の生成は LLM を 2 回呼び、
+    # 承認は教員の明示ボタンなので Copilot の代行に載せない（PV1）。
+    Capability(
+        id="materials.visual_explainer",
+        screen="materials",
+        title="論文の図解の候補を確かめて承認する",
+        required_role=ROLE_TEACHER,
+        kind=KIND_GUIDANCE_ONLY,
+        howto_doc="admin_operations/materials.md#visual-explainer",
+        description="AI が論文の解析結果から作った図の候補（4〜6 枚）を、各図の横の出所（節の見出し・"
+                    "式の番号・逐語引用）と照合の指摘を見ながら 1 枚ずつ承認・見送りし、説明文と読み上げ"
+                    "原稿を直し、承認済みの図の音声を作る。承認した図は「教員確認済みの図解」として、照合の指摘が付かなかった候補は承認の前から"
+                    "「AI による図解（未確認）」の表示つきで学習者の「図で見る」に出る（出したくない図は見送る）。"
+                    "照合の指摘は自動では図に反映されず、反映するには「指摘を反映して作り直す」を押す。"
+                    "作り直しで置き換わるのは候補だけで、承認済みと見送った図は変わらない。承認済みの図を"
+                    "編集しても承認済みのまま残り、音声は作り直しになる。生成・承認・編集・音声には教材の"
+                    "編集権限が要る。同じ画面の「音声解説つきの動画」の区画で「動画を作る」を押すと、承認済みの"
+                    "図だけを写した音声解説つきの動画を作れる（状態は「更新」で読み直す。図を承認・見送り・"
+                    "編集すると作り直しが要る。アシスタントは道案内だけで、作成は代行しない）。"
+                    "同じ画面の「部品の一覧」では、図解に使える絵の型と札を見本の絵と一緒に確かめ、見本の仕様をコピーできる。",
+        api={"method": "GET", "path": "/api/admin/documents/{document_id}/visual-explainer"},
+        locate_steps=(
+            _step("materials", "material_row:{material_id}", "対象の教材の行を選びます"),
+            _step("materials", "material_row_menu", "行の「⋯」メニューを開きます",
+                  precondition="material_selected"),
+            _step("materials", "visual_explainer_button", "「図解…」を押します",
+                  precondition="material_menu_open"),
+        ),
+    ),
     # 制度指標カタログ（indicator_governance_design.md IG1）: 計器の**定義だけ**を全当事者に
     # 開く読み取り専用 API。値は返さないので、この capability も定義の在り処を案内するだけ。
     Capability(
@@ -1392,6 +1510,14 @@ _REGISTRY: list[Capability] = [
 
 _BY_ID = {cap.id: cap for cap in _REGISTRY}
 
+#: IK-1177: 層をまたぐ関係を説明する項目。語の重なりで解決できたときは、LLM の精緻化が近くの手順の
+#: 項目（検証状態の記帳・コースの公開など）に寄せても、こちらを残す（intent.classify）。
+RELATION_CAPABILITY_IDS = frozenset({
+    "doubt.approval_vs_ledger",
+    "doubt.record_external_result",
+    "doubt.learner_view",
+})
+
 
 # ---------------------------------------------------------------------------
 # 構造的不変条項の検証（P2 / 設計 §12 のガードレール）
@@ -1434,9 +1560,48 @@ def get_capability(capability_id: str) -> Optional[Capability]:
     return _BY_ID.get(capability_id)
 
 
+#: 研究者にも説明・道案内する操作（研究者ロール §10）。値は必要な権能。ここに無い操作は
+#: ``required_role`` から導く（TEACHER → teach / SYSTEM_ADMIN → operate）= 研究者には出さない。
+#: 代行（action）は v1 では研究者に開かない（実行の経路が API の権能の判定を通らないため）。
+_RESEARCH_CAPABILITY_OVERRIDES: dict[str, str] = {
+    "materials.upload": _role_policy.CAP_RESEARCH_WORK,
+    "materials.url_upload": _role_policy.CAP_RESEARCH_WORK,
+    "materials.rerun_pipeline": _role_policy.CAP_RESEARCH_WORK,
+    "materials.row_actions_menu": _role_policy.CAP_RESEARCH_READ,
+    "materials.graph_review": _role_policy.CAP_RESEARCH_READ,
+    "materials.paper_layer": _role_policy.CAP_RESEARCH_READ,
+    "materials.review_landscape": _role_policy.CAP_RESEARCH_READ,
+    "materials.paper_radar": _role_policy.CAP_RESEARCH_READ,
+    "materials.paper_compare": _role_policy.CAP_RESEARCH_READ,
+    "materials.knowledge_space": _role_policy.CAP_RESEARCH_READ,
+    "materials.seminar_brief": _role_policy.CAP_RESEARCH_READ,
+    "materials.simulation_bridge": _role_policy.CAP_RESEARCH_READ,
+    "materials.manage_shared_version": _role_policy.CAP_RESEARCH_READ,
+    "materials.estimate_cost": _role_policy.CAP_RESEARCH_READ,
+    "materials.review_figures": _role_policy.CAP_RESEARCH_READ,
+    "materials.deliberate_figure": _role_policy.CAP_RESEARCH_READ,
+    "library.identity_candidates": _role_policy.CAP_RESEARCH_READ,
+    # 「次にやること」は研究者にも開くが、使い方の不足（学習者の k-匿名の集約）のルールは
+    # 学習者の集約を読める人にだけ評価する（RC4。next_steps はこの登録簿で絞る）。
+    "manual_help.view_gaps": _role_policy.CAP_LEARNER_INSIGHT,
+}
+
+
+def needed_capability(cap: Capability) -> str:
+    """その操作の説明・道案内・代行に必要な権能（正本 ``core/role_policy.py`` の語彙）。"""
+    override = _RESEARCH_CAPABILITY_OVERRIDES.get(cap.id)
+    if override and not cap.is_action():
+        return override
+    return REQUIRED_ROLE_CAPABILITY.get(cap.required_role, _role_policy.CAP_OPERATE)
+
+
+def _role_can(cap: Capability, role: str) -> bool:
+    return _role_policy.has_capability(role, needed_capability(cap))
+
+
 def capabilities_for(role: str) -> list[Capability]:
     """そのロールで到達可能な capability 集合（P1 の権限フィルタ）。"""
-    return [cap for cap in _REGISTRY if role_satisfies(cap.required_role, role)]
+    return [cap for cap in _REGISTRY if _role_can(cap, role)]
 
 
 def capabilities_for_screen(role: str, screen: str) -> list[Capability]:
@@ -1447,4 +1612,4 @@ def can_access(capability_id: str, role: str) -> bool:
     cap = get_capability(capability_id)
     if cap is None:
         return False
-    return role_satisfies(cap.required_role, role)
+    return _role_can(cap, role)

@@ -53,9 +53,22 @@ def try_claim(root: Path, seq: int, owner: str = "") -> bool:
 
 def claim_next(root: Path, after: int = -1, owner: str = "") -> list[int]:
     """未応答で、まだ予約されていない最古の要求を 1 件予約して返す（無ければ空）。"""
+    stale_s = float(os.environ.get("UXSIM_CLAIM_STALE_SECONDS") or 0)
     for seq in _pending(root, after=after):
-        if not claim_path(root, seq).exists() and try_claim(root, seq, owner):
+        lock = claim_path(root, seq)
+        if not lock.exists() and try_claim(root, seq, owner):
             return [seq]
+        # 予約したまま落ちた頭脳の取り残し（2026-11-20 バッチ解析）: 環境変数で秒数を与えたときだけ、
+        # それより古い未応答の予約を上書きで引き継ぐ（既定 0 = 引き継がない。従来の挙動）。
+        if stale_s > 0:
+            try:
+                if time.time() - lock.stat().st_mtime > stale_s:
+                    tmp = lock.with_suffix(f".{os.getpid()}.tmp")
+                    tmp.write_text(f"{owner}\t{time.strftime('%Y-%m-%dT%H:%M:%S')}\ttakeover\n", encoding="utf-8")
+                    os.replace(tmp, lock)
+                    return [seq]
+            except OSError:
+                continue
     return []
 
 

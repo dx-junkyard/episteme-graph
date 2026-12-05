@@ -59,7 +59,8 @@ class TestSingleResolutionPoint:
 
     def test_chat_core_uses_the_single_preference_rule(self):
         body = _core_body()
-        assert "prefer_focus(chunk_results, _focus, limit=8)" in body
+        # IK-1192: 採用の判定（select_adopted_chunks）の集合で並べ替え・除外する。
+        assert "prefer_focus(chunk_results, _focus, limit=8, adopted_ids=_adoption.adopted_ids)" in body
         # 旧来の2段（並べ替え → 除外）を core で直接組まない。
         assert "_prefer_topic_documents(" not in body
         assert "_drop_off_topic_chunks(" not in body

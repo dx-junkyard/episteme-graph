@@ -52,7 +52,8 @@ EXPECTED_LLM_STAGE_NAMES = {
 
 # LLM を呼ぶが M層のステージ別選択・使用モデル記録の対象外になっているステージ。
 # 昇格は API 応答（`GET /pipeline-stages`）が変わる挙動変更なのでオーナー判断待ち。
-EXPECTED_MODEL_POLICY_EXCLUSIONS = {"component_graph"}
+# source_summary_ja（IK-1191）は fast tier 固定のチャンクごとの要約で、`GET /pipeline-stages` を変えない。
+EXPECTED_MODEL_POLICY_EXCLUSIONS = {"component_graph", "source_summary_ja"}
 
 
 def _named_steps() -> list:

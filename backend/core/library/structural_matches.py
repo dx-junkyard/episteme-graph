@@ -111,6 +111,126 @@ def load_peer_outer_modules(session: Any, *, document_id: str, rule_version: str
     ]
 
 
+#: 記号がありふれている（照合の手がかりにならない）と見なす、その記号を定義する論文の割合の下限と、
+#: 論文の数の下限（小さいコーパスで全部を「ありふれた」にしない）。内部の閾値で DTO には出さない。
+COMMON_SYMBOL_DOCUMENT_SHARE = 0.25
+COMMON_SYMBOL_MIN_DOCUMENTS = 4
+#: 1 文字の記号（``a`` / ``k`` / ``H``）は分野をまたいで別物を指すことが多いので手がかりにしない。
+ANCHOR_SYMBOL_MIN_KEY_CHARS = 2
+
+
+_GREEK_KEYS = frozenset({
+    "alpha", "beta", "gamma", "delta", "epsilon", "varepsilon", "zeta", "eta", "theta", "vartheta",
+    "iota", "kappa", "lambda", "mu", "nu", "xi", "pi", "varpi", "rho", "varrho", "sigma", "varsigma",
+    "tau", "upsilon", "phi", "varphi", "chi", "psi", "omega",
+})
+
+
+def _is_distinctive_symbol_key(key: str) -> bool:
+    """照合の手がかりにしてよい記号か: 添字・上付きを持つか、ギリシャ文字 1 字でない 2 字以上の名前。
+
+    素の 1 文字（``a`` / ``k``）と素のギリシャ文字（``\\Psi`` / ``\\eta`` / ``\\delta``）は
+    分野をまたいで別物を指すことが多いので結ばない（IK-1247）。
+    """
+    if "_" in key or "^" in key:
+        return True
+    return len(key) >= ANCHOR_SYMBOL_MIN_KEY_CHARS and key not in _GREEK_KEYS
+
+
+def _row_equation_ids(row: dict) -> list[str]:
+    out: list[str] = []
+    for step in row.get("member_steps") or []:
+        if not isinstance(step, dict):
+            continue
+        for key in ("input_equation_ids", "output_equation_ids"):
+            for eq in step.get(key) or []:
+                eq = _clean(eq)
+                if eq and eq not in out:
+                    out.append(eq)
+    return out
+
+
+def load_equation_anchor_features(session: Any, document_ids: Iterable[str]) -> dict[str, dict[str, dict]]:
+    """``{document_id: {equation_id: {"symbols": {key: 表示名}, "form": digest|""}}}``（live 行のみ）。
+
+    記号は式が**定義する**記号（``definition_status`` が defined / redefined）、骨格は
+    ``equation_skeleton.skeleton`` の digest（自明・一般形の式は空）。空入力は SQL を発行しない。
+    """
+    from core.library import equation_skeleton as _skel
+    from core.theory_modules.schema import clean_symbol_name, symbol_match_key
+
+    keys = sorted({_clean(d) for d in document_ids if _clean(d)})
+    if not keys:
+        return {}
+    rows = session.execute(
+        sa_text(
+            """
+            SELECT document_id::text, agent_equation_id, latex, defined_symbols
+              FROM knowledge_equations_live
+             WHERE document_id = ANY(CAST(:ids AS uuid[]))
+            """
+        ),
+        {"ids": keys},
+    ).fetchall()
+    out: dict[str, dict[str, dict]] = {}
+    for row in rows:
+        doc, eq_id, latex, defined = _clean(_at(row, 0)), _clean(_at(row, 1)), _at(row, 2), _at(row, 3)
+        if not doc or not eq_id:
+            continue
+        symbols: dict[str, str] = {}
+        for raw in _json_list(defined):
+            name = ""
+            if isinstance(raw, dict):
+                if raw.get("defined_here") or _clean(raw.get("definition_status")) in ("defined", "redefined"):
+                    name = _clean(raw.get("symbol"))
+            elif isinstance(raw, str):
+                name = raw.strip()
+            name = clean_symbol_name(name.strip("$")) if name else ""
+            key = symbol_match_key(name) if name else ""
+            if key and _is_distinctive_symbol_key(key) and key not in symbols:
+                symbols[key] = name
+        form = ""
+        if latex and not _skel.is_generic_equation(latex):
+            result = _skel.skeleton(latex)
+            if _skel.is_substantial(result):
+                form = result.digest
+        out.setdefault(doc, {})[eq_id] = {"symbols": symbols, "form": form}
+    return out
+
+
+def attach_anchor_features(own_rows: list[dict], peer_rows: list[dict], features: dict[str, dict[str, dict]],
+                           *, document_id: str) -> None:
+    """行に ``anchor_symbols`` / ``anchor_forms`` を付ける（近い構造の手がかり・IK-1247。in-place）。
+
+    ありふれた記号（定義する論文が ``COMMON_SYMBOL_DOCUMENT_SHARE`` 以上かつ
+    ``COMMON_SYMBOL_MIN_DOCUMENTS`` 本以上）は外す。
+    """
+    documents_by_symbol: dict[str, set[str]] = {}
+    for doc, equations in features.items():
+        for item in equations.values():
+            for key in item.get("symbols") or {}:
+                documents_by_symbol.setdefault(key, set()).add(doc)
+    total = max(1, len(features))
+    common = {
+        key for key, docs in documents_by_symbol.items()
+        if len(docs) >= COMMON_SYMBOL_MIN_DOCUMENTS and len(docs) / total >= COMMON_SYMBOL_DOCUMENT_SHARE
+    }
+    for row in list(own_rows) + list(peer_rows):
+        doc = _clean(row.get("document_id")) or document_id
+        equations = features.get(doc) or {}
+        symbols: dict[str, str] = {}
+        forms: set[str] = set()
+        for eq in _row_equation_ids(row):
+            item = equations.get(eq) or {}
+            for key, name in (item.get("symbols") or {}).items():
+                if key not in common and key not in symbols:
+                    symbols[key] = name
+            if item.get("form"):
+                forms.add(item["form"])
+        row["anchor_symbols"] = symbols
+        row["anchor_forms"] = frozenset(forms)
+
+
 def module_match_states(
     session: Any, document_ids: Iterable[str], *, rule_version: str
 ) -> dict[str, dict]:
@@ -352,6 +472,18 @@ def build_related_for_document(
             )
         except Exception:  # noqa: BLE001 — 近い構造は表示専用。読めなければ出さない（fail-soft）
             peer_outer_rows = []
+            try:
+                session.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+    # 近い構造の手がかり（IK-1247）: 記号・式の骨格。読めなければ手がかりなし = 近い構造を出さない。
+    if peer_outer_rows:
+        try:
+            features = load_equation_anchor_features(
+                session, [document_id] + [row.get("document_id") for row in peer_outer_rows]
+            )
+            attach_anchor_features(own_rows, peer_outer_rows, features, document_id=document_id)
+        except Exception:  # noqa: BLE001 — 表示専用（fail-soft）
             try:
                 session.rollback()
             except Exception:  # noqa: BLE001

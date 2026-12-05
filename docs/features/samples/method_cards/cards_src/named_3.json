@@ -1,0 +1,920 @@
+[
+ {
+  "key": "named:born-approximation",
+  "level": "named",
+  "parent": "kind:approximates.replace_simpler",
+  "family": "approximates",
+  "name": "ボルン近似",
+  "aliases": [
+   "Born approximation"
+  ],
+  "card": {
+   "one_line": "曲がった光の経路を、曲がる前のまっすぐな経路で置き換え、重力レンズの効果を 1 次まで積分する。",
+   "contrast_line": "被積分関数ではなく、積分する道筋（光の経路）のほうを曲がる前のものに取り替える。",
+   "keeps": "視線に沿った各点のポテンシャルの寄与を足し上げる形は残る。",
+   "loses": "経路の曲がりが次の曲がりに及ぼす効果（レンズの重なりや結合）が落ちる。",
+   "use_when": "曲がりが小さい弱い重力レンズで、レンズの効果を視線積分で書くとき。散乱理論の同名の近似と同じく、ずれの 1 次までをとる。",
+   "breaks_when": "曲がりが大きい強いレンズや、経路のずれの 2 次以上が効く精密な測定（三点以上の統計など）では補正が要る。",
+   "general_form": {
+    "before": "\\int_{\\gamma} f\\,d\\chi",
+    "after": "\\int_{\\gamma_0} f\\,d\\chi",
+    "step_label": "曲がった経路 $\\gamma$ を摂動なしの経路 $\\gamma_0$ に置き換える"
+   }
+  },
+  "requires": [
+   "重力レンズ",
+   "視線に沿った積分"
+  ],
+  "examples": [
+   {
+    "item_id": "P17-006",
+    "what": "この論文では、CMB レンズポテンシャルをワイルポテンシャルの視線積分として書くために使っている。",
+    "quote": "The CMB photons are deflected as they traverse the large-scale structure [ref].",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "経路をまっすぐなものに置き換える",
+    "曲がりの重なりの効果が落ちる"
+   ],
+   "not": [
+    "光が曲がらないと仮定している"
+   ]
+  },
+  "compare_with": [
+   "named:limber-approximation"
+  ]
+ },
+ {
+  "key": "named:conformal-transformation",
+  "level": "named",
+  "parent": "kind:substitutes.change_variables",
+  "family": "substitutes",
+  "name": "共形変換",
+  "aliases": [
+   "conformal transformation",
+   "Weyl rescaling",
+   "frame transformation"
+  ],
+  "card": {
+   "one_line": "計量に場の関数をかけて取り替え、同じ理論を別の枠で書き直す。",
+   "contrast_line": "座標も場も変えず、計量そのものを場所ごとに違う倍率で伸び縮みさせる。",
+   "keeps": "因子が正なら、古典的には同じ理論を別の形で表すだけ（ジョルダン枠でもアインシュタイン枠でも）。",
+   "loses": "古典的には失われない。物質が元の計量に結合すると、新しい枠では結合が場に依存して見える。",
+   "use_when": "重力の項に場が掛かった理論を、標準の重力の作用（アインシュタイン枠）とスカラー場の組に書き直すとき。",
+   "breaks_when": "共形因子が零や負になる点では変換できない。",
+   "general_form": {
+    "before": "g_{\\mu\\nu}",
+    "after": "\\tilde g_{\\mu\\nu}=\\Omega^2(\\phi)\\,g_{\\mu\\nu}",
+    "step_label": "計量に正の因子 $\\Omega^2$ をかける。作用を書き直すと $\\Omega$ の微分から運動項が出る"
+   }
+  },
+  "requires": [
+   "計量と作用",
+   "スカラー場の運動項"
+  ],
+  "examples": [
+   {
+    "item_id": "P20-021",
+    "what": "この論文では、計量に場の関数 F をかけてアインシュタイン枠に移り、作用を標準的な重力の項とスカラー場の項に書き直すために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "計量に場の関数の因子をかける",
+    "古典的には同じ理論を別の形で表す"
+   ],
+   "not": [
+    "座標変換と同じものだ"
+   ]
+  },
+  "compare_with": [
+   "named:canonical-normalization"
+  ],
+  "glossary": [
+   {
+    "term": "枠",
+    "gloss": "同じ理論をどの計量で書くかの選び方"
+   },
+   {
+    "term": "ジョルダン枠",
+    "gloss": "元の計量で書いた形（重力の項に場が掛かったまま）"
+   },
+   {
+    "term": "アインシュタイン枠",
+    "gloss": "重力の項が標準の形になる計量に直して書いた形"
+   }
+  ]
+ },
+ {
+  "key": "named:fisher-matrix",
+  "level": "named",
+  "parent": "family:diagnoses",
+  "family": "diagnoses",
+  "name": "フィッシャー行列による誤差予測",
+  "aliases": [
+   "Fisher matrix formalism",
+   "Fisher matrix",
+   "Fisher forecast"
+  ],
+  "card": {
+   "one_line": "尤度の山の曲がり方（2 階微分）が鋭いほど誤差が小さいとみて、パラメータの予想誤差を前もって見積もる。",
+   "contrast_line": "実データの最良点ではなく、仮に置いた基準の点で、予想データの微分だけから誤差を前もって出す。",
+   "keeps": "パラメータどうしの相関（誤差楕円の傾き）は、逆行列の非対角成分から読める。",
+   "loses": "尤度がガウス形から外れる部分（非対称や曲がった等高線）は表せない。",
+   "use_when": "観測計画や統計量の比較で、どれだけパラメータを絞れるかを事前に見積もるとき。共分散はパラメータに依らないと仮定する。",
+   "breaks_when": "得られるのは誤差の下限（楽観側）。尤度がガウス形から大きく外れるときや、パラメータどうしの効果が区別しにくいときは実際の誤差との差が大きい。",
+   "general_form": {
+    "before": "\\mathcal{L}(\\theta)",
+    "after": "F_{ij}=\\partial_i d^{T}C^{-1}\\partial_j d,\\ \\sigma_i=\\sqrt{(F^{-1})_{ii}}",
+    "step_label": "$F$: 対数尤度の 2 階微分の期待値（この形は $C$ が $\\theta$ に依らないとき）。他を動かした誤差は止めた誤差以上"
+   },
+   "picture": {
+    "plate_type": "plane_regions",
+    "spec": {
+     "x_label": "パラメータ 1",
+     "y_label": "パラメータ 2",
+     "regions": [
+      {
+       "label": "予想される誤差の楕円",
+       "role": "target",
+       "kind": "ellipse",
+       "tilt": "up",
+       "place": "center",
+       "size": "medium",
+       "style": "solid"
+      }
+     ],
+     "marker_label": "楕円の中心＝基準の点"
+    }
+   }
+  },
+  "requires": [
+   "尤度関数",
+   "共分散行列（誤差の大きさと相関）"
+  ],
+  "examples": [
+   {
+    "item_id": "P07-026",
+    "what": "この論文では、再構成前後の相関関数が σ8 と Ωm をどれだけ絞れるかを比べるために使っている。",
+    "quote": "Assuming a Gaussian likelihood with a parameter-independent covariance, the Fisher matrix for",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "尤度の山の鋭さから誤差を予測する",
+    "ガウス形の尤度を仮定している"
+   ],
+   "not": [
+    "実際の観測結果の誤差そのものだ"
+   ]
+  },
+  "compare_with": [
+   "named:laplace-approximation"
+  ]
+ },
+ {
+  "key": "named:gauge-choice",
+  "level": "named",
+  "parent": "kind:defines.choose_frame",
+  "family": "defines",
+  "name": "ゲージの選択",
+  "aliases": [
+   "gauge choice",
+   "Poisson gauge",
+   "conformal Newtonian gauge",
+   "synchronous gauge",
+   "N-body gauge"
+  ],
+  "card": {
+   "one_line": "摂動を書く座標の取り方を一つ決め、一部の摂動を零にする。観測できる量はどのゲージでも同じ。",
+   "contrast_line": "成分の分け方は変えず、座標の取り方を決めて一部の成分を零にする。",
+   "keeps": "ゲージによらない量の値は、どのゲージで書いても同じ（観測量はこの中から作る）。",
+   "loses": "条件が座標の自由度を使い切るなら何も失われない（残ると見かけのモードが出る）。",
+   "use_when": "宇宙論的摂動の計量を書くとき。ニュートンゲージはスカラー摂動を二つのポテンシャルで、同期ゲージは時間成分と時間・空間の混合成分を摂動させずに書く。",
+   "breaks_when": "同期ゲージでは座標の自由度が残り、ゲージモードが出る。ゲージに依存する量を観測量と取り違えると誤る。",
+   "general_form": {
+    "before": "\\delta g_{\\mu\\nu}=\\{A,B,\\Phi,E,\\dots\\}",
+    "after": "B=E=0\\ \\Rightarrow\\ \\{\\Psi,\\Phi\\}",
+    "step_label": "スカラー摂動のみ。$A$:時間 $B$:混合 $\\Phi,E$:空間。$B=E=0$、$A$ を $\\Psi$ と呼ぶ"
+   }
+  },
+  "requires": [
+   "計量の摂動",
+   "座標変換"
+  ],
+  "examples": [
+   {
+    "item_id": "P32-006",
+    "what": "この論文では、計量を二つのスカラーポテンシャルだけの対角形で書くために、共形ニュートンゲージ（ニュートンゲージを共形時間で書いたもの）を選んでいる。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "座標の取り方を決めて自由度を消す",
+    "観測できる量はゲージで変わらない"
+   ],
+   "not": [
+    "ゲージを変えると物理が変わる"
+   ]
+  },
+  "compare_with": [
+   "named:svt-decomposition"
+  ],
+  "glossary": [
+   {
+    "term": "ゲージ",
+    "gloss": "摂動を書くときの座標の取り方"
+   },
+   {
+    "term": "同期ゲージ",
+    "gloss": "計量の時間成分と、時間・空間の混合成分を摂動させない座標の取り方"
+   },
+   {
+    "term": "ゲージモード",
+    "gloss": "座標の取り方が残す、実体のない見かけの解"
+   }
+  ]
+ },
+ {
+  "key": "named:halo-model",
+  "level": "named",
+  "parent": "kind:defines.by_decomposition",
+  "family": "defines",
+  "name": "ハローモデル",
+  "aliases": [
+   "halo model"
+  ],
+  "card": {
+   "one_line": "物質がすべてハローに入っていると見て、相関を同じハロー内と別ハロー間の二項に分ける。",
+   "contrast_line": "摂動を展開せず、物質をハローの集まりとみて、対が同じ塊か別の塊かで二項に分ける。",
+   "keeps": "二ハロー項だけを見れば、大スケールで線形の相関（バイアス × 線形パワースペクトル）に戻る。",
+   "loses": "ハローの排除や形のばらつきが落ち、二項の切り替わるスケールで精度が下がる。",
+   "use_when": "非線形な小スケールまで含めてパワースペクトルを見積もるとき。全質量がハローに属し、二ハロー項は線形バイアスで書くと仮定する。",
+   "breaks_when": "二項が同程度になる中間のスケールでずれやすい。一ハロー項は大スケールでも定数として残るので、和はそのままでは線形理論に戻らない。",
+   "general_form": {
+    "before": "P(k)",
+    "after": "P(k)=P^{1h}(k)+P^{2h}(k)",
+    "step_label": "同じ塊の中の項と塊どうしの項に分ける"
+   }
+  },
+  "requires": [
+   "ハロー質量関数（質量ごとのハローの数）",
+   "二点相関とパワースペクトル"
+  ],
+  "examples": [
+   {
+    "item_id": "P31-041",
+    "what": "この論文では、相互パワースペクトルを小スケールの一ハロー項と大スケールの二ハロー項に分けるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "同じ塊の中と塊どうしの二項に分ける",
+    "中間スケールで精度が落ちる"
+   ],
+   "not": [
+    "どのスケールでも厳密な式だ"
+   ]
+  },
+  "compare_with": [
+   {
+    "key": "named:regularised-perturbation-theory",
+    "line": "摂動を展開して準線形のスケールまでを計算する（小スケールの強い非線形は扱わない）。"
+   }
+  ],
+  "glossary": [
+   {
+    "term": "ハロー",
+    "gloss": "重力で固まった物質の塊"
+   },
+   {
+    "term": "バイアス",
+    "gloss": "ハローの分布が物質の分布より何倍強く偏るかの係数"
+   },
+   {
+    "term": "排除",
+    "gloss": "ハローどうしが重ならない効果"
+   }
+  ]
+ },
+ {
+  "key": "named:infrared-resummation",
+  "level": "named",
+  "parent": "kind:approximates.replace_simpler",
+  "family": "approximates",
+  "name": "赤外再和",
+  "aliases": [
+   "infrared resummation",
+   "IR resummation"
+  ],
+  "card": {
+   "one_line": "BAO をならす長波長の変位を全次数でまとめ、振動部分だけを指数関数で減衰させる。",
+   "contrast_line": "振動（BAO）の部分だけを減衰させる。伝播関数全体には掛けない。",
+   "keeps": "なめらかな部分（振動を除いたパワースペクトル）はそのまま残る。",
+   "loses": "長波長の変位以外の高次の寄与は、この減衰因子には入らない。",
+   "use_when": "摂動論で、BAO の山が長波長の動きでならされる効果を扱うとき。ループの計算では減衰因子を展開し、二重に数えた分を引く。",
+   "breaks_when": "なめらかな部分と振動部分の分け方に結果がよる。赤方偏移空間では減衰の幅が視線との角度で変わる。強い非線形には足りない。",
+   "general_form": {
+    "before": "P=P_{\\rm nw}+P_{\\rm w}",
+    "after": "P_{\\rm nw}+e^{-k^2\\Sigma^2}P_{\\rm w}",
+    "step_label": "振動部分 $P_{\\rm w}$ だけを包む。$P_{\\rm nw}$:なめらかな部分、$\\Sigma$:変位の幅"
+   }
+  },
+  "requires": [
+   "バリオン音響振動",
+   "摂動論のパワースペクトル"
+  ],
+  "examples": [
+   {
+    "item_id": "P06-076",
+    "what": "この論文では、線形スペクトルの振動部分だけを指数関数で減衰させ、最低次の計算に入れるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "長波長の変位をまとめて足し上げる",
+    "振動部分だけが減衰する"
+   ],
+   "not": [
+    "なめらかな部分も一緒に減衰する"
+   ]
+  },
+  "compare_with": [
+   "named:regularised-perturbation-theory"
+  ],
+  "glossary": [
+   {
+    "term": "BAO",
+    "gloss": "バリオン音響振動。パワースペクトルに出る小さな波打ち"
+   },
+   {
+    "term": "$\\Sigma$（変位の幅）",
+    "gloss": "線形パワースペクトルの積分で決まる、粒子の相対的なずれの大きさ"
+   },
+   {
+    "term": "伝播関数",
+    "gloss": "初めの揺らぎが後の時刻へどれだけ伝わるかを表す量"
+   }
+  ]
+ },
+ {
+  "key": "named:lagrangian-perturbation-theory",
+  "level": "named",
+  "parent": "kind:solves.order_by_order",
+  "family": "solves",
+  "name": "ラグランジュ摂動論",
+  "aliases": [
+   "Lagrangian perturbation theory",
+   "LPT"
+  ],
+  "card": {
+   "one_line": "粒子の初期位置からの変位を次数ごとに求め、粒子がどれだけ詰まったかを数えて密度にする。",
+   "contrast_line": "密度ではなく粒子の変位を展開し、一次で止めずに高い次数まで順に解く。",
+   "keeps": "質量の保存は、初期位置から今の位置への対応で自動的に保たれる（密度の精度は次数による）。",
+   "loses": "打ち切った次数より高い変位の寄与が誤差になる。",
+   "use_when": "大スケール構造の形成を、変位で表した模型や初期条件の作成に使うとき。一次はゼルドビッチ近似。",
+   "breaks_when": "粒子の軌道が交差する（シェルクロッシング：別の場所の粒子が同じ点に来る）と、対応が一つに決まらず記述が破れる。",
+   "general_form": {
+    "before": "\\mathbf{x}=\\mathbf{q}+\\boldsymbol{\\psi}(\\mathbf{q})",
+    "after": "\\boldsymbol{\\psi}=\\epsilon\\boldsymbol{\\psi}^{(1)}+\\epsilon^2\\boldsymbol{\\psi}^{(2)}+\\cdots",
+    "step_label": "変位を次数 $\\epsilon^n$ ごとに解く"
+   },
+   "sketch": {
+    "type": "ladder_orders",
+    "labels": {
+     "steps": [
+      "一次の変位",
+      "二次の変位",
+      "三次の変位"
+     ],
+     "carry": "下の次数の答えを使う"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "べき級数に展開する",
+   "連続の式"
+  ],
+  "examples": [
+   {
+    "item_id": "P25-050",
+    "what": "この論文では、二次の変位を一次の変位から作る変形テンソルで求めている（係数 3/14 はアインシュタイン・ド・ジッター近似での値）。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "変位を次数ごとに求める",
+    "軌道の交差で破れる"
+   ],
+   "not": [
+    "密度のゆらぎを直接展開する方法だ"
+   ]
+  },
+  "compare_with": [
+   "named:zeldovich-approximation"
+  ]
+ },
+ {
+  "key": "named:least-squares",
+  "level": "named",
+  "parent": "kind:derives.by_fitting",
+  "family": "derives",
+  "name": "最小二乗法",
+  "aliases": [
+   "least-squares minimization",
+   "ordinary least-squares"
+  ],
+  "card": {
+   "one_line": "模型とデータの残差の二乗和が最小になるように係数を決める。",
+   "contrast_line": "反復で探さず、係数について線形なら二乗和の最小点を一回の行列計算で出す。",
+   "keeps": "データと模型の式は変えず、決めるのは模型の中の係数の値だけ。",
+   "loses": "誤差がガウス分布でないと最尤推定と一致せず、外れ値に強く引っ張られる。",
+   "use_when": "模型が係数の線形結合で書け、誤差の共分散 $C$ が分かっているとき（誤差がガウス分布なら最尤推定と一致する）。",
+   "breaks_when": "外れ値が多いときや誤差の相関を無視すると推定が偏る。係数どうしが区別できず $A^TC^{-1}A$ が逆行列を持たないと、解が一つに決まらない。",
+   "general_form": {
+    "before": "\\chi^2=(A\\theta-y)^{T}C^{-1}(A\\theta-y)",
+    "after": "\\hat\\theta=(A^{T}C^{-1}A)^{-1}A^{T}C^{-1}y",
+    "step_label": "二乗和を $\\theta$ で微分して零とおく（$A$: 各係数に掛かる基底関数を並べた行列、$C$: データの共分散）"
+   },
+   "sketch": {
+    "type": "points_fit",
+    "labels": {
+     "data": "データ",
+     "model": "二乗和が最小の模型",
+     "others": "ほかの係数の模型",
+     "x": "変数"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "残差",
+   "共分散行列（誤差の大きさと相関）",
+   "行列の逆"
+  ],
+  "examples": [
+   {
+    "item_id": "P27-057",
+    "what": "この論文では、係数・その共分散・最小のカイ二乗を閉じた式で求めている（A と y は誤差で割ってあるので共分散が $(A^TA)^{-1}$ になる）。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "残差の二乗和を最小にする",
+    "線形な模型なら閉じた解がある"
+   ],
+   "not": [
+    "どんな誤差分布でも最良の推定だ"
+   ]
+  },
+  "compare_with": [
+   "named:nelder-mead",
+   "named:mcmc"
+  ]
+ },
+ {
+  "key": "named:mcmc",
+  "level": "named",
+  "parent": "kind:derives.by_fitting",
+  "family": "derives",
+  "name": "マルコフ連鎖モンテカルロ法",
+  "aliases": [
+   "MCMC",
+   "Markov chain Monte Carlo"
+  ],
+  "card": {
+   "one_line": "マルコフ連鎖で点を次々に動かし、事後分布（データを見た後のパラメータの確率）から標本を集める。",
+   "contrast_line": "最良の一点でもガウス形の近似でもなく、事後分布そのものから標本を集める。",
+   "keeps": "連鎖が収束し標本が十分なら、事後分布の形（非対称・相関・複数の山）が標本に写る。",
+   "loses": "有限の標本数による統計的なゆらぎが結果に残る。",
+   "use_when": "パラメータが多く尤度が複雑で、解析的に事後分布を求められないとき。",
+   "breaks_when": "収束する前の部分（バーンイン）や標本どうしの相関を確かめずに使うと偏る。離れた山を行き来できないときも偏る。",
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "いまの点",
+      "次の候補の点",
+      "比で採るか決める",
+      "事後分布の標本"
+     ],
+     "moves": [
+      "点を動かす",
+      "事後確率の比",
+      "集める"
+     ]
+    },
+    "options": {}
+   },
+   "general_form": {
+    "before": "\\theta_n",
+    "after": "\\theta_{n+1}\\in\\{\\theta',\\ \\theta_n\\}",
+    "step_label": "候補 $\\theta'$ を確率 $\\min[1,P(\\theta')/P(\\theta_n)]$ で採り、採らなければ同じ点にとどまる（メトロポリス法の場合）"
+   }
+  },
+  "requires": [
+   "ベイズの定理（事後分布）",
+   "尤度関数"
+  ],
+  "examples": [
+   {
+    "item_id": "P04-016",
+    "what": "この論文では、MCMC が標本を集める事後分布（$\\propto e^{-\\chi^2/2}$）の $\\chi^2$ を、データの項と理論の事前分布の項の和で与えている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "事後分布から標本を集める",
+    "収束を確かめる必要がある"
+   ],
+   "not": [
+    "最小値を一つ探すだけの方法だ"
+   ]
+  },
+  "compare_with": [
+   "named:nelder-mead",
+   "named:laplace-approximation"
+  ]
+ },
+ {
+  "key": "named:moment-matching",
+  "level": "named",
+  "parent": "kind:derives.by_fitting",
+  "family": "derives",
+  "name": "モーメント合わせ",
+  "aliases": [
+   "moment matching",
+   "method of moments"
+  ],
+  "card": {
+   "one_line": "仮定した分布の低次のモーメント（平均・分散など）を正確な分布と等しくおき、分布のパラメータを決める。",
+   "contrast_line": "山の頂の形ではなく、平均・分散など分布全体の低次のモーメントを合わせて決める。",
+   "keeps": "合わせた次数までのモーメント（平均・分散など）は正確な分布と一致する。",
+   "loses": "合わせていない高次のモーメント（裾の形など）は一致しない。",
+   "use_when": "扱いにくい分布を、ガンマ分布など扱いやすい形で近似したいとき。未知のパラメータの数だけモーメントを合わせる。",
+   "breaks_when": "正確な分布の形が仮定した族から大きく外れると、裾や高次の量でずれる。モーメントが有限でない（裾が重い）分布には使えない。",
+   "general_form": {
+    "before": "\\langle x^n\\rangle_{\\rm exact}",
+    "after": "\\langle x^n\\rangle_{p(x;a,b)}=\\langle x^n\\rangle_{\\rm exact},\\ n=1,2",
+    "step_label": "低次のモーメントを等しくおいて $a,b$ を解く"
+   }
+  },
+  "requires": [
+   "分布のモーメント（平均・分散など）",
+   "ガンマ分布などの確率分布"
+  ],
+  "examples": [
+   {
+    "item_id": "P23-038",
+    "what": "この論文では、ガンマ分布の形のパラメータを衛星銀河の割合と分散の比で決めるために使っている。",
+    "show_input": true
+   }
+  ],
+  "intent": {
+   "must": [
+    "低次のモーメントを等しくおく",
+    "高次の形は一致しない"
+   ],
+   "not": [
+    "分布全体が正確に一致する"
+   ]
+  },
+  "compare_with": [
+   "named:laplace-approximation"
+  ]
+ },
+ {
+  "key": "named:peak-background-split",
+  "level": "named",
+  "parent": "kind:defines.by_derivative",
+  "family": "defines",
+  "name": "ピーク・背景分離",
+  "aliases": [
+   "peak-background split"
+  ],
+  "card": {
+   "one_line": "バイアス（ハローの密度が物質のゆらぎの何倍で動くか）を、長い波を一様な背景の変化とみた数密度の応答から導く。",
+   "contrast_line": "バイアスを、長い波に対する数密度の対数の応答（微分）として決める。",
+   "keeps": "採用した質量関数の模型が決まれば、バイアスはその微分から決まる。",
+   "loses": "長い波と短い波が同程度の長さになるときのスケール依存が落ちる。",
+   "use_when": "質量関数からハローや銀河の線形・高次のバイアスを解析的に見積もるとき。",
+   "breaks_when": "長い波がハローの大きさに比べて十分長くないと成り立たない。普遍な質量関数の仮定が崩れると式がずれる。",
+   "general_form": {
+    "before": "n(M)",
+    "after": "b^{L}=\\frac{\\partial\\ln n(M)}{\\partial\\delta_L},\\ \\ b^{E}=1+b^{L}",
+    "step_label": "一様な長い波 $\\delta_L$ への応答で微分。$b^L$ は初期の位置、$b^E$ はいまの位置で測る（$b^E=1+b^L$ は線形次数のみ）"
+   },
+   "sketch": {
+    "type": "tangent_slope",
+    "labels": {
+     "curve": "数密度の対数 $\\ln n$",
+     "point": "背景の密度",
+     "tangent": "バイアス（傾き）",
+     "x": "長波長の密度ゆらぎ"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "ハロー質量関数（質量ごとのハローの数）",
+   "線形バイアス（銀河と物質の濃淡の比）"
+  ],
+  "examples": [
+   {
+    "item_id": "P23-052",
+    "what": "この論文では、銀河の線形ラグランジュバイアスを質量関数の応答の銀河重み平均として書くために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "長い波を背景の変化とみなす",
+    "バイアスは数密度の対数の応答の微分"
+   ],
+   "not": [
+    "小スケールの構造まで正確に表す"
+   ]
+  }
+ },
+ {
+  "key": "named:quasi-static-approximation",
+  "level": "named",
+  "parent": "kind:approximates.neglect_term",
+  "family": "approximates",
+  "name": "準静的近似",
+  "aliases": [
+   "quasi-static approximation",
+   "quasistatic approximation"
+  ],
+  "card": {
+   "one_line": "時間微分の項を空間微分の項より小さいとして落とし、摂動の方程式を簡単にする。",
+   "contrast_line": "落とす項を、時間変化が空間変化よりゆるやか（波長が音のホライズンより短い）という基準で選ぶ。",
+   "keeps": "音のホライズンより十分小さいスケールでの、ポテンシャルと密度の関係は残る。",
+   "loses": "場の時間変化に伴う振動や、ホライズンに近いスケールでの効果が落ちる。",
+   "use_when": "波長が音のホライズンより十分短い（$k \\gg aH/c_s$）ときに使う。落とすのはスカラー場と計量のゆらぎの時間微分で、物質の密度ゆらぎの成長の式の時間微分は残す。",
+   "breaks_when": "波長が音のホライズンと同程度以上のときや、場がハッブル時間より速く振動するときは成り立たない。",
+   "general_form": {
+    "before": "\\ddot\\varphi+3H\\dot\\varphi-\\frac{c_s^2\\nabla^2\\varphi}{a^2}=S",
+    "after": "-\\frac{c_s^2\\nabla^2\\varphi}{a^2}\\simeq S",
+    "step_label": "時間微分の項を落とす"
+   },
+   "sketch": {
+    "type": "terms_drop",
+    "labels": {
+     "terms": [
+      "$-c_s^2\\nabla^2\\varphi/a^2$",
+      "$\\ddot\\varphi$",
+      "$3H\\dot\\varphi$"
+     ],
+     "drop_from": 2,
+     "keep": "空間微分の項",
+     "drop": "小さい時間微分の項"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "宇宙論的摂動",
+   "ポアソン方程式",
+   "ホライズン（揺らぎが届く範囲）"
+  ],
+  "examples": [
+   {
+    "item_id": "P08-058",
+    "what": "この論文では、重力ポテンシャルと物質密度を実効重力定数で結ぶ修正ポアソン方程式を書くために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "時間微分の項を小さいとして落とす",
+    "音のホライズンより小さいスケールで成り立つ"
+   ],
+   "not": [
+    "場が全く時間変化しないと仮定する"
+   ]
+  },
+  "compare_with": [
+   "named:slow-roll"
+  ],
+  "glossary": [
+   {
+    "term": "音のホライズン",
+    "gloss": "場の揺らぎが音速 $c_s$ で届く距離。BAO の音響地平線とは別物"
+   },
+   {
+    "term": "$aH/c_s$",
+    "gloss": "音のホライズンの長さに当たる波数"
+   }
+  ]
+ },
+ {
+  "key": "named:scoccimarro-estimator",
+  "level": "named",
+  "parent": "kind:defines.by_integral_transform",
+  "family": "defines",
+  "name": "スコッチマッロ推定量",
+  "aliases": [
+   "Scoccimarro estimator"
+  ],
+  "card": {
+   "one_line": "FFT で三つの場を波数の殻ごとに戻して掛け合わせ、バイスペクトルの多重極を推定する。",
+   "contrast_line": "視線を銀河ごとの向きに取る点は同じで、二点ではなく三点（バイスペクトル）の積を数える。",
+   "keeps": "三角形の三辺の長さで分けた値が、殻（ビン）で平均した形で得られる。",
+   "loses": "殻の幅の中での三角形の形の違いは平均されて区別できない。",
+   "use_when": "銀河サーベイからバイスペクトルの多重極を速く測るとき。観測範囲の形（窓関数）が入るので、理論にも同じ窓を掛けて比べる。",
+   "breaks_when": "三角形が空の広い角度にまたがると、視線を銀河ごとの向きに取る近似が崩れる。",
+   "sketch": {
+    "type": "steps_chain",
+    "labels": {
+     "boxes": [
+      "三つの場",
+      "重みを掛け殻ごとの場",
+      "殻の積の積分",
+      "バイスペクトル多重極"
+     ],
+     "moves": [
+      "FFT で殻に分ける",
+      "掛け合わせる",
+      "推定する"
+     ]
+    },
+    "options": {}
+   },
+   "general_form": {
+    "before": "\\delta(\\mathbf{x})",
+    "after": "B_\\ell \\propto \\int d^3x\\,\\delta^{(\\ell)}_{k_1}(\\mathbf{x})\\,\\delta_{k_2}(\\mathbf{x})\\,\\delta_{k_3}(\\mathbf{x})",
+    "step_label": "$\\delta_k$:殻 $k$ の場。$\\delta^{(\\ell)}$:視線との角度の重み $L_\\ell$ 付き"
+   }
+  },
+  "requires": [
+   "高速フーリエ変換",
+   "バイスペクトル（三点の相関）",
+   "ルジャンドル多項式と多重極"
+  ],
+  "examples": [
+   {
+    "item_id": "P13-050",
+    "what": "この論文では、窓関数を掛けた場からバイスペクトルの多重極を予測用に推定するために使っている。",
+    "quote": "In practice, the integrals are evaluated as discrete sums over Fourier modes",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "三つの場の積を殻ごとに積分する",
+    "殻の幅で形の区別が平均される"
+   ],
+   "not": [
+    "窓関数の影響を自動で取り除く"
+   ]
+  },
+  "compare_with": [
+   "named:yamamoto-estimator"
+  ],
+  "glossary": [
+   {
+    "term": "多重極",
+    "gloss": "視線との角度による違いを、角度の多項式 $L_\\ell$ で分けた成分"
+   },
+   {
+    "term": "波数の殻",
+    "gloss": "長さがほぼ同じ波数の集まり"
+   }
+  ]
+ },
+ {
+  "key": "named:svt-decomposition",
+  "level": "named",
+  "parent": "kind:defines.by_decomposition",
+  "family": "defines",
+  "name": "SVT 分解",
+  "aliases": [
+   "SVT decomposition",
+   "scalar-vector-tensor decomposition"
+  ],
+  "card": {
+   "one_line": "計量の摂動（時空のゆがみの小さなずれ）を、空間の回転での振る舞いでスカラー・ベクトル・テンソルに分ける。",
+   "contrast_line": "座標の取り方は変えず、空間の回転での振る舞いでテンソルまで三種に分ける。",
+   "keeps": "分け方が一つに決まる条件を課せば、元の摂動は三つの成分の和として戻せる。",
+   "loses": "何も失われない（分け方が一つに決まる条件を課した書き換え）。",
+   "use_when": "一様等方な背景の上の線形摂動（一次の小さなずれ）を、互いに独立に解ける三種類に分けたいとき。",
+   "breaks_when": "二次以上の摂動では三つの成分が混ざり、別々には解けない。座標の取り方による見かけの成分は、分けても残る。",
+   "general_form": {
+    "before": "h_{ij}",
+    "after": "h_{ij}=2H_L\\delta_{ij}+\\left(\\partial_i\\partial_j-\\tfrac13\\delta_{ij}\\nabla^2\\right)E+\\partial_{(i}E_{j)}+h^{TT}_{ij}",
+    "step_label": "空間成分の例。$\\partial_iE_i=0$、$h^{TT}_{ij}$ はトレースなしで $\\partial_ih^{TT}_{ij}=0$ とすれば分け方が一つに決まる（$h_{00},h_{0i}$ も同様に分ける）"
+   },
+   "sketch": {
+    "type": "split_parts",
+    "labels": {
+     "whole": "計量の摂動",
+     "parts": [
+      "スカラー成分",
+      "ベクトル成分",
+      "テンソル成分"
+     ],
+     "rule": "回転での振る舞いで分ける"
+    },
+    "options": {}
+   }
+  },
+  "requires": [
+   "計量の摂動",
+   "発散と回転"
+  ],
+  "examples": [
+   {
+    "item_id": "P32-035",
+    "what": "この論文では、空間計量の摂動をトレース部分・スカラーとベクトルの部分・テンソル部分に分けるために使っている。",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "回転での振る舞いで三種に分ける",
+    "線形では三種が独立に解ける"
+   ],
+   "not": [
+    "分解すると情報が失われる"
+   ]
+  },
+  "compare_with": [
+   "named:gauge-choice",
+   "named:helmholtz-decomposition"
+  ]
+ },
+ {
+  "key": "named:yamamoto-estimator",
+  "level": "named",
+  "parent": "kind:defines.by_integral_transform",
+  "family": "defines",
+  "name": "山本推定量",
+  "aliases": [
+   "Yamamoto estimator"
+  ],
+  "card": {
+   "one_line": "二点のうち一方の点の視線方向との角度でルジャンドル重みをつけ、パワースペクトルの多重極を推定する。",
+   "contrast_line": "視線を全体で一つに固定せず、ペアの一方の点ごとの視線で角度を測る。",
+   "keeps": "単極・四重極など、多重極ごとの値が分かれて得られる。",
+   "loses": "二点の視線の向きの違い（広角効果：遠く離れた二点で視線がずれる効果）は扱わない。",
+   "use_when": "赤方偏移空間の銀河分布から、FFT でパワースペクトルの多重極を測るとき。",
+   "breaks_when": "二点のあいだの角度が大きい広い天域の大スケールでは、広角効果の補正が要る。",
+   "sketch": {
+    "type": "split_parts",
+    "labels": {
+     "whole": "パワースペクトル",
+     "parts": [
+      "単極",
+      "四重極",
+      "十六重極"
+     ],
+     "rule": "一方の点の視線の角度"
+    },
+    "options": {}
+   },
+   "general_form": {
+    "before": "\\langle\\delta(\\mathbf{x}_1)\\,\\delta(\\mathbf{x}_2)\\rangle",
+    "after": "\\hat P_\\ell(k)\\propto\\int e^{i\\mathbf{k}\\cdot(\\mathbf{x}_1-\\mathbf{x}_2)}\\delta(\\mathbf{x}_1)\\delta(\\mathbf{x}_2)\\,\\mathcal{L}_\\ell(\\hat{\\mathbf{k}}\\cdot\\hat{\\mathbf{x}}_1)",
+    "step_label": "重み $\\mathcal{L}_\\ell$ の角度を、一方の点 $\\mathbf{x}_1$ の視線 $\\hat{\\mathbf{x}}_1$ で測る"
+   }
+  },
+  "requires": [
+   "パワースペクトル",
+   "ルジャンドル多項式と多重極",
+   "赤方偏移空間（速度で視線方向に位置がずれた空間）"
+  ],
+  "examples": [
+   {
+    "item_id": "P13-028",
+    "what": "この論文では、二つの窓付き場の間のパワースペクトル多重極を予測用の統計量として定めるために使っている。",
+    "quote": "In practice, the integrals are evaluated as discrete sums over Fourier modes",
+    "show_input": false
+   }
+  ],
+  "intent": {
+   "must": [
+    "一方の点の視線との角度の重みで多重極を測る",
+    "広角効果は扱わない"
+   ],
+   "not": [
+    "視線方向を一つに固定して測る"
+   ]
+  },
+  "compare_with": [
+   "named:plane-parallel-approximation",
+   "named:scoccimarro-estimator"
+  ]
+ }
+]

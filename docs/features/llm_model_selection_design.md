@@ -90,7 +90,7 @@
 | `pipeline.vision` | 教材の図の解析 | `pipeline:apparatus_semantics` | 教員 / 同上（vision 対応モデルのみ） |
 | `course_builder` | コース構築チャット | `admin:course_builder` | 教員 / セッション単位（会話中に変更可） |
 | `lecture_studio` | 原稿の生成・書き換え | `admin:lecture_rewrite`, `admin:lecture_generate` | 教員 / 生成モーダル |
-| `learning_chat` | 受講中のチャット | `learning:chat`, `learning:chat_casual`, `learning:chat_discuss`, `learning:understanding_check`, `learning:help_usage` | 教員 / コース設定（学生には出さない） |
+| `learning_chat` | 受講中のチャット | `learning:chat`, `learning:chat_casual`, `learning:chat_discuss`, `learning:understanding_check`, `learning:help_usage`, `learning:chat_adoption_judge`（IK-1192・根拠の採用の判定。既定 fast tier） | 教員 / コース設定（学生には出さない） |
 | `learning_voice` | 音声会話 | `learning:voice_stt`, `learning:voice_tts` | SYSTEM_ADMIN のみ（別軸のモデル体系） |
 | `learning_background` | 学習の裏方（痕跡解析） | `learning:tension`, `learning:structure_anchor`, `admin:reconstruction_authoring` | SYSTEM_ADMIN / 運用タブのみ |
 | `atlas` | 分野の地図の生成 | `admin:atlas_skeleton`, `admin:atlas_assist` | 教員 / 骨格生成ボタンの隣 |

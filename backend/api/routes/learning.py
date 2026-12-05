@@ -205,6 +205,7 @@ from core.assistant_context import (
     MAX_BLOCK_CHARS_LEARNING,
     SCREEN_LEARNING,
     normalize_screen_context,
+    registered_kinds,
     render_block,
     render_selection_block,
     resolve as resolve_screen_context,
@@ -216,6 +217,7 @@ from core.assistant_context.schema import (
     LEARNING_VERIFICATION_OUTPUT_CONSTRAINT,
     MAX_LEARNING_RETRIEVED_CLAIMS_PER_SOURCE,
     selected_simulation_run_id,
+    selected_method_card_key,
 )
 # 画面文脈 4-e（assistant_screen_adapter_design.md §11.17）: 学習者が開いている自分の
 # 検証シミュレーションの実行記録。読みは store の 1 関数だけ・本人所有の判定も store。
@@ -247,6 +249,7 @@ from core.element_context import (
 # 概念レジストリ P3-5（concept_registry_design.md §7）: 記号の「直前の定義」。
 # 読み取り専用・LLM 0 回・コース sources へ SQL 内でスコープ強制する。
 from core.symbol_lookup import lookup_symbol_definition
+from core.retrieval_adoption import select_adopted_chunks
 from core.focus_document import (
     FocusDocument,
     prefer_focus,
@@ -317,7 +320,11 @@ from routes.lecture import (
 # 画面文脈アダプター Phase 4（§11.3「生テーブルを引かない」）: 台帳・配置の**学習者向け
 # 射影**は各エンドポイントと同じ関数を通す（遮断を2箇所に書かない）。private helper の
 # クロスルーター再利用は routes.lecture / routes.teaching_figures と同じ既存パターン。
-from routes.doubt import learner_ledger_line, learner_unrecorded_ledger_line
+from routes.doubt import (
+    learner_ledger_line,
+    learner_recorded_ledger_line_in_documents,
+    learner_unrecorded_ledger_line,
+)
 from routes.landscape import learner_landscape_for_documents
 # agent 側 ID（DB 行を持たない集約ノード等）を台帳の照会に流さないための事前判定。
 # 正本は routes/theory_components.py（定義を二重化しない）。
@@ -1545,12 +1552,100 @@ def _route_for_typed_action(support_action: str | None) -> str | None:
     return _TYPED_ACTION_INTENT.get(support_action.strip())
 
 
+#: IK-1191: 意図分類の出力に相乗りさせる英語の検索語の上限（語数・1 語の字数・総字数）。
+_RETRIEVAL_TERMS_MAX = 5
+_RETRIEVAL_TERM_MAX_CHARS = 40
+_RETRIEVAL_TERMS_MAX_TOTAL_CHARS = 200
+#: 検索語に許す文字（英数字・空白・ハイフンと記号少々）。日本語・改行・括弧の類は語ごと捨てる。
+_RETRIEVAL_TERM_ALLOWED_RE = re.compile(r"[A-Za-z0-9 \-_.,'()/+]+")
+#: 2 行目の先頭に付きがちな見出し（「検索語:」等）。
+_RETRIEVAL_TERMS_PREFIX_RE = re.compile(
+    r"^\s*(?:2\s*行目|検索語|search\s+terms?|terms?|keywords?)\s*[:：]\s*", re.IGNORECASE
+)
+_RETRIEVAL_TERMS_EMPTY = {"none", "n/a", "na", "empty", "-", "null"}
+_INTENT_LABELS = ("CHIT_CHAT", "LEARNING_ADVICE", "USAGE_HELP", "DOMAIN_RAG")
+
+
+def _parse_retrieval_terms(line: str) -> list[str]:
+    """意図分類の 2 行目から英語の検索語を保守的に取り出す（IK-1191・決定論）。
+
+    ``;``（全角も）区切り。英数字・空白・ハイフン・記号少々だけの語を残し、それ以外の文字
+    （日本語・改行・``[出典``・``〔`` など — プロンプト注入の足場）を含む語は語ごと捨てる。
+    各 40 字・最大 5 語・総計 200 字で切る。大文字小文字を無視して重複を除く。
+    """
+    text = _RETRIEVAL_TERMS_PREFIX_RE.sub("", str(line or ""))
+    if "\n" in text or "\r" in text:
+        return []
+    terms: list[str] = []
+    seen: set[str] = set()
+    total = 0
+    for raw in re.split(r"[;；]", text):
+        term = " ".join(raw.split()).strip(" .,")
+        if not term or term.casefold() in _RETRIEVAL_TERMS_EMPTY:
+            continue
+        if "[出典" in term or "〔" in term or not _RETRIEVAL_TERM_ALLOWED_RE.fullmatch(term):
+            continue
+        if term.upper() in _INTENT_LABELS:
+            continue
+        term = term[:_RETRIEVAL_TERM_MAX_CHARS].strip()
+        key = term.casefold()
+        if not term or key in seen:
+            continue
+        if total + len(term) > _RETRIEVAL_TERMS_MAX_TOTAL_CHARS:
+            break
+        seen.add(key)
+        terms.append(term)
+        total += len(term)
+        if len(terms) >= _RETRIEVAL_TERMS_MAX:
+            break
+    return terms
+
+
+def _parse_intent_and_terms(result: str) -> tuple[str | None, list[str]]:
+    """意図分類の出力を（ラベル, 検索語）に分ける（IK-1191・保守的）。
+
+    1 行目にラベルがあれば、2 行目（空行を除く次の行）を検索語として読む。1 行目にラベルが
+    無ければ従来どおり全文からラベルを探し、検索語は読まない。ラベルが無ければ ``None``。
+    """
+    lines = [ln.strip() for ln in str(result or "").splitlines() if ln.strip()]
+    if not lines:
+        return None, []
+    first = lines[0].upper()
+    for label in _INTENT_LABELS:
+        if label in first:
+            return label, (_parse_retrieval_terms(lines[1]) if len(lines) > 1 else [])
+    whole = str(result).upper()
+    for label in _INTENT_LABELS:
+        if label in whole:
+            return label, []
+    return None, []
+
+
+def _classify_intent_with_terms(
+    message: str,
+    course_title: str,
+    *,
+    on_llm_call: Callable[[], None] | None = None,
+    screen_hint: str = "",
+) -> dict:
+    """意図分類と英語の検索語（IK-1191）を ``{"intent", "search_terms"}`` で返す。
+
+    LLM 呼び出しは :func:`_classify_intent` の 1 回だけ（検索語は同じ出力の 2 行目）。
+    """
+    terms: list[str] = []
+    intent = _classify_intent(
+        message, course_title, on_llm_call=on_llm_call, screen_hint=screen_hint, terms_out=terms,
+    )
+    return {"intent": intent, "search_terms": terms}
+
+
 def _classify_intent(
     message: str,
     course_title: str,
     *,
     on_llm_call: Callable[[], None] | None = None,
     screen_hint: str = "",
+    terms_out: list[str] | None = None,
 ) -> str:
     """ユーザーメッセージの意図を分類する (Intent Routing)。
 
@@ -1566,6 +1661,10 @@ def _classify_intent(
     （``_is_usage_question`` / typed action ``usage_help``）を保守的キーワード判定で
     すり抜けたケースの受け皿として使う。教材内容と迷う場合は誤爆コストの小さい
     ``DOMAIN_RAG`` に倒す（保守設計。プロンプト内にも明記）。
+
+    IK-1191: 同じ 1 回の出力の 2 行目に、問いが論文の特定の箇所（節・手順・結果）を指すときの
+    英語の検索語（最大 5 語）を書かせる。``terms_out`` にリストを渡すと、検索語をそこへ足す
+    （返り値は従来どおりラベルだけ。呼び出し側の 4 ラベルの契約は不変）。
     """
     if _is_greeting(message):
         return "LEARNING_ADVICE"
@@ -1589,7 +1688,12 @@ def _classify_intent(
         # 画面の参照から組んだ 40 字以内の名前だけで、本文は渡さない = SA1）。
         + (f"画面の文脈: {screen_hint}\n" if screen_hint else "")
         + f"質問: {message}\n\n"
-        "上記のルートの中から最も適切な1つだけを返してください（説明不要）:"
+        # IK-1191: 英語の論文に日本語の言い換えで問うと節のチャンクの類似度が採用下限に届かない。
+        # 同じ 1 回の出力に、問いが指す論文の箇所を英語で表す検索語を相乗りさせる（検索は 1 回のまま）。
+        "出力の形式（2行）:\n"
+        "1行目: 上記のルートの中から最も適切な1つだけ（説明不要）\n"
+        "2行目: この質問が論文の特定の箇所（節・手順・結果）を指す場合、その箇所を英語で表す検索語"
+        "（節名・固有の語、最大5語、1行、`;` 区切り）。指さない場合は空\n"
     )
 
     if on_llm_call:
@@ -1600,10 +1704,12 @@ def _classify_intent(
             messages=[{"role": "user", "content": prompt}],
             model=params["model"],
             reasoning_effort=params["reasoning_effort"],
-        ).strip().upper()
-        for label in ("CHIT_CHAT", "LEARNING_ADVICE", "USAGE_HELP", "DOMAIN_RAG"):
-            if label in result:
-                return label
+        )
+        label, terms = _parse_intent_and_terms(result)
+        if label is not None:
+            if terms_out is not None and label == "DOMAIN_RAG":
+                terms_out.extend(terms)
+            return label
     except Exception:
         logger.warning("Intent classification failed, defaulting to DOMAIN_RAG")
 
@@ -1918,7 +2024,8 @@ def _shape_advice_answer(answer: str, message: str, *, plain: bool) -> str:
 #      コース sources 外のヒットは既存判定どおり `other_material` になる）
 #   ③ どこにも無ければ LLM の説明を返すが `content_grounding="model_generated"` を必ず設定し、
 #      閉世界の事実文（SL1 継承）を添える。
-# LLM の追加コールは無い（②は検索1回=通常の RAG ターンと同じ、③は既存 advice 経路）。
+# ②は検索1回=通常の RAG ターンと同じ、③は既存 advice 経路。IK-1192: ②の採用の有無は本体 RAG と同じ
+# fast の判定 1 回（core/retrieval_adoption.py。失敗・無効のときは従来の下限 0.30）。
 
 #: 解決できなかった前提について学習者に告げる固定文（SL1 の閉世界語彙）。
 #: 言えるのは「このコーパスの中には資料が無い」だけで、分野レベルの不在
@@ -1992,6 +2099,8 @@ def _resolve_prerequisite_context(
     blocks: list[str] = []
     cited_sources: list[dict] = []
     has_course_topic_material = False
+    #: IK-1192: 採用の判定の記録（検索した往復だけ）。
+    adoption_log: dict | None = None
     if citation_numbers is None:
         citation_numbers = _SessionCitationNumbers()
 
@@ -2047,12 +2156,21 @@ def _resolve_prerequisite_context(
                 prefer_document_ids=_prefer,
                 prefer_chunk_ids=tuple(citation_numbers.mapping()),
             )
+            # IK-1192: 採用の有無は fast の判定（失敗・無効のときは従来の下限 0.30）。問いは前提の説明。
+            adoption = select_adopted_chunks(
+                "次の前提知識の意味・説明: " + "、".join(f"「{t}」" for t in pending[:max_search_terms]),
+                chunk_results,
+                focus_doc_ids=_prefer,
+                user_id=user_id,
+                course_id=str(course_data.get("id") or "") or None,
+            )
             if _prefer:
                 # 焦点の論文を優先し、他論文はそれより類似度が高いときだけ残す（FD3 の1規則）。
-                chunk_results = prefer_focus(chunk_results, _prefer, limit=6)
+                chunk_results = prefer_focus(chunk_results, _prefer, limit=6, adopted_ids=adoption.adopted_ids)
+            adoption_log = adoption.as_log()
             matched_text: list[str] = []
             for r in chunk_results:
-                if float(r.get("score") or 0.0) < 0.30:
+                if not adoption.is_adopted(r):
                     continue
                 text = str(r.get("text") or "")
                 # 出典番号は会話の中で固定（IK-0432。本体 RAG と同じ採番器・同じ組み立て）。
@@ -2101,6 +2219,7 @@ def _resolve_prerequisite_context(
         "content_grounding": content_grounding,
         "resolved": resolved,
         "unresolved": unresolved,
+        "adoption": adoption_log,
     }
 
 
@@ -2742,6 +2861,15 @@ _PREVIOUS_CORRECTION_INSTRUCTION = (
     "前の回答の訂正を撤回する場合は撤回だと明示してください"
     "（検索結果の違いだけで結論を変えないでください）。"
 )
+#: IK-1160: 前の回答の値が今回の抜粋に見当たらないとき、撤回せず「確かめられない」と述べさせる
+#: 規則（運搬を直しても検索の揺れで根拠が落ちる分の保険）。前の assistant の手がある往復だけ足す。
+_PREVIOUS_VALUE_NOT_IN_EXCERPT_RULE = (
+    "※前の回答で示した数値や記述が今回の抜粋に見当たらない場合は、撤回したり誤りとしたりせず、"
+    "「今回の抜粋では確かめられない」と述べ、前の回答の出典番号（[出典N]）はそのまま残してください。"
+    # IK-1189: 聞かれていない値まで自分から「抜粋に無い」と述べると、学生には撤回に読める（増幅）。
+    "聞かれていない前の回答の値や記述について、今回の抜粋に無いことを自分から述べないでください"
+    "（尋ねられたときだけ述べる）。"
+)
 
 
 #: 訂正文を system へ持ち越す前に剥がすシステム記法（ドリルダウン・鏡・移設注記）。
@@ -2842,7 +2970,11 @@ def _reconcile_citation_markers(answer: str, valid_indices: set[int]) -> str:
 # 検索（top_k・閾値）は変えない。変えるのは番号の振り方だけ。
 
 #: 保存済み履歴から assistant へ戻す描画メタのキー（``persist_chat_history`` の assistant_meta）。
-_HISTORY_META_KEYS = ("sources", "overall_tier", "content_grounding", "manual_citations")
+#: IK-1190: assistant の手に焼き込む「この手の画面文脈で渡した出典カードの台帳の参照」（種別と ID だけ・サーバが書く）。
+SCREEN_LEDGER_REFS_KEY = "screen_ledger_refs"
+_HISTORY_META_KEYS = ("sources", "overall_tier", "content_grounding", "manual_citations", SCREEN_LEDGER_REFS_KEY)
+#: IK-1190: クライアントが sources 付きで送り返す手にも、保存済みから戻すサーバ専用のキー（画面は持たない）。
+_HISTORY_SERVER_ONLY_KEYS = (SCREEN_LEDGER_REFS_KEY,)
 
 
 def _history_meta_match_key(content: object) -> str:
@@ -2899,6 +3031,21 @@ def _rehydrate_history_sources(history: list | None, stored: list | None) -> lis
         return turns
     out: list = []
     for turn in turns:
+        if (
+            isinstance(turn, dict)
+            and turn.get("role") == "assistant"
+            and turn.get("sources")
+            and not any(turn.get(k) for k in _HISTORY_SERVER_ONLY_KEYS)
+        ):
+            # IK-1190: 画面は sources を持って送り返すが、サーバ専用のキーは持たない。保存済みから戻す。
+            meta = (
+                meta_by_id.get(str(turn.get("id") or ""))
+                or meta_by_reply_to.get(str(turn.get("reply_to_id") or ""))
+                or meta_by_content.get(_history_meta_match_key(turn.get("content")))
+            )
+            extra = {k: meta[k] for k in _HISTORY_SERVER_ONLY_KEYS if meta and meta.get(k)}
+            if extra:
+                turn = {**turn, **extra}
         if (
             isinstance(turn, dict)
             and turn.get("role") == "assistant"
@@ -3285,49 +3432,305 @@ def _displayed_sources_for(answer: str, sources: list[dict], content_grounding: 
 
 
 #: IK-0475: 直前の回答の引用を次の往復の文脈へ戻す上限（件数・1件の字数）。
+#: IK-1160: 件数の上限は、今回の検索・文脈に既にあるチャンクを除いた**後**にかける。
 _CARRIED_CHUNK_MAX = 3
 _CARRIED_CHUNK_MAX_CHARS = 1200
+#: IK-1160: 持ち越しの候補として読み出す件数の天井（重複除去の前。SQL の id 数の上限）。
+_CARRIED_CHUNK_CANDIDATES = 12
+#: IK-1160: 引用のある assistant の手を、直近から何手まで遡って探すか（出典 0 件の手を飛ばす）。
+_CARRIED_LOOKBACK_TURNS = 3
 
 
-def _previous_turn_cited_refs(history: list | None) -> list[dict]:
-    """直前の assistant ターンが本文で引用した出典 ``{index, chunk_id, tier}`` を引用順に返す。
+def _turn_cited_refs(turn: dict) -> list[dict]:
+    """assistant の1手が本文で引用した出典 ``{index, chunk_id, tier}`` を引用順に返す。
 
-    本文の ``[出典N]`` と、そのターンに焼き込まれた ``sources`` の両方にある番号だけ
-    （推測で結ばない）。直前の assistant ターンが無い・出典が無ければ空。
+    本文の ``[出典N]`` と、その手に焼き込まれた ``sources``（または会話の対応表の控え）の
+    両方にある番号だけ（推測で結ばない）。
     """
+    by_index: dict[int, dict] = {}
+    for source in turn.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        if source.get("cited") is False:
+            continue  # 第 15 周: 本文で引用していない出典は持ち越さない
+        try:
+            index = int(source.get("index"))
+        except (TypeError, ValueError):
+            continue
+        chunk_id = str(source.get("chunk_id") or "").strip()
+        if index > 0 and chunk_id and index not in by_index:
+            by_index[index] = {"index": index, "chunk_id": chunk_id, "tier": source.get("tier")}
+    # 第 15 周: sources が落ちた履歴でも、会話の対応表の控え（IK-0444）から番号→チャンクを引く。
+    mapping = turn.get(CITATION_MAP_KEY)
+    if isinstance(mapping, dict):
+        for chunk_id, raw in mapping.items():
+            try:
+                index = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if index > 0 and str(chunk_id).strip() and index not in by_index:
+                by_index[index] = {"index": index, "chunk_id": str(chunk_id).strip(), "tier": None}
+    out: list[dict] = []
+    for index in _affirmative_citation_indices(str(turn.get("content") or "")):
+        ref = by_index.get(index)
+        if ref and ref not in out:
+            out.append(ref)
+    return out
+
+
+def _recent_cited_turn(history: list | None, *, max_turns: int = _CARRIED_LOOKBACK_TURNS) -> dict:
+    """直近の、本文で出典を引用した assistant の手を返す（IK-0475 / IK-1160）。
+
+    直近から ``max_turns`` 手の assistant を遡り、引用が1つでもある最初の手の
+    ``{"refs": [...], "content": 本文, "turns_back": 何手前か(1 始まり)}`` を返す。
+    出典 0 件の手（前提の説明・学習相談の経路など）を飛ばして、その前の根拠を運ぶ。
+    見つからなければ ``{"refs": [], "content": "", "turns_back": None}``。
+    """
+    seen = 0
     for turn in reversed(list(history or [])):
         if not isinstance(turn, dict) or turn.get("role") != "assistant":
             continue
-        by_index: dict[int, dict] = {}
-        for source in turn.get("sources") or []:
-            if not isinstance(source, dict):
+        seen += 1
+        refs = _turn_cited_refs(turn)
+        if refs:
+            return {"refs": refs, "content": str(turn.get("content") or ""), "turns_back": seen}
+        if seen >= max_turns:
+            break
+    return {"refs": [], "content": "", "turns_back": None}
+
+
+def _recent_cited_turns(history: list | None, *, max_turns: int = _CARRIED_LOOKBACK_TURNS) -> list[dict]:
+    """直近 ``max_turns`` 手の assistant のうち、本文で出典を引用した**すべての**手を新しい順に返す（IK-1189）。
+
+    各要素は :func:`_recent_cited_turn` と同じ ``{"refs", "content", "turns_back"}``。
+    IK-1160 までは引用のある直近 1 手だけを運んだため、値を示した手の後に別の出典だけを引く手が
+    挟まると、2 手前の値の出典が持ち越しの候補に入らなかった。
+    """
+    out: list[dict] = []
+    seen = 0
+    for turn in reversed(list(history or [])):
+        if not isinstance(turn, dict) or turn.get("role") != "assistant":
+            continue
+        seen += 1
+        refs = _turn_cited_refs(turn)
+        if refs:
+            out.append({"refs": refs, "content": str(turn.get("content") or ""), "turns_back": seen})
+        if seen >= max_turns:
+            break
+    return out
+
+
+def _previous_turns_cited_refs(history: list | None) -> list[dict]:
+    """遡り :data:`_CARRIED_LOOKBACK_TURNS` 手の、引用のあるすべての手の出典を、新しい手から順に返す（IK-1189）。
+
+    同じチャンクを複数の手が引用していれば新しい手のものだけを残す。各 ref に、それを引用した手の
+    本文 ``content`` と ``turns_back`` を添える（持ち越しの窓はその本文の値で選ぶ）。
+    """
+    out: list[dict] = []
+    seen_chunks: set = set()
+    for turn in _recent_cited_turns(history):
+        for ref in turn["refs"]:
+            if ref["chunk_id"] in seen_chunks:
                 continue
-            if source.get("cited") is False:
-                continue  # 第 15 周: 本文で引用していない出典は持ち越さない
-            try:
-                index = int(source.get("index"))
-            except (TypeError, ValueError):
-                continue
-            chunk_id = str(source.get("chunk_id") or "").strip()
-            if index > 0 and chunk_id and index not in by_index:
-                by_index[index] = {"index": index, "chunk_id": chunk_id, "tier": source.get("tier")}
-        # 第 15 周: sources が落ちた履歴でも、会話の対応表の控え（IK-0444）から番号→チャンクを引く。
-        mapping = turn.get(CITATION_MAP_KEY)
-        if isinstance(mapping, dict):
-            for chunk_id, raw in mapping.items():
-                try:
-                    index = int(raw)
-                except (TypeError, ValueError):
-                    continue
-                if index > 0 and str(chunk_id).strip() and index not in by_index:
-                    by_index[index] = {"index": index, "chunk_id": str(chunk_id).strip(), "tier": None}
-        out: list[dict] = []
-        for index in _affirmative_citation_indices(str(turn.get("content") or "")):
-            ref = by_index.get(index)
-            if ref and ref not in out:
-                out.append(ref)
-        return out
-    return []
+            seen_chunks.add(ref["chunk_id"])
+            out.append(dict(ref, content=turn["content"], turns_back=turn["turns_back"]))
+    return out
+
+
+def _previous_turn_cited_refs(history: list | None) -> list[dict]:
+    """直近の、出典を引用した assistant の手が本文で引用した出典を引用順に返す。
+
+    IK-1160: 以前は直前の1手だけを見ていた。直前の手が出典 0 件なら
+    :data:`_CARRIED_LOOKBACK_TURNS` 手まで遡る（:func:`_recent_cited_turn`）。
+    """
+    return _recent_cited_turn(history)["refs"]
+
+
+#: IK-1160: 前の回答が示した値の手がかり。小数（範囲・単位つきでも数値の核で探す）・
+#: 3 桁以上の整数・添字つきの記号（``M_{\max}``・``c_s^2``・``R_{1.4}``）・短い引用句。
+#: IK-1189: 直前の字の判定は ASCII だけで見る（``\w`` は日本語の字も含むので「は2.062」を拾えなかった）。
+_CARRY_NUMBER_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(\d+\.\d+|\d{3,})(?![\d])"
+    r"(?:\s*[–—\-~〜～]\s*(\d+\.\d+|\d{3,}))?"
+    r"(?:\s*(?:MeV/fm\^?\{?3\}?|MeV|GeV|keV|km|fm|M_?\{?\\?odot\}?|M☉|%))?"
+)
+#: IK-1189: 科学記法の手がかり（``3\times10^{-3}``・``3 \times 10^{-3}``・``3×10⁻³``・``3e-3``・``3\cdot10^{-3}``）。
+#: 仮数が 1 桁でも拾い、``{仮数}e{符号}{指数}`` に正規化する（チャンク側は :func:`_carry_sci_chunk_re` で表記の違いを吸収）。
+_CARRY_SEP = r"(?:\s|\\[,;!: ]|~|\$|\{|\})*"
+_CARRY_TIMES = r"(?:\\times|\\cdot|×|·|⋅)"
+_CARRY_SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
+_CARRY_SUPERSCRIPT_DIGITS = dict(zip("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹"))
+_CARRY_SCI_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?)" + _CARRY_SEP + _CARRY_TIMES + _CARRY_SEP + r"10"
+    + r"(?:" + _CARRY_SEP + r"\^" + _CARRY_SEP + r"([-−–+]?)" + _CARRY_SEP + r"(\d+)(?!\d)"
+    + r"|([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))"
+    + r"|(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?)[eE]([-+]?)(\d+)(?![A-Za-z0-9_])"
+)
+#: IK-1189: 3 桁区切りの数（``1\,700``・``1,700``・``1 700``）。区切りを落とした整数に正規化する。
+_CARRY_GROUPED_RE = re.compile(r"(?<![A-Za-z0-9_.,])(\d{1,3}(?:(?:\\,|,|\u2009|\u202f)\d{3})+)(?![\d])")
+_CARRY_GROUP_SEP = r"(?:\\[,;! ]|,|~|[\s\u2009\u202f])?"
+_CARRY_TEX_COMMAND_BEFORE_DIGIT_RE = re.compile(r"(\\[A-Za-z]+)(?=\d)")
+_CARRY_SCI_TOKEN_RE = re.compile(r"^(\d+(?:\.\d+)?)e(-?)(\d+)$")
+_CARRY_SYMBOL_RE = re.compile(r"\\?[A-Za-z]+(?:_\{[^{}$\s]{1,20}\}|_\\?[A-Za-z0-9.]{1,8})(?:\^\{?[0-9]\}?)?")
+_CARRY_QUOTE_RE = re.compile(r"[「“\"]([^「」“”\"\n]{4,40})[」”\"]")
+_CARRY_MARKER_RE = re.compile(r"\[出典\d+\]")
+#: 記号の照合で無視する LaTeX の飾り（``\mathrm{max}`` と ``\max`` と ``max`` を同じに見る）。
+_CARRY_SYMBOL_NOISE_RE = re.compile(r"\\(?:mathrm|rm|text|operatorname)|[{}\\\s$]")
+
+
+def _carry_value_tokens(answer_text: str) -> list[tuple[str, str]]:
+    """前の回答の本文から、チャンク内で探す手がかり ``(kind, token)`` を出現順に返す。
+
+    kind は ``number``（数値の核）・``symbol``（添字つきの記号）・``quote``（引用句）。
+    出典の目印 ``[出典N]`` の番号は数えない。
+    """
+    text = _CARRY_MARKER_RE.sub(" ", str(answer_text or ""))
+    # IK-1189: ``\sim1\,700`` の ``\sim`` のように数字に接した TeX の命令を数字から離す。
+    text = _CARRY_TEX_COMMAND_BEFORE_DIGIT_RE.sub(r"\1 ", text)
+    out: list[tuple[str, str]] = []
+
+    def add(kind: str, token: str) -> None:
+        if token and (kind, token) not in out:
+            out.append((kind, token))
+
+    def blank(m: re.Match) -> str:
+        return " " * len(m.group(0))
+
+    # IK-1189: 科学記法と 3 桁区切りの数を先に拾い、本文から伏せる（仮数・区切りの断片を別の手がかりにしない）。
+    for m in _CARRY_SCI_RE.finditer(text):
+        if m.group(1) is not None:
+            mant = m.group(1)
+            if m.group(3) is not None:
+                sign, exp = m.group(2), m.group(3)
+            else:
+                sup = m.group(4).translate(_CARRY_SUPERSCRIPT)
+                sign, exp = ("-" if sup.startswith("-") else ""), sup.lstrip("+-")
+        else:
+            mant, sign, exp = m.group(5), m.group(6), m.group(7)
+        sign = "-" if sign in ("-", "−", "–") else ""
+        add("number", f"{mant}e{sign}{int(exp)}")
+    text = _CARRY_SCI_RE.sub(blank, text)
+    for m in _CARRY_GROUPED_RE.finditer(text):
+        add("number", re.sub(r"\D", "", m.group(1)))
+    text = _CARRY_GROUPED_RE.sub(blank, text)
+    for m in _CARRY_NUMBER_RE.finditer(text):
+        add("number", m.group(1))
+        if m.group(2):
+            add("number", m.group(2))
+    for m in _CARRY_SYMBOL_RE.finditer(text):
+        norm = _CARRY_SYMBOL_NOISE_RE.sub("", m.group(0))
+        if len(norm) >= 3:
+            add("symbol", norm)
+    for m in _CARRY_QUOTE_RE.finditer(text):
+        add("quote", m.group(1).strip())
+    return out
+
+
+def _carry_sci_chunk_re(mant: str, negative: bool, exp: str) -> "re.Pattern[str]":
+    r"""IK-1189: 正規化した科学記法 ``{mant}e{-}{exp}`` を、チャンク本文の表記の違い込みで探す正規表現。
+
+    TeX 版（``3\times10^{-3}``・``3 \times 10^{-3}``・``{3}\times{10}^{-3}``・``3\cdot10^{-3}``）、
+    PDF 版（上付きが落ちた ``3 × 10 -3``・``3×10⁻³``）、``3e-3``・``3E-03`` を同じ値と見る。
+    """
+    sep = _CARRY_SEP
+    sign = r"[-−–]" if negative else r"\+?"
+    sup = "".join(_CARRY_SUPERSCRIPT_DIGITS[d] for d in exp)
+    sup_sign = "⁻" if negative else "⁺?"
+    head = r"(?<![\d.])" + re.escape(mant) + sep + _CARRY_TIMES + sep + r"10"
+    return re.compile(
+        head + sep + r"(?:\^" + sep + r")?" + sign + sep + r"0*" + exp + r"(?!\d)"
+        + "|" + head + sup_sign + sup + r"(?![⁰¹²³⁴⁵⁶⁷⁸⁹])"
+        + "|" + r"(?<![A-Za-z0-9_.])" + re.escape(mant) + r"[eE]" + sign + r"0*" + exp + r"(?!\d)"
+    )
+
+
+def _carry_number_chunk_re(token: str) -> "re.Pattern[str]":
+    """数値の手がかり 1 つをチャンク本文で探す正規表現（IK-1160。IK-1189 で科学記法・3 桁区切りを足す）。"""
+    sci = _CARRY_SCI_TOKEN_RE.match(token)
+    if sci:
+        return _carry_sci_chunk_re(sci.group(1), sci.group(2) == "-", sci.group(3))
+    if token.isdigit() and len(token) >= 4:
+        # 区切りの有無（1700・1\,700・1,700・1 700）を問わない。
+        head = len(token) % 3 or 3
+        groups = [token[:head]] + [token[i:i + 3] for i in range(head, len(token), 3)]
+        return re.compile(r"(?<![\d.])" + _CARRY_GROUP_SEP.join(groups) + r"(?![\d])")
+    return re.compile(r"(?<![\d.])" + re.escape(token) + r"(?![\d])")
+
+
+def _carry_token_positions(text: str, tokens: list[tuple[str, str]]) -> list[tuple[int, int, int]]:
+    """各手がかりのチャンク内の最初の位置 ``(start, end, weight)``（数値は重み 3、他は 1）。"""
+    hits: list[tuple[int, int, int]] = []
+    norm_chars: list[str] = []
+    norm_pos: list[int] = []
+    lowered = text.casefold()
+    for kind, token in tokens:
+        if kind == "number":
+            m = _carry_number_chunk_re(token).search(text)
+            if m:
+                hits.append((m.start(), m.end(), 3))
+        elif kind == "quote":
+            i = lowered.find(token.casefold())
+            if i >= 0:
+                hits.append((i, i + len(token), 1))
+        else:
+            if not norm_pos:
+                # 飾りを落とした本文と、元の位置への対応（1 回だけ作る）。
+                i = 0
+                while i < len(text):
+                    m = _CARRY_SYMBOL_NOISE_RE.match(text, i)
+                    if m and m.end() > i:
+                        i = m.end()
+                        continue
+                    norm_chars.append(text[i])
+                    norm_pos.append(i)
+                    i += 1
+            j = "".join(norm_chars).find(token)
+            if j >= 0:
+                hits.append((norm_pos[j], norm_pos[j + len(token) - 1] + 1, 1))
+    return hits
+
+
+def _carry_window_scored(text: str, answer_text: str, max_chars: int) -> tuple[str, str, int, int]:
+    """:func:`_carry_window` の本体。4 つ目に窓に入った手がかりの重みの合計を返す（優先順位づけ用）。"""
+    text = str(text or "")
+    hits = _carry_token_positions(text, _carry_value_tokens(answer_text))
+    if len(text) <= max_chars:
+        # 上限以内は全文を運ぶ。値が入っていれば "value"（持ち越しの優先順位に使う）。
+        return text, ("value" if hits else "head"), 0, sum(w for _s, _e, w in hits)
+    if not hits:
+        return text[:max_chars], "head", 0, 0
+    best_start, best_score = 0, -1
+    for h_start, h_end, _w in sorted(hits):
+        centre = (h_start + h_end) // 2
+        start = max(0, min(centre - max_chars // 2, len(text) - max_chars))
+        score = sum(w for s, e, w in hits if s >= start and e <= start + max_chars)
+        if score > best_score:
+            best_start, best_score = start, score
+    if best_start > 0:
+        # 語の途中から始めない（直後の空白・改行まで、ずらしは 40 字まで）。
+        m = re.compile(r"\s").search(text, best_start, min(best_start + 40, len(text)))
+        if m:
+            best_start = m.end()
+    end = min(len(text), best_start + max_chars)
+    window = text[best_start:end]
+    if best_start > 0:
+        window = "…" + window
+    if end < len(text):
+        window = window + "…"
+    return window, "value", best_start, best_score
+
+
+def _carry_window(text: str, answer_text: str, max_chars: int) -> tuple[str, str, int]:
+    """持ち越すチャンク本文を ``max_chars`` 字の窓で切る（IK-1160・純関数）。
+
+    前の回答が示した値（数値・添字つきの記号・短い引用句）がチャンク内にあれば、その位置を
+    中心にした窓を返し、窓に入る手がかりが最も多い位置を選ぶ（同点は先に出る方。数値は
+    重み 3）。手がかりが無ければ先頭から切る（従来どおり）。本文が上限以内なら全文
+    （値が入っていれば flag は "value"）。
+    返り値は ``(窓の本文, "head" | "value", 窓の開始字位置)``。途中から切った側には ``…`` を付ける。
+    """
+    window, flag, start, _score = _carry_window_scored(text, answer_text, max_chars)
+    return window, flag, start
 
 
 def _carry_previous_cited_sources(
@@ -3336,33 +3739,120 @@ def _carry_previous_cited_sources(
     *,
     exclude_chunk_ids: set,
     allowed_document_ids,
+    limit: int | None = _CARRIED_CHUNK_MAX,
 ) -> list[dict]:
-    """直前の回答が引用したチャンクを、次の往復の文脈へ戻す検索結果の形で返す（IK-0475）。
+    """直近の、出典を引用した回答のチャンクを、次の往復の文脈へ戻す検索結果の形で返す（IK-0475）。
 
     - 今回の検索に既にあるチャンク（``exclude_chunk_ids``）は戻さない（二重にしない）。
+      上限 ``limit`` 件はこの除外の**後**にかける（IK-1160。前に引用したチャンクが枠を使って、
+      後で引用した数値の出典が落ちない）。``limit=None`` は候補を
+      :data:`_CARRIED_CHUNK_CANDIDATES` 件まで返す（呼び出し側が今回の検索と突き合わせてから切る）。
     - 会話の採番器の番号と履歴の番号が一致するものだけ（元の番号で戻せないものは戻さない）。
     - 可視性は ``get_chunks_for_prompt`` が ``allowed_document_ids`` を SQL 内で強制する。
-    - 上限 :data:`_CARRIED_CHUNK_MAX` 件。tier は保存時の値を使う（類似度が無いので再判定しない）。
+    - tier は保存時の値を使う（類似度が無いので再判定しない）。
     """
     mapping = numbers.mapping()
+    # IK-1189: 候補は遡り 3 手の引用のあるすべての手から（新しい手が先・同じチャンクは新しい手のもの）。
+    # 天井（limit / _CARRIED_CHUNK_CANDIDATES）は手をまたいだ合計にかける。
     refs = [
-        ref for ref in _previous_turn_cited_refs(history)
+        ref for ref in _previous_turns_cited_refs(history)
         if ref["chunk_id"] not in exclude_chunk_ids and mapping.get(ref["chunk_id"]) == ref["index"]
-    ][:_CARRIED_CHUNK_MAX]
+    ][: (limit if limit is not None else _CARRIED_CHUNK_CANDIDATES)]
     if not refs:
         return []
     rows = get_chunks_for_prompt(
         [ref["chunk_id"] for ref in refs], allowed_document_ids=allowed_document_ids
     )
-    tier_by_chunk = {ref["chunk_id"]: ref.get("tier") for ref in refs}
+    ref_by_chunk = {ref["chunk_id"]: ref for ref in refs}
     out: list[dict] = []
     for row in rows or []:
         row = dict(row)
-        stored_tier = tier_by_chunk.get(str(row.get("id") or ""))
+        ref = ref_by_chunk.get(str(row.get("id") or "")) or {}
+        stored_tier = ref.get("tier")
         if stored_tier in (TIER_APPROVED, TIER_SOURCE, TIER_OUT_OF_SOURCE):
             row["tier"] = stored_tier
+        # IK-1189: 窓はこのチャンクを引用した手の本文の値で選ぶ（_select_carried_rows）。
+        row["carry_answer_text"] = ref.get("content") or ""
+        row["carry_turns_back"] = ref.get("turns_back")
         out.append(row)
     return out
+
+
+def _newest_turn_carry_rows(rows: list | None) -> list[dict]:
+    """持ち越しの候補のうち、引用のある直近の手が引用したものだけ（IK-1189: 焦点の段は従来どおり 1 手）。"""
+    rows = [r for r in rows or [] if isinstance(r, dict)]
+    backs = [r.get("carry_turns_back") for r in rows if r.get("carry_turns_back") is not None]
+    if not backs:
+        return rows
+    newest = min(backs)
+    return [r for r in rows if r.get("carry_turns_back") in (None, newest)]
+
+
+def _select_carried_rows(
+    rows: list[dict],
+    in_context: set,
+    answer_text: str = "",
+    *,
+    limit: int = _CARRIED_CHUNK_MAX,
+    max_chars: int = _CARRIED_CHUNK_MAX_CHARS,
+) -> list[dict]:
+    """持ち越しの候補を選ぶ（IK-1160・IK-1189）。
+
+    今回の文脈に既にあるものを除き、その**後**に上限 ``limit`` 件をかける。並びは、前の回答が
+    示した値を含むチャンク（窓の flag が "value"）を先に、窓に入る値の手がかりの重みの多い順、
+    同点と値の無いものは引用順（追補: 前の手が検索に無いチャンクを 4 件以上引用したとき、
+    上限で値の出典が落ちない）。返す各要素は ``{"row", "text", "window", "window_start",
+    "rank_reason"}``（rank_reason は value / order）。
+    """
+    candidates: list[tuple[int, int, dict]] = []
+    for order, r in enumerate(rows or []):
+        if str(r.get("id") or "") in in_context:
+            continue
+        # IK-1189: 行にそれを引用した手の本文があればそれで窓を選ぶ（無ければ answer_text）。
+        text, flag, start, score = _carry_window_scored(
+            sanitize_source_text_for_prompt(r.get("text") or ""),
+            r.get("carry_answer_text") or answer_text,
+            max_chars,
+        )
+        candidates.append((order, score, {
+            "row": r, "text": text, "window": flag, "window_start": start,
+            "rank_reason": "value" if flag == "value" else "order",
+            "turns_back": r.get("carry_turns_back"),
+        }))
+    candidates.sort(key=lambda c: (c[2]["rank_reason"] != "value", -c[1], c[0]))
+    return [c[2] for c in candidates[:limit]]
+
+
+def _chat_context_log_entry(
+    r: dict,
+    source: dict | None,
+    origin: str,
+    max_chars: int | None = None,
+    *,
+    window: str | None = None,
+    window_start: int | None = None,
+) -> dict:
+    """IK-1160: 文脈に入れた（または検索で落ちた）チャンク1件の構造化ログの要素。挙動は変えない。
+
+    持ち越し（carried）では、本文をどこで切ったか（``window``: head / value と開始字位置）も残す。
+    """
+    text = sanitize_source_text_for_prompt(r.get("text") or "")
+    extra: dict = {}
+    if window is not None:
+        extra = {"window": window, "window_start": window_start or 0}
+    return {
+        "chunk_id": str(r.get("id") or ""),
+        "document_id": r.get("document_id"),
+        "chunk_index": r.get("chunk_index"),
+        "score": r.get("score"),
+        # IK-1191: 検索の score が本文と日本語の要約のどちらの類似度か（検索を経ない行は None）。
+        "matched_by": r.get("matched_by"),
+        "cited_number": source["index"] if source else None,
+        "origin": origin,
+        "truncated": bool(max_chars is not None and len(text) > max_chars),
+        "chars": len(text[:max_chars]) if source else 0,
+        **extra,
+    }
 
 
 def _adopted_source_entry(
@@ -3677,6 +4167,56 @@ def _build_anchor_ladder_hint(
 
 #: 学習側で台帳を引ける要素型（``core.doubt.schema.TargetType`` に実在する型だけ）。
 _SCREEN_LEDGER_TARGET_TYPES = {"component": "component", "claim": "claim"}
+
+#: IK-1188: 出典カードに台帳の一行が描かれた対象の参照（app.js screenContextEntities の ``where`` と同じ語）。
+SCREEN_SOURCE_CARD_LEDGER_WHERE = "source_card_ledger"
+_SCREEN_SOURCE_CARD_LEDGER_TYPES = ("claim", "equation")
+
+
+def _screen_source_card_ledgers(ctx, *, grounding_document_ids: set[str]) -> list[dict]:
+    """``visible_entities`` のうち出典カードに台帳の一行が描かれた対象（参照だけ・SA1）の、記帳のある一行（IK-1188）。
+
+    上限は ``MAX_LEARNING_VERIFICATION_FACTS``。主張は DB UUID のみ・式は画面の論文（``selection.document_id``）の中で
+    引く。対象が grounding の論文に属さなければ落とす（SA2）。どこで失敗しても空へ縮退する。
+    """
+    from core.assistant_context.schema import MAX_LEARNING_VERIFICATION_FACTS
+
+    refs: list[tuple[str, str]] = []
+    for entity in getattr(ctx, "visible_entities", None) or []:
+        if not isinstance(entity, dict) or str(entity.get("where") or "") != SCREEN_SOURCE_CARD_LEDGER_WHERE:
+            continue
+        target_type = str(entity.get("type") or "")
+        target_id = str(entity.get("id") or "").strip()
+        if target_type not in _SCREEN_SOURCE_CARD_LEDGER_TYPES or not target_id:
+            continue
+        if target_type == "claim" and not _is_db_uuid(target_id):
+            continue
+        if (target_type, target_id) in refs:
+            continue
+        refs.append((target_type, target_id))
+        if len(refs) >= MAX_LEARNING_VERIFICATION_FACTS:
+            break
+    if not refs or not grounding_document_ids:
+        return []
+    document_id = str(ctx.selection.get("document_id") or "")
+    lines: list[dict] = []
+    session = _pg_session()
+    try:
+        for target_type, target_id in refs:
+            try:
+                line = learner_recorded_ledger_line_in_documents(
+                    session, target_type, target_id,
+                    document_id=document_id, allowed_document_ids=grounding_document_ids,
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("screen_context: source card ledger failed", exc_info=True)
+                session.rollback()
+                continue
+            if line:
+                lines.append(line)
+    finally:
+        session.close()
+    return lines
 
 
 def _screen_selected_element_type(ctx) -> str:
@@ -3993,6 +4533,156 @@ def _screen_personal_map_sources(ctx, *, user_id: str) -> dict:
     return {"node_id": node_id, "view": view}
 
 
+def _normalized_ledger_refs(raw) -> list[dict]:
+    """``[{type, id}]`` の参照（claim は UUID のみ・式は短い ID）。形の合わないものは落とす。"""
+    out: list[dict] = []
+    for ref in raw if isinstance(raw, list) else []:
+        if not isinstance(ref, dict):
+            continue
+        target_type = str(ref.get("type") or "")
+        target_id = str(ref.get("id") or "").strip()
+        if target_type not in _SCREEN_SOURCE_CARD_LEDGER_TYPES or not target_id or len(target_id) > 160:
+            continue
+        if target_type == "claim" and not _is_db_uuid(target_id):
+            continue
+        item = {"type": target_type, "id": target_id}
+        if item not in out:
+            out.append(item)
+    return out
+
+
+def _carried_screen_document_id(screen_context) -> str:
+    """画面が申告した焦点論文（式の台帳を引くときだけ使う）。無ければ空。"""
+    try:
+        selection = (screen_context.model_dump() if hasattr(screen_context, "model_dump") else {}).get("selection") or {}
+    except Exception:  # noqa: BLE001
+        return ""
+    return str(selection.get("document_id") or "") if isinstance(selection, dict) else ""
+
+
+def _previous_screen_ledger_refs(history: list | None, *, max_turns: int = 3) -> dict:
+    """IK-1190: 直近 ``max_turns`` 手の assistant のうち、画面文脈で出典カードの台帳を渡した最初の手の参照。
+
+    ``{"refs": [...], "turns_back": 何手前か}``。無ければ ``{"refs": [], "turns_back": None}``。
+    """
+    seen = 0
+    for turn in reversed(list(history or [])):
+        if not isinstance(turn, dict) or turn.get("role") != "assistant":
+            continue
+        seen += 1
+        refs = _normalized_ledger_refs(turn.get(SCREEN_LEDGER_REFS_KEY))
+        if refs:
+            return {"refs": refs, "turns_back": seen}
+        if seen >= max_turns:
+            break
+    return {"refs": [], "turns_back": None}
+
+
+def _current_screen_ledger_refs(screen_context) -> list[dict]:
+    """今の手の画面文脈が出典カードの台帳として申告した参照（重複除去用）。"""
+    try:
+        payload = screen_context.model_dump() if hasattr(screen_context, "model_dump") else dict(screen_context or {})
+    except Exception:  # noqa: BLE001
+        return []
+    entities = [e for e in (payload or {}).get("visible_entities") or []
+                if isinstance(e, dict) and str(e.get("where") or "") == SCREEN_SOURCE_CARD_LEDGER_WHERE]
+    return _normalized_ledger_refs(entities)
+
+
+def _carried_screen_ledger_block(
+    history: list | None,
+    screen_context,
+    *,
+    grounding_document_ids,
+    document_id: str = "",
+) -> tuple[str, dict]:
+    """IK-1190: 前の手で画面文脈として渡した出典カードの台帳の一行を、次の手へ運ぶ（決定論・生成の呼び出しなし）。
+
+    引用のある直近の手と同じく最大 3 手まで遡り、その手の参照を台帳の学習者向けの投影から引き直す
+    （grounding の論文の中・記録のある行だけ — IK-1188 と同じゲート）。今の手の画面文脈にある参照は除く。
+    上限は ``MAX_LEARNING_VERIFICATION_FACTS``。返り値は ``(ブロック, ログ用の内訳)``。
+    """
+    from core.assistant_context.resolvers.learning import source_card_ledger_facts
+    from core.assistant_context.schema import BLOCK_HEADER_LEARNING_CARRIED, MAX_LEARNING_VERIFICATION_FACTS
+
+    previous = _previous_screen_ledger_refs(history, max_turns=_CARRIED_LOOKBACK_TURNS)
+    log: dict = {"from_turns_back": previous["turns_back"], "candidates": len(previous["refs"]),
+                 "already_in_screen": 0, "carried_refs": []}
+    if not previous["refs"]:
+        return "", log
+    # 集合か、集合を返す呼び出し（前の手に参照があるときだけ引く）
+    grounding_document_ids = set(grounding_document_ids() if callable(grounding_document_ids) else grounding_document_ids or ())
+    if not grounding_document_ids:
+        return "", log
+    current = _current_screen_ledger_refs(screen_context)
+    refs = [r for r in previous["refs"] if r not in current]
+    log["already_in_screen"] = len(previous["refs"]) - len(refs)
+    refs = refs[:MAX_LEARNING_VERIFICATION_FACTS]
+    if not refs:
+        return "", log
+    lines: list[dict] = []
+    session = _pg_session()
+    try:
+        for ref in refs:
+            try:
+                line = learner_recorded_ledger_line_in_documents(
+                    session, ref["type"], ref["id"],
+                    document_id=document_id, allowed_document_ids=grounding_document_ids,
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("carry: screen ledger line failed", exc_info=True)
+                session.rollback()
+                continue
+            if line:
+                lines.append(line)
+                log["carried_refs"].append(dict(ref))
+    finally:
+        session.close()
+    facts = source_card_ledger_facts({"source_card_ledgers": lines})
+    if not facts:
+        log["carried_refs"] = []
+        return "", log
+    block = render_block(facts, header=BLOCK_HEADER_LEARNING_CARRIED, max_chars=MAX_BLOCK_CHARS_LEARNING)
+    return block, log
+
+
+def _add_source_card_ledgers(sources: dict, ctx, *, wanted, grounding_document_ids: set[str]) -> None:
+    """選択した要素の台帳が無いとき、出典カードに描かれた台帳の一行を ``sources["source_card_ledgers"]`` に足す（IK-1188）。"""
+    if wanted is not None and "verification" not in wanted:
+        return
+    try:
+        lines = _screen_source_card_ledgers(ctx, grounding_document_ids=grounding_document_ids)
+    except Exception:  # noqa: BLE001
+        logger.debug("screen_context: source card ledgers failed", exc_info=True)
+        lines = []
+    if lines:
+        sources["source_card_ledgers"] = lines
+
+
+def _screen_method_card(ctx) -> dict:
+    """``selection.method_card_key`` が指す**凍結版の**手法のカードの学習者向け DTO（無ければ ``{}``）。
+
+    手法のカード Phase 4（method_cards_design.md §8.2・MC-O1）。凍結版の無いカード・形の違うキー・
+    DB に届かない場合は黙って空（SA2）。AI を呼ばない。
+    """
+    key = selected_method_card_key(getattr(ctx, "selection", None))
+    if not key:
+        return {}
+    from core.method_cards import learner as method_card_learner
+    from core.method_cards import store as method_card_store
+
+    session = _pg_session()
+    try:
+        cards = method_card_store.load_frozen_cards(session)
+    except Exception:  # noqa: BLE001 - 読めないなら載せないだけ（SA2）
+        logger.debug("screen_context: method card lookup failed", exc_info=True)
+        return {}
+    finally:
+        session.close()
+    dto = method_card_learner.build_learner_card_dto(cards, key)
+    return dto if dto.get("available") else {}
+
+
 def _learning_screen_sources(
     ctx,
     *,
@@ -4018,11 +4708,15 @@ def _learning_screen_sources(
         return {}
     wanted = None if kinds is None else set(kinds)
     if wanted is not None and not wanted & {
-        "element", "verification", "placement", "simulation"
+        "element", "verification", "placement", "simulation", "method_card"
     }:
         return {}
 
     sources: dict = {}
+    if wanted is None or "method_card" in wanted:
+        method_card = _screen_method_card(ctx)
+        if method_card:
+            sources["method_card"] = method_card
     if wanted is None or "simulation" in wanted:
         simulation_run = _screen_simulation_run(
             ctx, user_id=user_id, grounding_document_ids=grounding_document_ids
@@ -4068,6 +4762,7 @@ def _learning_screen_sources(
         sources["element"] = element
 
     if not element:
+        _add_source_card_ledgers(sources, ctx, wanted=wanted, grounding_document_ids=grounding_document_ids)
         return sources
 
     # 台帳（SL1 の閉世界語彙のまま）。対象型は台帳に実在する型だけ・ID は DB UUID のみ
@@ -4098,6 +4793,8 @@ def _learning_screen_sources(
                 logger.debug("screen_context: ledger projection failed", exc_info=True)
             finally:
                 session.close()
+    if "ledger" not in sources:
+        _add_source_card_ledgers(sources, ctx, wanted=wanted, grounding_document_ids=grounding_document_ids)
 
     # 分野の地図での位置づけ（出所ラベルを剥がさない = §11.13-1）。
     document_id = (
@@ -4127,8 +4824,12 @@ def _learning_screen_context_block(
     preferred_document_ids: "tuple[str, ...]" = (),
     user_id: str = "",
     selected_atlas_node: bool = False,
+    diag: dict | None = None,
 ) -> tuple[str, bool]:
     """``(事実文ブロック, 台帳由来の事実を含むか)``。解決できなければ ``("", False)``。
+
+    ``diag`` を渡すと、ブロックに載った事実の kind ごとの件数（``kinds``）と ``has_ledger`` を書き込む
+    （IK-1188 追補: chat_context ログの画面文脈の内訳。挙動は不変）。
 
     ``kinds`` は ``cycle_mode="elicit"`` のときに ``("view",)`` を渡す
     （問いの答えを手渡さない = §11.5）。どこで失敗しても空文字へ縮退する（SA2）。
@@ -4198,7 +4899,40 @@ def _learning_screen_context_block(
         except Exception:  # pragma: no cover - resolve は例外を出さない契約
             verification_facts = []
         has_ledger = any(fact and fact in block for fact in verification_facts)
+    if diag is not None:
+        diag["has_ledger"] = has_ledger
+        # IK-1190: この手のブロックに載った出典カードの台帳の参照（次の手へ運ぶため assistant の手に焼き込む）
+        from core.assistant_context.resolvers.learning import source_card_ledger_facts
+
+        diag["ledger_refs"] = [
+            {"type": str(line.get("target_type") or ""), "id": str(line.get("target_id") or "")}
+            for line in (sources.get("source_card_ledgers") or [])
+            if isinstance(line, dict)
+            and any(f in block for f in source_card_ledger_facts({"source_card_ledgers": [line]}))
+        ]
+        diag["kinds"] = _screen_block_kind_counts(ctx, sources, block, kinds=kinds)
+        if selected_atlas_node:
+            diag["kinds"]["selected_atlas_node"] = sum(
+                1 for fact in resolve_selected_atlas_node(ctx, sources) if fact and fact in block
+            )
     return block, has_ledger
+
+
+def _screen_block_kind_counts(ctx, sources: dict, block: str, *, kinds) -> dict[str, int]:
+    """ブロックに実際に載った事実の kind ごとの件数（診断用・決定論・DB を引かない）。"""
+    wanted = None if kinds is None else set(kinds)
+    counts: dict[str, int] = {}
+    for kind in registered_kinds(SCREEN_LEARNING):
+        if wanted is not None and kind not in wanted:
+            continue
+        try:
+            facts = resolve_screen_context(ctx, sources, kinds=(kind,))
+        except Exception:  # pragma: no cover - resolve は例外を出さない契約
+            facts = []
+        n = sum(1 for fact in facts if fact and fact in block)
+        if n:
+            counts[kind] = n
+    return counts
 
 
 # ---------------------------------------------------------------------------
@@ -4937,6 +5671,28 @@ def _retrieval_query_for_turn(body: "LearningChatRequest", message: str) -> str:
         if _grounding_content_terms(content):
             return f"{content}\n{msg}" if msg else content
     return msg
+
+
+def _retrieval_query_with_terms(
+    query: str,
+    body: "LearningChatRequest",
+    terms: list[str] | None,
+    *,
+    intent_source: str = "",
+) -> tuple[str, dict]:
+    """問い文に意図分類の英語の検索語を添える（IK-1191・決定論・検索は 1 回のまま）。
+
+    ``terms`` は分類が DOMAIN_RAG を返した往復の検索語（呼び出し側が絞る）。テキスト選択・
+    要素タップ・チャンク指定の往復は画面の箇所を指しているので添えない。返り値は
+    （検索に渡す問い文, ``chat_context`` ログの ``retrieval_query``）。
+    """
+    picked = [str(t) for t in (terms or []) if str(t).strip()]
+    on_screen = bool((body.selection_text or "").strip() or body.element_id or body.chunk_id)
+    appended = bool(picked) and not on_screen
+    log = {"intent_source": intent_source, "terms": picked, "appended": appended}
+    if not appended:
+        return query, log
+    return f"{query}\n{'; '.join(picked)}", log
 
 
 def _history_without_out_of_source_notice(history: list | None) -> list:
@@ -5834,7 +6590,7 @@ def get_chat_history(
     history = record[0] if isinstance(record[0], list) else []
     # IK-0444: 出典番号の対応表の控えはサーバの内部の記帳。学習者向けの履歴には載せない。
     history = [
-        {k: v for k, v in m.items() if k != CITATION_MAP_KEY} if isinstance(m, dict) else m
+        {k: v for k, v in m.items() if k not in (CITATION_MAP_KEY, SCREEN_LEDGER_REFS_KEY)} if isinstance(m, dict) else m
         for m in history
     ]
     return LearningChatHistoryResponse(history=history)
@@ -6849,6 +7605,8 @@ def _learning_chat_core(
     #   - 分野語はコードに書かない（分野非依存語 + コースのカートリッジ ontology 由来語を
     #     渡す。cartridge_id が空なら _cartridge_content_terms を呼ばない）。
     #   - 入力は**当該発話だけ**（履歴・過去の様相・学習者モデルを使わない = LC4）。
+    #: IK-1191: 意図分類の出力に相乗りした英語の検索語（分類の LLM を通った往復だけ埋まる）。
+    _retrieval_terms: list[str] = []
     _prejudged: str | None = None
     if not (_is_casual or _is_discuss or _atlas_ctx) and not _is_greeting(body.message):
         _stance_cartridge_id = course_cartridge_id(course_data) or ""
@@ -6882,6 +7640,7 @@ def _learning_chat_core(
 
     # 2. 意図分類（Intent Routing）— UI ボタン由来の型付きアクションは分類を経由しない。
     #    discuss は casual と同様に意図分類（雑談拒否）をバイパスする（設計 §6.2）。
+    #    IK-1191: 分類（LLM）を通った往復だけ、同じ出力の 2 行目の英語の検索語を _retrieval_terms に受け取る。
     with usage_context("learning:chat", user_id=current_user["id"], course_id=course_id):
         intent = None if (_is_casual or _is_discuss or _atlas_ctx) else (
             _route_for_typed_action(body.support_action)
@@ -6889,6 +7648,7 @@ def _learning_chat_core(
             or _classify_intent(
                 body.message, course_title, on_llm_call=_consume_quota,
                 screen_hint=_intent_screen_hint(body, course_id=course_id),
+                terms_out=_retrieval_terms,
             )
         )
 
@@ -6905,6 +7665,14 @@ def _learning_chat_core(
     # 手前で走り終えているので、前提知識ゲート・プロンプト選択・notice 抑制・誤解検出・
     # U層タグ・痕跡・detour 非化のすべてに自然に効く。使い方についての再誘導は HELP
     # pre-route と分類の USAGE_HELP 委譲が担い、ここでは扱わない（経路の一本化）。
+    # IK-1191: この往復の意図がどこで決まったか（chat_context ログ・検索語を添えるかの判定に使う）。
+    _intent_source = (
+        "bypass" if intent is None
+        else "typed_action" if _route_for_typed_action(body.support_action)
+        else "prejudged" if _prejudged
+        else "classifier"
+    )
+    _classified_intent = intent if _intent_source == "classifier" else None
     if intent == "CHIT_CHAT":
         _is_casual = True
 
@@ -6972,6 +7740,12 @@ def _learning_chat_core(
                     ).get("document_id"),
                 ).document_ids,
             )
+            if prereq_context.get("adoption"):
+                # IK-1192: 前提の説明の経路の採用の判定（本体 RAG の chat_context と同じ形）。
+                logger.info("prereq_adoption %s", json.dumps({
+                    "user_id": current_user["id"], "course_id": course_id, "topic_id": topic_id,
+                    "adoption": prereq_context["adoption"],
+                }, ensure_ascii=False, default=str))
         # 第 18 周（G2）: 学習相談の一般アドバイスにも表示中の教材の出典チャンクを番号付きで渡し、
         # 教材に触れた箇所の出典チップを本文の引用どおりに出す（可視性は get_chunks_for_prompt が
         # SQL 内で強制。前提の説明は前提の資料を引くので対象外）。
@@ -7207,6 +7981,8 @@ def _learning_chat_core(
             _citation_numbers,
             exclude_chunk_ids=set(),
             allowed_document_ids=allowed_document_ids,
+            # IK-1160: ここでは件数で切らない。今回の検索と突き合わせた後で上限をかける。
+            limit=None,
         )
         if _cycle_mode != "elicit"
         else []
@@ -7243,11 +8019,14 @@ def _learning_chat_core(
         ),
         # FD-note 2: 直前の引用の段は discuss だけ（通常のトピックで前回の論文へ張り付かない）。
         previous_cited_document_ids=(
-            [str(r.get("document_id") or "") for r in _previous_cited_rows if isinstance(r, dict)]
+            # IK-1189: 候補は遡り 3 手から集めるが、焦点の段は従来どおり引用のある直近の手の論文だけ。
+            [str(r.get("document_id") or "") for r in _newest_turn_carry_rows(_previous_cited_rows)]
             if _is_discuss
             else ()
         ),
         opening_document_id=_screen_sel_for_focus.get("document_id"),
+        # IK-1285（FD-note 5）: 学習者が all_visible を明示した往復は、焦点で検索結果を狭めない。
+        learner_widened_scope=bool(_is_discuss and _discuss_scope == "all_visible"),
     )
     # 第 10 波（FD-note 4）: 地図の場所を今の往復で選んでいれば、置かれた論文が明示の焦点（トピックの段は外す）。
     _atlas_place_selected_now = bool(_atlas_node_doc_ids) and _screen_atlas_node_selected_now(
@@ -7273,17 +8052,34 @@ def _learning_chat_core(
     _retrieval_feature = _cycle_chat_feature or (
         "learning:chat_discuss" if _is_discuss else ("learning:chat_casual" if _is_casual else "learning:chat")
     )
+    # IK-1191: 分類が DOMAIN_RAG を返した往復だけ、問いの指す論文の箇所の英語の検索語を問い文に添える
+    # （検索は 1 回のまま・採用下限は不変）。画面の箇所を指す往復（選択・要素・チャンク指定）は従来どおり。
+    _retrieval_query, _retrieval_query_log = _retrieval_query_with_terms(
+        _retrieval_query_for_turn(body, _turn_question),
+        body,
+        _retrieval_terms if _classified_intent == "DOMAIN_RAG" else [],
+        intent_source=_intent_source,
+    )
     with usage_context(_retrieval_feature, user_id=current_user["id"], course_id=course_id):
         chunk_results = search_chunks_with_metadata(
-            _retrieval_query_for_turn(body, _turn_question),
+            _retrieval_query,
             top_k=12 if _focus_doc_ids else 8, allowed_document_ids=allowed_document_ids,
             # 第 25 周 第 5 波（IK-0996）: 同じ論文の別の版を畳むとき焦点の論文の版を先に残す。
             prefer_document_ids=tuple(_focus.document_ids),
             # 第 6 波: 前の往復で番号を振った版のチャンクを残す（出典番号を会話の中で揃える）。
             prefer_chunk_ids=tuple(_citation_numbers.mapping()),
         )
+    # IK-1192: 根拠の採用の有無は、類似度の上位 K 件それぞれが問いの答えを含むかの fast の判定で決める
+    # （順位は類似度のまま。判定の失敗・時間切れ・形式の誤り・設定で無効のときは従来の下限 0.30）。
+    _adoption = select_adopted_chunks(
+        _turn_question,
+        chunk_results,
+        focus_doc_ids=tuple(_focus.document_ids),
+        user_id=current_user["id"],
+        course_id=course_id,
+    )
     if _focus_doc_ids:
-        chunk_results = prefer_focus(chunk_results, _focus, limit=8)
+        chunk_results = prefer_focus(chunk_results, _focus, limit=8, adopted_ids=_adoption.adopted_ids)
     cited_chunks = []
     cited_sources: list[dict] = []  # L1: 文脈に採用した根拠の tier 一覧
     has_topic_material = False
@@ -7293,6 +8089,8 @@ def _learning_chat_core(
     #: IK-0577: 文脈に置いた式の事実行（復元式が1つでもあれば system に1文を足す）。
     _formula_fact_lines: list[str] = []
     _offscreen_formula_block = False
+    #: IK-1160: この往復で文脈に入ったチャンクの記録（ログだけ。プロンプトには影響しない）。
+    _context_log_chunks: list[dict] = []
     if topic_info:
         topic_material = material_text_for_prompt(topic_info, _topic_student_material(topic_info))
         if topic_material:
@@ -7313,10 +8111,15 @@ def _learning_chat_core(
             if _topic_formula_facts:
                 cited_chunks.append(offscreen_formula_fact_block(_topic_formula_facts))
     for r in chunk_results:
-        if r["score"] >= 0.30:
+        if not _adoption.is_adopted(r):
+            _context_log_chunks.append(_chat_context_log_entry(r, None, "retrieved"))
+        if _adoption.is_adopted(r):
             # 出典番号は会話の中で固定（IK-0432）。cited_sources と 1 対 1 のまま。
             _source = _adopted_source_entry(_citation_numbers, r, course_material_ids)
             cited_sources.append(_source)
+            _context_log_chunks.append(_chat_context_log_entry(
+                r, _source, "retrieved", 0 if _cycle_mode == "elicit" else None
+            ))
             # IK-0492: 文脈に置く写しだけを整える（U+FFFD・arXiv の版の刻印。保存データは不変）。
             if _cycle_mode == "elicit":
                 # TRIAGE14: 予想を引き出す往復では論文の結論（答え）を LLM に手渡さない。
@@ -7330,19 +8133,71 @@ def _learning_chat_core(
                 f"{sanitize_source_text_for_prompt(r['text'])}"
                 + _formula_fact_suffix(r, _formula_fact_lines)
             )
-    # IK-0475: 直前の回答が本文で引用したチャンクのうち今回の検索に無いものを、元の番号の
+    # IK-0475: 直近の、出典を引用した回答のチャンクのうち今回の検索に無いものを、元の番号の
     # まま文脈へ戻す（最大3件・1件1200字）。番号の対応は会話の採番器（IK-0432/0444）と一致する
     # ものだけ、可視性は今回の allowed_document_ids を SQL 内で強制する（範囲を広げない）。
     # 予想を引き出す往復（elicit）では前の回答の根拠を手渡さない。
+    # IK-1160: ①上限 3 件は今回の文脈に既にあるものを除いた後にかける ②本文は前の回答が示した
+    # 値を含む窓で切る（無ければ先頭）③出典 0 件の手を飛ばして直近の引用のある手から運ぶ。
+    _carry_log: dict = {}
+    _carried_screen_block = ""
     if _cycle_mode != "elicit":
         _in_context = {s["chunk_id"] for s in cited_sources}
-        _carried = [r for r in _previous_cited_rows if str(r.get("id") or "") not in _in_context]
+        _carry_turn = _recent_cited_turn(body.history) if _previous_cited_rows else {}
+        _carry_answer_text = _carry_turn.get("content") or ""
+        # 追補: 値を含むチャンクを先に並べてから上限 3 件に収める（rank_reason を残す）。
+        _carry_picks = _select_carried_rows(_previous_cited_rows, _in_context, _carry_answer_text)
+        _carried = [p["row"] for p in _carry_picks]
+        _carry_log = {
+            "from_turns_back": _carry_turn.get("turns_back"),
+            # IK-1189: 候補を集めた手ごとの引用数（新しい手が先）。
+            "turns": [
+                {"turns_back": t["turns_back"], "refs": len(t["refs"])}
+                for t in (_recent_cited_turns(body.history) if _previous_cited_rows else [])
+            ],
+            "candidates": len(_previous_cited_rows),
+            "already_in_context": sum(
+                1 for r in _previous_cited_rows if str(r.get("id") or "") in _in_context
+            ),
+            "carried": [
+                {"chunk_id": str(p["row"].get("id") or ""), "window": p["window"], "rank_reason": p["rank_reason"],
+                 "window_start": p["window_start"], "turns_back": p["turns_back"],
+                 "matched_by": p["row"].get("matched_by")}
+                for p in _carry_picks
+            ],
+        }
+        # IK-1190: 前の手で画面文脈として渡した出典カードの台帳の一行も運ぶ（casual は画面文脈に台帳を渡さないので運ばない）。
+        if not _is_casual:
+            try:
+                _carried_screen_block, _carried_screen_log = _carried_screen_ledger_block(
+                    body.history,
+                    body.screen_context,
+                    # 前の手に参照があるときだけ引く（参照の無い往復でクエリを増やさない）
+                    grounding_document_ids=lambda: (
+                        set(scope_document_ids) if scope_document_ids is not None
+                        else set(list_course_source_document_ids(course_data))
+                    ),
+                    document_id=_carried_screen_document_id(body.screen_context),
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug("carry: screen ledger failed", exc_info=True)
+                _carried_screen_block, _carried_screen_log = "", {}
+            _carry_log["screen_ledger"] = _carried_screen_log
+        _pick_by_chunk = {str(p["row"].get("id") or ""): p for p in _carry_picks}
         for r in _carried:
+            _pick = _pick_by_chunk[str(r.get("id") or "")]
             _source = _adopted_source_entry(_citation_numbers, r, course_material_ids)
             cited_sources.append(_source)
+            _carried_text = _pick["text"]
+            _context_log_chunks.append(
+                _chat_context_log_entry(
+                    r, _source, "carried", _CARRIED_CHUNK_MAX_CHARS,
+                    window=_pick["window"], window_start=_pick["window_start"],
+                )
+            )
             cited_chunks.append(
                 f"[出典{_source['index']}] 『{r['source_title']}』{_source_section_note(r)}（前の回答で引用した箇所）\n"
-                f"{sanitize_source_text_for_prompt(r['text'])[:_CARRIED_CHUNK_MAX_CHARS]}"
+                f"{_carried_text}"
                 + _formula_fact_suffix(r, _formula_fact_lines)
             )
     # 第 17 周（A1）: 表示中の教材の出典チャンク（topic.material_chunk_ids）を番号付き出典として
@@ -7363,6 +8218,9 @@ def _learning_chat_core(
         ):
             _source = _adopted_source_entry(_citation_numbers, r, course_material_ids)
             cited_sources.append(_source)
+            _context_log_chunks.append(
+                _chat_context_log_entry(r, _source, "topic_material", _TOPIC_SOURCE_CHUNK_MAX_CHARS)
+            )
             cited_chunks.append(
                 f"[出典{_source['index']}] 『{r['source_title']}』{_source_section_note(r)}（表示中の教材の出典）\n"
                 f"{sanitize_source_text_for_prompt(r['text'])[:_TOPIC_SOURCE_CHUNK_MAX_CHARS]}"
@@ -7425,6 +8283,30 @@ def _learning_chat_core(
             + "\n".join(_document_thesis_lines)
             + "\n\n" + context_block
         )
+    # IK-1160: 前の回答がある往復では、今回の抜粋に無い前の値を撤回しない規則を文脈に添える。
+    _previous_value_rule = _cycle_mode != "elicit" and any(
+        isinstance(t, dict) and t.get("role") == "assistant" and str(t.get("content") or "").strip()
+        for t in (body.history or [])
+    )
+    if _previous_value_rule:
+        context_block = context_block + "\n\n" + _PREVIOUS_VALUE_NOT_IN_EXCERPT_RULE
+    # IK-1160: どのチャンクがどの経路で文脈に入ったかを往復ごとに1行で残す（原因確定用・挙動は不変）。
+    logger.info("chat_context %s", json.dumps({
+        "user_id": current_user["id"],
+        "course_id": course_id,
+        "topic_id": topic_id,
+        "document_context_id": _document_context_id,
+        "focus_document_ids": sorted(_focus_doc_ids),
+        "cycle_mode": _cycle_mode,
+        "topic_material_in_context": has_topic_material,
+        "chunks": _context_log_chunks,
+        "cited_numbers": [s["index"] for s in cited_sources],
+        "carry": _carry_log,
+        "previous_value_rule": bool(_previous_value_rule),
+        "retrieval_query": _retrieval_query_log,
+        # IK-1192: 採用の判定（rule = judge / floor_fallback、判定した行と yes/no、遅延）。
+        "adoption": _adoption.as_log(),
+    }, ensure_ascii=False, default=str))
 
     # 入口統合 Phase 1（設計 §4.1 / §4.4）: casual に畳まれていた「様相（軽い調子）」と
     # 「伝達形式（読み上げ向き）」を分離する。読み上げ向きに倒すのは
@@ -7584,6 +8466,7 @@ def _learning_chat_core(
     # -----------------------------------------------------------------------
     _screen_block = ""
     _screen_has_ledger = False
+    _screen_diag: dict = {}
     if body.screen_context is not None:
         # 解決に使う document 集合は**明示スコープ**だけ（discuss の all_visible でも
         # 広げない = 画面文脈が範囲を広げてはならない・DM1 / §11.5）。画面文脈を
@@ -7607,7 +8490,17 @@ def _learning_chat_core(
             preferred_document_ids=_focus.document_ids,
             user_id=str(current_user["id"]),
             selected_atlas_node=bool(_is_casual and _cycle_mode != "elicit"),
+            diag=_screen_diag,
         )
+    # IK-1188 追補: 画面文脈の内訳（kind ごとの件数・台帳の事実が載ったか）を往復ごとに 1 行で残す（挙動は不変）。
+    logger.info("chat_context_screen %s", json.dumps({
+        "user_id": current_user["id"],
+        "course_id": course_id,
+        "topic_id": topic_id,
+        "screen_context_sent": body.screen_context is not None,
+        "kinds": _screen_diag.get("kinds") or {},
+        "has_ledger": bool(_screen_diag.get("has_ledger")),
+    }, ensure_ascii=False, default=str))
     # -----------------------------------------------------------------------
     # 知識の転用層 P4-2（knowledge_transfer_design.md §5）— RAG の構造 1 hop
     #
@@ -7628,6 +8521,10 @@ def _learning_chat_core(
         if body.selection_text and topic_info
         else None,
     )
+    if _carried_screen_block:
+        # IK-1190: 前の手の画面文脈の台帳の一行（引き直した事実）。今の手の画面文脈の後ろに置く。
+        _screen_block = "\n\n".join(p for p in (_screen_block, _carried_screen_block) if p)
+        _screen_has_ledger = True
     if _screen_block or _retrieved_block or _selection_block:
         # 信頼境界（TB1〜TB4）: 画面文脈ブロック（claim 抜粋・逐語引用を含む）・検索由来の
         # 構造ブロック（claim 本文）・選択箇所ブロックは PDF 由来の untrusted 入力を運ぶので、
@@ -7861,6 +8758,8 @@ def _learning_chat_core(
             "content_grounding": content_grounding,
             # IK-0444: 会話全体の対応表の控え（このターンで振った番号を含む）。
             CITATION_MAP_KEY: _citation_numbers.mapping(),
+            # IK-1190: この手の画面文脈で渡した出典カードの台帳の参照（次の手で運ぶ。学習者向けの履歴には出さない）
+            SCREEN_LEDGER_REFS_KEY: list(_screen_diag.get("ledger_refs") or []),
         },
     )
     if _visible_out_of_source_notice:
@@ -8234,7 +9133,35 @@ def get_discussion_opening(
         result["intention"] = build_intention_dto(carryover, bool(intentions))
     except Exception:
         logger.warning("Failed to build cycle intention for discuss opening", exc_info=True)
+    _attach_attack_storyline_flags(result, document_ids)
     return result
+
+
+def _attach_attack_storyline_flags(result: dict, allowed_document_ids) -> None:
+    """攻略の型のライブラリ Phase 3（attack_pattern_library_design.md §11・AK-O1）: 開幕の ``documents[]`` のうち、
+    教員が確定した攻略の読み取りを持つ論文にだけ ``attack_storyline_available: True`` を足す。
+
+    本体（筋）は ``GET .../attack-storyline`` で遅延取得する。確定ゼロの論文にはキー自体を足さない
+    （既存の DTO と完全一致）。読めなければ何も足さない（fail-soft）。LLM 0 回のまま。
+    """
+    try:
+        documents = [d for d in (result or {}).get("documents") or [] if isinstance(d, dict)]
+        allowed = {str(d) for d in allowed_document_ids or () if d}
+        wanted = [str(d.get("document_id") or "") for d in documents if str(d.get("document_id") or "") in allowed]
+        if not wanted:
+            return
+        from core.attack_patterns import learner as attack_learner
+
+        session = _pg_session()
+        try:
+            found = set(attack_learner.documents_with_storyline(session, document_ids=wanted)) & set(wanted)
+        finally:
+            session.close()
+        for document in documents:
+            if str(document.get("document_id") or "") in found:
+                document["attack_storyline_available"] = True
+    except Exception:  # noqa: BLE001
+        logger.warning("discuss opening: attack storyline flag lookup failed", exc_info=True)
 
 
 class DiscussReflectionRequest(BaseModel):
@@ -8365,6 +9292,7 @@ def get_document_discussion_opening(
         "topic_id": DISCUSSION_TOPIC_ID,
         "label": DOCUMENT_DISCUSSION_TOPIC_LABEL,
     }
+    _attach_attack_storyline_flags(result, {document_id})
     _record_document_discuss_event("document_discuss_opened", current_user["id"], context_id)
     return result
 
@@ -8485,11 +9413,23 @@ def get_source_chunk_route(
     course への正規アクセスが source 文書の開示根拠であるという設計はそのまま
     （`list_visible_document_ids` との積集合は取らない — 取ると教員 private のコース教材が
     受講者から読めなくなり、コース経由開示が壊れる）。
+
+    4. 同じ論文の別の版（TeX 版・PDF 版）は、本人が閲覧できるものに限って足す
+       （sim-sandbox E-0003）。学習チャットの検索は第 25 周 第 6 波（IK-0987）から
+       `paper_version_siblings` で別版のチャンクも引いて出典に出すが、ここが course の
+       source だけだと、その出典を開いた途端に 404 になる（検索の範囲と出典を開く範囲の不一致）。
+       別版の可視性は検索側と同じく `list_visible_document_ids` で fail-closed。
     """
     course_data = get_accessible_course_data(current_user["id"], course_id)
     if course_data is None:
         raise HTTPException(status_code=404, detail=_SOURCE_CHUNK_NOT_FOUND_DETAIL)
     allowed_document_ids = list_course_source_document_ids(course_data)
+    if allowed_document_ids:
+        user_id = current_user["id"]
+        siblings = paper_version_siblings(
+            allowed_document_ids, allowed_document_ids=list_visible_document_ids(user_id),
+        )
+        allowed_document_ids = set(allowed_document_ids).union(*siblings.values())
     passage = get_chunk_passage(chunk_id, allowed_document_ids=allowed_document_ids)
     if not passage:
         raise HTTPException(status_code=404, detail=_SOURCE_CHUNK_NOT_FOUND_DETAIL)

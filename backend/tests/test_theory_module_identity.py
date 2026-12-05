@@ -896,15 +896,24 @@ _STEPS_GENERIC = _steps(("relate", "relates", True), ("transform", "transforms",
                         ("define", "defines", False))
 
 
-def _own_full(mid, *, steps, label, fingerprint=FP, eligible=True, key=None):
+#: 近い構造の手がかり（IK-1247）。既定では起点と相手が同じ記号を 1 つ共有する。
+_SHARED_ANCHOR = {"pi^[n]_ij": r"\Pi^{[n]}_{ij}"}
+
+
+def _own_full(mid, *, steps, label, fingerprint=FP, eligible=True, key=None, anchors=None, forms=()):
     row = _own(mid, fingerprint=fingerprint, eligible=eligible, key=key)
-    row.update({"label": label, "visual_label": label, "member_steps": steps})
+    row.update({"label": label, "visual_label": label, "member_steps": steps,
+                "anchor_symbols": dict(_SHARED_ANCHOR if anchors is None else anchors),
+                "anchor_forms": frozenset(forms)})
     return row
 
 
-def _peer(document_id, *, steps, label, fingerprint="m2|outer|ops=other|in=1|out=1|premise=0"):
+def _peer(document_id, *, steps, label, fingerprint="m2|outer|ops=other|in=1|out=1|premise=0",
+          anchors=None, forms=()):
     return {"document_id": document_id, "level": "outer", "rule_version": RULE, "label": label,
-            "visual_label": label, "member_steps": steps, "structure_fingerprint": fingerprint}
+            "visual_label": label, "member_steps": steps, "structure_fingerprint": fingerprint,
+            "anchor_symbols": dict(_SHARED_ANCHOR if anchors is None else anchors),
+            "anchor_forms": frozenset(forms)}
 
 
 class TestWave5IneligibleSplit:
@@ -965,10 +974,33 @@ class TestWave5NearStructure:
             "peer_module_label": "流入テンソルの規格化",
             "peer_document_title": "Kinetic Theory",
             "shared_operation_labels": ["結果を導出", "定義", "正規化"],
+            "shared_symbol_labels": [r"$\Pi^{[n]}_{ij}$"],
+            "shares_equation_form": False,
         }]
         assert body["near_structure_note"] == tm_related.FACT_NEAR_STRUCTURE_NOTE
         # 近い構造は「同じ構造」の列挙（modules）に混ぜない。
         assert body["modules"] == []
+
+    def test_operation_overlap_without_shared_symbol_or_form_is_not_near(self):
+        """IK-1247: 汎用でない工程の型が重なっても、記号か式の形を共有しなければ出さない。"""
+        body = self._body([_peer(OTHER_DOC, steps=_STEPS_B, label="流入テンソルの規格化", anchors={})])
+        assert body["near_structure"] == []
+        assert body["near_structure_note"] == ""
+
+    def test_shared_equation_form_alone_is_enough_and_ranks_first(self):
+        own = [_own_full("m1", steps=_STEPS_A, label="推定量の正規化", key="k1", forms=("d1",))]
+        body = tm_related.build_related_payload(
+            DOC, own_rows=own, matches=[], decisions={}, rule_version=RULE, can_view=lambda d: True,
+            titles={OTHER_DOC: "Kinetic Theory", THIRD_DOC: "Paper C"},
+            candidate_key_for=library_schema.build_structural_candidate_key,
+            peer_outer_rows=[
+                _peer(OTHER_DOC, steps=_STEPS_B, label="記号だけ"),
+                _peer(THIRD_DOC, steps=_STEPS_B, label="形が同じ", anchors={}, forms=("d1",)),
+            ],
+        )
+        assert [p["peer_module_label"] for p in body["near_structure"]] == ["形が同じ", "記号だけ"]
+        assert body["near_structure"][0]["shares_equation_form"] is True
+        assert body["near_structure"][0]["shared_symbol_labels"] == []
 
     def test_generic_only_overlap_is_not_near(self):
         body = self._body([_peer(OTHER_DOC, steps=_STEPS_GENERIC, label="関係づけ")])
@@ -1199,3 +1231,39 @@ class TestWave6PeerDisplayTitle:
             "arXiv-2508.06322v2", radar.NOTE_TITLE_UNRESOLVED)
         src = (BACKEND / "core" / "library" / "structural_matches.py").read_text(encoding="utf-8")
         assert "display_title_for(" in src
+
+
+class TestNearStructureAnchors:
+    """IK-1247: 近い構造の手がかり（記号・式の骨格）の付け方。"""
+
+    def test_bare_greek_and_single_letters_are_not_anchors(self):
+        from core.library import structural_matches as sm
+
+        assert not sm._is_distinctive_symbol_key("psi")
+        assert not sm._is_distinctive_symbol_key("k")
+        assert sm._is_distinctive_symbol_key("alpha_k")
+        assert sm._is_distinctive_symbol_key("pi^[n]_ij")
+
+    def test_common_symbols_are_dropped_and_rows_get_their_own_equations(self):
+        from core.library import structural_matches as sm
+
+        steps = [{"input_equation_ids": ["e1"], "output_equation_ids": ["e2"]}]
+        own = [{"member_steps": steps}]
+        peers = [{"document_id": f"d{n}", "member_steps": steps} for n in range(5)]
+        features = {DOC: {"e1": {"symbols": {"alpha_k": r"\alpha_K", "h_ij": "h_{ij}"}, "form": "f1"}}}
+        for n in range(5):
+            features[f"d{n}"] = {"e2": {"symbols": {"h_ij": "h_{ij}"}, "form": ""}}
+        sm.attach_anchor_features(own, peers, features, document_id=DOC)
+        # h_ij は 6 論文中 6 本で定義 = ありふれている。
+        assert own[0]["anchor_symbols"] == {"alpha_k": r"\alpha_K"}
+        assert own[0]["anchor_forms"] == frozenset({"f1"})
+        assert peers[0]["anchor_symbols"] == {}
+
+    def test_feature_loader_issues_no_sql_for_empty_input(self):
+        from core.library import structural_matches as sm
+
+        class _Boom:
+            def execute(self, *a, **k):
+                raise AssertionError("SQL must not be issued")
+
+        assert sm.load_equation_anchor_features(_Boom(), []) == {}

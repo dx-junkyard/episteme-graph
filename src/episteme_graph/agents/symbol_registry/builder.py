@@ -18,6 +18,7 @@ import re
 
 from episteme_graph.agents.cartridge_loader import load_cartridge_or_none
 from episteme_graph.agents.coverage_report import build_coverage_report
+from episteme_graph.agents.tex_package_macros import collapse_tex_whitespace
 
 from .cartridge_loader import CartridgeContext, CartridgeLoader
 from .schema import (
@@ -59,8 +60,9 @@ def normalize_symbol(raw: str) -> str:
         text = re.sub(r"\\" + command + r"\{([^{}]*)\}", r"\1", text)
     for name, glyph in _LATEX_GREEK.items():
         text = re.sub(r"\\" + name + r"(?![A-Za-z])", glyph, text)
-    text = text.replace("{", "").replace("}", "")
-    text = re.sub(r"\s+", "", text)
+    # 波括弧と空白を除く。命令語の直後に英字が続く箇所だけは空白を 1 つ残す（``\\bar{W}`` /
+    # ``\\bar W`` → ``\\bar W``。詰めると ``\\barW`` という別の命令になる — IK-1222）。
+    text = collapse_tex_whitespace(text.replace("{", " ").replace("}", " "))
     return text
 
 

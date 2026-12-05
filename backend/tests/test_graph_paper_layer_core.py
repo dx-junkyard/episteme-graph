@@ -363,6 +363,12 @@ def _build_full():
 # ---------------------------------------------------------------------------
 
 
+
+def _node_equations(out, node):
+    """ノードの式（本体はトップの equations 表・IK-1252）。"""
+    table = out.get("equations") or {}
+    return [{**(table.get(ref["equation_id"]) or {}), **ref} for ref in node["equations"]]
+
 class TestAvailabilityAndFacts:
     def test_no_nodes_yields_unavailable(self):
         out = build_paper_layer({"nodes": [], "edges": []}, _full_artifacts())
@@ -412,7 +418,7 @@ class TestAvailabilityAndFacts:
         )
         node = out["nodes"]["eq_op_0001"]
         assert node["unlocated"] is True
-        assert node["equations"][0]["display_label"] == "番号なし"
+        assert _node_equations(out, node)[0]["display_label"] == "番号なし"
         assert node["derivations"] == []
         assert node["symbols"][0]["symbol"] == "z"
 
@@ -430,7 +436,7 @@ class TestSectionResolution:
             artifacts,
         )
         node = out["nodes"]["eq_op_0001"]
-        assert node["equations"][0]["section_id"] == "s2"
+        assert _node_equations(out, node)[0]["section_id"] == "s2"
         assert node["sections"] == [{"section_id": "s2", "title": "Method", "page_start": 4}]
         assert node["unlocated"] is False
 
@@ -443,7 +449,7 @@ class TestSectionResolution:
             _graph([_node("eq_op_0001", graph_layer="equation_detail", input_equation_ids=["eq_12"])]),
             artifacts,
         )
-        assert out["nodes"]["eq_op_0001"]["equations"][0]["section_id"] == "s2"
+        assert _node_equations(out, out["nodes"]["eq_op_0001"])[0]["section_id"] == "s2"
 
     def test_unknown_block_id_stays_unlocated(self):
         artifacts = _full_artifacts()
@@ -455,7 +461,7 @@ class TestSectionResolution:
             artifacts,
         )
         node = out["nodes"]["eq_op_0001"]
-        assert node["equations"][0]["section_id"] == ""
+        assert _node_equations(out, node)[0]["section_id"] == ""
         assert node["sections"] == []
         assert node["unlocated"] is True
 
@@ -975,32 +981,38 @@ def _build_persisted():
 
 class TestPersistedPipelineShape:
     def test_component_summary_resolves_via_agent_component_id(self):
-        node = _build_persisted()["nodes"][_DB_UUID_DETAIL]
+        out = _build_persisted()
+        node = out["nodes"][_DB_UUID_DETAIL]
         assert node["component"]["summary"] == "Linearises the system."
         assert node["component"]["teaching_takeaway"] == "Take the first order."
 
     def test_explanation_resolves_via_agent_component_id(self):
-        node = _build_persisted()["nodes"][_DB_UUID_DETAIL]
+        out = _build_persisted()
+        node = out["nodes"][_DB_UUID_DETAIL]
         assert node["explanation"] == {"body": "この段は線形化です", "status": "approved"}
 
     def test_equations_and_evidence_resolve_from_agent_ids(self):
-        node = _build_persisted()["nodes"][_DB_UUID_DETAIL]
-        assert [e["display_label"] for e in node["equations"]] == ["式 (12)"]
+        out = _build_persisted()
+        node = out["nodes"][_DB_UUID_DETAIL]
+        assert [e["display_label"] for e in _node_equations(out, node)] == ["式 (12)"]
         assert [e["text"] for e in node["evidence"]] == ["we assume the linear regime"]
 
     def test_figures_resolve_through_linked_claims(self):
-        node = _build_persisted()["nodes"][_DB_UUID_DETAIL]
+        out = _build_persisted()
+        node = out["nodes"][_DB_UUID_DETAIL]
         assert [f["display_label"] for f in node["figures"]] == ["Figure 3.3"]
         assert [t["display_label"] for t in node["tables"]] == ["Table 1"]
 
     def test_sections_resolve_and_node_is_located(self):
-        node = _build_persisted()["nodes"][_DB_UUID_DETAIL]
+        out = _build_persisted()
+        node = out["nodes"][_DB_UUID_DETAIL]
         assert [s["section_id"] for s in node["sections"]] == ["s2"]
         assert node["unlocated"] is False
 
     def test_main_node_aggregates_member_by_db_uuid(self):
-        node = _build_persisted()["nodes"][_DB_UUID_MAIN]
-        assert [e["display_label"] for e in node["equations"]] == ["式 (12)"]
+        out = _build_persisted()
+        node = out["nodes"][_DB_UUID_MAIN]
+        assert [e["display_label"] for e in _node_equations(out, node)] == ["式 (12)"]
         # main は自身の agent ID（comp_main）では引けないが、member 経由で解決する。
         assert node["component"]["summary"] == "Linearises the system."
 

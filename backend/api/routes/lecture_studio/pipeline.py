@@ -75,6 +75,7 @@ DOCUMENT_PIPELINE_STAGE_LABELS: dict[str, str] = {
     "figure_image_extraction": "図画像の抽出",
     "source_chunking": "チャンクの生成",
     "source_embedding": "チャンクの埋め込み保存",
+    "source_summary_ja": "チャンクの日本語の要約",
     "paper_skeleton": "論文アウトラインの推定",
     "rhetorical_role": "論述の役割分類",
     "claim_qualification": "主張の抽出・分類",
@@ -659,6 +660,8 @@ def run_course_document_pipeline(
     active = get_active_task_for_course(course_id)
     if active:
         raise HTTPException(status_code=409, detail="Another course task is already running")
+    if start_stage and not bool((body or {}).get("allow_llm_backfill")):
+        _ensure_no_silent_llm_backfill(documents, start_stage)
 
     task_id = str(uuid.uuid4())[:12]
     create_background_task(task_id, "document_pipeline", current_user["id"])
@@ -714,6 +717,46 @@ def get_material_document_pipeline_status(
     return _material_pipeline_status(document["material_id"], document["document_id"])
 
 
+#: 409 の detail の ``code``（フロントが確認を出して ``allow_llm_backfill`` を付けて送り直す）。
+LLM_BACKFILL_REQUIRED_CODE = "llm_backfill_required"
+
+
+def llm_backfill_message(labels: list[str]) -> str:
+    return (
+        "この段から流し直すには、前の段のうち AI を使う段（"
+        + "・".join(labels)
+        + "）の成果がこの教材の解析に残っていないため、先に AI で作り直す必要があります。"
+        "AI の呼び出し（費用）が発生します。"
+    )
+
+
+def _ensure_no_silent_llm_backfill(documents: dict | list[dict], start_stage: str) -> None:
+    """start_stage より前の LLM 段に artifact が無ければ 409（同意なしに AI を呼ばない・IK-1294）。
+
+    判定できない（前回 run が引けない等）ときは止めない（従来どおり。fail-open は「黙って補完」ではなく
+    run の ``resume.backfilled_stages`` に記録が残る）。
+    """
+    from core.document_pipeline.orchestrator import llm_stages_to_backfill_for_document
+
+    missing: list[str] = []
+    for document in documents if isinstance(documents, list) else [documents]:
+        for stage in llm_stages_to_backfill_for_document(document["document_id"], start_stage):
+            if stage not in missing:
+                missing.append(stage)
+    if not missing:
+        return
+    missing.sort(key=PIPELINE_STAGES.index)
+    labels = [DOCUMENT_PIPELINE_STAGE_LABELS.get(stage, stage) for stage in missing]
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": LLM_BACKFILL_REQUIRED_CODE,
+            "message": llm_backfill_message(labels),
+            "stages": labels,
+        },
+    )
+
+
 @router.post("/materials/{material_id}/document-pipeline/run")
 def run_material_document_pipeline(
     material_id: str,
@@ -725,10 +768,14 @@ def run_material_document_pipeline(
     start_stage = str((body or {}).get("start_stage") or "").strip() or None
     _validate_pipeline_stage_request(target_stage, start_stage)
 
+    allow_llm_backfill = bool((body or {}).get("allow_llm_backfill"))
+
     document = _get_editable_material_document(material_id, current_user)
     active = _get_active_task_for_material(document["material_id"])
     if active:
         raise HTTPException(status_code=409, detail="Another material task is already running")
+    if start_stage and not allow_llm_backfill:
+        _ensure_no_silent_llm_backfill(document, start_stage)
 
     task_id = str(uuid.uuid4())[:12]
     create_background_task(task_id, "material_document_pipeline", current_user["id"])

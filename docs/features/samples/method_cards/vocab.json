@@ -1,0 +1,290 @@
+{
+ "families": [
+  {
+   "key": "defines",
+   "label": "定義"
+  },
+  {
+   "key": "constructs",
+   "label": "構成"
+  },
+  {
+   "key": "normalizes",
+   "label": "正規化"
+  },
+  {
+   "key": "linearizes",
+   "label": "線形化"
+  },
+  {
+   "key": "approximates",
+   "label": "近似"
+  },
+  {
+   "key": "substitutes",
+   "label": "代入"
+  },
+  {
+   "key": "solves",
+   "label": "求解"
+  },
+  {
+   "key": "eliminates",
+   "label": "消去"
+  },
+  {
+   "key": "derives",
+   "label": "導出"
+  },
+  {
+   "key": "constrains",
+   "label": "制約"
+  },
+  {
+   "key": "diagnoses",
+   "label": "診断"
+  },
+  {
+   "key": "compares",
+   "label": "比較・検証"
+  }
+ ],
+ "groups": [
+  {
+   "key": "place",
+   "label": "置く",
+   "families": [
+    "defines",
+    "constructs"
+   ]
+  },
+  {
+   "key": "transform",
+   "label": "変える",
+   "families": [
+    "normalizes",
+    "linearizes",
+    "approximates",
+    "substitutes"
+   ]
+  },
+  {
+   "key": "reduce",
+   "label": "絞る",
+   "families": [
+    "solves",
+    "eliminates",
+    "derives"
+   ]
+  },
+  {
+   "key": "check",
+   "label": "確かめる",
+   "families": [
+    "constrains",
+    "diagnoses",
+    "compares"
+   ]
+  }
+ ],
+ "kinds": [
+  {
+   "key": "defines.as_combination",
+   "family": "defines",
+   "label": "組み合わせで定める",
+   "mark": "＋"
+  },
+  {
+   "key": "defines.as_average",
+   "family": "defines",
+   "label": "平均として定める",
+   "mark": "⟨⟩"
+  },
+  {
+   "key": "defines.by_integral_transform",
+   "family": "defines",
+   "label": "積分・変換で定める",
+   "mark": "∫"
+  },
+  {
+   "key": "defines.by_decomposition",
+   "family": "defines",
+   "label": "分解して定める",
+   "mark": "⊕"
+  },
+  {
+   "key": "defines.by_derivative",
+   "family": "defines",
+   "label": "微分で定める",
+   "mark": "∂"
+  },
+  {
+   "key": "defines.assume_form",
+   "family": "defines",
+   "label": "形を仮定して置く",
+   "mark": "仮"
+  },
+  {
+   "key": "defines.choose_frame",
+   "family": "defines",
+   "label": "取り方を選ぶ",
+   "mark": "選"
+  },
+  {
+   "key": "defines.apply_definition",
+   "family": "defines",
+   "label": "定義を当てはめる",
+   "mark": "当"
+  },
+  {
+   "key": "normalizes.divide_by_reference",
+   "family": "normalizes",
+   "label": "基準の量で割る",
+   "mark": "÷"
+  },
+  {
+   "key": "normalizes.fix_convention",
+   "family": "normalizes",
+   "label": "係数の約束を決める",
+   "mark": "約"
+  },
+  {
+   "key": "normalizes.absorb_into_coefficient",
+   "family": "normalizes",
+   "label": "係数に吸収する",
+   "mark": "吸"
+  },
+  {
+   "key": "approximates.truncate_order",
+   "family": "approximates",
+   "label": "次数で打ち切る",
+   "mark": "n次"
+  },
+  {
+   "key": "approximates.take_limit",
+   "family": "approximates",
+   "label": "極限をとる",
+   "mark": "→"
+  },
+  {
+   "key": "approximates.neglect_term",
+   "family": "approximates",
+   "label": "小さい項を落とす",
+   "mark": "−"
+  },
+  {
+   "key": "approximates.replace_simpler",
+   "family": "approximates",
+   "label": "簡単な形で置き換える",
+   "mark": "≃"
+  },
+  {
+   "key": "substitutes.insert_expression",
+   "family": "substitutes",
+   "label": "式を入れる",
+   "mark": "式"
+  },
+  {
+   "key": "substitutes.change_variables",
+   "family": "substitutes",
+   "label": "変数を取り替える",
+   "mark": "↔"
+  },
+  {
+   "key": "substitutes.rewrite_by_identity",
+   "family": "substitutes",
+   "label": "恒等式で書き換える",
+   "mark": "≡"
+  },
+  {
+   "key": "solves.simultaneous",
+   "family": "solves",
+   "label": "連立して解く",
+   "mark": "{"
+  },
+  {
+   "key": "solves.order_by_order",
+   "family": "solves",
+   "label": "次数ごとに解く",
+   "mark": "n"
+  },
+  {
+   "key": "solves.numerical",
+   "family": "solves",
+   "label": "数値で解く",
+   "mark": "#"
+  },
+  {
+   "key": "eliminates.solve_and_substitute",
+   "family": "eliminates",
+   "label": "解いて代入して消す",
+   "mark": "∴"
+  },
+  {
+   "key": "eliminates.combine_to_cancel",
+   "family": "eliminates",
+   "label": "組み合わせて打ち消す",
+   "mark": "±"
+  },
+  {
+   "key": "eliminates.integrate_out",
+   "family": "eliminates",
+   "label": "積分して消す",
+   "mark": "∫"
+  },
+  {
+   "key": "derives.by_calculation",
+   "family": "derives",
+   "label": "計算を進めて求める",
+   "mark": "⇒"
+  },
+  {
+   "key": "derives.from_principle",
+   "family": "derives",
+   "label": "原理・保存則から導く",
+   "mark": "§"
+  },
+  {
+   "key": "derives.by_fitting",
+   "family": "derives",
+   "label": "当てはめで決める",
+   "mark": "∿"
+  },
+  {
+   "key": "constrains.fix_value",
+   "family": "constrains",
+   "label": "値を固定する",
+   "mark": "＝"
+  },
+  {
+   "key": "constrains.impose_condition",
+   "family": "constrains",
+   "label": "条件を課す",
+   "mark": "!"
+  },
+  {
+   "key": "constrains.restrict_domain",
+   "family": "constrains",
+   "label": "範囲を限る",
+   "mark": "⊂"
+  },
+  {
+   "key": "defines.implicitly",
+   "family": "defines",
+   "label": "条件から定める",
+   "mark": "解"
+  },
+  {
+   "key": "derives.by_estimate",
+   "family": "derives",
+   "label": "見積もりで求める",
+   "mark": "∼"
+  },
+  {
+   "key": "solves.for_unknown",
+   "family": "solves",
+   "label": "ある量について解く",
+   "mark": "x="
+  }
+ ]
+}

@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 
 from core import schema as core_schema
-from core.doubt.schema import CHALLENGE_MODES, EVIDENCE_LINE_KINDS
+from core.doubt.schema import CHALLENGE_MODES, EVIDENCE_LINE_KINDS, EXTERNAL_REF_KEYS
 from tests.guardrail_helpers import read_migration_sql
 
 _BACKEND = Path(__file__).resolve().parents[1]
@@ -124,6 +124,13 @@ class TestMigration083MatchesCodeVocabulary:
         """
         for kind in EVIDENCE_LINE_KINDS:
             assert kind in _MIGRATION_083_SRC
+
+    def test_external_ref_shape_is_documented_in_the_migration_comment(self):
+        """外部検証の線の ``external_ref`` も JSONB 要素の形なので、キーをコメントで読めること
+        （正本は core/doubt/schema.py::EXTERNAL_REF_KEYS。DDL は変えない）。"""
+        assert '"external_ref": {}' in _MIGRATION_083_SRC
+        for key in EXTERNAL_REF_KEYS:
+            assert f'"{key}"' in _MIGRATION_083_SRC, key
 
     def test_defaults_keep_existing_rows_meaningful(self):
         """既存行は DEFAULT で意味不変（challenge_mode='direct' / 空 JSONB / NULL）。"""

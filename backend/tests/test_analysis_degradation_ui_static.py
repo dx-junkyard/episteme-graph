@@ -62,4 +62,6 @@ class TestCacheBust:
 
         m = _re.search(r'/js/admin\.js\?v=([\w.-]+)"', _HTML)
         assert m and m.group(1) != "atlas-review-ik0848-20261022"
-        assert "/js/admin-graph-review.js?v=theory-modules-analysis-degradation-20261022" in _HTML
+        # admin-graph-review.js も後の波が上げる（2026-11-23 の構成図で上がった）。値を固定せず、
+        # ?v= が付いていることだけを見る。
+        assert _re.search(r'/js/admin-graph-review\.js\?v=[\w.-]+"', _HTML)

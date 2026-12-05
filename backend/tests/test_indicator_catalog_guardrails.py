@@ -268,6 +268,22 @@ _NON_INDICATOR_ROUTES: dict[str, str] = {
     # 同じ構造のモジュールを持つ論文のタイトル列挙（§13.7）。集約ではなく 1 論文の事実で、数値は
     # hidden（真偽値）以外に返さない。
     "/api/admin/documents/{document_id}/theory-modules/related": _R_OBJECT,
+    # 2 本の論文を並べて比べる（paper_pair_compare_design.md）: 2 つの対象の部品の読み時比較（集約ではない）。
+    "/api/admin/documents/{document_a}/compare/{document_b}": _R_OBJECT,
+    # 知識の空間（knowledge_space_design.md §4）: 1 つの点とその 1 つ先の読み出しと、名前の決定論の検索
+    # （集約ではない・濃さは 4 段の語彙で件数を返さない）。
+    "/api/admin/knowledge-space/neighborhood": _R_OBJECT,
+    "/api/admin/knowledge-space/search": _R_OBJECT,
+    # 手法のカード（method_cards_design.md §20.3）: 型の語彙の一望と、カード 1 枚の取得（集約ではない・件数なし）。
+    "/api/admin/method-cards": _R_SETTING,
+    "/api/admin/method-cards/{card_key}": _R_OBJECT,
+    # 攻略の型のライブラリ（attack_pattern_library_design.md §9）: 攻略の表（語彙と妨げごとのカードの列・件数なし）・
+    # カード 1 枚・教材の攻略（Phase 1 は手法からの逆引き）。集約値ではない。
+    "/api/admin/attack-patterns": _R_SETTING,
+    "/api/admin/attack-patterns/{strategy_key}": _R_OBJECT,
+    # 同じ対象についての確定した読み取りを攻略の型ごとに並べる（題の列挙のみ・件数を返さない）。
+    "/api/admin/attack-patterns/compare": _R_OBJECT,
+    "/api/admin/documents/{document_id}/attack-readings": _R_OBJECT,
     "/api/admin/documents/{document_id}/revisions/{revision_id}": _R_OBJECT,
     "/api/admin/documents/{document_id}/revisions/{revision_id}/report": _R_OBJECT,
     "/api/admin/documents/{document_id}/revisions/{revision_id}/run-status": _R_STATE,
@@ -292,6 +308,10 @@ _NON_INDICATOR_ROUTES: dict[str, str] = {
     "/api/admin/landscape/documents/{document_ref}/placements": _R_WORKSPACE,
     # -- L層ライブラリ -------------------------------------------------------
     "/api/admin/library/domains": _R_SETTING,
+    # goal_loop r1（IK-1210〜1212）: 分野の選択肢・1 エントリの所在・部品 × 論文の題の列挙（数を返さない）。
+    "/api/admin/library/domain-choices": _R_SETTING,
+    "/api/admin/library/entries/{entry_id}/locations": _R_OBJECT,
+    "/api/admin/library/overview": _R_OBJECT,
     "/api/admin/library/entries": _R_OBJECT,
     "/api/admin/library/entries/{entry_id}": _R_OBJECT,
     "/api/admin/library/entries/{entry_id}/versions": _R_OBJECT,
@@ -341,6 +361,12 @@ _NON_INDICATOR_ROUTES: dict[str, str] = {
     "/api/admin/simulation/documents/{document_id}/wirings": _R_OBJECT,
     "/api/admin/simulation/parts": _R_OBJECT,
     "/api/admin/simulation/runs/{run_id}": _R_OBJECT,
+    # -- PV層（論文の図解。1 本の教材の図の行と、1 枚の図の音声。集約ではない） ------
+    "/api/admin/documents/{document_id}/visual-explainer": _R_OBJECT,
+    "/api/admin/visual-plates/{plate_id}/audio": _R_OBJECT,
+    # 絵の部品ライブラリの目録（型の一覧と見本の仕様。人ごとの値を持たない静的な目録）。
+    "/api/admin/visual-plates/catalog": _R_SETTING,
+    "/api/admin/documents/{document_id}/visual-explainer/video": _R_OBJECT,
     "/api/admin/url-fetch-domains": _R_SETTING,
     # -- AL層（アカウント運用。個票は account-activity が計器） ---------------
     "/api/admin/users": _R_ACCOUNT,
@@ -482,6 +508,8 @@ _TEACHER_EXPOSED_CONSUMERS = {
     "stumble": "claims-stumble-summary",
     "bridges": "bridge-insights",
     "frontier_interest_aggregate": "frontier-interest",
+    # 手法のカード Phase 4（method_cards_design.md §9.1・MC-O2）
+    "method_card_unclear_aggregate": "method-card-unclear",
 }
 
 

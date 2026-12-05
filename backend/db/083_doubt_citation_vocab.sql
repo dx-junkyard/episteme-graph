@@ -61,9 +61,17 @@ ALTER TABLE challenges
 -- ---------------------------------------------------------------------------
 --
 -- evidence_lines の各要素:
---   {"line_id": "...", "line_kind": "observation|derivation|external_reference|consistency",
+--   {"line_id": "...",
+--    "line_kind": "observation|derivation|external_reference|consistency|external_verification",
 --    "evidence_ids": [], "claim_ids": [], "equation_ids": [],
---    "recorded_by": "<user_id>", "reason": "", "recorded_at": "..."}
+--    "recorded_by": "<user_id>", "reason": "", "recorded_at": "...",
+--    "external_ref": {}}
+-- external_ref は外部検証（external_verification）の線だけが持つ（他の種別では空 {}）:
+--   {"tool": "...", "run_ref": "experiment:2", "url": "https://...（任意）",
+--    "conditions": "...", "result_summary": "...", "executed_at": "ISO 8601（任意）"}
+-- 外部検証 = コーパスの外で道具を実行して得た結果（probe-agent の Experiment など）。
+-- 外部文献（external_reference = 外の文献の引用）とは別の種別（sim-sandbox 第 2 周・2026-11-06）。
+-- 列の追加ではなく JSONB 要素の形の追加なので DDL は変えない（語彙の強制は API 層）。
 -- verification_scopes（どこで確かめられたか）/ falsification_conditions（何が起これば
 -- 覆るか）とは別の軸（どの経路で支えられているか）であり、既存列には混ぜない。
 

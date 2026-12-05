@@ -58,6 +58,18 @@ SCENE_FIGURE_STUDIO = "figure_studio"
 SCENE_DISCOVERY_COMPARE = "discovery_compare"
 #: 検証シミュレーション層（SB層）。正本は core/simulation_bridge/schema.py::SCENE_SIMULATION と同値。
 SCENE_SIMULATION = "simulation"
+#: 論文の図解（PV層, docs/features/paper_visual_explainer_design.md §12）。
+SCENE_VISUAL_EXPLAINER = "visual_explainer"
+#: 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）。
+SCENE_THEORY_PART_NAMES = "theory_part_names"
+#: 作業台（docs/features/workbench_design.md §7）。反例役・対立する枠。
+SCENE_WORKBENCH = "workbench"
+#: 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.3）。
+SCENE_METHOD_CARDS = "method_cards"
+#: 攻略の型のライブラリ: 論文の攻略の読み取り（attack_pattern_library_design.md §7.4）。
+SCENE_ATTACK_PATTERNS = "attack_patterns"
+#: 知識の空間: 行き先を選ぶ対話（knowledge_space_design.md §4.3）。
+SCENE_KNOWLEDGE_SPACE = "knowledge_space"
 
 _SCENE_LABELS: dict[str, str] = {
     SCENE_PIPELINE: "教材の解析",
@@ -74,6 +86,12 @@ _SCENE_LABELS: dict[str, str] = {
     SCENE_FIGURE_STUDIO: "教材図スタジオ",
     SCENE_DISCOVERY_COMPARE: "類似論文の比較分析",
     SCENE_SIMULATION: "検証シミュレーション",
+    SCENE_VISUAL_EXPLAINER: "論文の図解",
+    SCENE_THEORY_PART_NAMES: "理論モジュールの部品の名前",
+    SCENE_WORKBENCH: "作業台の反例役・対立する枠",
+    SCENE_METHOD_CARDS: "手法の型の読み取り・名前のある手法の原案",
+    SCENE_ATTACK_PATTERNS: "論文の攻略の読み取り",
+    SCENE_KNOWLEDGE_SPACE: "知識の空間の対話",
 }
 
 
@@ -121,6 +139,9 @@ def scene_for_feature(feature: str) -> str | None:
         "learning:chat",
         "learning:chat_casual",
         "learning:chat_discuss",
+        # IK-1192: 根拠の採用の判定（1 往復 1 回）。既定は fast tier（_FEATURE_TIER_ONLY）。
+        # learning_chat の場面にポリシー行を置くと判定もそのモデルになる（遅いモデルは往復の遅延に効く）。
+        "learning:chat_adoption_judge",
         "learning:cycle_elicit",
         "learning:cycle_diff",
         "learning:understanding_check",
@@ -168,11 +189,37 @@ def scene_for_feature(feature: str) -> str | None:
         # ギャップ提案は教員から見て同じ場面なので、1つの scene に束ねる（vision 不要 —
         # SVG はテキスト生成なので _VISION_REQUIRED_SCENE_KEYS には入れない）。
         return SCENE_FIGURE_STUDIO
+    if feature in (
+        "admin:visual_explainer",
+        "admin:visual_explainer_verify",
+        "admin:visual_explainer_tts",
+        "admin:visual_explainer_direction",
+    ):
+        # 論文の図解（paper_visual_explainer_design.md §12）。図の生成と独立照合は教員から見て
+        # 同じ場面なので 1 つの scene に束ねる（text・vision 不要）。読み上げ（tts）は
+        # ``admin:lecture_tts`` と同じく起動した画面の scene に置く（TTS は policy の解決経路を
+        # 通らない — provider 固定）。
+        return SCENE_VISUAL_EXPLAINER
     if feature == "discovery:compare":
         # 論文レーダーの比較分析（設計書 paper_radar_design.md §5.3）。同じ発見層でも
         # ``discovery:ranking`` は embedding なので scene を持たない（上の分岐で None）—
         # モデルを選べるのはテキスト生成のこの1本だけ。
         return SCENE_DISCOVERY_COMPARE
+    if feature == "admin:theory_part_names":
+        # 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）。text・vision 不要。
+        return SCENE_THEORY_PART_NAMES
+    if feature in ("admin:method_kinds", "admin:method_names"):
+        # 手法のカード: 式の手順の型の読み取り（§21.3）と名前のある手法の原案（§22.4）。text・vision 不要。
+        return SCENE_METHOD_CARDS
+    if feature == "admin:attack_readings":
+        # 攻略の型のライブラリ: 論文の攻略の読み取り（§7.4）。text・vision 不要。
+        return SCENE_ATTACK_PATTERNS
+    if feature == "admin:knowledge_space_talk":
+        # 知識の空間の対話（knowledge_space_design.md §4.3）。text・vision 不要。
+        return SCENE_KNOWLEDGE_SPACE
+    if feature.startswith("workbench:"):
+        # 作業台（workbench_design.md §7）。反例役と対立する枠は利用者から見て同じ場面。
+        return SCENE_WORKBENCH
     if feature.startswith("simulation:"):
         # 検証シミュレーション層（simulation_bridge_design.md §5.1 / §5.4）。理論プログラムの
         # 生成と配線の改訂提案は教員から見て同じ場面なので 1 つの scene に束ねる（text）。
@@ -276,6 +323,12 @@ _SCENE_REPRESENTATIVE_FEATURE: dict[str, str] = {
     SCENE_FIGURE_STUDIO: "admin:figure_studio",
     SCENE_DISCOVERY_COMPARE: "discovery:compare",
     SCENE_SIMULATION: "simulation:codegen",
+    SCENE_VISUAL_EXPLAINER: "admin:visual_explainer",
+    SCENE_THEORY_PART_NAMES: "admin:theory_part_names",
+    SCENE_WORKBENCH: "workbench:counterexample",
+    SCENE_METHOD_CARDS: "admin:method_kinds",
+    SCENE_ATTACK_PATTERNS: "admin:attack_readings",
+    SCENE_KNOWLEDGE_SPACE: "admin:knowledge_space_talk",
 }
 
 
@@ -410,6 +463,25 @@ _FEATURE_ENV_SETTINGS: dict[str, tuple[str, str]] = {
     # v1.1（§14.3）: 学習者起動の生成・改訂提案も同じ設定キー（場面は simulation）。
     "learning:simulation_codegen": ("simulation_llm_model", "fast"),
     "learning:simulation_revision": ("simulation_llm_model", "fast"),
+    # 論文の図解（paper_visual_explainer_design.md §12）: 生成と独立照合で同一の設定キーを共有する
+    # （空は analysis tier）。読み上げ（admin:visual_explainer_tts）は TTS なので載せない。
+    "admin:visual_explainer": ("visual_explainer_llm_model", "analysis"),
+    "admin:visual_explainer_verify": ("visual_explainer_llm_model", "analysis"),
+    # 動画の演出（§17.3）も同じ設定キーを共有する。
+    "admin:visual_explainer_direction": ("visual_explainer_llm_model", "analysis"),
+    # 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）（空は fast tier）。
+    "admin:theory_part_names": ("theory_part_names_llm_model", "fast"),
+    # 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.3）（空は fast tier）。
+    "admin:method_kinds": ("method_kind_llm_model", "fast"),
+    # 手法のカード: 名前のある手法の原案（method_cards_design.md §22.4）（空は fast tier）。
+    "admin:method_names": ("method_name_llm_model", "fast"),
+    # 攻略の型のライブラリ: 論文の攻略の読み取り（attack_pattern_library_design.md §7.4）（空は fast tier）。
+    "admin:attack_readings": ("attack_reading_llm_model", "fast"),
+    # 作業台（workbench_design.md §7）: 反例役と対立する枠で同一の設定キーを共有する（空は fast tier）。
+    "workbench:counterexample": ("workbench_llm_model", "fast"),
+    "workbench:rival_frame": ("workbench_llm_model", "fast"),
+    # 知識の空間の対話（knowledge_space_design.md §4.3）（空は fast tier）。
+    "admin:knowledge_space_talk": ("knowledge_space_llm_model", "fast"),
 }
 
 # 特例: Settings に専用フィールドが無く、呼び出し元が os.getenv で直接読んでいる feature
@@ -432,6 +504,10 @@ _FEATURE_DIRECT_ENV: dict[str, tuple[str, str]] = {
 # （設計書 §11-6）が壊れる。env 変数は持たないので `_FEATURE_ENV_SETTINGS` には
 # 載せられず、tier だけを宣言する専用マップに置く。
 _FEATURE_TIER_ONLY: dict[str, str] = {
+    # IK-1191: 各チャンクの日本語の要約（検索の鍵）。本数がチャンク数だけあるので fast tier。
+    "pipeline:source_summary_ja": "fast",
+    # IK-1192: 学習チャットの根拠の採用の判定（1 往復 1 回）。意図分類と同じ fast tier。
+    "learning:chat_adoption_judge": "fast",
     "admin:lecture_rewrite": "fast",
     "admin:lecture_generate": "fast",
     # コース内容生成（course_content_builder）・理論コンポーネント抽出/補完

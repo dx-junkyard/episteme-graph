@@ -88,6 +88,7 @@
     derivation: "導出",
     external_reference: "外部文献",
     consistency: "整合性",
+    external_verification: "外部検証",
   };
   // 疑いの様相（doubt_type）の表はこのファイルに持たない。教員画面で使う場面が
   // 無く（参照ゼロ）、学習者画面は API の doubt_type_label をそのまま描くため、
@@ -167,6 +168,31 @@
      D1-4 / D1-5 / D3-1: ノード詳細ペインの「認識的地位」セクション
      ================================================================= */
 
+  // IK-1177: 開いている台帳の区画（Copilot の画面文脈に参照だけを渡す — SA1）。描いた順に持ち、
+  // 画面に出ている最後の区画を「開いている台帳」とする（閉じた・描き直された区画は DOM から外れる）。
+  var openLedgerSections = [];
+  var OPEN_LEDGER_SECTIONS_MAX = 20;
+
+  function rememberOpenLedger(container, targetType, targetId, documentId) {
+    openLedgerSections = openLedgerSections.filter(function (e) { return e.el !== container && e.el.isConnected; });
+    openLedgerSections.push({ el: container, target_type: String(targetType || ""), target_id: String(targetId || ""),
+      document_id: String(documentId || "") });
+    if (openLedgerSections.length > OPEN_LEDGER_SECTIONS_MAX) {
+      openLedgerSections = openLedgerSections.slice(-OPEN_LEDGER_SECTIONS_MAX);
+    }
+  }
+
+  function getOpenLedgerTarget() {
+    for (var i = openLedgerSections.length - 1; i >= 0; i--) {
+      var e = openLedgerSections[i];
+      if (!e.el || !e.el.isConnected) continue;
+      // 隠れたタブ・閉じたモーダルの中の区画は数えない（表示されていない = 矩形が無い）
+      if (!e.el.getClientRects || e.el.getClientRects().length === 0) continue;
+      return { target_type: e.target_type, target_id: e.target_id, document_id: e.document_id };
+    }
+    return null;
+  }
+
   function renderNodeLedgerSection(detailEl, targetType, targetId, documentId) {
     if (!detailEl || !targetId) return;
     injectStyles();
@@ -175,6 +201,7 @@
     container.setAttribute("data-doubt-target", targetType + ":" + targetId);
     if (documentId) container.setAttribute("data-doubt-document", documentId);
     detailEl.appendChild(container);
+    rememberOpenLedger(container, targetType, targetId, documentId);
 
     apiFetch(ledgerPath(container, targetType, targetId))
       .then(function (res) {
@@ -561,6 +588,24 @@
     return parts.join(" / ");
   }
 
+  // 外部検証（external_verification）の線の参照: 「道具 · 実行の参照」（リンクがあれば
+  // 実行の参照を別タブのリンクに）+ 条件 + 結果の要約。外部文献（引用）と見分けられるよう
+  // 種別の札とは別にこの行を出す（sim-sandbox 第 2 周・2026-11-06）。
+  function externalVerificationHtml(ref) {
+    ref = ref || {};
+    var runRef = escHtml(ref.run_ref || "");
+    var url = ref.url || "";
+    if (url && /^https?:\/\//.test(url)) {
+      runRef = '<a href="' + escHtml(url) + '" target="_blank" rel="noopener">' + runRef + '</a>';
+    }
+    var html = '<div class="doubt-scope-meta">' + escHtml(ref.tool || "") + ' · ' + runRef +
+      (ref.executed_at ? ' <span class="doubt-muted">（実行: ' + escHtml(ref.executed_at) + '）</span>' : '') +
+      '</div>';
+    if (ref.conditions) html += '<div class="doubt-scope-meta">条件: ' + escHtml(ref.conditions) + '</div>';
+    if (ref.result_summary) html += '<div class="doubt-scope-meta">結果: ' + escHtml(ref.result_summary) + '</div>';
+    return html;
+  }
+
   function evidenceLinesSectionHtml(entry) {
     var lines = (entry && entry.evidence_lines) || [];
     var html = '<div class="doubt-section" data-ui-anchor="doubt-atlas.evidence-lines"><b>根拠の線</b>';
@@ -568,6 +613,9 @@
       lines.forEach(function (line) {
         var kind = line.line_kind_label || EVIDENCE_LINE_KIND_LABELS[line.line_kind] || line.line_kind;
         html += '<div class="doubt-scope"><span class="doubt-scope-axis">' + escHtml(kind) + '</span>';
+        if (line.line_kind === "external_verification") {
+          html += externalVerificationHtml(line.external_ref);
+        }
         if (line.reason) {
           html += '<div class="doubt-scope-meta">' + escHtml(line.reason) + '</div>';
         }
@@ -606,19 +654,44 @@
         '<label>根拠のID（カンマ区切り）</label><input data-f="evidence_ids">' +
         '<label>主張のID（カンマ区切り）</label><input data-f="claim_ids">' +
         '<label>式のID（カンマ区切り）</label><input data-f="equation_ids">' +
-        '<p class="doubt-muted">ID は3つのうちどれか1つ以上を入れてください。</p>' +
+        '<p class="doubt-muted" data-doubt-evidence-line-ids-hint="1">ID は3つのうちどれか1つ以上を入れてください。</p>' +
+        // 外部検証（コーパスの外で道具を実行した結果）を選んだときだけ出す欄。
+        '<div data-doubt-evidence-line-external="1" hidden>' +
+        '<label>道具（必須）</label><input data-f="ext_tool" placeholder="例: probe-agent / numpy">' +
+        '<label>実行の参照（必須）</label><input data-f="ext_run_ref" placeholder="例: experiment:2">' +
+        '<label>リンク（任意・http(s)）</label><input data-f="ext_url">' +
+        '<label>条件（必須）</label><textarea data-f="ext_conditions" rows="2"></textarea>' +
+        '<label>結果の要約（必須）</label><textarea data-f="ext_result_summary" rows="2"></textarea>' +
+        '<label>実行日時（任意）</label><input data-f="ext_executed_at" placeholder="例: 2026-11-06T10:00:00Z">' +
+        '<p class="doubt-muted">外部検証では ID は空でも記帳できます（実行の参照が根拠になります）。</p>' +
+        '</div>' +
         '<button type="button" class="doubt-chip-btn" data-doubt-evidence-line-submit="1" data-ui-anchor="doubt-atlas.evidence-line-add">記帳する</button>' +
         '<span class="doubt-muted" data-doubt-evidence-line-msg=""></span>' +
         '</div>';
       var msg = slot.querySelector("[data-doubt-evidence-line-msg]");
+      var kindSelect = slot.querySelector('[data-f="line_kind"]');
+      var externalBox = slot.querySelector("[data-doubt-evidence-line-external]");
+      var syncExternal = function () {
+        externalBox.hidden = kindSelect.value !== "external_verification";
+      };
+      kindSelect.addEventListener("change", syncExternal);
+      syncExternal();
       slot.querySelector("[data-doubt-evidence-line-submit]").addEventListener("click", function () {
         var body = {
-          line_kind: slot.querySelector('[data-f="line_kind"]').value,
+          line_kind: kindSelect.value,
           reason: (slot.querySelector('[data-f="reason"]').value || "").trim(),
           evidence_ids: splitIdList(slot.querySelector('[data-f="evidence_ids"]').value),
           claim_ids: splitIdList(slot.querySelector('[data-f="claim_ids"]').value),
           equation_ids: splitIdList(slot.querySelector('[data-f="equation_ids"]').value),
         };
+        // 外部検証のときだけ external_ref を送る（他の種別では送らない = サーバも空を求める）。
+        if (body.line_kind === "external_verification") {
+          var externalRef = {};
+          ["tool", "run_ref", "url", "conditions", "result_summary", "executed_at"].forEach(function (k) {
+            externalRef[k] = (slot.querySelector('[data-f="ext_' + k + '"]').value || "").trim();
+          });
+          body.external_ref = externalRef;
+        }
         apiFetch(ledgerPath(container, targetType, targetId, "/evidence-lines"),
           { method: "POST", body: JSON.stringify(body) })
           .then(function (res) {
@@ -1169,7 +1242,9 @@
           return;
         }
         var options = targets.map(function (t) {
-          return '<option value="' + escHtml(t.claim_id) + '">' + escHtml(t.label || t.claim_id) + '</option>';
+          // IK-1164 ①: 論文の結果の量の文（identified_via=result_claim）は観測の記録と見分けられるように添える。
+          var suffix = t.identified_via === "result_claim" ? "（この論文の結果の文）" : "";
+          return '<option value="' + escHtml(t.claim_id) + '">' + escHtml((t.label || t.claim_id) + suffix) + '</option>';
         }).join("");
         slot.innerHTML =
           '<div class="doubt-form">' +
@@ -1880,6 +1955,7 @@
   // ── 公開 API ─────────────────────────────────────────────────────────
   window.DoubtAtlas = {
     renderNodeLedgerSection: renderNodeLedgerSection,
+    getOpenLedgerTarget: getOpenLedgerTarget,
     initTab: initTab,
     counterfactualToolbarHtml: counterfactualToolbarHtml,
     bindCounterfactualToolbar: bindCounterfactualToolbar,

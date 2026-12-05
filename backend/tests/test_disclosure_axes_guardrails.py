@@ -540,6 +540,6 @@ class TestDocumentation:
         assert "/api/disclosure" in doc
 
     def test_claude_md_has_a_section(self):
-        doc = _read(ROOT / "CLAUDE.md")
+        doc = _read(ROOT / "AGENTS.md")
         assert "disclosure_axes" in doc
         assert "disclosure_axes_design.md" in doc

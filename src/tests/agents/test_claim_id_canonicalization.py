@@ -271,3 +271,55 @@ def test_derivation_claim_refs_remapped_when_resolvable():
     assert s.required_claim_ids == ["claim_final"]
     assert s.output_claim_ids == ["claim_final"]
     assert dropped == []
+
+
+def test_reused_span_id_resolves_exact_text_within_same_section():
+    """TeX blocks restart span_001; section+span alone is not identity."""
+    from types import SimpleNamespace as NS
+    claims = _ClaimObjects([
+        NS(claim_id="claim_span_001_31", source_span_ids=["span_001"],
+           section_id="sec_4", text="First result.", normalized_text=""),
+        NS(claim_id="claim_span_001_32", source_span_ids=["span_001"],
+           section_id="sec_4", text="Accretion drives the stress.", normalized_text=""),
+    ])
+    span = NS(block_id="tex_b114", span_id="span_001", section_id="sec_4",
+              text="Accretion  drives the stress.", atomic_claims=[])
+    assert canonical_claim_id_for_span(span, claims) == "claim_span_001_32"
+    span.text = "Unmatched result."
+    assert canonical_claim_id_for_span(span, claims) == "claim:tex_b114:span_001"
+
+
+def test_dsl_mixed_evidence_refs_resolve_known_alias_only():
+    from episteme_graph.agents.id_canonicalization import canonicalize_claim_refs
+    raw = {"edges": [{"evidence_refs": ["claim:tex_b114:span_001", "eq_7", "unknown"]}]}
+    result = canonicalize_claim_refs(raw, None, {"claim:tex_b114:span_001": "claim_span_001_32"})
+    assert result["edges"][0]["evidence_refs"] == ["claim_span_001_32", "eq_7", "unknown"]
+    assert raw["edges"][0]["evidence_refs"][0] == "claim:tex_b114:span_001"
+
+
+def test_legacy_alias_shared_by_atomic_children_stays_unresolved():
+    from episteme_graph.agents.id_canonicalization import claim_aliases_from_accepted_claims
+    rows = [
+        {"claim_id": "parent_sub01", "legacy_claim_id": "claim:tex_b114:span_001"},
+        {"claim_id": "parent_sub02", "legacy_claim_id": "claim:tex_b114:span_001"},
+    ]
+    assert claim_aliases_from_accepted_claims(rows) == {}
+    assert claim_aliases_from_accepted_claims(rows[:1]) == {
+        "claim:tex_b114:span_001": "parent_sub01"
+    }
+
+
+def test_reused_span_does_not_prefer_unrelated_non_atomic_claim():
+    from types import SimpleNamespace as NS
+    claims = _ClaimObjects([
+        NS(claim_id="wrong_parent", source_span_ids=["span_001"], section_id="sec_4",
+           text="Different block.", normalized_text="", atomicity="non_atomic", is_atomic=False),
+        NS(claim_id="other", source_span_ids=["span_001"], section_id="sec_4",
+           text="Other block.", normalized_text="", atomicity="atomic", is_atomic=True),
+    ])
+    span = NS(block_id="tex_b114", span_id="span_001", section_id="sec_4",
+              text="Unmatched block.", atomic_claims=[])
+    assert canonical_claim_id_for_span(span, claims) == "claim:tex_b114:span_001"
+    for claim in claims.claims:
+        claim.text = span.text
+    assert canonical_claim_id_for_span(span, claims) == "claim:tex_b114:span_001"

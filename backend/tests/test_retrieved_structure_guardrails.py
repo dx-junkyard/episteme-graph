@@ -66,6 +66,8 @@ class TestRegisteredKinds:
             "view",
             "retrieved_structure",
             "simulation",
+            # 手法のカード Phase 4（method_cards_design.md §8.2）: 開いているカードの一般の説明。
+            "method_card",
         )
 
     def test_deferred_resolvers_are_still_absent(self):

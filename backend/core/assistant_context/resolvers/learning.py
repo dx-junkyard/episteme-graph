@@ -38,6 +38,7 @@ from core.text_excerpt import excerpt as _excerpt
 from core.text_hygiene import strip_control_sequences
 
 from ..registry import register
+from .method_card import resolve_method_card
 from ..schema import (
     EXPLANATION_STATUS_APPROVED_LABEL,
     EXPLANATION_STATUS_CANDIDATE_LABEL,
@@ -409,12 +410,19 @@ def resolve_verification(ctx: ScreenContext, sources: Mapping[str, Any]) -> list
     """
     ledger = _dict(sources.get("ledger"))
     if not ledger:
-        return []
+        # IK-1188: 選択した要素の台帳が無いときは、出典カードに描かれた台帳の一行（参照だけを画面から受け、
+        # 文はサーバの学習者向けの投影）を上限 3 件で渡す。
+        return source_card_ledger_facts(sources)
 
     facts: list[str] = []
     fact_line = _safe(ledger.get("fact_line"))
     if fact_line:
         facts.append(fact_line)
+    # IK-1184: 根拠の線の一行（外部検証の「研究室の外の実行による確認があります（…）」を含む）。出典カードと同じ
+    # 投影の文をそのまま渡す（記帳者・ID・件数は投影が落としている — KT7。ID / 生 TeX が混ざれば _safe が落とす）。
+    evidence_lines_fact = _safe(ledger.get("evidence_lines_fact"), MAX_TEXT_CHARS)
+    if evidence_lines_fact:
+        facts.append(evidence_lines_fact)
     support_fact_line = _safe(ledger.get("support_fact_line"))
     if support_fact_line:
         facts.append(support_fact_line)
@@ -429,6 +437,35 @@ def resolve_verification(ctx: ScreenContext, sources: Mapping[str, Any]) -> list
         facts.append(f"{prefix}: 「{statement}」")
 
     return facts[:MAX_LEARNING_VERIFICATION_FACTS]
+
+
+#: IK-1188: 出典カードに描かれた台帳の一行の事実文（固定の型・値は台帳の学習者向けの投影の文）。
+SOURCE_CARD_LEDGER_FACT = "出典カードの{kind}「{label}」に添えられた一行: {line}"
+SOURCE_CARD_LEDGER_FACT_UNNAMED = "出典カードの{kind}に添えられた一行: {line}"
+_SOURCE_CARD_LEDGER_KIND_LABELS = {"claim": "主張", "equation": "数式"}
+
+
+def source_card_ledger_facts(sources: Mapping[str, Any]) -> list[str]:
+    """出典カードの台帳の一行（事実の一行 + 根拠の線の一行）を対象ごとに 1 文にする（IK-1188・上限 3）。"""
+    facts: list[str] = []
+    for raw in _list(sources.get("source_card_ledgers")):
+        line = _dict(raw)
+        if line.get("recorded") is not True:
+            continue  # IK-1188 追補: 未記帳の一行（「まだありません」）は渡さない
+        fact_line = _safe(line.get("fact_line"))
+        if not fact_line:
+            continue
+        evidence = _safe(line.get("evidence_lines_fact"), MAX_TEXT_CHARS)
+        text = f"{fact_line} {evidence}" if evidence else fact_line
+        kind = _SOURCE_CARD_LEDGER_KIND_LABELS.get(_text(line.get("target_type")), "対象")
+        label = _safe(line.get("target_label"), MAX_LEARNING_CLAIM_EXCERPT_CHARS)
+        facts.append(
+            SOURCE_CARD_LEDGER_FACT.format(kind=kind, label=label, line=text)
+            if label else SOURCE_CARD_LEDGER_FACT_UNNAMED.format(kind=kind, line=text)
+        )
+        if len(facts) >= MAX_LEARNING_VERIFICATION_FACTS:
+            break
+    return facts
 
 
 # ---------------------------------------------------------------------------
@@ -1026,3 +1063,7 @@ register(SCREEN_LEARNING, "retrieved_structure", resolve_retrieved_structure)
 # 4-e（検証シミュレーション）は ``selection.simulation_run_id`` があるときだけ事実を出す。
 # 画面文脈ブロックの末尾に載る（学習者が要素も同時に選んでいれば要素の事実が先）。
 register(SCREEN_LEARNING, "simulation", resolve_simulation)
+# 手法のカード Phase 4（method_cards_design.md §8.2）: ``selection.method_card_key`` があり、route が凍結版の
+# カードを ``sources["method_card"]`` に入れたときだけ一般の説明の欄を出す（casual では kinds で外れ、
+# elicit では引かない）。実体はグラフレビューと共有する ``resolvers/method_card.py``。
+register(SCREEN_LEARNING, "method_card", resolve_method_card)

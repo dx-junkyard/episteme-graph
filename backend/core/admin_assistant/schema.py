@@ -18,34 +18,42 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from core import role_policy as _role_policy
+
 # ---------------------------------------------------------------------------
 # ロール（RBAC）
 # ---------------------------------------------------------------------------
 
-ROLE_STUDENT = "STUDENT"
-ROLE_TEACHER = "TEACHER"
-ROLE_SYSTEM_ADMIN = "SYSTEM_ADMIN"
+# 語彙・ロール → 権能の対応の正本は ``core/role_policy.py``（研究者ロール・RC2）。
+# ここに順位の表を持たない（順位は権能の表から導く）。
+ROLE_STUDENT = _role_policy.ROLE_STUDENT
+ROLE_RESEARCHER = _role_policy.ROLE_RESEARCHER
+ROLE_TEACHER = _role_policy.ROLE_TEACHER
+ROLE_SYSTEM_ADMIN = _role_policy.ROLE_SYSTEM_ADMIN
 
-# ロール階層: SYSTEM_ADMIN >= TEACHER >= STUDENT。
-# required_role を満たすのは「同格以上」のロール。
-_ROLE_RANK = {
-    ROLE_STUDENT: 0,
-    ROLE_TEACHER: 1,
-    ROLE_SYSTEM_ADMIN: 2,
+#: 操作の登録簿の ``required_role`` → 必要な権能（登録簿に個別の指定が無いときの既定）。
+REQUIRED_ROLE_CAPABILITY = {
+    ROLE_TEACHER: _role_policy.CAP_TEACH,
+    ROLE_SYSTEM_ADMIN: _role_policy.CAP_OPERATE,
 }
 
 
 def role_rank(role: str) -> int:
-    return _ROLE_RANK.get((role or "").upper(), -1)
+    """ロールの順位（権能の表から導く。未知は -1）。"""
+    return _role_policy.role_rank(role)
 
 
 def role_satisfies(required_role: str, actual_role: str) -> bool:
-    """actual_role が required_role 以上か（P1 の fail-closed 判定に使う）。"""
-    req = role_rank(required_role)
-    act = role_rank(actual_role)
-    if req < 0 or act < 0:
+    """``actual_role`` が、``required_role`` の操作に必要な権能を持つか（P1 の fail-closed 判定）。
+
+    ``required_role`` は登録簿の語（TEACHER / SYSTEM_ADMIN）で、TEACHER → ``teach``・
+    SYSTEM_ADMIN → ``operate`` に読み替えて ``core/role_policy.py`` の表で判定する。
+    未知の値はどちらも False。
+    """
+    capability = REQUIRED_ROLE_CAPABILITY.get((required_role or "").upper())
+    if capability is None:
         return False
-    return act >= req
+    return _role_policy.has_capability(actual_role, capability)
 
 
 # ---------------------------------------------------------------------------

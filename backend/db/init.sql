@@ -98,6 +98,10 @@ CREATE TABLE IF NOT EXISTS chunks (
     spoken_text     TEXT,
     spoken_language TEXT,
     formulas        JSONB DEFAULT '[]'::jsonb,
+    -- IK-1191（migration 098）: 学習者の言語の要約と、その埋め込み（検索の鍵。AI に渡す本文ではない）。
+    -- 索引 idx_chunks_embedding_ja は 098 が作る（既存 DB では本 CREATE TABLE が no-op のため）。
+    summary_ja      TEXT,
+    embedding_ja    vector(3072),
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

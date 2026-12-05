@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>手法のカード 見本</title>
+<link rel="stylesheet" href="__KATEX_CSS__">
+<link rel="stylesheet" href="__PLATES_CSS__">
+<style>
+  :root { --ink:#1f2933; --sub:#52606d; --mute:#7b8794; --line:#d9e2ec; --paper:#ffffff; --bg:#f0f4f8;
+          --ok-bg:#e6f6ee; --ok-ink:#0b6b43; --ng-bg:#fdecea; --ng-ink:#a12622; --note-bg:#fff7e0; --note-ink:#7a5200; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",sans-serif; font-size:14px; line-height:1.65; }
+  .mc-page { max-width:1240px; margin:0 auto; padding:20px 16px 60px; }
+  .mc-page h1 { font-size:20px; margin:0 0 4px; }
+  .mc-lead { color:var(--sub); margin:0 0 18px; font-size:13px; }
+  .mc-group-title { font-size:15px; margin:26px 0 10px; padding-bottom:4px; border-bottom:1px solid var(--line); }
+  .mc-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(520px,1fr)); gap:16px; align-items:start; }
+  body.mc-single { background:var(--bg); }
+  body.mc-single .mc-page { max-width:none; padding:14px; width:600px; }
+  body.mc-single .mc-grid { display:block; }
+  .mc-card { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:14px 16px 12px; }
+  .mc-head { display:flex; align-items:center; gap:12px; }
+  .mc-badge { position:relative; width:44px; height:44px; flex:none; }
+  .mc-badge svg.mc-shape { position:absolute; inset:0; width:44px; height:44px; }
+  .mc-badge svg.mc-glyph { position:absolute; left:10px; top:10px; width:24px; height:24px; color:#fff; }
+  .mc-mark { position:absolute; right:-7px; bottom:-6px; min-width:22px; height:20px; padding:0 4px; border-radius:10px; background:#fff; border:1.5px solid currentColor;
+             font-size:11px; font-weight:700; line-height:17px; text-align:center; }
+  .mc-title { flex:1; min-width:0; }
+  .mc-name { font-size:17px; font-weight:700; margin:0; line-height:1.35; }
+  .mc-path { font-size:12px; color:var(--sub); margin:0; }
+  .mc-origin { font-size:11px; padding:3px 8px; border-radius:6px; background:#e8eef4; color:#334e68; white-space:nowrap; align-self:flex-start; }
+  .mc-origin.ai { background:var(--note-bg); color:var(--note-ink); }
+  .mc-one { margin:10px 0 0; font-size:14.5px; }
+  .mc-vis { display:block; margin-top:10px; }
+  .mc-formwrap { display:block; margin-top:8px; padding:6px 10px 8px; background:#f8fafc; border-radius:8px; }
+  .mc-formwrap .mc-form { margin:2px 0; overflow-x:auto; }
+  .mc-formwrap .katex-display { margin:0.2em 0; }
+  .mc-pic { min-width:0; }
+  .mc-pic .pp-plates { margin:0; }
+  .mc-sketch { border:1px solid var(--line); border-radius:8px; padding:6px 8px 2px; background:#fff; }
+  .mc-sketch svg { display:block; width:100%; height:auto; }
+  .mc-sketch-note { font-size:10.5px; color:var(--mute); margin:0 0 2px; text-align:right; }
+  .mc-form-label { font-size:11px; color:var(--mute); margin:0 0 2px; }
+  .mc-form { font-size:14px; margin:0 0 6px; overflow-x:auto; }
+  .mc-form-arrow { color:var(--sub); font-size:12px; margin:0; }
+  .mc-sec { border-top:1px solid var(--line); margin-top:10px; padding-top:8px; }
+  .mc-sec-title { font-size:12px; font-weight:700; margin:0 0 4px; color:var(--sub); }
+  .mc-sib { display:grid; grid-template-columns:148px minmax(0,1fr); gap:3px 10px; font-size:13px; }
+  .mc-sib .me { font-weight:700; }
+  .mc-sib .who { display:flex; align-items:center; gap:5px; }
+  .mc-sib .dot { display:inline-block; min-width:20px; height:17px; padding:0 3px; border-radius:9px; border:1.5px solid currentColor; font-size:10px; font-weight:700; line-height:14px; text-align:center; }
+  .mc-sib .what { color:var(--sub); }
+  .mc-sib .me + .what { color:var(--ink); }
+  .mc-two { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .mc-box { border-radius:8px; padding:7px 10px; font-size:13px; }
+  .mc-box .lab { font-size:11px; font-weight:700; margin:0; }
+  .mc-box p { margin:0; }
+  .mc-box.keep { background:#eef2f7; } .mc-box.keep .lab { color:#334e68; }
+  .mc-box.lose { background:#f7eef0; } .mc-box.lose .lab { color:#7c2d3a; }
+  .mc-box.ok { background:var(--ok-bg); } .mc-box.ok .lab { color:var(--ok-ink); }
+  .mc-box.ng { background:var(--ng-bg); } .mc-box.ng .lab { color:var(--ng-ink); }
+  .mc-ex-title { font-size:12px; color:var(--sub); margin:0 0 2px; }
+  .mc-ex-what { font-size:13px; margin:0 0 4px; }
+  .mc-ex-eq { font-size:13px; margin:2px 0; overflow-x:auto; }
+  .mc-ex-quote { font-size:12.5px; color:var(--sub); border-left:2px solid var(--line); padding-left:8px; margin:4px 0 0; font-family:Georgia,"Times New Roman",serif; }
+  .mc-gloss-top { border-top:none; margin-top:6px; padding:6px 10px; background:#f8fafc; border-radius:8px; }
+  .mc-gloss { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:2px 12px; font-size:13px; }
+  .mc-gloss .term { font-weight:700; } .mc-gloss .gloss { color:var(--sub); }
+  .mc-req { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:13px; }
+  .mc-chip { padding:2px 9px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .mc-req .lab { color:var(--sub); font-size:12px; }
+</style>
+</head>
+<body>
+<div class="mc-page">
+  <h1 id="mc-h1">手法のカード 見本</h1>
+  <p class="mc-lead" id="mc-lead"></p>
+  <div id="mc-root"></div>
+</div>
+<script src="__KATEX_JS__"></script>
+<script src="__MACROS_JS__"></script>
+<script src="__PLATES_JS__"></script>
+<script src="__PLATES_CHART_JS__"></script>
+<script src="__PLATES_SPACE_JS__"></script>
+<script src="__PLATES_MATTER_JS__"></script>
+<script src="__ARCH_JS__"></script>
+<script src="__SKETCH_JS__"></script>
+<script>window.MC_DATA = __DATA__;</script>
+<script>
+(function () {
+  "use strict";
+  var data = window.MC_DATA || { cards: [] };
+  var byKey = {};
+  data.cards.forEach(function (c) { byKey[c.key] = c; });
+  var TA = window.TheoryArchitecture || {};
+  var SHAPES = {
+    circle: '<circle cx="12" cy="12" r="10.5"/>',
+    square: '<rect x="2" y="2" width="20" height="20" rx="5"/>',
+    hexagon: '<polygon points="12,1.5 21.5,6.7 21.5,17.3 12,22.5 2.5,17.3 2.5,6.7"/>',
+    diamond: '<polygon points="12,1.5 22.5,12 12,22.5 1.5,12"/>'
+  };
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  // 数式は共有の口（EGMath.renderToString）を通す。
+  function tex(node, src, display) {
+    var html = "";
+    try { html = window.EGMath.renderToString(String(src), { displayMode: !!display }); } catch (e) { html = ""; }
+    if (html) node.innerHTML = html; else node.textContent = String(src);
+    return !!html && html.indexOf("data-eg-math-failed") < 0;
+  }
+  // 式が描けたときだけ親に付ける（描けない式を生の文字で見せない）。
+  function texBlock(parent, cls, src) {
+    var n = el("div", cls);
+    if (tex(n, src, true)) { parent.appendChild(n); return true; }
+    parent.setAttribute("data-mc-math-dropped", "1");
+    return false;
+  }
+  // "文 $式$ 文" を文字と数式に分けて入れる（文字は textContent）。
+  function rich(node, text) {
+    var s = String(text == null ? "" : text), parts = s.split(/(\$[^$]+\$)/g);
+    parts.forEach(function (p) {
+      if (!p) return;
+      if (p.length > 2 && p.charAt(0) === "$" && p.charAt(p.length - 1) === "$") { var sp = el("span"); tex(sp, p.slice(1, -1), false); node.appendChild(sp); }
+      else node.appendChild(document.createTextNode(p));
+    });
+    return node;
+  }
+  function badge(card) {
+    var st = card.group_style || { color: "#64748b", shape: "circle" };
+    var b = el("div", "mc-badge");
+    b.innerHTML = '<svg class="mc-shape" viewBox="0 0 24 24" fill="' + st.color + '">' + (SHAPES[st.shape] || SHAPES.circle) + '</svg>' +
+      '<svg class="mc-glyph" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="' + ((TA.GLYPHS || {})[card.family] || (TA.GLYPHS || {}).other || "") + '"/></svg>';
+    if (card.mark) { var m = el("span", "mc-mark", card.mark); m.style.color = st.color; b.appendChild(m); }
+    return b;
+  }
+  function box(cls, label, text) {
+    var d = el("div", "mc-box " + cls); d.appendChild(el("p", "lab", label)); rich(d.appendChild(el("p")), text); return d;
+  }
+  function renderCard(card) {
+    var c = card.card || {};
+    var root = el("article", "mc-card"); root.setAttribute("data-card", card.key);
+    var head = el("div", "mc-head");
+    head.appendChild(badge(card));
+    var t = el("div", "mc-title"); t.appendChild(el("p", "mc-name", card.name)); t.appendChild(el("p", "mc-path", card.path_label || "")); head.appendChild(t);
+    var o = el("span", "mc-origin" + (c.origin !== "teacher" ? " ai" : ""), card.origin_label || ""); head.appendChild(o);
+    root.appendChild(head);
+    rich(root.appendChild(el("p", "mc-one")), c.one_line);
+    if ((card.glossary || []).length) {
+      var gsec = el("div", "mc-sec mc-gloss-top"); gsec.appendChild(el("p", "mc-sec-title", data.labels.glossary));
+      var gg = el("div", "mc-gloss");
+      card.glossary.forEach(function (g) { rich(gg.appendChild(el("span", "term")), g.term); rich(gg.appendChild(el("span", "gloss")), g.gloss); });
+      gsec.appendChild(gg); root.appendChild(gsec);
+    }
+
+    var hasSketch = c.sketch && c.sketch.type && window.MCSketch;
+    var hasPic = !hasSketch && c.picture && c.picture.plate_type && window.PaperPlates;
+    var hasForm = c.general_form && (c.general_form.before || c.general_form.after);
+    if (hasPic || hasForm || hasSketch) {
+      var vis = el("div", "mc-vis" + (hasPic && hasForm ? "" : " no-pic"));
+      if (hasSketch) {
+        var skBox = el("div", "mc-sketch");
+        var okS = null;
+        try { okS = window.MCSketch.render(skBox, c.sketch, { color: (card.group_style || {}).color || "#64748b", tex: tex }); } catch (e) { okS = null; }
+        if (okS) { vis.appendChild(skBox); skBox.appendChild(el("p", "mc-sketch-note", data.schematic_notice)); }
+      }
+      if (hasPic) {
+        var pic = el("div", "mc-pic");
+        var ok = window.PaperPlates.renderPicture(pic, { plate_type: c.picture.plate_type, spec: c.picture.spec, schematic_notice: data.schematic_notice }, { legend: false });
+        if (ok) vis.appendChild(pic); else vis.className = "mc-vis no-pic";
+      }
+      if (hasForm) {
+        var f = el("div", "mc-formwrap");
+        f.appendChild(el("p", "mc-form-label", data.labels.general_form));
+        if (c.general_form.before) tex(f.appendChild(el("div", "mc-form")), c.general_form.before, true);
+        if (c.general_form.before && c.general_form.after) rich(f.appendChild(el("p", "mc-form-arrow")), "↓ " + (c.general_form.step_label || ""));
+        if (c.general_form.after) tex(f.appendChild(el("div", "mc-form")), c.general_form.after, true);
+        vis.appendChild(f);
+      }
+      root.appendChild(vis);
+    }
+
+    var sibs = (card.sibling_keys || []).map(function (k) { return byKey[k]; }).filter(Boolean);
+    if (sibs.length > 1) {
+      var sec = el("div", "mc-sec"); sec.appendChild(el("p", "mc-sec-title", data.labels.siblings));
+      var g = el("div", "mc-sib");
+      sibs.forEach(function (s) {
+        var who = el("span", "who" + (s.key === card.key ? " me" : ""));
+        if (s.mark) { var d = el("span", "dot", s.mark); d.style.color = (s.group_style || {}).color || "#64748b"; who.appendChild(d); }
+        who.appendChild(document.createTextNode(s.name));
+        g.appendChild(who);
+        rich(g.appendChild(el("span", "what")), ((card.sibling_lines || {})[s.key]) || (s.card || {}).contrast_line);
+      });
+      sec.appendChild(g); root.appendChild(sec);
+    }
+
+    var two = el("div", "mc-two");
+    if (c.keeps) two.appendChild(box("keep", data.labels.keeps, c.keeps));
+    if (c.loses) two.appendChild(box("lose", data.labels.loses, c.loses));
+    if (two.childNodes.length) root.appendChild(two);
+    var two2 = el("div", "mc-two");
+    if (c.use_when) two2.appendChild(box("ok", data.labels.use_when, c.use_when));
+    if (c.breaks_when) two2.appendChild(box("ng", data.labels.breaks_when, c.breaks_when));
+    if (two2.childNodes.length) root.appendChild(two2);
+
+    (card.examples || []).slice(0, 1).forEach(function (ex) {
+      var s = el("div", "mc-sec"); s.appendChild(el("p", "mc-sec-title", data.labels.example));
+      s.appendChild(el("p", "mc-ex-title", ex.paper || ""));
+      if (ex.what) rich(s.appendChild(el("p", "mc-ex-what")), ex.what);
+      var okIn = ex.in_latex ? texBlock(s, "mc-ex-eq", ex.in_latex) : false;
+      var arrow = (okIn && ex.out_latex) ? s.appendChild(el("p", "mc-form-arrow", "↓")) : null;
+      var okOut = ex.out_latex ? texBlock(s, "mc-ex-eq", ex.out_latex) : false;
+      if (arrow && !okOut) s.removeChild(arrow);
+      if (ex.quote) rich(s.appendChild(el("p", "mc-ex-quote")), "“" + ex.quote + "”");
+      root.appendChild(s);
+    });
+
+    if ((card.requires || []).length) {
+      var r = el("div", "mc-sec mc-req"); r.appendChild(el("span", "lab", data.labels.requires));
+      card.requires.forEach(function (name) { rich(r.appendChild(el("span", "mc-chip")), name); });
+      root.appendChild(r);
+    }
+    return root;
+  }
+
+  var params = new URLSearchParams(location.search), only = params.get("card");
+  var root = document.getElementById("mc-root");
+  if (only) {
+    document.body.className = "mc-single";
+    document.getElementById("mc-h1").style.display = "none"; document.getElementById("mc-lead").style.display = "none";
+    var g1 = el("div", "mc-grid"); if (byKey[only]) g1.appendChild(renderCard(byKey[only])); root.appendChild(g1);
+  } else {
+    document.getElementById("mc-lead").textContent = data.lead || "";
+    (data.sections || []).forEach(function (sec) {
+      root.appendChild(el("h2", "mc-group-title", sec.title));
+      var g = el("div", "mc-grid");
+      sec.keys.forEach(function (k) { if (byKey[k]) g.appendChild(renderCard(byKey[k])); });
+      root.appendChild(g);
+    });
+  }
+  // 長い式は枠に収まるまで字を小さくする（切れた式を見せない）。数式の書体が読み込まれてから測る。
+  function fitMath() {
+    Array.prototype.forEach.call(document.querySelectorAll(".mc-form, .mc-ex-eq"), function (n) {
+      var size = 100;
+      n.style.fontSize = "";
+      while (n.scrollWidth > n.clientWidth + 1 && size > 64) { size -= 6; n.style.fontSize = size + "%"; }
+    });
+    document.body.setAttribute("data-mc-ready", "1");
+  }
+  if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+    document.fonts.ready.then(function () { setTimeout(fitMath, 30); });
+  } else { setTimeout(fitMath, 200); }
+})();
+</script>
+</body>
+</html>

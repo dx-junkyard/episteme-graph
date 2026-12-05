@@ -649,24 +649,24 @@ def restrict_linked_spans_to_candidates(
     record: EquationRecord,
     candidate_text_spans: list[dict] | None,
 ) -> list[ValidationIssue]:
-    """linked_text_spans を LLM に渡した ``candidate_text_spans`` の実在 span に絞る（IK-0809）。
+    """LLM が返した handle を ``candidate_text_spans`` の span_id / block_id に引き直す（IK-0809）。
 
-    ``restrict_io_links_to_neighbors`` と同じ規律: 材料に無い span を本文との結び付きとして
-    信用しない。hard error にはせず（P4）、外した span は warning の message に列挙し、
-    ``linked_span_not_in_candidates`` を review_flags に残す。span_id はブロックごとに
-    振り直されるので (block_id, span_id) の組で照合し、block_id が無い項目は span_id が
-    候補内で一意なときだけ受け入れて block_id を補う。``None``（旧経路）は制限しない。
+    LLM には候補を ``S1`` .. ``Sn`` の handle で見せ、LLM は handle を返す。span_id / block_id は
+    システムが handle から引く（変わってはならない ID を LLM に写させない — 利用者の規則
+    2026-11-07・IK-1178 の続き）。一覧に無い handle と、handle を持たない項目（LLM が span_id を
+    直接書いたものを含む）は信用せず落とす。hard error にはせず（P4）、落とした数と handle を
+    warning の message に残し、``linked_span_not_in_candidates`` を review_flags に残す。
+    候補に ``handle`` が無いとき（旧経路の材料）は文書順の ``S{i}`` とみなす。
+    ``None``（役割判定を渡さなかった旧経路）は制限しない。
     """
     if candidate_text_spans is None:
         return []
-    pairs = {
-        (str(c.get("block_id") or ""), str(c.get("span_id") or ""))
-        for c in candidate_text_spans
-        if isinstance(c, dict) and c.get("span_id")
-    }
-    blocks_by_span: dict[str, set[str]] = {}
-    for block_id, span_id in pairs:
-        blocks_by_span.setdefault(span_id, set()).add(block_id)
+    by_handle: dict[str, tuple[str, str]] = {}
+    for i, c in enumerate(candidate_text_spans):
+        if not isinstance(c, dict) or not c.get("span_id"):
+            continue
+        handle = str(c.get("handle") or f"S{i + 1}").strip().upper()
+        by_handle[handle] = (str(c.get("span_id")), str(c.get("block_id") or ""))
     sem = record.semantics
     kept: list[dict] = []
     removed: list[str] = []
@@ -674,19 +674,19 @@ def restrict_linked_spans_to_candidates(
         if not isinstance(link, dict):
             removed.append(str(link))
             continue
-        span_id = str(link.get("span_id") or "")
-        block_id = str(link.get("block_id") or "")
-        if block_id and (block_id, span_id) in pairs:
-            kept.append(link)
-        elif not block_id and len(blocks_by_span.get(span_id, ())) == 1:
-            kept.append({**link, "block_id": next(iter(blocks_by_span[span_id]))})
-        else:
-            removed.append(f"{block_id}:{span_id}" if block_id else span_id)
-    if not removed:
-        if kept != list(sem.linked_text_spans or []):
-            sem.linked_text_spans = kept
-        return []
+        handle = str(link.get("handle") or "").strip().upper()
+        target = by_handle.get(handle) if handle else None
+        if target is None:
+            removed.append(handle or f"(no handle: {link.get('span_id') or '?'})")
+            continue
+        span_id, block_id = target
+        extra = {
+            k: v for k, v in link.items() if k not in ("handle", "span_id", "block_id")
+        }
+        kept.append({"span_id": span_id, "block_id": block_id, **extra})
     sem.linked_text_spans = kept
+    if not removed:
+        return []
     if "linked_span_not_in_candidates" not in sem.review_flags:
         sem.review_flags.append("linked_span_not_in_candidates")
     eid = record.equation_id
@@ -694,8 +694,8 @@ def restrict_linked_spans_to_candidates(
         rule_id="linked_span_not_in_candidates",
         severity="warning",
         message=(
-            f"{eid} had linked text span(s) not listed in candidate_text_spans removed: "
-            f"{', '.join(removed)}"
+            f"{eid} dropped {len(removed)} linked text span(s) whose handle is not listed "
+            f"in candidate_text_spans: {', '.join(removed)}"
         ),
         field=f"{eid}.semantics.linked_text_spans",
     )]

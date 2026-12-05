@@ -31,6 +31,7 @@ KNOWN_FEATURES = (
     "pipeline:figure_image_extraction",
     "pipeline:source_chunking",
     "pipeline:source_embedding",
+    "pipeline:source_summary_ja",
     "pipeline:evidence_registry",
     "pipeline:paper_skeleton",
     "pipeline:rhetorical_role",
@@ -61,6 +62,8 @@ KNOWN_FEATURES = (
     "learning:chat",
     "learning:chat_casual",
     "learning:chat_discuss",
+    # IK-1192: 学習チャットの根拠の採用の判定（上位 K 件が問いの答えを含むか。1 往復 1 回・fast）。
+    "learning:chat_adoption_judge",
     # レクチャー一時停止中の割込み質問（routes/lecture.py::lecture_interrupt_chat）。
     # 講義中の1往復で、履歴も同じトピックのスレッドへ保存される。従来は帰属なし
     # （unattributed）で記録されていた配線漏れの是正。
@@ -106,6 +109,26 @@ KNOWN_FEATURES = (
     # ギャップ検出 + 図タイプ提案の単発コール。どちらも教員の明示操作のみ。---
     "admin:figure_studio",
     "admin:figure_suggest",
+    # --- 論文の図解（PV層, migration 099、正本 docs/features/paper_visual_explainer_design.md
+    # §12）。visual_explainer は図の生成 1 コール、visual_explainer_verify は独立照合 1 コール、
+    # visual_explainer_tts は図 1 枚ぶんの読み上げ。いずれも教員の明示操作のみ。---
+    "admin:visual_explainer",
+    "admin:visual_explainer_verify",
+    "admin:visual_explainer_tts",
+    # 動画の演出（読み上げの文ごとに図のどこを強調するかを閉じた候補から選ぶ 1 コール・§17.3）。
+    "admin:visual_explainer_direction",
+    # --- 理論モジュールの部品の短い名前（docs/features/theory_architecture_diagram_design.md §12）。
+    # 教員の明示操作 1 回 = 生成 1 コール（+ 検査で全滅したときの作り直し 1 コール）。---
+    "admin:theory_part_names",
+    # --- 手法のカード: 式の手順の型の読み取り（docs/features/method_cards_design.md §21.3）。
+    # 教員の明示操作 1 回 = 手順の束ごとに 1 コール（最大 4 コール）。---
+    "admin:method_kinds",
+    # --- 手法のカード: 名前のある手法の原案（method_cards_design.md §22.4）。
+    # 教員の明示操作 1 回 = 手順 1 つ = 1 コール。---
+    "admin:method_names",
+    # --- 攻略の型のライブラリ: 論文の攻略の読み取り（attack_pattern_library_design.md §7.4）。
+    # 教員の明示操作 1 回 = 1 コール（応答が読めない・根拠ゼロのときだけ修復 1 コール）。---
+    "admin:attack_readings",
     # --- D層（Doubt Layer） ---
     "doubt:scope_candidates",
     "doubt:assumption_normalize",
@@ -145,6 +168,13 @@ KNOWN_FEATURES = (
     # v1.1（§14.3）: 学習者が「動かして確かめる」から起動する生成・改訂提案（教員の操作と帰属を分ける）
     "learning:simulation_codegen",
     "learning:simulation_revision",
+    # --- 作業台（正本 docs/features/workbench_design.md §7）---
+    # 反例役（枠にはみ出す論文の指摘）と対立する枠（丸ごとの別案）。各 1 コール・本人キーの日次上限。
+    "workbench:counterexample",
+    "workbench:rival_frame",
+    # --- 知識の空間（正本 docs/features/knowledge_space_design.md §4.3）---
+    # 行き先を持ち手で選ぶ対話。1 往復 = 1 コール・本人キーの日次上限。
+    "admin:knowledge_space_talk",
     # --- 埋め込み ---
     "embedding:chunks",
     "embedding:library_search",
@@ -158,6 +188,9 @@ KNOWN_FEATURES = (
     # §4/§5）。骨格ノードのプロトタイプ埋め込みとギャップ候補ラベルの埋め込みが使う。
     # VA5 でモデル切替は非対応（`embedding:` プレフィックスにより scene 対象外）。
     "embedding:atlas_anchors",
+    # 作業台の当てはまりの計算（正本 docs/features/workbench_design.md §6）。枠のノード（題 + 説明）を
+    # 1 回の計算につき 1 バッチ埋め込む。`embedding:` プレフィックスで scene 対象外（M5）。
+    "embedding:workbench_fit",
 )
 
 

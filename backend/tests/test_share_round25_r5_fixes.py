@@ -256,6 +256,13 @@ class _NullSession:
     def execute(self, *a, **k):  # pragma: no cover — 呼ばれたら落とす
         raise AssertionError("unexpected SQL")
 
+    # IK-1215: 記号の候補づくりの後に、規則の改訂で倒した旧い候補の整理を確定する（commit）。
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
     def close(self):
         pass
 

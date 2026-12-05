@@ -231,9 +231,9 @@
     var eq = document.getElementById("recon-reveal-eq");
     if (!eq) return;
     var latex = eq.getAttribute("data-latex") || "";
-    if (window.katex) {
+    if (window.katex && window.EGMath) {
       try {
-        eq.innerHTML = window.katex.renderToString(latex, { throwOnError: false });
+        eq.innerHTML = window.EGMath.renderToString(latex, { throwOnError: false });
       } catch (e) { /* 生テキストのまま */ }
     }
   }

@@ -218,9 +218,24 @@ _ADMIN_FRONTEND_SOURCES = [
     ROOT / "frontend" / "public" / "js" / "admin-paper-radar.js",
     # 束の取り込み（知識の転用層 P4-1）。モーダル本体とアンカー担体を持つ。
     ROOT / "frontend" / "public" / "js" / "admin-knowledge-import.js",
+    # ナレッジライブラリの補助（goal_loop r1・IK-1210〜1213）。確定のダイアログ・所在の入口のアンカー担体を持つ。
+    ROOT / "frontend" / "public" / "js" / "admin-library-tools.js",
     ROOT / "frontend" / "public" / "js" / "admin-graph-review.js",
+    # 手法のカード（method_cards_design.md §20.4）。モーダル本体とアンカー担体を持つ。凡例の担体は theory-architecture.js。
+    ROOT / "frontend" / "public" / "js" / "method-card.js",
+    ROOT / "frontend" / "public" / "js" / "theory-architecture.js",
     # 検証シミュレーション層（simulation_bridge_design.md §7）。モーダル本体とアンカー担体を持つ。
     ROOT / "frontend" / "public" / "js" / "admin-simulation-bridge.js",
+    # 2 本の論文を並べて比べる（paper_pair_compare_design.md §7）。モーダル本体とアンカー担体を持つ。
+    ROOT / "frontend" / "public" / "js" / "admin-paper-compare.js",
+    # 知識の空間（knowledge_space_design.md §6）。オーバーレイ本体とアンカー担体を持つ。
+    ROOT / "frontend" / "public" / "js" / "knowledge-space.js",
+    # 論文の図解（paper_visual_explainer_design.md §10.1）。確認画面のモーダル本体とアンカー担体を持つ。
+    ROOT / "frontend" / "public" / "js" / "admin-visual-explainer.js",
+    # 絵の部品ライブラリのギャラリー（paper_visual_explainer_design.md §20）。オーバーレイ本体とアンカー担体を持つ。
+    ROOT / "frontend" / "public" / "js" / "admin-plates-gallery.js",
+    # 共有レンダラ（学習画面と共用。アンカーは持たないが、将来の登録漏れを検出するため対象に入れる）。
+    ROOT / "frontend" / "public" / "js" / "paper-plates.js",
     # DOM 非依存の音声エンジン（アンカー担体は admin-graph-review.js 側）。
     # 将来ここに UI が生えたときの登録漏れを検出するため対象に入れる。
     ROOT / "frontend" / "public" / "js" / "admin-voice-chat.js",

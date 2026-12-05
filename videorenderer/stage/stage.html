@@ -1,0 +1,42 @@
+<!doctype html>
+<!--
+  video-renderer の撮影用の舞台（論文の図解の動画 §17.6）。1 文 = 1 コマで撮る。
+  図は共有レンダラ paper-plates.js（イメージのビルド時に frontend/public/js/ から COPY した同じファイル）で描く。
+  ここに置く文字は textContent か KaTeX を通す（stage.js）。外部への読み込みは無い（KaTeX もイメージに同梱）。
+-->
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>stage</title>
+  <link rel="stylesheet" href="katex/katex.min.css">
+  <link rel="stylesheet" href="paper-plates.css">
+  <link rel="stylesheet" href="stage.css">
+  <script src="katex/katex.min.js"></script>
+  <script src="math-macros.js"></script>
+  <script src="paper-plates.js"></script>
+  <script src="paper-plates-chart.js"></script>
+  <script src="paper-plates-space.js"></script>
+  <script src="paper-plates-matter.js"></script>
+  <script src="stage.js"></script>
+</head>
+<body>
+  <div id="st-stage" class="st-stage">
+    <div class="st-top">
+      <span id="st-counter" class="st-counter"></span>
+    </div>
+    <div id="st-viewport" class="st-viewport">
+      <div id="st-plate" class="st-plate"></div>
+    </div>
+    <div id="st-foot" class="st-foot">
+      <span id="st-doc" class="st-doc"></span>
+      <span id="st-prov" class="st-prov"></span>
+    </div>
+    <div id="st-caption" class="st-caption"></div>
+    <div id="st-title" class="st-title" hidden>
+      <p id="st-title-kicker" class="st-title-kicker"></p>
+      <h1 id="st-title-main" class="st-title-main"></h1>
+      <p id="st-title-sub" class="st-title-sub"></p>
+    </div>
+  </div>
+</body>
+</html>

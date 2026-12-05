@@ -44,6 +44,8 @@ from episteme_graph.agents.coverage_report import (
 from core.theory_modules import build_theory_module_records
 from core.theory_modules.schema import RULE_VERSION as THEORY_MODULE_RULE_VERSION
 
+from .chunk_summary import summarize_document_chunks
+from .chunk_summary import summary_language as chunk_summary_language
 from .chunker import build_source_chunks
 from .dsl_text import dsl_result_to_search_text
 from .persistence import (
@@ -346,6 +348,8 @@ PIPELINE_STAGES = [
     "figure_image_extraction",
     "source_chunking",
     "source_embedding",
+    # IK-1191: 各チャンクの日本語の要約（検索の鍵）と、その埋め込み。fast・非致命。
+    "source_summary_ja",
     "paper_skeleton",
     "rhetorical_role",
     "claim_qualification",
@@ -1172,6 +1176,38 @@ def _stage_source_embedding(ctx: PipelineContext) -> bool:
     ctx.result.chunk_count = len(ctx.chunk_index)
     ctx.report_done("source_embedding", {"saved_chunks": len(ctx.chunk_index), "total": len(ctx.source_chunks), "processed": len(ctx.source_chunks)})
     return ctx.finish_target_stage("source_embedding", {"saved_chunks": len(ctx.chunk_index), "total": len(ctx.source_chunks), "processed": len(ctx.source_chunks)})
+
+
+def _stage_source_summary_ja(ctx: PipelineContext) -> bool:
+    # ── Stage 4b: source_summary_ja（IK-1191）─────────────────────────
+    # 各チャンクの日本語の要約（検索の鍵。AI に渡す本文ではない）を fast で作り、埋め込んで
+    # chunks.summary_ja / embedding_ja に保存する。要約の無い行だけを対象にする（本文が
+    # 変わった行は persist_source_chunks が要約を外す）。失敗は致命にしない。
+    if ctx.should_use_artifact("source_summary_ja"):
+        logger.info("Resuming document pipeline: chunk summaries already stored for document %s", ctx.document_id)
+        payload: dict[str, Any] = dict(ctx.artifact("source_summary_ja") or {})
+    else:
+        language = chunk_summary_language()
+        if not language:
+            payload = {"skipped": "disabled", "total": 0, "processed": 0}
+        else:
+            ctx.report_start("source_summary_ja", total=len(ctx.chunk_index), unit="chunks")
+            try:
+                stats = summarize_document_chunks(
+                    ctx.document_id,
+                    progress=lambda done, total: ctx.report_item("source_summary_ja", done, total, "chunks"),
+                )
+                payload = {**stats.as_dict(), "language": language,
+                           "total": stats.targets, "processed": stats.targets}
+            except Exception as exc:  # noqa: BLE001 — 要約が無くても本文の埋め込みで引ける
+                logger.warning(
+                    "source_summary_ja failed for document %s (non-fatal): %s",
+                    ctx.document_id, exc, exc_info=True,
+                )
+                payload = {"failed_stage": True, "error": str(exc)[:200], "total": 0, "processed": 0}
+        ctx.save_artifact("source_summary_ja", payload)
+    ctx.report_done("source_summary_ja", payload)
+    return ctx.finish_target_stage("source_summary_ja", payload)
 
 
 def _stage_paper_skeleton(ctx: PipelineContext) -> bool:
@@ -3180,6 +3216,12 @@ _PIPELINE_STEPS: list[PipelineStageDef] = [
         "source_embedding", _stage_source_embedding,
         llm_kind=LLM_KIND_EMBEDDING, progress_unit="chunks",
     ),
+    # IK-1191: 各チャンクの日本語の要約（fast tier）と、その埋め込み。非致命。M層の
+    # ステージ別選択の対象には入れない（model_policy=False。`GET /pipeline-stages` を変えない）。
+    PipelineStageDef(
+        "source_summary_ja", _stage_source_summary_ja,
+        llm_kind=LLM_KIND_TEXT, progress_unit="chunks",
+    ),
     PipelineStageDef(
         "paper_skeleton", _stage_paper_skeleton,
         llm_kind=LLM_KIND_TEXT, model_policy=True, progress_unit="llm_call",
@@ -3295,6 +3337,54 @@ LLM_CALLING_STAGE_NAMES = frozenset(
     step.name for step in _PIPELINE_STEPS
     if step.name and step.llm_kind in (LLM_KIND_TEXT, LLM_KIND_VISION)
 )
+
+def llm_stages_to_backfill(start_stage: str | None, artifacts: dict | None) -> list[str]:
+    """``start_stage`` より前の LLM ステージのうち、artifact が無い（= restart で live 補完される）もの。
+
+    restart は前段の artifact が欠けていると live 実行で補う（``note_backfilled_stage``）。
+    非 LLM の段だけを流し直したい教員の意図に反して AI 呼び出し（費用）が黙って発生しないよう、
+    route はこの一覧が空でなければ同意なしには走らせない（IK-1294）。純関数・PIPELINE_STAGES 順。
+    """
+    if not start_stage or start_stage not in PIPELINE_STAGES:
+        return []
+    start_index = PIPELINE_STAGES.index(start_stage)
+    have = set((artifacts or {}).keys())
+    return [
+        stage
+        for stage in PIPELINE_STAGES[:start_index]
+        if stage in LLM_CALLING_STAGE_NAMES and stage not in have
+    ]
+
+
+def llm_stages_to_backfill_for_document(document_id: str, start_stage: str | None) -> list[str]:
+    """restart の前の段で AI の補完が要るステージ（restart が読む最新 run の artifact で判定）。
+
+    読めないときは空（止めない）。読むのは対象の LLM ステージの artifact だけ（重い成果を読まない）。
+    """
+    if not start_stage or start_stage not in PIPELINE_STAGES:
+        return []
+    wanted = [
+        stage
+        for stage in PIPELINE_STAGES[: PIPELINE_STAGES.index(start_stage)]
+        if stage in LLM_CALLING_STAGE_NAMES
+    ]
+    if not wanted:
+        return []
+    try:
+        from .persistence import document_run_artifacts
+
+        # run の有無を見分けるため、必ず残る非 LLM の段（文書構造）も一緒に引く。
+        probe = "document_structure"
+        artifacts = document_run_artifacts(
+            document_id, policy="latest", stages=[*wanted, probe]
+        ) or {}
+    except Exception:  # noqa: BLE001
+        logger.warning("artifact lookup failed before restart (non-fatal)", exc_info=True)
+        return []
+    if not artifacts:
+        return []  # run が無い（初回）— 補完ではなく通常の実行
+    return llm_stages_to_backfill(start_stage, artifacts)
+
 
 # vision LLM を主たる呼び出しとするステージ（`pipeline.vision` scene / vision
 # capability の必須判定に使う。条件付き vision の `vision_optional` は含めない）。

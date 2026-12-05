@@ -149,11 +149,16 @@ def contains_internal_id(value: Any) -> bool:
 #: TeX の ``\label`` キー（``eq:modified_dcf`` / ``sec:intro:a``）。印字番号ではなく人が読む名前でも
 #: ない（IK-0872 / IK-0858）。式の表示名で「式 (eq:mod_dcf)」としない判定の正本。
 TEX_LABEL_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.\-]*:[A-Za-z0-9_.:\-]+$")
+#: コロンの無い ``\label`` キー（``skewness-consistency`` / ``delta-fourier`` / ``sigma0``）。空白を含まない
+#: 1 語で、英字が 3 字以上続くもの。印字番号（``12`` / ``2.7`` / ``A.3`` / ``B1`` / ``3a``）は英字が続かないので
+#: 当たらない（2026-11-13・論文の図解の素材で「式 (skewness-consistency)」になる形を確かめて追加）。
+TEX_LABEL_BARE_KEY_RE = re.compile(r"^(?=[A-Za-z0-9_.\-]*[A-Za-z]{3})[A-Za-z][A-Za-z0-9_.\-]*$")
 
 
 def is_tex_label_key(value: Any) -> bool:
-    """文字列が TeX の label キー（``eq:acf``）か。"""
-    return bool(TEX_LABEL_KEY_RE.match(str(value if value is not None else "").strip()))
+    """文字列が TeX の label キー（``eq:acf``・``skewness-consistency``）か。"""
+    text = str(value if value is not None else "").strip()
+    return bool(TEX_LABEL_KEY_RE.match(text) or TEX_LABEL_BARE_KEY_RE.match(text))
 
 
 #: 解析層の方針語（式の扱い方の内部語彙）。生成文に写ると学習者には意味をなさないので、
@@ -231,7 +236,19 @@ ID_KEY_RE = re.compile(
 #: （検証シミュレーション層 v1.1 §14）。``step_1`` / ``sym_2`` のような変数名が内部 ID の
 #: 語彙に当たって置き換わると、コードそのものが壊れて実行できなくなる。禁止キーの遮断は
 #: 従来どおり効く（値の書き換えだけを止める）。
-VERBATIM_KEYS: frozenset[str] = frozenset({"source_code"})
+#: ``plate_spec`` は論文の図解の仕様（dict。``docs/features/paper_visual_explainer_design.md``
+#: §9.3）。LaTeX の添字（``x_{step_1}``）や論文の数値が内部 ID の語彙に当たって壊れないよう、
+#: 配下の文字列をすべて素通しにする（入れ子の dict / list にも及ぶ）。同じ語彙の検査は保存の前に
+#: 1 回通す（validator V8）。仕様のキー名に禁止キーを使わないことは schema のテストが固定する。
+#: ``overlay`` は同じ図に重ねる札（v4。``core/visual_explainer/schema.py::OVERLAY_KEY``）。ラベルに ``$…$`` の
+#: 数式が入るので ``plate_spec`` と同じ扱いにする（保存の前に同じ語彙の検査を validator が通す）。
+#: ``general_form`` / ``sketch`` / ``picture`` / ``step_formulas`` は手法のカード（``method_cards_design.md`` §6.2〜6.4・
+#: §20.3）の一般の形（LaTeX）・下絵の文字の欄（``$…$`` を含む）・絵の部品の仕様・この論文の式（LaTeX）。添字が内部 ID の
+#: 語彙に当たって壊れないよう素通しにする（内部 ID の語彙の検査は同梱 JSON を作る前に ``core.method_cards.schema`` が通す）。
+VERBATIM_KEYS: frozenset[str] = frozenset({
+    "source_code", "plate_spec", "overlay",
+    "general_form", "sketch", "picture", "step_formulas",
+})
 
 #: 値そのものが番地である文字列（API のパス・外部 URL）。キーを問わず遮断しない。
 ADDRESS_VALUE_RE = re.compile(r"^(?:/api/|https?://)", re.IGNORECASE)
@@ -570,9 +587,12 @@ def _project(
     element_type: Any,
     in_options: bool = False,
     token_replacer: "TokenReplacer | None" = None,
+    verbatim: bool = False,
 ) -> Any:
     if hasattr(value, "model_dump") and callable(getattr(value, "model_dump")):
         value = value.model_dump()
+    # VERBATIM_KEYS の配下（入れ子を含む）は文字列を書き換えない。禁止キーの遮断は効く。
+    verbatim = verbatim or str(key or "") in VERBATIM_KEYS
     if isinstance(value, dict):
         own_type = value.get("element_type") if isinstance(value.get("element_type"), str) else None
         out: dict = {}
@@ -587,6 +607,7 @@ def _project(
                 element_type=own_type,
                 in_options=in_options,
                 token_replacer=token_replacer,
+                verbatim=verbatim,
             )
         return out
     if isinstance(value, (list, tuple)):
@@ -600,11 +621,14 @@ def _project(
                 element_type=element_type,
                 in_options=child_in_options,
                 token_replacer=token_replacer,
+                verbatim=verbatim,
             )
             for v in value
         ]
         return items if isinstance(value, list) else tuple(items)
     if isinstance(value, str):
+        if verbatim:
+            return value
         return _project_string(
             key,
             value,

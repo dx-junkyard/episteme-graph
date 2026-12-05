@@ -210,7 +210,7 @@ class TestEntries:
         assert ik.IMPROVEMENT_CYCLE_DOC.exists(), "docs/architecture/improvement_cycle.md が無い（手順の正本をリポジトリ外に置かない）"
         head = ik.IMPROVEMENT_CYCLE_DOC.read_text(encoding="utf-8")[:1500]
         assert re.search(r"(?m)^.*(状態|ステータス):", head)
-        for path in (ROOT / "docs" / "README.md", ROOT / "CLAUDE.md", README_DOC, ROOT / "docs" / "development_checklist.md"):
+        for path in (ROOT / "docs" / "README.md", ROOT / "AGENTS.md", README_DOC, ROOT / "docs" / "development_checklist.md"):
             assert "improvement_cycle.md" in path.read_text(encoding="utf-8"), f"{path.relative_to(ROOT)} が改善サイクル文書を参照していない"
         text = ik.IMPROVEMENT_CYCLE_DOC.read_text(encoding="utf-8")
         for needle in ("## 3.", "## 4.", "index.md", "再帰"):
@@ -588,7 +588,7 @@ _PREMORTEM_LEGACY_ALLOWLIST = frozenset(
 )
 
 _RECALL_READERS = (
-    ROOT / "CLAUDE.md",
+    ROOT / "AGENTS.md",
     ROOT / "docs" / "development_checklist.md",
     ROOT / "docs" / "architecture" / "improvement_cycle.md",
     README_DOC,

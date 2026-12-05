@@ -55,7 +55,10 @@ KINDS = (KIND_GENERIC, KIND_CONTEXTUAL)
 # 語彙を増やすときは migration の CHECK と同時に更新する（DB とコードの二重管理を
 # 避けるため、ここが唯一のコード側正本）。
 ROLE_DISCUSSION_SEED = "discussion_seed"
-ROLES = (ROLE_DISCUSSION_SEED,)
+# 論文の図解（migration 099・docs/features/paper_visual_explainer_design.md §8）。
+# 1 行 = 図 1 枚。中身は evidence（core/visual_explainer/schema.py の保存形）。
+ROLE_VISUAL_PLATE = "visual_plate"
+ROLES = (ROLE_DISCUSSION_SEED, ROLE_VISUAL_PLATE)
 
 STATUS_CANDIDATE = "candidate"
 STATUS_APPROVED = "approved"

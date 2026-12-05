@@ -307,6 +307,19 @@ def _purge_document(session, document_id: str) -> PurgedDocument:
     session.execute(sa_text("DELETE FROM deliberation_sessions WHERE document_id = CAST(:a AS uuid)"), doc_ref)
     # 図（migration 041）: MinIO キーは上で集めてある。
     session.execute(sa_text("DELETE FROM document_figures WHERE document_id = CAST(:a AS uuid)"), doc_ref)
+    # 論文の図解の読み上げ音声（migration 099・paper_visual_explainer_design.md §9.2）。
+    # documents への FK CASCADE でも消えるが、図の行（element_explanations の
+    # role='visual_plate'）と一緒に何が消えるのかを読めるよう明示 DELETE を並べる
+    # （explanation_id は element_explanations を FK なしで指すため、図の行より先に消す）。
+    session.execute(
+        sa_text("DELETE FROM document_plate_audio_cache WHERE document_id = CAST(:a AS uuid)"),
+        doc_ref,
+    )
+    # 論文の図解の動画（migration 100・同 §17.4）。同じく CASCADE でも消えるが明示する。
+    session.execute(
+        sa_text("DELETE FROM document_plate_videos WHERE document_id = CAST(:a AS uuid)"),
+        doc_ref,
+    )
     # Track A（hierarchical_context_explanation_design.md §5.2）の二層説明台帳。
     session.execute(sa_text("DELETE FROM element_explanations WHERE document_id = CAST(:a AS uuid)"), doc_ref)
     if target_ids:

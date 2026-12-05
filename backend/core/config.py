@@ -69,6 +69,31 @@ class Settings(BaseSettings):
         default=3072,
         validation_alias=AliasChoices("LLM_EMBEDDING_DIM"),
     )
+    # IK-1191: 取り込み時に各チャンクへ学習者の言語の要約（検索の鍵）を作る言語。
+    # "ja" で段 source_summary_ja が chunks.summary_ja / embedding_ja を埋め、検索は
+    # 英語の本文と日本語の要約の類似度の大きい方で並べる。空文字で段を無効にする
+    # （要約の無いチャンクは本文の埋め込みだけで引く）。"ja" 以外の値は無効として扱う。
+    chunk_summary_language: str = Field(
+        default="ja",
+        validation_alias=AliasChoices("CHUNK_SUMMARY_LANGUAGE"),
+    )
+    # IK-1192: 学習チャットの根拠の採用の有無を、類似度の上位 K 件それぞれが問いの答えを含むかの
+    # fast の判定（1 往復 1 回）で決める（core/retrieval_adoption.py）。false で従来の類似度の下限
+    # （score >= 0.30）に戻す。判定の失敗・時間切れ・形式の誤りも下限に落ちる。
+    chat_adoption_judge: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("CHAT_ADOPTION_JUDGE"),
+    )
+    #: 判定にかける候補の数（類似度の順の上位 K 件）。
+    chat_adoption_judge_k: int = Field(
+        default=5,
+        validation_alias=AliasChoices("CHAT_ADOPTION_JUDGE_K"),
+    )
+    #: 判定に渡す 1 件の本文の上限字数（1200 字では答えの文が切れた側に落ちた。E-0022）。
+    chat_adoption_judge_max_chars: int = Field(
+        default=2400,
+        validation_alias=AliasChoices("CHAT_ADOPTION_JUDGE_MAX_CHARS"),
+    )
     llm_max_retries: int = Field(
         default=3,
         validation_alias=AliasChoices("LLM_MAX_RETRIES", "EPISTEME_LLM_MAX_RETRIES"),
@@ -409,6 +434,13 @@ class Settings(BaseSettings):
         default=10,
         validation_alias=AliasChoices("IDENTITY_MODULE_CANDIDATES_MAX_PER_DOCUMENT"),
     )
+    # 式の骨格の一致の規則（shared_library_vision_design.md §4.3・§12）の上限。規則 ①〜⑤ とは
+    # **別枠**（r10 以降は 1 論文が入る「式の集まり」の数で数える）。0 でこの規則だけを止める。
+    # 超過は coverage_equations。
+    identity_equation_candidates_max_per_document: int = Field(
+        default=10,
+        validation_alias=AliasChoices("IDENTITY_EQUATION_CANDIDATES_MAX_PER_DOCUMENT"),
+    )
 
     # --- 分野マップのベクトル係留層（VA層, migration 074） ---
     # 正本: docs/features/atlas_vector_anchoring_design.md §5
@@ -536,6 +568,137 @@ class Settings(BaseSettings):
     simulation_learner_max_calls_per_day: int = Field(
         default=20,
         validation_alias=AliasChoices("SIMULATION_LEARNER_MAX_CALLS_PER_DAY"),
+    )
+
+    # --- 論文の図解（PV層、docs/features/paper_visual_explainer_design.md §12） ---
+    # 図の生成・独立照合のモデル（空 = analysis tier。M層の scene visual_explainer で上書き可）
+    visual_explainer_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_LLM_MODEL"),
+    )
+    # 1 回の生成で作る図の上限（schema.DEFAULT_MAX_PLATES と同値が既定）
+    visual_explainer_max_plates: int = Field(
+        default=9,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_MAX_PLATES"),
+    )
+    # 1 日あたりの「図解を作る」操作の上限（1 回の操作で LLM は生成・作り直し・照合・指摘による作り直し・再照合の最大 5 回）
+    visual_explainer_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_MAX_CALLS_PER_DAY"),
+    )
+    # 1 日あたりの読み上げ音声の生成上限（図 1 枚 = 1 回）
+    visual_explainer_audio_max_calls_per_day: int = Field(
+        default=60,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_AUDIO_MAX_CALLS_PER_DAY"),
+    )
+    # --- 論文の図解の動画（同設計書 §17） ---
+    # 描画コンテナ（video-renderer）の到達先。空 = 未構成（動画は作れない・compose が設定する）
+    video_renderer_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("VIDEO_RENDERER_URL"),
+    )
+    # 描画 1 回の上限秒数
+    visual_explainer_video_timeout_seconds: int = Field(
+        default=600,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_VIDEO_TIMEOUT_SECONDS"),
+    )
+    # 1 日あたりの「動画を作る」操作の上限（1 回の操作で LLM は演出の 1 回・音声合成は音声の無い図の枚数ぶん）
+    visual_explainer_video_max_calls_per_day: int = Field(
+        default=10,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_VIDEO_MAX_CALLS_PER_DAY"),
+    )
+
+    # --- 理論モジュールの部品の短い名前（docs/features/theory_architecture_diagram_design.md §12） ---
+    # 名前の候補を作るモデル（空 = fast tier。M層の scene theory_part_names で上書き可）
+    theory_part_names_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("THEORY_PART_NAMES_LLM_MODEL"),
+    )
+    # 1 日あたりの「名前の候補を作る」操作の上限（1 回の操作 = LLM 1 回、検査で全滅したときだけ最大 2 回）
+    theory_part_names_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("THEORY_PART_NAMES_MAX_CALLS_PER_DAY"),
+    )
+
+    # --- 手法のカード: 式の手順の型の読み取り（docs/features/method_cards_design.md §21） ---
+    # 型を読み取るモデル（空 = fast tier。M層の scene method_cards で上書き可）
+    method_kind_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("METHOD_KIND_LLM_MODEL"),
+    )
+    # 1 日あたりの「手法の型を読み取る」操作の上限（1 回の操作 = 束ごとに 1 コール・最大 4 コール）
+    method_kind_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("METHOD_KIND_MAX_CALLS_PER_DAY"),
+    )
+    # --- 手法のカード: 名前のある手法の原案（docs/features/method_cards_design.md §22.4） ---
+    # 原案を作るモデル（空 = fast tier。M層の scene method_cards で上書き可）
+    method_name_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("METHOD_NAME_LLM_MODEL"),
+    )
+    # 1 日あたりの「名前の原案を作る」操作の上限（1 回の操作 = 手順 1 つ = 1 コール）
+    method_name_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("METHOD_NAME_MAX_CALLS_PER_DAY"),
+    )
+
+    # --- 攻略の型のライブラリ: 論文の攻略の読み取り（docs/features/attack_pattern_library_design.md §7.4） ---
+    # 攻略を読み取るモデル（空 = fast tier。M層の scene attack_patterns で上書き可）
+    attack_reading_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("ATTACK_READING_LLM_MODEL"),
+    )
+    # 1 日あたりの「攻略を読み取る」操作の上限（1 回の操作 = 1 コール + 修復 1 回まで）
+    attack_reading_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("ATTACK_READING_MAX_CALLS_PER_DAY"),
+    )
+
+    # --- 研究者ロール（docs/features/researcher_role_design.md §12） ---
+    # 教える権能を持たないアカウント（研究者）の、教材としての論文の取り込みの 1 日あたり上限（本人キー）
+    researcher_upload_max_per_day: int = Field(
+        default=10,
+        validation_alias=AliasChoices("RESEARCHER_UPLOAD_MAX_PER_DAY"),
+    )
+
+    # --- 作業台（docs/features/workbench_design.md） ---
+    # 作業台からの論文の取り込み（全ロール・本人のみ閲覧）の 1 日あたり上限（本人キー）
+    workbench_upload_max_per_day: int = Field(
+        default=3,
+        validation_alias=AliasChoices("WORKBENCH_UPLOAD_MAX_PER_DAY"),
+    )
+    # 当てはまりの計算でノードを埋め込む回数の 1 日あたり上限（本人キー・1 回の計算 = 1 バッチ）
+    workbench_fit_max_calls_per_day: int = Field(
+        default=30,
+        validation_alias=AliasChoices("WORKBENCH_FIT_MAX_CALLS_PER_DAY"),
+    )
+    # 反例役（POST /frames/{id}/challenges）の 1 日あたり上限（本人キー・1 回の操作 = LLM 1 回）
+    workbench_challenge_max_calls_per_day: int = Field(
+        default=20,
+        validation_alias=AliasChoices("WORKBENCH_CHALLENGE_MAX_CALLS_PER_DAY"),
+    )
+    # 対立する枠（POST /frames/{id}/rival）の 1 日あたり上限（本人キー・1 回の操作 = LLM 1 回 + 当てはまり 1 回）
+    workbench_rival_max_calls_per_day: int = Field(
+        default=10,
+        validation_alias=AliasChoices("WORKBENCH_RIVAL_MAX_CALLS_PER_DAY"),
+    )
+    # 反例役・対立する枠のモデル（空 = fast tier。M層の scene workbench で上書き可）
+    workbench_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("WORKBENCH_LLM_MODEL"),
+    )
+
+    # --- 知識の空間（docs/features/knowledge_space_design.md §4.3） ---
+    # 対話（POST /api/admin/knowledge-space/talk）の 1 日あたり上限（本人キー・1 往復 = LLM 1 回）
+    knowledge_space_talk_max_calls_per_day: int = Field(
+        default=60,
+        validation_alias=AliasChoices("KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY"),
+    )
+    # 対話のモデル（空 = fast tier。M層の scene knowledge_space で上書き可）
+    knowledge_space_llm_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("KNOWLEDGE_SPACE_LLM_MODEL"),
     )
 
     # --- ISOM ---

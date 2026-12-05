@@ -32,7 +32,8 @@
   │   （casual/discuss/寄り道復帰時はスキップ。前提の説明要求は ①-b の3段解決へ）
   │
   ② pgvector で関連チャンク検索          … services.py: search_chunks_with_metadata() (top_k=8)
-  │   本人が閲覧できる document に絞って検索（§2.5）、tier(L1信頼性) 付与、スコア 0.30 以上を採用
+  │   本人が閲覧できる document に絞って検索（§2.5）、tier(L1信頼性) 付与
+  │   採用は上位 K=5 件が答えを含むかの fast の判定（IK-1192。失敗・無効時はスコア 0.30 以上）
   │
   ③ 出所判定（content_grounding）        … learning.py（course_material / other_material / model_generated）
   │   採用チャンクの tier を安全側集約した overall_tier（out_of_source 判定）も算出
@@ -142,7 +143,8 @@ LLM の追加コールは無い（②相当の検索1回 = 通常の RAG ター�
    → `content_grounding="course_material"`。
 2. 一致しなければ **本人が閲覧できる document のチャンク**を
    `search_chunks_with_metadata(..., allowed_document_ids=list_visible_document_ids(user_id))`
-   で1回検索し、スコア `>= 0.30` を `[出典N]` 付きの抜粋にする（コース sources 外のヒットは
+   で1回検索し、採用の判定（IK-1192。本体 RAG と同じ `select_adopted_chunks`。問いは「前提知識「X」の意味・説明」、
+   失敗・無効時はスコア `>= 0.30`）で採用した行を `[出典N]` 付きの抜粋にする（コース sources 外のヒットは
    `other_material`）。「その前提を扱っている」の判定は**逐語一致のみ** — ベクトル近傍で
    引けただけの資料を「扱っている」とは言わない。
 3. どこにも無ければ LLM の説明を返すが `content_grounding="model_generated"` を設定し、
@@ -158,7 +160,7 @@ LLM の追加コールは無い（②相当の検索1回 = 通常の RAG ター�
 学習相談は表示中トピックの構造から見出しなしの平文（5 文以内）で答え、表示中の教材の出典を引用したときだけ `course_material` + 出典チップ（引用の無い前提説明も `model_generated`）。
 
 ### ② ベクトル検索（`services.py::search_chunks_with_metadata`）
-コースの特定教材には絞らず、**本人が閲覧できる document 集合**（§2.5）の範囲でチャンクを pgvector 類似度検索し（`top_k=8`）、各チャンクに tier（L1信頼性、教員承認状況から導出）を付与して返します。スコア `>= 0.30` のチャンクのみ回答コンテキストの根拠として採用します。
+コースの特定教材には絞らず、**本人が閲覧できる document 集合**（§2.5）の範囲でチャンクを pgvector 類似度検索し（`top_k=8`）、各チャンクに tier（L1信頼性、教員承認状況から導出）を付与して返します。回答コンテキストの根拠として採用するのは、**採用の判定**（下の IK-1192 の段落）で答えを含むとされたチャンクだけです。判定が使えないときは従来どおりスコア `>= 0.30` のチャンクを採用します。
 
 各出典（`sources[]` の `SourceTierItem`）の `meta` は、同じ論文からの出典どうしを見分けるための
 **論文の中の箇所の手がかり**です（IK-0381）。同じ SELECT で chunk 行の
@@ -172,7 +174,8 @@ LLM の追加コールは無い（②相当の検索1回 = 通常の RAG ター�
 直付けでない往復）では、`services.topic_source_document_ids(topic)`（`topic.document_id` /
 `units[].document_id` / `evidence_links[].document_id` / `material_chunk_ids` のチャンクの document）
 のチャンクを先に置く。検索は1回のまま `top_k=12` で引き、`routes/learning.py::_prefer_topic_documents`
-（`(score < 0.30, トピックの論文でない, -score)` の安定ソート）で並べてから 8 件に切る。採用の下限と
+（`(score < 0.30, トピックの論文でない, -score)` の安定ソート。IK-1192 以後は `score < 0.30` の代わりに「採用の判定で
+採用されていない」で並べる = `prefer_focus(..., adopted_ids=...)`）で並べてから 8 件に切る。採用の下限と
 `content_grounding` の判定は変えない（採用できる別論文のチャンクが、採用できないトピック内のチャンクに
 押し出されることはない）。
 
@@ -195,6 +198,64 @@ LLM の追加コールは無い（②相当の検索1回 = 通常の RAG ター�
 **数式のプレースホルダーを解決して渡す**（IK-0391）: 同じ SELECT で `c.formulas` を読み、
 返す `text` の `[[FORMULA_i]]` を `$<latex>$` に置き換える（`services.resolve_formula_placeholders`。
 LaTeX が空・抽出エラー・対応なしは「（数式）」）。解決前の本文は `raw_text` に残る。
+
+**意図分類の出力に英語の検索語を相乗りさせる**（IK-1191, 2026-11-07）: 英語の論文の節を日本語で言い換えて
+尋ねると、問いに節の英語の語（例: four-phase training・Phase 3）が無く、正しい節のチャンクも無関係な論文も
+類似度 0.23 前後に並んで採用下限 0.30 に届かない（下限は妥当で、下げると雑音が入る）。往復ごとに既に走る意図分類
+（`_classify_intent`・fast モデル・1 回）の出力の 2 行目に、問いが論文の特定の箇所（節・手順・結果）を指すときの
+英語の検索語（節名・固有の語、最大 5 語、`;` 区切り）を書かせ、**分類が DOMAIN_RAG を返した往復だけ**
+`_retrieval_query_with_terms` が `_retrieval_query_for_turn` の問い文の後ろに 1 行で添える。パースは保守的で
+（`_parse_intent_and_terms`: 1 行目のラベル・2 行目の語。英数字・空白・ハイフン・記号少々以外を含む語は捨て、
+各 40 字・5 語・総計 200 字で切る）、分類が失敗したら問い文のまま。一次判定（非LLM の `prejudge`）・型付き
+アクション・casual / discuss / 地図の往復は分類を通らないので添えず、テキスト選択・要素タップ・チャンク指定の往復も
+従来どおり。**検索は 1 回・LLM 呼び出しの回数・採用下限 0.30・top_k・焦点の規則は不変**。`chat_context` ログの
+`retrieval_query`（`intent_source`・`terms`・`appended`）に残す。
+
+**チャンクの日本語の要約にも問いを当てる**（IK-1191, 2026-11-08・migration 098）: 上の相乗りは一次判定の往復では
+通らず、fast も論文固有の語（four-phase）を知らないので、資料の側に学習者の言語の鍵を持たせた。取り込みの段
+`source_summary_ja`（`source_embedding` の直後・fast・非致命）が各チャンクの日本語の要約（150〜300 字。何を・どういう
+手順や基準で・どういう結果かを初学者の日本語で書き、論文固有の英語の語は括弧で残す）を `chunks.summary_ja` に、その
+埋め込みを `chunks.embedding_ja` に保存する（既存のチャンクは `backend/scripts/backfill_chunk_summaries_ja.py` で埋め戻す）。
+`search_chunks_with_metadata` の score は **`GREATEST(本文の類似度, 要約の類似度)`** だが、**要約の類似度を使うのは
+焦点の論文（`prefer_document_ids` = 学習チャットが渡す焦点の論文とその版の兄弟）の行だけ**で、焦点の外の行と焦点の無い検索は
+本文の類似度だけ（`services.search_chunks_sql(..., summary_in_focus=...)`。候補は本文の近傍と、焦点の論文の要約の近傍を
+それぞれの HNSW 索引で引いた和。可視性・非本文の節の述語は両方に掛ける）。言語の橋渡しを焦点の中に閉じる理由: 同じ分野の論文の
+日本語の要約どうしは類似度の底が上がり、第 9 周の探りでは日本語の問いに対して無関係な論文の要約が 0.30〜0.37（上位 40 件中
+最大 32 件が下限 0.30 以上）に並んだ。本文（英語）の類似度では無関係な論文はどの日本語の問いでも 0.30 未満なので、焦点の外を
+本文だけで測れば下限 0.30 はそのまま効く。中身の無い一節（参考文献の列・数式の断片・文の切れ端）には fast が `NONE` を返し、
+要約も埋め込みも持たない（「数式の断片で読み取れない」という要約がどの問いにも寄る雑音になったため）。
+要約の無い行は本文の類似度のまま。どちらが勝ったかを行の `matched_by`（`text` / `summary_ja`）に持ち、`chat_context` ログの
+`chunks[]` と `carry.carried[]` に残す（検索を経ない持ち越しの行は `null`）。**要約は検索の鍵で、AI に渡す本文・出典表示は
+英語の本文のまま**。問いの埋め込みは 1 回・SQL は 1 本・採用下限 0.30・top_k・焦点の規則（FD3）・非本文の除外・版の畳み込みは不変
+（増えるのは取り込み時の fast 呼び出しがチャンク数だけ）。`search_relevant_chunks` / `search_relevant_chunks_with_scores`
+（material_id で絞る旧経路。api・core に呼び出し元が無い）と `core/embedder.py` の検索は変えていない。
+**限界**: 焦点の論文が決まっていない往復（焦点の無い全域の問い）では日本語の言い換えは従来どおり届かない。
+
+**根拠の採用の有無は fast の判定で決める**（IK-1192, 2026-11-09・`core/retrieval_adoption.py::select_adopted_chunks`）:
+採用には「候補のどれが最も近いか（相対）」と「答えを含む段落がそもそもあるか（絶対）」の 2 つの判断があり、旧実装は両方を
+1 本の類似度の下限 `score >= 0.30` で決めていた。類似度の絶対の水準は内容より先に問いと資料の言語・文体で決まる
+（日本語の問い × 英語の本文は正否とも 0.23、日本語の要約どうしは分野が同じだけで 0.30〜0.56）ので、この線は「答えを含むか」ではなく
+「同じ言語・文体か」を切っていた。sim-sandbox E-0022 の探り（28 問: 焦点の論文に答えがある 11・無い 11・英語 6）では、1 位と次点の開き・
+候補内の z 値・1 位に対する比・比較の種類ごとの線のどれも両群を分けなかった（答えの無い問い「自転は」「磁場は」の上位は要約どうしの
+0.45〜0.56 の平らな列で、答えのある広い問いの上位と同じ形。誤採用を 1/11 に抑える規則は答えのある問いを 6/11 しか通さない）。
+上位の段落が答えを含むかを fast に判定させると 56 回中 56 回正解と一致した（本文 2400 字まで。1200 字で切ると答えの文が落ちて 18/22）。
+現在の規則:
+- **順位は類似度のまま**（版を畳んだ後の検索結果の順）。判定にかけるのは類似度の上位 `CHAT_ADOPTION_JUDGE_K`（既定 5）件で、
+  yes の行だけを採用する。no の行と判定外の行は採用せず、`chat_context` の `chunks[]` に `retrieved`（番号なし）で残る。
+- 判定のプロンプトは各抜粋に `[番号]`・論文の題・焦点の論文の印を付け、本文を `CHAT_ADOPTION_JUDGE_MAX_CHARS`（既定 2400）字まで渡し、
+  問いの「この研究・この論文」が焦点の論文を指すと明示する（別の論文の謝辞を研究費の答えにしない）。出力は `[番号] yes/no` の行だけで、
+  欠け・矛盾・範囲外は形式の誤り。
+- feature `learning:chat_adoption_judge`（U層の帰属・M層の解決）は learning_chat の場面に属し、既定は fast tier（`_FEATURE_TIER_ONLY`）。
+  learning_chat の場面にポリシー行を置くと判定もそのモデルになる（遅いモデルは往復の遅延に効く）。待ち時間の上限は 8 秒（SDK の再試行を含む全体）。
+- **判定の失敗・時間切れ・形式の誤り、または `CHAT_ADOPTION_JUDGE=false` のときは従来の下限 `score >= 0.30`**（`rule = floor_fallback`）。
+  挙動が判定の導入前より悪くなることはない。候補が 0 件なら LLM を呼ばない。
+- 焦点の規則（FD3 `prefer_focus`）は採用の集合で並べ替え・除外する（`adopted_ids`）。`limit=8`・出典番号（IK-0432）・持ち越し（IK-1189。検索を
+  経ないので判定の対象外）・elicit（判定は本文を見るが、回答のモデルには渡さない）・tier（`source` はスコア `>= 0.45`）は不変。
+- 判定が何も採用しなければ根拠は 0 件で、従来の「関連する教材セクションが見つからない」往復（`model_generated`・未踏ガード）になる。
+- `chat_context` ログに `adoption`（`rule`・`k`・`judged[{id, score, matched_by, verdict}]`・`adopted`・`latency_ms`・`error`）を残す。前提の説明の
+  経路（①-b）は `prereq_adoption` の 1 行に同じ形で残す。
+- **LC5（LLM 回数を増やさない）の意図的な例外**: 検索を伴う往復で fast が 1 回増える（E-0022 の探りで遅延の中央値 1.5〜1.8 秒・最大 4.5 秒）。
+  類似度の統計では答えの有無を分けられないことを計測で確かめたうえでの例外で、`CHAT_ADOPTION_JUDGE=false` で戻せる。
 
 ### ③ 出所判定（content_grounding・overall_tier）
 採用チャンクの `material_id` が現在コースの `sources[].material_id` に含まれれば `course_material`、含まれなければ `other_material`、採用チャンクが一つもなければ `model_generated` と判定します（`tier` = 教員承認状況とは別軸）。
@@ -507,7 +568,8 @@ explore）」の 3 軸を 1 つの enum に畳んでいました。入口統合 
   痕跡 `interest_traces.payload` にも enum 2 つ（`stance` / `stance_source`）だけを
   焼き込みます（楽屋には焼き込まない = SD4）。
 - **LLM 回数は増えません（LC5）**。一次判定が決めた tutor 経路は分類コールが省かれて
-  2 → **1** コールになり、他の経路は不変です。CostGate は
+  2 → **1** コールになり、他の経路は不変です。例外: 検索を伴う往復の採用の判定（IK-1192・fast 1 回。§2 ② の
+  「根拠の採用の有無は fast の判定で決める」。計測で類似度の統計では答えの有無を分けられないと確かめたうえの例外）。CostGate は
   `LEARNING_CHAT_MAX_CALLS_PER_DAY` に相乗りのまま（専用上限・専用 env なし）。
 
 ### 3.5 discuss モードの分岐

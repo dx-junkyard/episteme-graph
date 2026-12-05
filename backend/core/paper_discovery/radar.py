@@ -202,6 +202,8 @@ PROPER_NOUN_MIN_CHARS = 3
 _PROPER_NOUN_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9\-]*")
 #: 固有名の直後に続く小文字の語（``Doppler shifts`` の ``shifts``・§23）。
 _FOLLOWING_LOWER_WORD_RE = re.compile(r"[ \t]+([a-z][a-z\-]*)")
+#: 固有名の直後に続く大文字始まりの語（``Cubic Galileon`` の ``Galileon``・§26）。
+_FOLLOWING_CAPITAL_WORD_RE = re.compile(r"[ \t]+([A-Z][A-Za-z\-]*)")
 
 #: 名詞句を区切る英語の機能語・動詞・論文の定型語（分野の語は入れない — domain-independent）。
 _TITLE_STOPWORDS = frozenset(
@@ -225,8 +227,93 @@ _TITLE_STOPWORDS = frozenset(
     investigate investigated constrain constrains constrained consider considered
     allow allows allowed lead leads led make makes made give gives given
     whereas thereby therefore however
+    one two three four five six seven eight nine ten
     """.split()
 )
+# 数詞（``two independent`` のような「数詞 + 形容詞」の切れ端を句にしない — §26・IK-1226）。
+# ハイフン語（``Two-loop`` / ``three-point``）は 1 語のまま残る。
+
+#: 否定・除外の文脈を作る語（§26・IK-1225）。直後の名詞句は論文の主題ではなく対比の相手
+#: （``… gravity without dark matter`` の ``dark matter``）なので、キーフレーズの材料から外す。
+#: 正本はこの 2 つ（英語の機能語の一般表 — domain-independent。分野の語は入れない）。
+_NEGATING_WORDS = frozenset("without beyond no not excluding except sans".split())
+#: 2 語の否定の言い回し（``instead of`` / ``rather than`` / ``absence of`` / ``free of``）。
+_NEGATING_PAIRS = frozenset({("instead", "of"), ("rather", "than"), ("absence", "of"), ("free", "of")})
+#: 否定語と名詞句の間に挟まってよい機能語（``without the`` / ``beyond a``）。
+_NEGATION_GAP_WORDS = frozenset("a an the any such".split())
+_NEGATION_TOKEN_RE = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9\-/]*[A-Za-z0-9]|[A-Za-z0-9]|[^A-Za-z0-9\-/\s]+"
+)
+#: 論文自身が名付けた新しい名前（``We present Mercury, a relativistic N-body code``）。
+#: 新しいコード名・装置名は他の論文にまだ現れず、普通語（Mercury）と重なると網を分野外へ
+#: 広げるだけなので、機械供給のキーフレーズにしない（§26・IK-1226）。同格の「, a」か
+#: 括弧の略号が続く形だけを拾う（``We present DESI DR1 results`` は拾わない）。
+_INTRODUCED_NAME_RE = re.compile(
+    r"\b(?:present|presents|introduce|introduces|release|releases)\s+"
+    r"([A-Z][A-Za-z0-9\-]*)(?=\s*(?:,\s*(?:a|an|the)\b|\())"
+)
+
+
+def split_negated_phrases(text: Any) -> tuple[str, list[str]]:
+    """否定・除外の文脈の名詞句を外した本文と、外した句の列（純関数・§26）。
+
+    否定語（:data:`_NEGATING_WORDS` / :data:`_NEGATING_PAIRS`）の直後（間に冠詞などの
+    機能語を挟んでよい）から、機能語・句読点までの語の連なりを外す。外した位置は句読点で
+    置き換えて、前後の語が 1 つの句につながらないようにする。表示・保存の本文は変えない
+    （検索語の材料だけ）。
+    """
+    body = str(text or "")
+    tokens = [(m.group(0), m.start(), m.end()) for m in _NEGATION_TOKEN_RE.finditer(body)]
+    cut: list[tuple[int, int]] = []
+    negated: list[str] = []
+    i = 0
+    while i < len(tokens):
+        word = tokens[i][0].casefold()
+        step = 0
+        if word in _NEGATING_WORDS:
+            step = 1
+        elif i + 1 < len(tokens) and (word, tokens[i + 1][0].casefold()) in _NEGATING_PAIRS:
+            step = 2
+        if not step:
+            i += 1
+            continue
+        j = i + step
+        while j < len(tokens) and tokens[j][0].casefold() in _NEGATION_GAP_WORDS:
+            j += 1
+        run: list[tuple[str, int, int]] = []
+        while j < len(tokens):
+            tok = tokens[j][0]
+            if not re.search(r"[A-Za-z]", tok) or tok.casefold() in _TITLE_STOPWORDS:
+                break
+            run.append(tokens[j])
+            j += 1
+        if run:
+            negated.append(" ".join(t[0] for t in run))
+            cut.append((run[0][1], run[-1][2]))
+        i = max(j, i + step)
+    if not cut:
+        return body, []
+    pieces: list[str] = []
+    last = 0
+    for start, end in cut:
+        pieces.append(body[last:start])
+        pieces.append(" ; ")
+        last = end
+    pieces.append(body[last:])
+    return "".join(pieces), negated
+
+
+def introduced_names(texts: Any) -> list[str]:
+    """論文自身が名付けた新しい名前（``We present Mercury, a …``・純関数・§26）。"""
+    if isinstance(texts, str):
+        texts = [texts]
+    out: list[str] = []
+    for text in texts or ():
+        for match in _INTRODUCED_NAME_RE.finditer(str(text or "")):
+            name = match.group(1)
+            if name not in out:
+                out.append(name)
+    return out
 
 #: 語の連なりの区切り（句読点など）。``/`` は区切らない — ``Mpc/h`` は 1 語（§25）。
 _PHRASE_SEGMENT_SPLIT_RE = re.compile(r"[^A-Za-z0-9\-/\s]+")
@@ -244,10 +331,17 @@ def strip_tex_for_phrases(text: Any) -> str:
     数式の中身とそれに隣接する英字の断片は句の材料にしない（落とすのは検索語の材料だけで、
     表示や保存の本文は変えない）。
     """
-    return re.sub(r"\s+", " ", _TEX_FRAGMENT_RE.sub(" ", str(text or ""))).strip()
+    stripped = _GLUED_NAME_FRAGMENT_RE.sub(" ", str(text or ""))
+    return re.sub(r"\s+", " ", _TEX_FRAGMENT_RE.sub(" ", stripped)).strip()
+
+
+#: ギリシャ文字に続けて書かれた名前の断片（``ΛCDM`` の ``CDM`` / ``ΛCDM`` 由来・IK-1297）。
+#: 1 語の検索語にすると別の主題（冷たい暗黒物質一般）に網が広がる。日本語の文字に続く英字は
+#: 断片ではない（``はDESIを``）ので対象はギリシャ文字だけ。
+_GLUED_NAME_FRAGMENT_RE = re.compile(r"(?<=[\u0370-\u03FF])[A-Za-z][A-Za-z0-9\-]*")
 
 #: 主張の概念（段③）の検索語としての上限。文のような「概念」（実測 2407.01221:
-#: 「Conditional joint forecast: approximately 0.62 ≤ λ ≤ 1.41」）を arXiv の
+#: 「Conditional joint forecast: approximately （数値） ≤ λ ≤ （数値）」）を arXiv の
 #: ``all:"…"`` に入れると該当ゼロになる。
 #: 第 4 波（§21 A）で 5 語 / 48 字 → 4 語 / 40 字に締めた（実測 2610.08908:
 #: 「Fisher forecast of covariance-modeling impact」= 5 語 45 字が網を広げた）。
@@ -328,13 +422,23 @@ NOTE_SEARCH_WITHOUT_KEYPHRASES = (
 #: 画面に文として届かないと「近さの根拠が全候補で空」が「近くない」に読める
 #: （judge-scan-01 §4 仮説 3）。数値は書かない（PR2）。出すのは検索した回だけ。
 FACT_RELATION_NO_DOMAIN = (
-    "起点の論文を教材に含むコースに分野の地図が設定されていないため、"
-    "着地予測と「新しい面」は出していません。"
+    "起点の論文は分野の地図にまだ配置されておらず、起点の論文を教材に含むコースにも"
+    "分野の地図が設定されていないため、着地予測と「新しい面」は出していません。"
 )
 FACT_RELATION_NO_ANCHORS = (
     "起点の論文の分野の地図に照合用の索引（凍結版のベクトル索引）が無いため、"
-    "着地予測と「新しい面」は出していません。"
+    "着地予測と「新しい面」は出していません"
+    "（索引は「分野の地図」タブの「ベクトル索引」で作れます）。"
 )
+#: 分野をコースではなく起点の論文の地図上の配置から選んだときの事実文（§26・IK-1228）。
+#: 配置には AI の推定（未確認）が含まれうるので、どこから分野を選んだかを言う。
+FACT_RELATION_DOMAIN_FROM_PLACEMENT = (
+    "起点の論文を教材に含むコースが無いため、照合する分野の地図は、起点の論文の地図上の"
+    "配置（AI の推定を含む）から選んでいます。"
+)
+#: seed の分野をどこから選んだか（``seed["domain_source"]``）。
+DOMAIN_SOURCE_COURSE = "course"
+DOMAIN_SOURCE_PLACEMENT = "placement"
 FACT_NO_APPROVED_COMPONENTS = (
     "起点の論文には承認済みの理論部品が無いため、部品との重なり（≒）は出していません。"
 )
@@ -375,12 +479,13 @@ DOMINANT_HIT_SHARE_NUMERATOR = 2
 DOMINANT_HIT_SHARE_DENOMINATOR = 3
 
 #: 帯の母集団の事実文（``result["band_population_note"]``・設計書 §24 B・IK-0706）。
-#: 帯は取得した候補の中での相対比較で、取得は arXiv の新着の先頭に限られる。§20 D の
+#: 帯は起点の本文との近さ（絶対の段階 — §26 で「候補の中での相対」という旧文言を是正）で、
+#: 並べる候補は arXiv の新着の先頭に限られる。§20 D の
 #: ``reading_note`` は関係ラベルと同時に出るときだけだったので、帯が出るときは常にこの
 #: 1 行を凡例の近くに出す。数値（取得件数・閾値）は書かない（PR2 / PD4）。
 NOTE_BAND_POPULATION = (
-    "帯は arXiv から取得した新着の候補の中での比較です。"
-    "取得していない論文はこの帯に入りません。"
+    "帯は起点の論文の本文と各候補の要旨の近さで分けています。並べているのは arXiv から"
+    "取得した新着の候補だけで、取得していない論文はこの帯に入りません。"
 )
 
 #: 帯と関係の種類の読み方の事実文（``result["reading_note"]``・設計書 §20 D）。
@@ -388,7 +493,7 @@ NOTE_BAND_POPULATION = (
 #: 根拠の違いが画面上で区別されず、「近い」と「目立った共通点なし」が同じカードで矛盾して
 #: 見えた（judge-scan-05 §5 仮説 4 / 5）。画面は比較結果（関係の種類）が描かれたときだけ出す。
 READING_NOTE_BANDS_AND_RELATIONS = (
-    "距離帯は取得した候補の中での要旨どうしの近さ、関係の種類は AI が要旨を読んだ結果で、"
+    "距離帯は起点の論文の本文と候補の要旨の近さ、関係の種類は AI が要旨を読んだ結果で、"
     "同じ語でも別の対象を指していることがあります。"
 )
 READING_NOTE_NEAR_ORDER = "近い帯の候補は要旨の近さの順に並んでいます。"
@@ -624,6 +729,11 @@ def is_quality_keyphrase(value: Any, *, require_uppercase_single: bool = False) 
         word = words[0]
         if word.casefold() in _UNIT_TOKENS:
             return False
+        parts = [p for p in word.split("/") if p]
+        if len(parts) > 1 and all(
+            p.casefold() in _UNIT_TOKENS or len(p) == 1 for p in parts
+        ):
+            return False  # 単位の組（``h/Mpc``・§26 — 句の ``Mpc/h units`` は残る）
         if len(word) < SINGLE_WORD_MIN_CHARS:
             return False
         if word.casefold() in _GENERIC_GERUNDS:
@@ -846,6 +956,11 @@ def proper_noun_keyphrases(
             if token[0].islower():
                 lower_tokens.add(token.casefold())
                 continue
+            prev = body[match.start() - 1] if match.start() > 0 else ""
+            if prev and ("\u0370" <= prev <= "\u03ff" or prev in "$}\\"):
+                # 記号や数式に続けて書かれた名前の断片（``ΛCDM`` / ``$\Lambda$CDM`` の ``CDM``）は
+                # 1 語の固有名ではない（IK-1297）。
+                continue
             if not token.isalpha() or len(token) < PROPER_NOUN_MIN_CHARS:
                 continue
             if token.casefold() in _TITLE_STOPWORDS:
@@ -859,6 +974,11 @@ def proper_noun_keyphrases(
                 if follow and follow.group(1).casefold() not in _TITLE_STOPWORDS:
                     # 小文字の名詞を修飾する人名・地名（``Doppler shifts``・§23）は
                     # 句の一部で、1 語だけでは検索語にならない（網を広げるだけ）。
+                    continue
+                follow_cap = _FOLLOWING_CAPITAL_WORD_RE.match(body, match.end())
+                if follow_cap and follow_cap.group(1).casefold() not in _TITLE_STOPWORDS:
+                    # 大文字の語が続く複数語の固有名の修飾語（``Cubic Galileon`` の
+                    # ``Cubic``・§26）も 1 語だけでは普通語に当たるので採らない。
                     continue
             key = token.casefold()
             counts[key] = counts.get(key, 0) + 1
@@ -880,6 +1000,58 @@ def proper_noun_keyphrases(
         if len(out) >= cap:
             break
     return out
+
+
+def supply_blocked_norms(title: Any, thesis_text: Any = "", summary: Any = "") -> list[str]:
+    """機械供給のキーフレーズに使わない句の正規形（純関数・§26・IK-1225 / IK-1226）。
+
+    - 題名の否定・除外の文脈の句（``… without dark matter`` の ``dark matter``）。題名は
+      論文の主題の宣言なので、題名で否定された句は中心命題・要旨・主張の概念に肯定形で
+      現れても供給しない
+    - 論文自身が名付けた新しい名前（:func:`introduced_names`）
+
+    教員が承認・確認した語（``component`` / ``skeleton``）には掛けない（確定は人間 — PD3）。
+    """
+    _body, negated = split_negated_phrases(strip_tex_for_phrases(title))
+    names = introduced_names(
+        [strip_tex_for_phrases(thesis_text), strip_tex_for_phrases(summary)]
+    )
+    out: list[str] = []
+    for phrase in negated + names:
+        norm = _norm_phrase(phrase)
+        if norm and norm not in out:
+            out.append(norm)
+    return out
+
+
+def is_blocked_phrase(norm: str, blocked_norms: Any) -> bool:
+    """句（正規形）が供給しない句と包含関係にあるか（``cold dark matter`` も ``dark matter`` と同じ扱い）。"""
+    if not norm:
+        return False
+    return any(
+        b and (_contains_phrase(b, norm) or _contains_phrase(norm, b))
+        for b in blocked_norms or ()
+    )
+
+
+def _fragment_join(existing: str, norm: str, material_norms: Any) -> str:
+    """``norm`` が採った句 ``existing`` と端で重なり、つないだ句が材料に現れる切れ端か（§26）。
+
+    題名「Kurtosis consistency relation …」で ``consistency relation`` を採った後の
+    ``Kurtosis consistency`` は、つなぐと材料の句「kurtosis consistency relation」になる
+    切れ端で、単独では検索語の意味をなさない。つないだ句が材料に無い重なり
+    （``large-scale structure`` と ``structure formation``）は別の句として残す。
+
+    切れ端なら、つないだ句の正規形を返す（切れ端でなければ空文字）。
+    """
+    a, b = existing.split(), norm.split()
+    for size in range(1, min(len(a), len(b))):
+        for left, right in ((a, b), (b, a)):
+            if left[-size:] == right[:size]:
+                joined = " ".join(left + right[size:])
+                if any(_contains_phrase(m, joined) for m in material_norms or ()):
+                    return joined
+    return ""
 
 
 def title_thesis_keyphrases(
@@ -925,10 +1097,12 @@ def title_thesis_keyphrases(
     if cap == 0:
         return []
 
-    title_text = strip_tex_for_phrases(title)
-    thesis = strip_tex_for_phrases(thesis_text)
-    summary_text = strip_tex_for_phrases(summary)
-    title_norm = " ".join(_norm_phrase(" ".join(r)) for r in [_TITLE_WORD_RE.findall(title_text)])
+    # 否定・除外の文脈の句と、論文自身が名付けた新しい名前は材料から外す（§26・IK-1225 / 1226）。
+    title_text, _title_negated = split_negated_phrases(strip_tex_for_phrases(title))
+    thesis, _thesis_negated = split_negated_phrases(strip_tex_for_phrases(thesis_text))
+    summary_text, _summary_negated = split_negated_phrases(strip_tex_for_phrases(summary))
+    blocked_norms = supply_blocked_norms(title, thesis_text, summary)
+    title_norm =" ".join(_norm_phrase(" ".join(r)) for r in [_TITLE_WORD_RE.findall(title_text)])
     thesis_norm = " ".join(_norm_phrase(" ".join(r)) for r in [_TITLE_WORD_RE.findall(thesis)])
     summary_norm = " ".join(
         _norm_phrase(" ".join(r)) for r in [_TITLE_WORD_RE.findall(summary_text)]
@@ -1003,6 +1177,12 @@ def title_thesis_keyphrases(
     def _supplied(norm: str) -> bool:
         return bool(norm) and any(_contains_phrase(e, norm) for e in chosen_norms)
 
+    material_norms = (title_norm, thesis_norm, summary_norm)
+    # 切れ端をつないだ句の表示形（題名の表記を優先）。
+    joined_forms: dict[str, str] = {}
+    for cand in thesis_cands + title_cands:
+        joined_forms[_norm_phrase(cand)] = cand
+
     def _try(phrase: str, source: str, *, ceiling: int = cap) -> None:
         if len(chosen) >= ceiling:
             return
@@ -1035,8 +1215,28 @@ def title_thesis_keyphrases(
             phrase, require_uppercase_single=(source == KEYPHRASE_SOURCE_THESIS),
         ):
             return
-        for existing in chosen_norms:
+        if is_blocked_phrase(norm, blocked_norms):
+            return  # 否定の文脈の句・論文自身が名付けた名前（§26）
+        for index, existing in enumerate(chosen_norms):
             if _contains_phrase(existing, norm) or _contains_phrase(norm, existing):
+                return
+            joined = _fragment_join(existing, norm, material_norms)
+            if joined:
+                # 採った句と端で重なる切れ端（``Kurtosis consistency``）は単独で採らず、
+                # 材料に現れる長い句（``Kurtosis consistency relation``）が語数の上限内なら
+                # 採った句をそれに置き換える（主題の語を落とさない・§26）。
+                display = joined_forms.get(joined, "")
+                if (
+                    display
+                    and len(joined.split()) <= PHRASE_MAX_WORDS
+                    and not is_blocked_phrase(joined, blocked_norms)
+                    and not any(
+                        _contains_phrase(e, joined) or _contains_phrase(joined, e)
+                        for k, e in enumerate(chosen_norms) if k != index
+                    )
+                ):
+                    chosen[index] = (display, chosen[index][1])
+                    chosen_norms[index] = joined
                 return
         chosen.append((phrase, source))
         chosen_norms.append(norm)
@@ -1257,6 +1457,39 @@ def body_full_form(session, document_id: str, abbreviation: str) -> str:
     return str(found.get(abbr) or found.get(abbr + "s") or "")
 
 
+def filter_concept_phrases(
+    phrases: Any, *, title: Any = "", thesis_text: Any = "", summary: Any = "",
+) -> list[str]:
+    """段③（主張の概念）の機械供給の検査（純関数・§26・IK-1226）。
+
+    - 否定・除外の文脈の句と論文自身が名付けた名前（:func:`supply_blocked_norms`）は使わない
+    - **1 語の概念は題名・中心命題・要旨のどこかに現れるときだけ**使う。主張の概念には
+      ``offset`` のような一般語の 1 語が混ざり、単独で ``OR`` の網を分野外へ広げる
+      （T2 所見 7・18f79546）。論文の自己要約に現れる 1 語（``kurtosis``）は主題の語として残す
+      （一般語の表は作らない — 区別は「自己要約に現れるか」だけ）
+    """
+    blocked = supply_blocked_norms(title, thesis_text, summary)
+    texts = [
+        split_negated_phrases(strip_tex_for_phrases(t))[0]
+        for t in (title, thesis_text, summary)
+    ]
+    material_norms = [
+        " ".join(_norm_phrase(w) for w in _TITLE_WORD_RE.findall(t)) for t in texts
+    ]
+    out: list[str] = []
+    for phrase in phrases or ():
+        text = _clean(phrase)
+        norm = _norm_phrase(text)
+        if not norm or is_blocked_phrase(norm, blocked):
+            continue
+        if len(norm.split()) == 1 and not any(
+            _contains_phrase(m, norm) for m in material_norms
+        ):
+            continue
+        out.append(text)
+    return out
+
+
 def seed_keyphrase_candidates(
     session, document_row: dict[str, str], *, summary: Optional[str] = None,
 ) -> list[dict]:
@@ -1280,17 +1513,40 @@ def seed_keyphrase_candidates(
         return []
     document_id = document_row.get("document_id", "")
 
+    materials: dict[str, str] = {}
+
+    def _materials() -> dict[str, str]:
+        # 中心命題と要旨は 1 回だけ読む（段③の検査と段④で共有する）。
+        if not materials:
+            try:
+                thesis = _thesis_text_from_artifacts(_seed_artifacts(session, document_id))
+            except Exception:  # noqa: BLE001 — 中心命題が読めなくても題名だけで続ける
+                logger.warning("radar thesis artifact unavailable (non-fatal)", exc_info=True)
+                thesis = ""
+            abstract = (
+                summary if summary is not None else _cached_seed_summary(session, document_row)
+            )
+            materials.update(
+                title=document_row.get("title") or "", thesis=thesis, summary=abstract or "",
+            )
+        return materials
+
     def _title_thesis() -> list[tuple[str, str]]:
-        try:
-            thesis = _thesis_text_from_artifacts(_seed_artifacts(session, document_id))
-        except Exception:  # noqa: BLE001 — 中心命題が読めなくても題名だけで続ける
-            logger.warning("radar thesis artifact unavailable (non-fatal)", exc_info=True)
-            thesis = ""
-        abstract = summary if summary is not None else _cached_seed_summary(session, document_row)
+        m = _materials()
         return title_thesis_keyphrases(
-            document_row.get("title") or "", thesis, summary=abstract or "",
+            m["title"], m["thesis"], summary=m["summary"],
             body_full_form=lambda abbr: body_full_form(session, document_id, abbr),
         )
+
+    def _concepts() -> list[tuple[str, str]]:
+        m = _materials()
+        return [
+            (p, KEYPHRASE_SOURCE_CONCEPT)
+            for p in filter_concept_phrases(
+                _claim_concept_phrases(session, refs),
+                title=m["title"], thesis_text=m["thesis"], summary=m["summary"],
+            )
+        ]
 
     stages = (
         (
@@ -1301,10 +1557,7 @@ def seed_keyphrase_candidates(
             KEYPHRASE_SOURCE_SKELETON,
             lambda: [(p, KEYPHRASE_SOURCE_SKELETON) for p in _confirmed_placement_phrases(session, document_id)],
         ),
-        (
-            KEYPHRASE_SOURCE_CONCEPT,
-            lambda: [(p, KEYPHRASE_SOURCE_CONCEPT) for p in _claim_concept_phrases(session, refs)],
-        ),
+        (KEYPHRASE_SOURCE_CONCEPT, _concepts),
         (KEYPHRASE_SOURCE_TITLE, _title_thesis),
     )
 
@@ -1493,6 +1746,12 @@ def resolve_seed(session, document_id: str, *, fetch_arxiv: bool = True) -> dict
 
     domain_keys = corpus.document_domain_keys(session, row["document_id"])
     domain_key = domain_keys[0] if domain_keys else ""
+    domain_source = DOMAIN_SOURCE_COURSE if domain_key else ""
+    if not domain_key:
+        # コースが無い起点（研究目的で論文を集めている教員）でも、起点自身の地図上の配置から
+        # 照合する分野を選ぶ（§26・IK-1228）。配置は読むだけで書かない。
+        domain_key = placement_domain_key(session, row["document_id"])
+        domain_source = DOMAIN_SOURCE_PLACEMENT if domain_key else ""
 
     if arxiv_id:
         provenance_status = PROVENANCE_STATUS_REGISTERED
@@ -1526,6 +1785,7 @@ def resolve_seed(session, document_id: str, *, fetch_arxiv: bool = True) -> dict
         "keyphrase_candidates": [],
         "keyphrase_supply": keyphrase_supply([]),
         "domain_key": domain_key,
+        "domain_source": domain_source,
         "provenance": provenance,
     }
 
@@ -1602,6 +1862,43 @@ def resolve_seed(session, document_id: str, *, fetch_arxiv: bool = True) -> dict
     # 取得を試みた**後**に見る（この操作で 429 を受けた場合もここで真になる — §14.7）。
     _mark_arxiv_blocked(seed)
     return seed
+
+
+def placement_domain_key(session, document_id: str) -> str:
+    """起点論文の生きている配置が最も多い分野（コースが無いときの照合先・§26・IK-1228）。
+
+    ``landscape_placements`` の ``status NOT IN ('superseded','rejected')`` を分野ごとに数え、
+    多い順（同数は分野キーの昇順）の先頭を返す。件数は外へ出さない（並べ替えにだけ使う — PR2）。
+    退役した分野（``atlas_domain_meta.lifecycle = 'retired'``）は使わない。読み取りのみ・
+    読めないときは空（fail-soft — 着地予測が出ないだけ）。
+    """
+    ref = _clean(document_id)
+    if not ref:
+        return ""
+    try:
+        rows = session.execute(
+            sa_text(
+                """
+                SELECT p.domain_key, COUNT(*) AS n
+                  FROM landscape_placements p
+                 WHERE p.document_id = CAST(:document_id AS uuid)
+                   AND p.status NOT IN ('superseded', 'rejected')
+                   AND COALESCE(p.domain_key, '') <> ''
+                   AND NOT EXISTS (
+                       SELECT 1 FROM atlas_domain_meta m
+                        WHERE m.domain_key = p.domain_key AND m.lifecycle = 'retired'
+                   )
+                 GROUP BY p.domain_key
+                 ORDER BY n DESC, p.domain_key
+                 LIMIT 1
+                """
+            ),
+            {"document_id": ref},
+        ).fetchall()
+    except Exception:  # noqa: BLE001 — 配置が読めないだけ（検索は成立させる）
+        logger.warning("radar placement domain unavailable (non-fatal)", exc_info=True)
+        return ""
+    return _clean(rows[0][0]) if rows else ""
 
 
 def seed_placed_node_ids(session, document_id: str, domain_key: str) -> set[str]:
@@ -2471,6 +2768,12 @@ def relation_facts(seed: dict, anchor_context: Optional[dict], resolver: Any) ->
             facts.append(FACT_RELATION_NO_DOMAIN)
         else:
             facts.append(FACT_RELATION_NO_ANCHORS)
+    if (
+        resolver is not None
+        and anchor_context
+        and seed.get("domain_source") == DOMAIN_SOURCE_PLACEMENT
+    ):
+        facts.append(FACT_RELATION_DOMAIN_FROM_PLACEMENT)
     if not _seed_component_labels(seed):
         facts.append(FACT_NO_APPROVED_COMPONENTS)
     return facts

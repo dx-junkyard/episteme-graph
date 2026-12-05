@@ -46,7 +46,25 @@ class EquationNormalizer:
         label, label_is_valid, rejected_label = self.validate_label(
             raw_label, source_trusted=source_trusted
         )
-        equation_id = self.equation_id_from_label(label, equation_block.block_id)
+        raw = equation_block.raw if isinstance(equation_block.raw, dict) else {}
+        source_labels = []
+        if source_trusted:
+            # Only explicit parser evidence can witness a symbolic source key.
+            # Non-token keys (e.g. ``kappa^3 def``) are retained as provenance;
+            # they do not become validated display labels.
+            literal_labels = raw.get("source_labels", raw.get("labels", []))
+            source_labels = [
+                value for value in (literal_labels if isinstance(literal_labels, list) else [])
+                if isinstance(value, str) and value.strip()
+            ]
+        witnessed_source_key = next((
+            value for value in source_labels
+            if re.sub(r"\s+", "", value) == str(raw_label or "")
+        ), None)
+        if not label_is_valid and witnessed_source_key is not None:
+            label_is_valid, rejected_label = True, None
+        id_label = label or (str(raw_label) if witnessed_source_key is not None else None)
+        equation_id = self.equation_id_from_label(id_label, equation_block.block_id)
         return NormalizedEquation(
             equation_id=equation_id,
             block_id=equation_block.block_id,
@@ -57,6 +75,7 @@ class EquationNormalizer:
             plain_text=self._plain_text(text),
             label_is_valid=label_is_valid,
             rejected_label=rejected_label,
+            source_labels=source_labels,
         )
 
     @staticmethod
@@ -139,6 +158,11 @@ class EquationNormalizer:
     @staticmethod
     def equation_id_from_label(label: str | None, block_id: str) -> str:
         if label:
+            # Preserve a signed numeric prefix: eq:-1PN and eq:1PN refer to
+            # different source equations. Separator stripping must not merge
+            # their identities. Ordinary hyphenated words keep existing IDs.
+            label = re.sub(r"(?<![A-Za-z0-9])-(?=\d)", "minus_", label)
+            label = re.sub(r"(?<![A-Za-z0-9])\+(?=\d)", "plus_", label)
             normalized = re.sub(r"[^A-Za-z0-9]+", "_", label).strip("_")
             if normalized:
                 return EquationNormalizer._with_eq_prefix(normalized)
@@ -146,8 +170,7 @@ class EquationNormalizer:
 
     @staticmethod
     def ref_to_equation_id(ref: str) -> str:
-        normalized = re.sub(r"[^A-Za-z0-9]+", "_", ref).strip("_")
-        return EquationNormalizer._with_eq_prefix(normalized) if normalized else "eq_"
+        return EquationNormalizer.equation_id_from_label(ref, "")
 
     @staticmethod
     def _plain_text(text: str) -> str:

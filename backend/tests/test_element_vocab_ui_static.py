@@ -115,6 +115,7 @@ class TestCanonicalLabels:
             "stage": "理論ステージ",
             "part": "パーツ",
             "theory_module": "理論モジュール",
+            "derivation_step": "式の手順",
         }
 
     def test_unknown_keys_fall_back_to_the_key_itself(self):

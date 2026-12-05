@@ -753,7 +753,7 @@ class TestFalsificationWorker:
             FalsificationConditionAgent, "run", lambda self, ctx: canned,
         )
         result = fc_worker.run_falsification_condition_mining(document_id="doc-1")
-        assert result == {"processed": 1, "candidates": 1}
+        assert result == {"processed": 1, "candidates": 1, "duplicates_skipped": 0}
         append_calls = [c for c in session.calls if _is_append_query(c[0])]
         assert len(append_calls) == 1
         assert append_calls[0][1]["tid"] == "c1"
@@ -767,7 +767,7 @@ class TestFalsificationWorker:
             lambda _session, ttype, tid: FalsificationTargetContext(target_id=tid, target_type=ttype),
         )
         result = fc_worker.run_falsification_condition_mining(document_id="doc-1")
-        assert result == {"processed": 1, "candidates": 0}
+        assert result == {"processed": 1, "candidates": 0, "duplicates_skipped": 0}
         assert not any(_is_append_query(c[0]) for c in session.calls)
 
     def test_daily_cap_reached_resets_analyzed_at_to_null(self, monkeypatch):
@@ -783,7 +783,7 @@ class TestFalsificationWorker:
         )
         monkeypatch.setattr(fc_worker, "_check_and_count_llm_call", lambda: False)
         result = fc_worker.run_falsification_condition_mining(document_id="doc-1")
-        assert result == {"processed": 0, "candidates": 0}
+        assert result == {"processed": 0, "candidates": 0, "duplicates_skipped": 0}
         reset_calls = [c for c in session.calls if _is_reset_query(c[0])]
         assert len(reset_calls) == 1
         assert reset_calls[0][1] == {"tid": "c1", "ttype": "claim"}

@@ -630,12 +630,173 @@ class TestShare:
         assert env["shared_marks"] == [(STUDENT["id"], rid)]
         assert "created_by" not in _walk_keys(out)
 
+    def test_share_says_when_compared_quantities_are_absent_from_claim(self, env, monkeypatch):
+        # IK-1164 ②: 比べた量（k・count・n）が主張の本文に無ければ、共有の応答と候補の facts で言う（共有は止めない）。
+        monkeypatch.setattr(service, "claim_texts", lambda s, ids: {
+            "c1": {"text": "質量を測る", "normalized_text": "", "concepts": []},
+        })
+        rid = self._run(env)
+        out = lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)
+        assert out["run"]["shared"] is True
+        assert schema.FACT_SHARED_LEDGER in out["facts"]
+        assert "比べた量（count、k、n）は主張「質量を測る」の本文に現れません。" in out["facts"]
+        cand = env["store"].ledger[0]
+        assert cand["facts"][0] == "比べた量（count、k、n）はこの主張の本文に現れません。"
+        assert [c["symbol"] for c in cand["compared"]] == ["count", "k", "n"]
+
+    def test_share_has_no_absent_fact_when_claim_names_the_quantity(self, env, monkeypatch):
+        monkeypatch.setattr(service, "claim_texts", lambda s, ids: {
+            "c1": {"text": "k を測る", "normalized_text": "", "concepts": []},
+        })
+        rid = self._run(env)
+        out = lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)
+        assert not any("現れません" in f for f in out["facts"])
+
+    # IK-1164 ①: 結果の文（D段）は出力の記号に当たるものだけ選択肢・記帳先になる。
+    def _with_result_claims(self, env, monkeypatch, outputs=("k",)):
+        rows = [
+            {"claim_id": "c1", "label": "k を測る", "identified_via": "dsl_measures"},
+            {"claim_id": "r-k", "label": "We find $k = 2.0$.", "identified_via": "result_claim",
+             "result_quantities": ["k"]},
+            {"claim_id": "r-other", "label": "We find $M_{max} = 2.06$.", "identified_via": "result_claim",
+             "result_quantities": ["M_max"]},
+        ]
+        monkeypatch.setattr(lab, "observation_claim_targets", lambda s, **k: [dict(r) for r in rows])
+        program = env["store"].create_program(
+            None, document_id=DOC, module_key=MODULE["module_key"], source_code=GOOD_SOURCE,
+            io_contract={"outputs": [{"symbol": o} for o in outputs]},
+            provenance={"ast_ok": True, "reconstructed_inputs": False}, created_by=STUDENT["id"],
+            owner_user_id=STUDENT["id"], course_id=COURSE, review_status="confirmed",
+        )
+        return program["id"]
+
+    def test_overview_lists_result_claims_only_for_program_outputs(self, env, monkeypatch):
+        self._with_result_claims(env, monkeypatch)
+        out = lab.get_simulation_lab_overview(COURSE, document_id=DOC, topic_id="", current_user=STUDENT)
+        targets = {t["claim_id"]: t for t in out["observation_targets"]}
+        assert sorted(targets) == ["c1", "r-k"]
+        assert targets["c1"]["identified_via"] == "dsl_measures" and "note" not in targets["c1"]
+        assert targets["r-k"]["identified_via"] == "result_claim"
+        assert targets["r-k"]["note"] == "この論文の結果の文（k）"
+        assert targets["r-k"]["result_quantities"] == ["k"]
+
+    def test_run_rejects_result_claim_of_another_quantity(self, env, monkeypatch):
+        pid = self._with_result_claims(env, monkeypatch)
+        with pytest.raises(HTTPException) as exc:
+            lab.create_simulation_lab_run(
+                COURSE, body=_run_body(pid, observation_claim_ids=["r-other"]), current_user=STUDENT
+            )
+        assert exc.value.status_code == 422
+
+    def test_share_to_matching_result_claim_has_no_absent_fact(self, env, monkeypatch):
+        pid = self._with_result_claims(env, monkeypatch)
+        monkeypatch.setattr(service, "claim_texts", lambda s, ids: {
+            "r-k": {"text": "We find $k = 2.0$.", "normalized_text": "", "concepts": []},
+        })
+        wid = _seed_wiring(env)
+        rid = lab.create_simulation_lab_run(
+            COURSE, body=_run_body(pid, wid, observation_claim_ids=["r-k"]), current_user=STUDENT
+        )["run"]["id"]
+        out = lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)
+        assert schema.FACT_SHARED_LEDGER in out["facts"]
+        assert not any("現れません" in f for f in out["facts"])
+        assert [c["target"] for c in env["store"].ledger] == [("claim", "r-k")]
+        assert env["store"].ledger[0]["compared_absent"] == []
+
+    # IK-1181: 出力の記号（io_contract.outputs）が空のプログラム（自分のコードを持ち込んだ場合 — IK-1166）でも、
+    # 実行の記載値・予想の記号、過去の run の出力の記号で論文の結果の文（D段）を選べる。
+    def _with_tov_result_claim(self, env, monkeypatch):
+        rows = [
+            {"claim_id": "c1", "label": "k を測る", "identified_via": "dsl_measures"},
+            {"claim_id": "r-mmax", "label": "maximum mass $M_\\mathrm{max}=2.06$", "identified_via": "result_claim",
+             "result_quantities": ["M_max"]},
+            {"claim_id": "r-k", "label": "We find $k = 2.0$.", "identified_via": "result_claim",
+             "result_quantities": ["k"]},
+        ]
+        monkeypatch.setattr(lab, "observation_claim_targets", lambda s, **k: [dict(r) for r in rows])
+        return _seed_program(env)  # io_contract={}
+
+    def test_run_with_empty_outputs_accepts_result_claim_named_by_reference(self, env, monkeypatch):
+        pid = self._with_tov_result_claim(env, monkeypatch)
+        out = lab.create_simulation_lab_run(
+            COURSE,
+            body=_run_body(pid, observation_claim_ids=["r-mmax"],
+                           reference=[{"symbol": "M_\\mathrm{max}", "value": 2.062, "unit": "M☉"}]),
+            current_user=STUDENT,
+        )
+        assert out["run"]["status"] == "succeeded"
+        # 予想の記号でも通る
+        lab.create_simulation_lab_run(
+            COURSE, body=_run_body(pid, observation_claim_ids=["r-mmax"],
+                                   prediction=[{"symbol": "M_max", "value": 2.07}]),
+            current_user=STUDENT,
+        )
+        # どれにも無い量の結果の文は従来どおり 422
+        with pytest.raises(HTTPException) as exc:
+            lab.create_simulation_lab_run(COURSE, body=_run_body(pid, observation_claim_ids=["r-mmax"]),
+                                          current_user=STUDENT)
+        assert exc.value.status_code == 422
+
+    def test_overview_uses_past_run_symbols_and_says_why(self, env, monkeypatch):
+        pid = self._with_tov_result_claim(env, monkeypatch)
+        before = lab.get_simulation_lab_overview(COURSE, document_id=DOC, topic_id="", current_user=STUDENT)
+        assert sorted(t["claim_id"] for t in before["observation_targets"]) == ["c1"]
+        assert schema.FACT_RESULT_CLAIMS_BY_RUN_SYMBOLS in before["facts"]
+        # 過去の run の理論の出力（k）と記載値（M_\mathrm{max}）の記号が効く
+        lab.create_simulation_lab_run(
+            COURSE, body=_run_body(pid, reference=[{"symbol": "M_\\mathrm{max}", "value": 2.062}]),
+            current_user=STUDENT,
+        )
+        after = lab.get_simulation_lab_overview(COURSE, document_id=DOC, topic_id="", current_user=STUDENT)
+        targets = {t["claim_id"]: t for t in after["observation_targets"]}
+        assert sorted(targets) == ["c1", "r-k", "r-mmax"]
+        assert targets["r-mmax"]["note"] == "この論文の結果の文（M_max）"
+
+    def test_overview_has_no_empty_outputs_fact_when_outputs_are_registered(self, env, monkeypatch):
+        self._with_result_claims(env, monkeypatch)
+        out = lab.get_simulation_lab_overview(COURSE, document_id=DOC, topic_id="", current_user=STUDENT)
+        assert schema.FACT_RESULT_CLAIMS_BY_RUN_SYMBOLS not in out["facts"]
+
     def test_share_is_idempotent(self, env):
         rid = self._run(env)
         lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)
         lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)
         assert len(env["store"].ledger) == 1
         assert len(env["shared_marks"]) == 1
+
+    # IK-1174: 共有の本文の claim_ids は run の主張の部分集合だけ（run に無い主張の孤立候補を作らない）
+    def test_share_rejects_claims_not_chosen_at_run_time(self, env):
+        rid = self._run(env)
+        with pytest.raises(HTTPException) as exc:
+            lab.share_simulation_lab_run(rid, body=lab.ShareRequest(claim_ids=["c1", "c2"]), current_user=STUDENT)
+        assert exc.value.status_code == 422
+        assert exc.value.detail == lab._SHARE_CLAIMS_NOT_IN_RUN
+        assert not env["store"].runs[rid]["shared_at"]
+        assert env["store"].ledger == []
+        assert env["shared_marks"] == []
+
+    def test_share_rejects_claims_when_run_has_none(self, env):
+        pid = _seed_program(env)
+        wid = _seed_wiring(env)
+        rid = lab.create_simulation_lab_run(
+            COURSE, body=_run_body(pid, wid, observation_claim_ids=[]), current_user=STUDENT
+        )["run"]["id"]
+        with pytest.raises(HTTPException) as exc:
+            lab.share_simulation_lab_run(rid, body=lab.ShareRequest(claim_ids=["c1"]), current_user=STUDENT)
+        assert exc.value.status_code == 422
+        assert env["store"].ledger == []
+        out = lab.share_simulation_lab_run(rid, body=None, current_user=STUDENT)
+        assert schema.FACT_SHARED_NO_LEDGER in out["facts"]
+        assert env["store"].ledger == []
+
+    def test_share_accepts_subset_of_run_claims(self, env):
+        rid = self._run(env)
+        out = lab.share_simulation_lab_run(rid, body=lab.ShareRequest(claim_ids=["c1"]), current_user=STUDENT)
+        assert schema.FACT_SHARED_LEDGER in out["facts"]
+        assert [c["target"] for c in env["store"].ledger] == [("claim", "c1")]
+        empty = self._run(env)
+        out = lab.share_simulation_lab_run(empty, body=lab.ShareRequest(claim_ids=[]), current_user=STUDENT)
+        assert schema.FACT_SHARED_NO_LEDGER in out["facts"]
 
     def test_teacher_overview_lists_shared_run_without_student_id(self, env):
         rid = self._run(env)

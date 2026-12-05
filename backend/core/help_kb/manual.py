@@ -31,6 +31,36 @@ _VISIBLE_DIRS = {
     "system_admin": ("student", "teacher", "system_admin"),
 }
 
+#: 研究者（研究者ロール §10）が読める ``teacher/`` のファイル。**フォルダは増やさず**、研究の面の
+#: 使い方のファイルだけをここに宣言する（ここに無い teacher/ のファイルは研究者に返さない =
+#: 教える面・学習者の集約・学生管理の節は届かない。新しいファイルは宣言するまで閉じたまま）。
+RESEARCHER_TEACHER_FILES: frozenset[str] = frozenset(
+    {
+        "10-admin-common.md",
+        "11-admin-materials.md",
+        "15-admin-groups.md",
+        "17-admin-atlas.md",
+        "19-admin-knowledge-library.md",
+        "24-admin-deliberation.md",
+        "25-admin-versioning.md",
+        "26-admin-graph-review.md",
+        "27-admin-simulation-bridge.md",
+        "28-admin-visual-explainer.md",
+        "29-admin-paper-compare.md",
+        "30-admin-knowledge-space.md",
+    }
+)
+
+#: 実フォルダを持たない読者（``AUDIENCES`` には入れない。索引・検証・編集の単位はフォルダのまま）。
+RESEARCHER_AUDIENCE = "researcher"
+
+
+def researcher_can_read(dirname: str, filename: str) -> bool:
+    """研究者がその節を読めるか（student/ は全部・teacher/ は宣言したファイルだけ）。"""
+    if dirname == "student":
+        return True
+    return dirname == "teacher" and str(filename or "") in RESEARCHER_TEACHER_FILES
+
 
 def _candidate_roots() -> list[Path]:
     here = Path(__file__).resolve()
@@ -124,6 +154,14 @@ def clear_manual_cache() -> None:
 
 
 def _sections_for_audience(audience: str) -> list[dict]:
+    if audience == RESEARCHER_AUDIENCE:
+        picked: list[dict] = []
+        for dirname in ("student", "teacher"):
+            idx, _excluded = _INDEX_BUILDERS[dirname]()
+            picked.extend(
+                sec for sec in idx.values() if researcher_can_read(dirname, sec.get("file", ""))
+            )
+        return picked
     if audience not in _VISIBLE_DIRS:
         raise ValueError(f"unknown audience: {audience!r}")
     sections: list[dict] = []

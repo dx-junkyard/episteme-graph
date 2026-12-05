@@ -426,3 +426,30 @@ L1 骨格（`nodes[].region`）から**クライアント側で決定論導出**
 - 縁（`_build_fringe`）は信号の `normalized_label` が現行凍結版で解消済み（`atlas_gaps.store.resolved_label_set` = 教員側の
   候補キューと同じ判定）なら出さない。教員の判断（decisions）は読まない（§6.1 不変）。信号の行は残る（P4）。
 - pre-mortem は `field_atlas_overlay_spec.md` §17.1。
+
+## 15. goal_loop 第 1 周の是正（2026-11-26 追補・migration なし・IK-1255〜1261）
+
+学生ペルソナ S3（統計・機械学習の修士・宇宙論は初めて・コース未受講）の使い込み（goal_loop 第 1 周の S3 の報告）から。
+
+- **描画の正本を 1 つに（IK-1255）**: 応答・開幕・着地の数式と強調は app.js の `window.LearnRender`（`renderAiContent` /
+  `renderInline` / `typeset`。内部は `preserveLatexBlocks` / `restoreLatexBlocks`）だけで描く。corpus-sea.js の応答（履歴の
+  復元を含む）は `renderAiContent(…, {surface: "document"})`（出典・分岐チップは付けない）、discuss.js の開幕・着地は
+  `typeset`（esc で組んだ文字ノードだけを描き直し、送信する問いの属性は不変）。開幕の中心となる式のラベルは論文層の正本
+  `equation_display_label`（`$…$` で区切る）。**新しい会話面で数式・書式の描き方を書き写さない。**
+- **地図（IK-1256 / IK-1259）**: 取得を「取れた / 404 / 失敗」に分け、失敗は「読み込めませんでした。」と再読み込み（空の文言は
+  取れて空のときだけ）。地図は領域の並び（列と上下の帯）を骨格のまま保ち、領域の中の概念をラベル幅から決めた格子に並べ直して
+  最大 2 行に折り、足りない帯を下へ伸ばす（`layoutLevel`。海は自前の描画なのでコースの地図は不変 = CR2）。論文の円は概念の
+  点の上に重ね、ホバー名（title）と押した円の枠を付ける。段階ビン（CR3）は不変。分野を選ぶ前は一文を出す（自動で選ばない = CR5）。
+- **「この先を知りたい」（IK-1258）**: 出る条件（`FACT_FRONTIER_WHERE` → landscape の `frontier_note`、端があるときだけ）と
+  押した後の行き先（`FACT_FRONTIER_RECORDED` → POST の `fact`）を `corpus_view` の正本文として返し、素通しで描く。押しても地図・
+  論文リストは変えない（CR5）。縁は置けなかった主題の信号（`landscape_gap_signals`）から決まるので、統計推論の領域に縁が無いこと
+  自体は変えていない。
+- **わたしの地図への接続（IK-1257）**: センチネル `_doc:` を `personal_graph.queries.fetch_course_document_ids` が正本関数
+  `parse_document_context` で 1 論文に解く（旅・近傍・暫定ノードの全経路）。範囲表示は議論した論文の理論構成
+  （`FACT_RANGE_DOCUMENT_DISCUSSION`）、出口案内は開幕画面の式のボタン（`FACT_DOCUMENT_DISCUSS_SHARPEN`。§5.4 の着地画面は
+  勧めない）。開幕の**式**のチップから押した問いは明示アンカー（経路A・learner_selected）を添えて送る（§5.4 の縮退は digest /
+  confirm / 着地の話で、同期確定の経路A は含まない — 主張のチップは ID の形がグラフの参照と揃わないので添えない）。論文単位の
+  共通部品の糸（confirmed 同一性リンク → active で凍結版のある部品 → 閲覧できる別の論文）を範囲表示の事実文と旅のステップに
+  足した。主語は論文で、記録がその部品についてだったとは言わない。
+- **未解決**: IK-1260（確定済みの共通部品 5 件に凍結版が無く、学習者の糸に出ない — ライブラリ側）/ IK-1261（解析の再実行で
+  方法の配置が消えた — 再提案は指揮者の判断）。
