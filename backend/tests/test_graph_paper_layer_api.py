@@ -269,10 +269,20 @@ class TestBuildPaperLayerForDocument:
 
         monkeypatch.setattr(tc, "_ensure_document_viewable", lambda doc, user: None)
         monkeypatch.setattr(tc, "build_paper_layer_for_document", _fake)
+        # 共通ライブラリとの結び付き（IK-1246）は DB の有無で付く・付かないが変わるため、
+        # 差し替えて決定的にする（DB のある CI では空の結び付きが付いて完全一致が崩れていた）。
+        monkeypatch.setattr(tc, "_resolve_document", lambda doc: {"id": doc})
+        monkeypatch.setattr(
+            tc, "shared_parts_for_document",
+            lambda doc, can_view: {"equation": {}, "theory_component": {}},
+        )
         result = tc.get_document_paper_layer(_DOC, current_user=_TEACHER)
         assert seen["doc"] == _DOC
         assert seen["kwargs"] <= {"artifacts_sink"}
-        assert result == {"available": True}
+        assert result == {
+            "available": True,
+            "shared_parts": {"equation": {}, "theory_component": {}},
+        }
 
     def test_shared_builder_has_no_permission_gate_of_its_own(self, monkeypatch):
         """ゲートは呼び出し側の責務（GET は _ensure_document_viewable を通す）。"""
