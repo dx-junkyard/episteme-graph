@@ -396,6 +396,91 @@ def clip(text: Any, limit: int) -> str:
 
 
 # ---------------------------------------------------------------------------
+# 対話の操作の語彙（音声対話の設計書 ``knowledge_space_voice_design.md`` §4・KV2 / KV3）
+# ---------------------------------------------------------------------------
+
+OP_SPREAD = "spread"
+OP_UNFOCUS = "unfocus"
+OP_BACK = "back"
+OP_OPEN_TARGET = "open_target"
+OP_COMPARE = "compare"
+OP_CLOSE = "close"
+
+#: 操作の閉じた語彙（並びは候補の並び）。AI は操作を作らない — サーバが候補を作り、AI は持ち手で選ぶ。
+ACTION_OPS: tuple[str, ...] = (OP_SPREAD, OP_UNFOCUS, OP_BACK, OP_OPEN_TARGET, OP_COMPARE, OP_CLOSE)
+
+#: 会話が消える操作（空間が閉じる）。画面のボタンか「はい」を受けてから実行する（KV3）。
+CONFIRM_OPS: frozenset[str] = frozenset({OP_COMPARE, OP_CLOSE})
+
+#: 操作の表示名の型（サーバが名前を埋める。JS に表を持たせない — KS5）。
+ACTION_LABELS: dict[str, str] = {
+    OP_SPREAD: "『{group}』を図で広げる",
+    OP_UNFOCUS: "まとめた表示に戻る",
+    OP_BACK: "一つ前の『{name}』へ戻る",
+    OP_COMPARE: "『{name}』と並べて比べる",
+    OP_CLOSE: "知識の空間を閉じる",
+}
+
+#: ``open_target`` の表示名（中心の ``open.kind`` ごと。kind の無い・知らない中心には候補を出さない）。
+OPEN_TARGET_LABELS: dict[str, str] = {
+    "graph_review": "『{name}』のグラフレビューを開く",
+    "method_card": "『{name}』のカードを開く",
+    "strategy_card": "『{name}』のカードを開く",
+}
+# ライブラリのエントリと分野は、画面が案内の文を出すだけで開かない（v1）。開けないものを操作の候補にしない。
+
+#: ``open_target`` のうち、空間が閉じる開き方（グラフレビューへ移る）。会話が消えるので確かめてから（KV3）。
+#: カードは空間の上に出るだけなので、すぐ実行する。
+OPEN_TARGET_CONFIRM_KINDS: frozenset[str] = frozenset({"graph_review"})
+OPEN_TARGET_CONFIRM_TEXT = "空間を閉じて、『{name}』のグラフレビューを開きます。この会話は残りません。よろしいですか。"
+
+#: 確かめの文の型（会話が消える操作だけ）。
+ACTION_CONFIRM_TEXTS: dict[str, str] = {
+    OP_COMPARE: "空間を閉じて、『{name}』との比較を開きます。よろしいですか。",
+    OP_CLOSE: "知識の空間を閉じます。この会話は残りません。よろしいですか。",
+}
+
+#: ``compare`` の相手の上限（新しい順）。
+COMPARE_CANDIDATE_LIMIT = 3
+
+#: 1 つ先を図に出す点の数（画面 ``knowledge-space.js`` の ``CAP1`` と同じ値。まとまりごとの枠を割る規則も画面と同じ）。
+#: 一致はテストが固定する（``test_knowledge_space_actions.py``）。
+RING_CAP = 12
+#: 画面の「図で広げる」ボタンが出るまとまりの下限（項目がこれより多いとき）。
+SPREAD_BUTTON_MIN_ITEMS = 2
+
+ACTION_HANDLE_PREFIX = "A"
+
+# ---------------------------------------------------------------------------
+# 発話の読み分け（音声対話の設計書 §5.1）
+# ---------------------------------------------------------------------------
+
+TURN_OPERATE = "operate"
+TURN_GUIDE = "guide"
+TURN_THINK = "think"
+
+TURN_KINDS: tuple[str, ...] = (TURN_OPERATE, TURN_GUIDE, TURN_THINK)
+
+#: 表示名（既定の ``guide`` は何も表示しない = 空）。
+TURN_KIND_LABELS: dict[str, str] = {
+    TURN_OPERATE: "操作",
+    TURN_GUIDE: "",
+    TURN_THINK: "壁打ち",
+}
+
+
+def turn_kind_label(kind: str) -> str:
+    return TURN_KIND_LABELS.get(kind, "")
+
+
+#: 壁打ちの言い直しを本文の途中から取り出したとき、元の位置に残す事実文（鏡の在処だけを言う）。
+MIRROR_MOVED_NOTE = "（言い直しは、この返事の「言い直し」の枠に示しています。）"
+
+#: 読み上げ用の文に、行き先を出したときに添える 1 文（いくつ出したかは言わない）。
+SPOKEN_DESTINATIONS_NOTE = "行き先を画面に出しました。"
+
+
+# ---------------------------------------------------------------------------
 # 凡例（§4.1・KS5）
 # ---------------------------------------------------------------------------
 

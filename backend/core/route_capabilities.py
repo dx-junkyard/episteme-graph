@@ -124,6 +124,8 @@ ROUTE_CAPABILITIES: dict[str, str] = {
     "knowledge_space.get_knowledge_space_neighborhood": R,
     "knowledge_space.search_knowledge_space": R,
     "knowledge_space.talk_knowledge_space": R,
+    "knowledge_space_voice.transcribe_knowledge_space_voice": R,
+    "knowledge_space_voice.speak_knowledge_space_voice": R,
     "seminar_brief.get_seminar_brief": R,
     # --- 深く検討（W層）・グラフ全体対話・図 --------------------------------------------
     "deliberation.get_document_element_inventory": R,

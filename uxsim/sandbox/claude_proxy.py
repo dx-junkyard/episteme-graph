@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 import httpx  # noqa: E402
 from fastapi import FastAPI, Request  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.responses import JSONResponse, Response  # noqa: E402
 
 from uxsim.mailbox import Mailbox, MailboxError, MailboxTimeout, default_root  # noqa: E402
 
@@ -180,6 +180,40 @@ async def embeddings(request: Request):
     async with httpx.AsyncClient(timeout=60) as client:
         r = await client.post("https://api.openai.com/v1/embeddings", json=body, headers={"Authorization": f"Bearer {key}"})
     return JSONResponse(status_code=r.status_code, content=r.json())
+
+
+def _audio_passthrough_on() -> bool:
+    """声（文字起こし・読み上げ）は頭脳が肩代わりできない。従量の実呼び出しになるので、明示したときだけ通す。"""
+    import os as _os2
+    return _os2.environ.get("UXSIM_PROXY_AUDIO_PASSTHROUGH", "") == "1"
+
+
+@app.post("/v1/audio/transcriptions")
+async def audio_transcriptions(request: Request):
+    if not _audio_passthrough_on():
+        return JSONResponse(status_code=501, content={"error": {"message": "audio passthrough is off (set UXSIM_PROXY_AUDIO_PASSTHROUGH=1)"}})
+    STATS["audio_stt"] = STATS.get("audio_stt", 0) + 1
+    raw = await request.body()
+    key = _env("LLM_API_KEY") or _env("OPENAI_API_KEY")
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": request.headers.get("content-type", "")}
+    async with httpx.AsyncClient(timeout=120) as client:
+        r = await client.post("https://api.openai.com/v1/audio/transcriptions", content=raw, headers=headers)
+    try:
+        return JSONResponse(status_code=r.status_code, content=r.json())
+    except Exception:  # noqa: BLE001
+        return Response(status_code=r.status_code, content=r.content, media_type=r.headers.get("content-type"))
+
+
+@app.post("/v1/audio/speech")
+async def audio_speech(request: Request):
+    if not _audio_passthrough_on():
+        return JSONResponse(status_code=501, content={"error": {"message": "audio passthrough is off (set UXSIM_PROXY_AUDIO_PASSTHROUGH=1)"}})
+    STATS["audio_tts"] = STATS.get("audio_tts", 0) + 1
+    body = await request.json()
+    key = _env("LLM_API_KEY") or _env("OPENAI_API_KEY")
+    async with httpx.AsyncClient(timeout=120) as client:
+        r = await client.post("https://api.openai.com/v1/audio/speech", json=body, headers={"Authorization": f"Bearer {key}"})
+    return Response(status_code=r.status_code, content=r.content, media_type=r.headers.get("content-type", "audio/mpeg"))
 
 
 @app.get("/v1/models")

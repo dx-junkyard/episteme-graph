@@ -77,6 +77,7 @@ from routes import attack_patterns as attack_patterns_routes
 from routes import attack_patterns_learning as attack_patterns_learning_routes
 from routes import paper_compare as paper_compare_routes
 from routes import knowledge_space as knowledge_space_routes
+from routes import knowledge_space_voice as knowledge_space_voice_routes
 from routes import visual_explainer_audio as visual_explainer_audio_routes
 from routes import visual_explainer_video as visual_explainer_video_routes
 from routes import discuss_observation as discuss_observation_routes
@@ -527,6 +528,8 @@ app.include_router(attack_patterns_learning_routes.learning_router)
 app.include_router(paper_compare_routes.router)
 # 知識の空間（knowledge_space_design.md §4）。読み取り専用・LLM 0 回・権能は research.read。
 app.include_router(knowledge_space_routes.router)
+# 知識の空間の声（knowledge_space_voice_design.md §6.2〜6.4）。research.read・保存なし。
+app.include_router(knowledge_space_voice_routes.router)
 app.include_router(visual_explainer_audio_routes.admin_router)
 app.include_router(visual_explainer_audio_routes.learning_router)
 # 音声解説つきの動画（同設計書 §17, migration 100）。

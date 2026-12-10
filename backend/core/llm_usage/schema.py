@@ -175,6 +175,9 @@ KNOWN_FEATURES = (
     # --- 知識の空間（正本 docs/features/knowledge_space_design.md §4.3）---
     # 行き先を持ち手で選ぶ対話。1 往復 = 1 コール・本人キーの日次上限。
     "admin:knowledge_space_talk",
+    # 声の入出力（正本 docs/features/knowledge_space_voice_design.md §6.4）。読み取り専用の音声の scene。
+    "admin:knowledge_space_voice_stt",
+    "admin:knowledge_space_voice_tts",
     # --- 埋め込み ---
     "embedding:chunks",
     "embedding:library_search",

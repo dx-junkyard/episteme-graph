@@ -12,6 +12,11 @@
  * - 文字は textContent。数式（$…$）を含む名前は mathHtml（esc + window.EGMath）だけを通して innerHTML に入れる。
  * - 図の上に操作の部品を重ねない（通ってきた場所・まとめた表示に戻るは図の上の帯、凡例は図の下、
  *   対話の印は右の一覧の列の下端）。
+ * - 声（docs/features/knowledge_space_voice_design.md）: 聞き取りは window.AdminVoiceChat.createLoop へ委譲する
+ *   （エンジンは変えない）。決まった短い言葉（FIXED_PHRASES の 1 か所）は画面が処理し、それ以外は対話の 1 往復へ
+ *   （response_mode: "spoken"）。操作は応答の action だけを実行し、needs_confirm なら確かめてから（KV3）。
+ *   声から確定・承認・保存の API を呼ばない（KV1）。声と会話は保存しない（KV7。控えは利用者のクリップボードへ）。
+ *   マイクは利用者が入れたときだけ入り、閉じる・上に別の画面・一定の間声が無い、で切る（KV10）。
  */
 (function () {
   "use strict";
@@ -36,6 +41,24 @@
 
   var CAP1 = 12, FOCUS_CAP = 14, R1 = 3.1, R2 = 5.3, H = 1.15, DUR = 720;
   var TALK_HISTORY_TURNS = 8;
+  // 聞き取りのまま声が無ければマイクを切る（KV10）。1 回きりのタイマーで、ポーリングではない。
+  var VOICE_IDLE_OFF_MS = 90000;
+
+  // 決まった短い言葉（設計書 §3.1・KV6）。発話全体を normalizePhrase した結果が一致したときだけ使う。
+  // 表はここ 1 か所（操作の文なので KS5 の対象外）。順番の言葉は ORDINAL_RE で読む。
+  var FIXED_PHRASES = {
+    yes: ["はい", "うん", "ええ", "お願い", "おねがい", "お願いします", "おねがいします", "どうぞ", "それで"],
+    no: ["いいえ", "いえ", "いや", "やめて", "やめ", "やめる", "キャンセル", "取り消して", "とりけして"],
+    back: ["戻って", "もどって", "戻る", "もどる", "一つ前へ", "ひとつ前へ", "一つ前", "ひとつ前", "ひとつまえへ",
+      "1つ前へ", "1つ前", "前へ", "前に戻って", "一つ戻って", "ひとつ戻って"],
+    repeat: ["もう一度", "もういちど", "もう1度", "もう一回", "もういっかい", "もう1回", "繰り返して", "くりかえして"],
+    stop: ["音声を終わる", "音声を終わって", "音声を終わります", "音声終わり", "音声を止めて", "音声を止める",
+      "マイクを切って", "マイクを切る", "マイク切って", "マイクをオフ", "マイクオフ"]
+  };
+  var ORDINAL_RE = /^(一|二|三|四|ひと|ふた|みっ|よっ|1|2|3|4)(つ目|つめ|番目|番)(へ|に)?(移って|移る|うつって|行って|いって|開いて|ひらいて)?$/;
+  var ORDINAL_NUM = { "一": 1, "ひと": 1, "1": 1, "二": 2, "ふた": 2, "2": 2, "三": 3, "みっ": 3, "3": 3, "四": 4, "よっ": 4, "4": 4 };
+  // 語尾の揺れ（正規化で末尾から剥がす）。
+  var PHRASE_TAILS = ["ください", "下さい", "くれる", "くれ", "です", "ね", "よ"];
 
   var T = {
     title: "知識の空間",
@@ -78,6 +101,39 @@
     compareWith: "と並べて比べる",
     compareHead: "通ってきた論文と並べて比べる:",
     noteSep: ": ",
+    voice: "🎤 音声",
+    voiceStop: "⏹ 音声停止",
+    voiceLabel: "声で話しかける（もう一度押すと止まります）",
+    voiceUnsupported: "このブラウザは録音に対応していないため、音声は使えません。Chrome または Edge でお試しください。",
+    voiceInsecure: "この画面が安全な接続（https か localhost）で開かれていないため、ブラウザがマイクを使わせません。音声は使えません。",
+    voiceNotLoaded: "音声の部品を読み込めていないため、音声は使えません。ページを再読み込みしてください。",
+    voiceStopped: "音声を止めました。",
+    voiceOffWindow: "対話の窓を閉じたので、マイクを切りました。",
+    voiceOffCovered: "上に別の画面が開いたので、マイクを切りました。もう一度話すときは 🎤 を押してください。",
+    voiceOffIdle: "しばらく声が無かったので、マイクを切りました。もう一度話すときは 🎤 を押してください。",
+    voiceHeardNothing: "聞き取れませんでした。もう一度どうぞ。",
+    voiceInterruptTitle: "読み上げ中に押すと、読み上げを止めて聞き取りに戻ります",
+    confirmYes: "はい",
+    confirmNo: "いいえ",
+    confirmCancelled: "取りやめました。",
+    confirmStale: "応答を待つ間に場所が変わったので、この操作は実行しませんでした。",
+    actionUnavailable: "この操作は、いまの画面では実行できませんでした。",
+    arrivedSuffix: "に移りました。",
+    destHint: "「一つ目へ」と言うと移れます。",
+    noDest: "その順の行き先はありません。",
+    nothingToRepeat: "まだ読み上げた返事がありません。",
+    backNone: "戻る場所がありません。",
+    readAsTitle: "読み違いのときは押してください。場所や説明を尋ねる発話として読み直します",
+    mirrorHead: "言い直し",
+    copy: "この会話を控える",
+    copied: "この会話をクリップボードに写しました（サーバには送っていません）。",
+    copyFailed: "この環境ではクリップボードに写せませんでした。",
+    copyEmpty: "控える会話がまだありません。",
+    copyTitle: "知識の空間の会話",
+    copyMe: "わたし: ",
+    copyAi: "AI: ",
+    copyDests: "  行き先: ",
+    copyTrail: "通ってきた場所: ",
     canvasLabel: "いま立っている点と、その周りの点の図。同じ内容は右の一覧からたどれます"
   };
 
@@ -92,6 +148,12 @@
       W: 0, HGT: 0, DPR: 1, reduce: false,
       history: [], talkBusy: false, returnTo: null, title: "", startName: "", startRef: "",
       centerCtx: null, searchSeq: 0,
+      // 声（開いている間だけ。閉じたら捨てる — KV7）。
+      voice: {
+        loop: null, player: null, playerDone: null, kind: "off", idle: 0, heardNothing: false,
+        pending: null, lastSpoken: "", lastDests: [], hinted: false
+      },
+      copyLog: [],
       listeners: []
     };
   }
@@ -206,9 +268,13 @@
         '<div class="ks-side">' +
           '<aside class="ks-panel" data-ui-anchor="knowledge-space.list" aria-live="polite"></aside>' +
           '<section class="ks-bot" hidden>' +
-            '<header class="ks-bot-head"><strong></strong></header>' +
+            '<header class="ks-bot-head"><strong></strong>' +
+              '<button type="button" class="ks-talk-copy" data-ui-anchor="knowledge-space.talk-copy"></button>' +
+            "</header>" +
+            '<button type="button" class="ks-voice-status" aria-live="polite" hidden></button>' +
             '<div class="ks-bot-log" aria-live="polite"></div>' +
             '<form class="ks-bot-form">' +
+              '<button type="button" class="ks-voice-btn" data-ui-anchor="knowledge-space.voice" aria-pressed="false"></button>' +
               '<input type="text" class="ks-bot-input" autocomplete="off">' +
               '<button type="submit" class="ks-bot-send"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 8h11M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
             "</form>" +
@@ -252,6 +318,11 @@
     sIn.setAttribute("placeholder", T.searchPlaceholder);
     sIn.setAttribute("aria-label", T.searchLabel);
     ov.querySelector(".ks-search-send").textContent = T.searchSend;
+    var copyBtn = ov.querySelector(".ks-talk-copy");
+    copyBtn.textContent = T.copy;
+    copyBtn.setAttribute("title", T.copy);
+    var vs = ov.querySelector(".ks-voice-status");
+    vs.setAttribute("title", T.voiceInterruptTitle);
     document.body.appendChild(ov);
     return ov;
   }
@@ -286,6 +357,10 @@
     ov.querySelector(".ks-axis-note").textContent = "";
     ov.querySelector(".ks-trail").textContent = "";
     ov.querySelector(".ks-unfocus").hidden = true;
+    var vst = ov.querySelector(".ks-voice-status");
+    vst.textContent = "";
+    vst.hidden = true;
+    renderVoiceButton();
     ov.hidden = false;
     document.body.classList.add("ks-open");
     bindEvents(ov);
@@ -297,6 +372,8 @@
   }
 
   function close() {
+    // マイクと読み上げを先に止める（空間を閉じたら切る — KV10）。
+    if (st) stopVoice("");
     var ov = document.getElementById("knowledge-space-overlay");
     if (ov) {
       ov.hidden = true;
@@ -337,7 +414,7 @@
       });
   }
 
-  // go(ref, {keepTrail, keepFocus, first})
+  // go(ref, {keepTrail, keepFocus, first, onDone(ok, failText)})
   function go(ref, o) {
     o = o || {};
     if (!st || !ref) return;
@@ -345,10 +422,12 @@
     var s = st;
     var from = originFor(ref);
     fetchNeighborhood(ref, from).then(function (r) {
-      if (s !== st || seq !== st.seq) return; // 閉じた・別の移動が始まった
+      if (s !== st) return; // 閉じた
+      if (seq !== st.seq) { if (o.onDone) o.onDone(false, ""); return; } // 別の移動が始まった
       if (!r.ok || !r.dto || !r.dto.center) {
         setStatus(r.status === 404 ? T.openFailed : T.loadFailed);
         if (o.first && !st.dto) renderPanelFact(r.status === 404 ? T.openFailed : T.loadFailed);
+        if (o.onDone) o.onDone(false, r.status === 404 ? T.openFailed : T.loadFailed);
         return;
       }
       if (!r.dto.center.ref) r.dto.center.ref = ref;
@@ -356,10 +435,13 @@
       st.cache[ref + ck] = r.dto;
       if (r.dto.center.ref) st.cache[r.dto.center.ref + ck] = r.dto;
       applyDto(r.dto, o);
+      if (o.onDone) o.onDone(true, "");
     }).catch(function () {
-      if (s !== st || seq !== st.seq) return;
+      if (s !== st) return;
+      if (seq !== st.seq) { if (o.onDone) o.onDone(false, ""); return; }
       setStatus(T.loadFailed);
       if (o.first && !st.dto) renderPanelFact(T.loadFailed);
+      if (o.onDone) o.onDone(false, T.loadFailed);
     });
   }
 
@@ -1001,6 +1083,7 @@
     window.PaperCompare.open(origin.id, cur, origin.name, curName);
   }
 
+  // said = 事実文を書く場所（一覧の出口の下）。声の操作から呼ぶときは null で、事実文は対話の窓に出す。
   function openTarget(target, said) {
     var kind = target.kind;
     if (kind === "graph_review") {
@@ -1014,6 +1097,7 @@
       return;
     }
     if (kind === "method_card" && window.MethodCard && str(target.card_key)) {
+      stopVoice(T.voiceOffCovered); // カードが空間の上に出る（KV10）
       window.MethodCard.open({ card_key: str(target.card_key) }, cardContext());
       return;
     }
@@ -1021,14 +1105,20 @@
       var key = str(target.strategy_key || target.card_key);
       if (key) {
         if (key.indexOf("strategy:") !== 0) key = "strategy:" + key;
+        stopVoice(T.voiceOffCovered);
         window.MethodCard.open({ card_key: key }, cardContext());
         return;
       }
-      said.textContent = T.strategyNote;
+      putFact(said, T.strategyNote);
       return;
     }
-    if (kind === "library_entry") { said.textContent = T.libraryNote; return; }
-    if (kind === "atlas") { said.textContent = T.atlasNote; return; }
+    if (kind === "library_entry") { putFact(said, T.libraryNote); return; }
+    if (kind === "atlas") { putFact(said, T.atlasNote); return; }
+  }
+
+  function putFact(said, text) {
+    if (said) said.textContent = text;
+    else say("ai", text);
   }
 
   // 上の帯の題: 「出発: 〜 ／ いま: 〜」（移動のたびに更新）。
@@ -1233,7 +1323,23 @@
     if (!log) return null;
     opts = opts || {};
     var m = el("div", "ks-msg ks-msg-" + who);
+    // 読み分けの印（turn_kind_label が空でないときだけ・押すと guide として読み直す — 設計書 §5.1）。
+    if (opts.turnKind && str(opts.turnKind.label)) {
+      var tk = button("ks-turn-kind", str(opts.turnKind.label));
+      tk.setAttribute("title", T.readAsTitle);
+      if (opts.turnKind.run) tk.addEventListener("click", opts.turnKind.run);
+      m.appendChild(tk);
+    }
     if (opts.stance) m.appendChild(el("span", "ks-stance", opts.stance));
+    // 鏡（壁打ちの言い直し）は本文の上に引用として出す（サーバが逐語を検査済みの mirror.text）。
+    if (opts.mirror && str(opts.mirror.text)) {
+      var mq = el("blockquote", "ks-mirror");
+      mq.appendChild(el("span", "ks-mirror-head", T.mirrorHead));
+      var mt = el("span", "ks-mirror-text");
+      setMath(mt, opts.mirror.text);
+      mq.appendChild(mt);
+      m.appendChild(mq);
+    }
     var body = el("span", "ks-msg-body");
     setMath(body, text);
     m.appendChild(body);
@@ -1260,6 +1366,12 @@
     }
     log.appendChild(m);
     log.scrollTop = log.scrollHeight;
+    // 「この会話を控える」の材料（画面の中だけ・サーバへ送らない — KV7）。
+    if (!opts.transient && st) {
+      var names = [];
+      for (var ci = 0; ci < chips.length; ci++) if (chips[ci].dest) names.push(chips[ci].dest);
+      st.copyLog.push({ who: who, text: str(text), mirror: opts.mirror ? str(opts.mirror.text) : "", dests: names });
+    }
     return m;
   }
 
@@ -1267,6 +1379,7 @@
     var tl = typeLabel(n);
     return {
       label: short(plainName(n), 18) + (tl ? " ／ " + tl : ""),
+      dest: plainName(n) + (tl ? "（" + tl + "）" : ""),
       reason: str(reason),
       run: function () { go(str(n.ref)); }
     };
@@ -1299,8 +1412,10 @@
       }
       var input = q(".ks-bot-input");
       if (input && input.focus) input.focus();
-    } else if (btn.focus) {
-      btn.focus();
+    } else {
+      // 窓を閉じたらマイクも切る（聞き取りを見えない所で続けない — KV10）。
+      if (voiceActive()) stopVoice(T.voiceOffWindow);
+      if (btn.focus) btn.focus();
     }
   }
 
@@ -1309,14 +1424,22 @@
     if (st.history.length > max) st.history = st.history.slice(st.history.length - max);
   }
 
-  function sendTalk(message) {
-    if (!st || st.talkBusy || !message) return;
+  // opts = {spoken: 声の往復, readAs: "guide"（読み違いの訂正の 1 往復だけ）, onDone(err, speakText, status)}。
+  // onDone は声の往復のときだけ渡る（読み上げる文 = spoken → 無ければ reply ＋ 確かめの文）。
+  function sendTalk(message, opts) {
+    opts = opts || {};
+    var onDone = opts.onDone || null;
+    if (!st || !message) { if (onDone) onDone(null, ""); return; }
+    if (st.talkBusy) { if (onDone) onDone(null, ""); return; }
+    // 別の送信が来たら、確かめ待ちの操作は取りやめる（KV3）。
+    cancelPending();
     st.talkBusy = true;
     var s = st;
+    var sentCenter = st.centerRef; // 応答を待つ間に場所が変わったかを見るため
     var sendBtn = q(".ks-bot-send");
     if (sendBtn) sendBtn.disabled = true;
     say("me", message);
-    var waiting = say("ai", T.loading);
+    var waiting = say("ai", T.loading, { transient: true });
     var trailRefs = [];
     // 出発点を先頭に（通ってきた場所は 7 つで古い方が落ちるため）。サーバは先頭を出発点として読む。
     if (st.startRef && st.startRef !== st.centerRef) trailRefs.push(st.startRef);
@@ -1326,6 +1449,9 @@
     }
     // 通ってきた場所は古い順（サーバが新しい方から取る）。
     var body = { node: st.centerRef, message: message, history: st.history.slice(), trail: trailRefs };
+    if (opts.spoken) body.response_mode = "spoken";
+    if (st.focusKey) body.view = { focus_group: st.focusKey };
+    if (opts.readAs === "guide") body.read_as = "guide";
     deps.apiFetch("/admin/knowledge-space/talk", { method: "POST", body: JSON.stringify(body) })
       .then(function (res) {
         return res.json().then(function (data) { return { res: res, data: data }; }, function () { return { res: res, data: null }; });
@@ -1334,32 +1460,465 @@
         if (s !== st) return;
         removeNode(waiting);
         if (r.res.status === 429) {
-          say("ai", str(r.data && r.data.detail) || T.talkFailed);
+          var detail = str(r.data && r.data.detail) || T.talkFailed;
+          say("ai", detail);
+          // 声の往復なら聞き取りを止める（上限のまま回し続けない — KV9）。
+          if (onDone) { stopVoice(detail); onDone = null; }
           return;
         }
-        if (!r.res.ok || !r.data) { talkFailed(message); return; }
+        if (!r.res.ok || !r.data) {
+          talkFailed(message);
+          if (onDone) { onDone(null, T.talkFailed); onDone = null; }
+          return;
+        }
         var d = r.data;
-        var dests = d.destinations || [], chips = [];
+        var dests = d.destinations || [], chips = [], destNodes = [];
         // 行き先は {node, reason} の形で返る（点の DTO は node の中）。
         for (var i = 0; i < dests.length; i++) {
-          if (dests[i] && dests[i].node && str(dests[i].node.ref)) chips.push(nodeChip(dests[i].node, dests[i].reason));
+          if (dests[i] && dests[i].node && str(dests[i].node.ref)) {
+            chips.push(nodeChip(dests[i].node, dests[i].reason));
+            destNodes.push(dests[i].node);
+          }
         }
-        say("ai", str(d.reply), { stance: str(d.stance_label), chips: chips });
+        st.voice.lastDests = destNodes; // 「一つ目へ」の宛先は直前の返事が出した行き先
+        var turnKind = null;
+        if (str(d.turn_kind_label)) {
+          turnKind = { label: str(d.turn_kind_label), run: function () { sendTalk(message, { readAs: "guide" }); } };
+        }
+        var msgNode = say("ai", str(d.reply), { stance: str(d.stance_label), chips: chips, turnKind: turnKind, mirror: d.mirror || null });
         st.history.push({ role: "user", content: message });
         st.history.push({ role: "assistant", content: str(d.reply) });
         trimHistory();
-        if (d.move_to && str(d.move_to.ref)) go(str(d.move_to.ref));
+        var speakText = str(d.spoken) || str(d.reply);
+        if (opts.spoken && destNodes.length && !st.voice.hinted) {
+          st.voice.hinted = true; // 「一つ目へ」の案内は初めて行き先を出した声の往復で 1 回だけ
+          speakText += " " + T.destHint;
+        }
+        var act = d.action && str(d.action.op) ? d.action : null;
+        if (act && act.needs_confirm) {
+          // 会話が消える操作（比較へ移る・閉じる）は確かめてから（KV3）。サーバは reply / spoken を
+          // confirm_text と同じ文にして返すので、確かめの文を別に出さず・別に読み上げない（ボタンだけ足す）。
+          showConfirm(act, sentCenter, msgNode);
+        }
+        // 先に読み上げを渡す（空間が閉じない操作はすぐ実行し、そのまま読み上げる）。
+        if (onDone) { onDone(null, speakText); onDone = null; }
+        if (act && !act.needs_confirm) runAction(act, sentCenter);
+        else if (!act && d.move_to && str(d.move_to.ref)) go(str(d.move_to.ref));
       })
       .catch(function () {
         if (s !== st) return;
         removeNode(waiting);
         talkFailed(message);
+        if (onDone) { onDone(null, T.talkFailed); onDone = null; }
       })
       .then(function () {
         if (s !== st) return;
         st.talkBusy = false;
         if (sendBtn) sendBtn.disabled = false;
       });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 操作の実行（応答の action。声でも文字でも同じ — 設計書 §4）
+  // ---------------------------------------------------------------------------
+
+  // 確かめ待ち（KV3）: 返事の吹き出し（= サーバの確かめの文）の下に「はい」「いいえ」を足す。
+  function showConfirm(act, sentCenter, msgNode) {
+    if (!st || !msgNode) return;
+    var box = el("div", "ks-confirm");
+    box.setAttribute("data-ui-anchor", "knowledge-space.voice-confirm");
+    var yes = button("ks-confirm-yes", T.confirmYes);
+    var no = button("ks-confirm-no", T.confirmNo);
+    yes.addEventListener("click", function () { resolvePending(true); });
+    no.addEventListener("click", function () { resolvePending(false); });
+    box.appendChild(yes);
+    box.appendChild(no);
+    msgNode.appendChild(box);
+    // ボタンが入力欄の陰に隠れないよう、足したあとで末尾まで送る。
+    var log = q(".ks-bot-log");
+    if (log) log.scrollTop = log.scrollHeight;
+    st.voice.pending = { action: act, center: sentCenter, box: box };
+  }
+
+  function finishPendingBox(p, text) {
+    if (!p || !p.box) return;
+    p.box.textContent = "";
+    p.box.appendChild(el("span", "ks-confirm-done", text));
+  }
+
+  // 別の発話・別の送信が来たら取りやめる。
+  function cancelPending() {
+    if (!st || !st.voice.pending) return;
+    var p = st.voice.pending;
+    st.voice.pending = null;
+    finishPendingBox(p, T.confirmCancelled);
+  }
+
+  // yes = 実行 / no = 取りやめ。戻り値は読み上げる文（空間が閉じたときは空）。
+  function resolvePending(yes) {
+    if (!st || !st.voice.pending) return "";
+    var p = st.voice.pending;
+    st.voice.pending = null;
+    if (!yes) { finishPendingBox(p, T.confirmCancelled); return T.confirmCancelled; }
+    finishPendingBox(p, "");
+    return runAction(p.action, p.center);
+  }
+
+  // 実行の直前に、送ったときの中心といまの中心が同じかを見る（違えば実行せず事実文 — 設計書 §4）。
+  // 声から確定・承認・保存の API は呼ばない（KV1）。届くのは画面のボタンと同じ操作だけ。
+  // 戻り値: 実行できたら ""、できなければ画面に出した事実文（読み上げにも使う）。
+  function runAction(act, sentCenter) {
+    if (!st || !act) return "";
+    if (sentCenter && st.centerRef !== sentCenter) { say("ai", T.confirmStale); return T.confirmStale; }
+    var op = str(act.op), target = str(act.target);
+    if (op === "spread") {
+      var groups = (st.dto && st.dto.groups) || [];
+      for (var i = 0; i < groups.length; i++) if (groups[i].key === target) { spread(target); return ""; }
+    } else if (op === "unfocus") {
+      if (st.focusKey) { unfocus(); return ""; }
+    } else if (op === "back") {
+      if (goBack(target, null)) return "";
+    } else if (op === "open_target") {
+      var tgt = st.dto && st.dto.center && st.dto.center.open;
+      if (tgt && tgt.kind) { openTarget(tgt, null); return ""; }
+    } else if (op === "compare") {
+      var id = target.indexOf("paper:") === 0 ? target.slice(6) : "";
+      var papers = comparePapers();
+      for (var j = 0; j < papers.length; j++) {
+        if (papers[j].id === id && window.PaperCompare && window.PaperCompare.open && st.dto) {
+          openCompare(papers[j], st.dto.center); // 空間が閉じる（マイクも切れる）
+          return "";
+        }
+      }
+    } else if (op === "close") {
+      close();
+      return "";
+    }
+    say("ai", T.actionUnavailable);
+    return T.actionUnavailable;
+  }
+
+  // 通ってきた場所の 1 つ前（ref があればその場所）へ戻る。
+  function goBack(ref, onDone) {
+    if (!st || !st.trail.length) return false;
+    var idx = st.trail.length - 1;
+    if (ref) {
+      idx = -1;
+      for (var i = st.trail.length - 1; i >= 0; i--) if (str(st.trail[i].ref) === ref) { idx = i; break; }
+      if (idx < 0) return false;
+    }
+    var stop = st.trail[idx];
+    st.trail = st.trail.slice(0, idx);
+    go(stop.ref, { keepTrail: true, onDone: onDone });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 声（エンジンは window.AdminVoiceChat。ここは配線と決まった短い言葉だけ）
+  // ---------------------------------------------------------------------------
+
+  function voiceActive() { return !!(st && st.voice.loop && st.voice.loop.isActive()); }
+
+  function voiceSupported() {
+    return !!(window.AdminVoiceChat && window.AdminVoiceChat.createLoop &&
+      (!window.AdminVoiceChat.isSupported || window.AdminVoiceChat.isSupported()));
+  }
+
+  // 🎤 の見た目。録音に対応しない・部品が無いときは消さずに無効 + 理由の 1 行。
+  function renderVoiceButton() {
+    var b = q(".ks-voice-btn");
+    if (!b || !st) return;
+    var on = voiceActive();
+    b.textContent = on ? T.voiceStop : T.voice;
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("title", T.voiceLabel);
+    b.setAttribute("aria-label", T.voiceLabel);
+    b.className = "ks-voice-btn" + (on ? " is-active" : "") + (st.voice.kind === "speaking" ? " is-speaking" : "");
+    var ok = voiceSupported();
+    b.disabled = !ok;
+    if (!ok) {
+      setVoiceStatus("error", !window.AdminVoiceChat ? T.voiceNotLoaded
+        : (window.isSecureContext === false ? T.voiceInsecure : T.voiceUnsupported));
+    }
+  }
+
+  function setVoiceStatus(kind, label) {
+    var v = q(".ks-voice-status");
+    if (!v || !st) return;
+    st.voice.kind = kind || "off";
+    v.textContent = label || "";
+    v.hidden = !label;
+    v.className = "ks-voice-status" + (kind && kind !== "off" ? " is-" + kind : "");
+  }
+
+  function clearIdle() {
+    if (st && st.voice.idle) { window.clearTimeout(st.voice.idle); st.voice.idle = 0; }
+  }
+
+  function armIdle() {
+    clearIdle();
+    var s = st;
+    st.voice.idle = window.setTimeout(function () {
+      if (s === st && voiceActive()) stopVoice(T.voiceOffIdle);
+    }, VOICE_IDLE_OFF_MS);
+  }
+
+  function startVoice() {
+    if (!st) return;
+    if (!voiceSupported()) { renderVoiceButton(); return; }
+    toggleBot(true); // 入れると対話の窓は開く
+    var holder = {};
+    holder.loop = window.AdminVoiceChat.createLoop({
+      transcribe: voiceTranscribe,
+      speak: voiceSpeak,
+      onUtterance: function (text, done) {
+        handleUtterance(text, once(function (err, speakText) {
+          if (st && speakText) st.voice.lastSpoken = speakText; // 「もう一度」で読み直す文
+          done(err, speakText);
+        }));
+      },
+      onStatus: function (kind, label) {
+        if (!st || holder.loop !== st.voice.loop) return; // 止めた後の "off" で理由の文を消さない
+        if (kind === "listening" && st.voice.heardNothing) {
+          st.voice.heardNothing = false;
+          setVoiceStatus("error", T.voiceHeardNothing);
+        } else {
+          setVoiceStatus(kind, label);
+        }
+        // 聞き取りに戻った（失敗の事実文を残したまま戻る error を含む）ら、声の無い間を数え始める。
+        if (kind === "listening" || kind === "error") armIdle(); else clearIdle();
+        renderVoiceButton();
+      },
+      onStopped: function () {
+        if (st && holder.loop === st.voice.loop) st.voice.loop = null;
+        if (st) { clearIdle(); renderVoiceButton(); }
+      }
+    });
+    st.voice.loop = holder.loop;
+    holder.loop.start();
+    renderVoiceButton();
+  }
+
+  // reason = 状態の行に残す事実文（空なら行を消す）。上の画面を閉じても自動では入れ直さない。
+  function stopVoice(reason) {
+    if (!st) return;
+    clearIdle();
+    stopPlayer(false);
+    var loop = st.voice.loop;
+    st.voice.loop = null;
+    if (loop) { try { loop.stop(); } catch (e) { /* noop */ } }
+    if (loop || reason) setVoiceStatus("off", reason || "");
+    renderVoiceButton();
+  }
+
+  function toggleVoice() {
+    if (voiceActive() || (st && st.voice.loop)) { stopVoice(T.voiceStopped); return; }
+    startVoice();
+  }
+
+  function once(fn) {
+    var called = false;
+    return function (a, b) { if (called) return; called = true; fn(a, b); };
+  }
+
+  // 読み上げの再生を止める。resume = true ならエンジンに「読み終えた」と返し、すぐ聞き取りに戻す（§3.2）。
+  function stopPlayer(resume) {
+    if (!st) return;
+    var p = st.voice.player, done = st.voice.playerDone;
+    st.voice.player = null;
+    st.voice.playerDone = null;
+    if (p) { try { p.pause(); } catch (e) { /* noop */ } }
+    if (resume && done) done(null, true);
+  }
+
+  function interruptSpeech() {
+    if (st && st.voice.player) stopPlayer(true);
+  }
+
+  // multipart は Content-Type を付けない（apiFetch の _noJson）。node はいまの場所（聞き取りの手がかり — KV8）。
+  function voiceTranscribe(blob, done) {
+    if (!st) { done(new Error("closed")); return; }
+    var s = st;
+    var ext = str(blob && blob.type).indexOf("mp4") >= 0 ? "mp4" : "webm";
+    var form = new FormData();
+    form.append("audio", blob, "speech." + ext);
+    if (st.centerRef) form.append("node", st.centerRef);
+    deps.apiFetch("/admin/knowledge-space/voice/transcribe?language=ja", { method: "POST", body: form, _noJson: true })
+      .then(function (res) {
+        return res.json().then(function (data) { return { res: res, data: data }; }, function () { return { res: res, data: null }; });
+      })
+      .then(function (r) {
+        if (s !== st) return;
+        if (r.res.status === 429) { stopVoice(str(r.data && r.data.detail) || T.talkFailed); return; }
+        if (!r.res.ok) { done(new Error("transcribe")); return; }
+        var text = str(r.data && r.data.text).trim();
+        if (!text) st.voice.heardNothing = true; // 対話を呼ばず、状態の行に「聞き取れませんでした」
+        done(null, text);
+      })
+      .catch(function (err) { if (s === st) done(err || new Error("transcribe")); });
+  }
+
+  function voiceSpeak(text, done) {
+    if (!st) { done(null, false); return; }
+    var s = st;
+    var finish = once(function (err, played) {
+      if (s === st) { st.voice.player = null; st.voice.playerDone = null; }
+      done(err || null, !!played);
+    });
+    st.voice.playerDone = finish;
+    deps.apiFetch("/admin/knowledge-space/voice/speak", { method: "POST", body: JSON.stringify({ text: text }) })
+      .then(function (res) {
+        return res.json().then(function (data) { return { res: res, data: data }; }, function () { return { res: res, data: null }; });
+      })
+      .then(function (r) {
+        if (s !== st) return;
+        // 上限: 返事は画面に残したまま、事実文を出して聞き取りを止める（KV9）。
+        if (r.res.status === 429) { stopVoice(str(r.data && r.data.detail) || T.talkFailed); return; }
+        var b64 = str(r.data && r.data.audio_base64);
+        if (!r.res.ok || !b64) { finish(null, false); return; }
+        if (st.voice.playerDone !== finish) return; // 取り寄せの間に止められた
+        var player = new Audio("data:audio/mp3;base64," + b64);
+        st.voice.player = player;
+        player.onended = function () { finish(null, true); };
+        player.onerror = function () { finish(null, false); };
+        var playing = player.play();
+        if (playing && playing.catch) playing.catch(function () { finish(null, false); });
+      })
+      .catch(function (err) { finish(err || new Error("speak"), false); });
+  }
+
+  // 決まった短い言葉の正規化: 互換文字・空白・句読点を落とし、語尾の揺れを末尾から剥がす。
+  function normalizePhrase(text) {
+    var s = str(text);
+    if (s.normalize) s = s.normalize("NFKC");
+    s = s.toLowerCase().replace(/[\s、。，．,.!！?？…・「」『』〜~]/g, "");
+    var changed = true;
+    while (changed && s) {
+      changed = false;
+      for (var i = 0; i < PHRASE_TAILS.length; i++) {
+        var t = PHRASE_TAILS[i];
+        if (s.length > t.length && s.slice(-t.length) === t) { s = s.slice(0, -t.length); changed = true; }
+      }
+    }
+    return s;
+  }
+
+  // 発話全体が一致したときだけ {kind, n?} を返す（文の一部の一致では発動しない — §3.1）。
+  function matchFixedPhrase(text) {
+    var s = normalizePhrase(text);
+    if (!s) return null;
+    for (var kind in FIXED_PHRASES) {
+      if (!FIXED_PHRASES.hasOwnProperty(kind)) continue;
+      var list = FIXED_PHRASES[kind];
+      for (var i = 0; i < list.length; i++) if (normalizePhrase(list[i]) === s) return { kind: kind };
+    }
+    var m = ORDINAL_RE.exec(s);
+    if (m) return { kind: "ordinal", n: ORDINAL_NUM[m[1]] };
+    return null;
+  }
+
+  // この経路で移ったら、着いた場所の名前と種類を短く読み上げる（名前と種類は DTO）。
+  function arrivedText() {
+    var c = st && st.dto && st.dto.center;
+    if (!c) return "";
+    var tl = typeLabel(c);
+    return "「" + short(plainName(c), 40) + "」" + (tl ? "（" + tl + "）" : "") + T.arrivedSuffix;
+  }
+
+  function moveAndSay(done) {
+    return function (ok, failText) {
+      if (!st) return;
+      var text = ok ? arrivedText() : str(failText);
+      if (text) say("ai", text);
+      done(null, text);
+    };
+  }
+
+  // 声の 1 往復（エンジンの onUtterance）。done(err, 読み上げる文)。
+  function handleUtterance(text, done) {
+    if (!st) { done(null, ""); return; }
+    clearIdle();
+    var cmd = matchFixedPhrase(text);
+    if (cmd && (cmd.kind === "yes" || cmd.kind === "no") && st.voice.pending) {
+      say("me", text);
+      // 結果の事実文（取りやめ・実行できなかった）は確かめの枠か対話の窓に出ている。読み上げにだけ使う。
+      var reply = resolvePending(cmd.kind === "yes");
+      if (!st) return; // 空間が閉じた（比較へ移った・閉じた）
+      done(null, reply);
+      return;
+    }
+    if (cmd && cmd.kind !== "yes" && cmd.kind !== "no") {
+      cancelPending();
+      say("me", text);
+      if (cmd.kind === "stop") { stopVoice(T.voiceStopped); return; }
+      if (cmd.kind === "repeat") {
+        var again = st.voice.lastSpoken || T.nothingToRepeat;
+        if (!st.voice.lastSpoken) say("ai", again);
+        done(null, again);
+        return;
+      }
+      if (cmd.kind === "back") {
+        if (!goBack("", moveAndSay(done))) { say("ai", T.backNone); done(null, T.backNone); }
+        return;
+      }
+      if (cmd.kind === "ordinal") {
+        var dest = st.voice.lastDests[cmd.n - 1];
+        if (!dest || !str(dest.ref)) { say("ai", T.noDest); done(null, T.noDest); return; }
+        go(str(dest.ref), { onDone: moveAndSay(done) });
+        return;
+      }
+    }
+    // それ以外（確かめ待ちの無い「はい」「いいえ」を含む）は対話の 1 往復へ。
+    sendTalk(text, { spoken: true, onDone: done });
+  }
+
+  // ---------------------------------------------------------------------------
+  // この会話を控える（クリップボードへ。サーバへ送らない — KV7）
+  // ---------------------------------------------------------------------------
+
+  function conversationText() {
+    var lines = [T.copyTitle];
+    for (var i = 0; i < st.copyLog.length; i++) {
+      var e = st.copyLog[i];
+      if (e.mirror) lines.push(T.copyAi + "〔" + T.mirrorHead + "〕" + e.mirror);
+      lines.push((e.who === "me" ? T.copyMe : T.copyAi) + e.text);
+      if (e.dests.length) lines.push(T.copyDests + e.dests.join(" ／ "));
+    }
+    var trail = [];
+    if (st.startName) trail.push(st.startName);
+    for (var t = 0; t < st.trail.length; t++) if (trail.indexOf(st.trail[t].name) === -1) trail.push(st.trail[t].name);
+    if (st.dto) trail.push(plainName(st.dto.center));
+    if (trail.length) lines.push(T.copyTrail + trail.join(" › "));
+    return lines.join("\n");
+  }
+
+  function copyConversation() {
+    if (!st) return;
+    var hasTalk = false;
+    for (var i = 0; i < st.copyLog.length; i++) if (st.copyLog[i].who === "me") hasTalk = true;
+    if (!hasTalk) { setVoiceStatus("info", T.copyEmpty); return; }
+    var text = conversationText();
+    var s = st;
+    function ok() { if (s === st) setVoiceStatus("info", T.copied); }
+    function fail() { if (s === st) setVoiceStatus("error", T.copyFailed); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok, function () { if (legacyCopy(text)) ok(); else fail(); });
+    } else if (legacyCopy(text)) ok();
+    else fail();
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    var done = false;
+    try { done = document.execCommand("copy"); } catch (e) { done = false; }
+    document.body.removeChild(ta);
+    return done;
   }
 
   // 対話が使えないとき: 失敗の事実文を出し、決定論の検索（非LLM）の結果があれば行き先として添える。
@@ -1430,6 +1989,12 @@
       input.value = "";
       sendTalk(msg);
     });
+    listen(ov.querySelector(".ks-voice-btn"), "click", toggleVoice);
+    listen(ov.querySelector(".ks-talk-copy"), "click", copyConversation);
+    // 読み上げの中断（§3.2）: 状態の行を押す・点や一覧・帯を押す・Space キー。止めたらすぐ聞き取りに戻る。
+    listen(ov.querySelector(".ks-voice-status"), "click", interruptSpeech);
+    listen(ov.querySelector(".ks-panel"), "click", interruptSpeech, true);
+    listen(ov.querySelector(".ks-nav"), "click", interruptSpeech, true);
     listen(window, "resize", resize);
     // 図の上の帯（検索の結果・図の事実文）や対話の窓で図の枠の大きさが変わったときも描き直す。
     if (window.ResizeObserver) {
@@ -1438,6 +2003,14 @@
     }
     listen(document, "keydown", function (e) {
       if (!st || ov.hidden) return;
+      if ((e.key === " " || e.code === "Space" || e.keyCode === 32) && st.voice.player) {
+        var ae = document.activeElement, tag = ae && ae.tagName ? ae.tagName.toLowerCase() : "";
+        if (tag !== "input" && tag !== "textarea" && tag !== "button" && tag !== "select" && !(ae && ae.isContentEditable)) {
+          e.preventDefault();
+          interruptSpeech();
+        }
+        return;
+      }
       if (e.key !== "Escape" && e.keyCode !== 27) return;
       var mc = document.getElementById("method-card-modal");
       if (mc && !mc.hidden) return; // 手法のカードが上に開いていれば、そちらが閉じる
@@ -1476,6 +2049,7 @@
       if (!d || d.moved) return;
       var p = pick(e.clientX - b.left, e.clientY - b.top);
       if (!p || p.id === st.centerRef) return;
+      interruptSpeech();
       var n = st.cur.nodes[p.id];
       var re = ringEntry(p.id);
       if (n && n.bundle) spread(n.bundle);
@@ -1513,6 +2087,25 @@
         out.push({ id: drawn[i].id, x: drawn[i].x, y: drawn[i].y, r: drawn[i].r, role: drawn[i].role });
       }
       return out;
+    },
+    // 画面の確認用: 文字起こし済みの文を声の 1 往復に入れる（マイク・文字起こし・読み上げを通さない。
+    // 読み上げる文は voiceState().lastSpoken に入る）。drawnPoints と同じ扱いの確認用。
+    voiceSay: function (text) {
+      if (!st || !str(text)) return;
+      var s = st;
+      handleUtterance(str(text), once(function (err, speakText) {
+        if (s === st && speakText) st.voice.lastSpoken = speakText;
+      }));
+    },
+    // 画面の確認用（読み取りのみ）: 聞き取り中か・確かめ待ちの操作・直前の読み上げ文。
+    voiceState: function () {
+      if (!st) return null;
+      var p = st.voice.pending;
+      return {
+        active: voiceActive(), status: st.voice.kind,
+        pending: p ? { op: str(p.action.op), target: str(p.action.target), confirm_text: str(p.action.confirm_text) } : null,
+        lastSpoken: st.voice.lastSpoken
+      };
     },
     // 画面の確認用（読み取りのみ）: いま描いている線（両端と確かさ）。束・2 つ先の線の実線/点線の確認に使う。
     drawnEdges: function () {
