@@ -28,7 +28,8 @@ bad_soft = []
 def bad(key, msg): problems.append({"card": key, "problem": msg})
 
 vocab = json.loads((HERE / "vocab.json").read_text(encoding="utf-8"))
-SKETCH_TYPES = {t["type"]: t for t in json.loads((HERE / "sketch_contract.json").read_text(encoding="utf-8"))["types"]}
+# 下絵の契約の正本はサーバ側（§24 SK1）。見本フォルダに写しを置かない。
+SKETCH_TYPES = {t["type"]: t for t in json.loads((REPO / "backend" / "core" / "method_cards" / "sketch_contract.json").read_text(encoding="utf-8"))["types"]}
 kind_by_key = {k["key"]: k for k in vocab["kinds"]}
 group_of, group_label = {}, {}
 for g, label, fams in tm.ICON_GROUPS:

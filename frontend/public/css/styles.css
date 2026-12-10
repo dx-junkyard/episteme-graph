@@ -13055,6 +13055,18 @@ details.ve-section > summary.ve-section-title, details.ve-dismissed > summary.ve
 .pg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pg-copy-note { font-size: 12px; color: var(--color-text-secondary, #475569); }
 .pg-copy-buffer { position: fixed; left: -9999px; top: 0; }
+/* 手法の下絵（method_cards_design.md §24 SK3）: 下絵は明るい地で描く（テーマ切替の対象にしない）。 */
+.pg-sketch-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
+.pg-sketch-pic { background: var(--pg-sketch-bg, #fff); padding: 6px; border: 1px solid var(--color-border, #e2e8f0); overflow: visible; }
+.pg-slot-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 3px; }
+.pg-slot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.pg-slot-kind { font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--color-border, #e2e8f0); color: var(--color-text-secondary, #475569); }
+.pg-option-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.pg-option-note { margin: 4px 0 0; font-size: 12px; color: var(--color-text-secondary, #475569); }
+.pg-used-by { display: flex; flex-wrap: wrap; gap: 4px 2px; }
+.pg-used-name::after { content: "、"; }
+.pg-used-name:last-child::after { content: ""; }
+.pg-not-used { color: var(--color-text-secondary, #475569); }
 @media (max-width: 640px) {
   .pg-facts { grid-template-columns: 1fr; }
 }

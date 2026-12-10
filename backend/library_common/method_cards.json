@@ -30,7 +30,9 @@
        "form_b": "$f(a,\\,b)$",
        "same": "新しい記号を置く"
       },
-      "options": {}
+      "options": {
+       "relation": "define"
+      }
      },
      "origin": "bundled"
     },
@@ -71,22 +73,6 @@
       "before": "x_1, \\dots, x_n",
       "after": "S = F(x_1, \\dots, x_n)",
       "step_label": "部品を組み合わせて 1 つの量 $S$ を作る（平均・和・比など）"
-     },
-     "sketch": {
-      "type": "combine_blocks",
-      "labels": {
-       "parts": [
-        "部品 1",
-        "部品 2",
-        "部品 3"
-       ],
-       "ops": [
-        "+",
-        "÷"
-       ],
-       "result": "1 つの量"
-      },
-      "options": {}
      },
      "origin": "bundled"
     },
@@ -190,7 +176,8 @@
        "x": "ずれ"
       },
       "options": {
-       "shape": "line"
+       "shape": "line",
+       "anchor": "origin"
       }
      },
      "origin": "bundled"
@@ -461,21 +448,6 @@
      "loses": "計算が正しければ何も失われない。途中で足した仮定の外では成り立たない。",
      "use_when": "既にある式や原理から、まだ書かれていない関係や値を得たいとき。",
      "breaks_when": "途中で置いた仮定が成り立たない所では、引き出した結果も成り立たない。",
-     "sketch": {
-      "type": "steps_chain",
-      "labels": {
-       "boxes": [
-        "出発の式",
-        "途中の式",
-        "新しい関係"
-       ],
-       "moves": [
-        "組み合わせる",
-        "計算を進める"
-       ]
-      },
-      "options": {}
-     },
      "origin": "bundled"
     },
     "glossary": [],
@@ -559,12 +531,14 @@
      "sketch": {
       "type": "compare_bars",
       "labels": {
-       "a": "調べた振る舞い",
-       "b": "目安",
-       "gap": "ずれ",
-       "verdict": "状態を見分ける"
+       "a": "調べた量の振る舞い",
+       "b": "比べる目安の値",
+       "gap": "目安からのずれ",
+       "verdict": "ずれから状態を判定"
       },
-      "options": {}
+      "options": {
+       "scale": "linear"
+      }
      },
      "origin": "bundled"
     },
@@ -607,9 +581,13 @@
        "a": "結果 1",
        "b": "結果 2",
        "gap": "ずれ",
-       "verdict": "合うかを確かめる"
+       "verdict": "誤差の範囲で合うか",
+       "error": "誤差の幅"
       },
-      "options": {}
+      "options": {
+       "scale": "linear",
+       "errors": "bars"
+      }
      },
      "origin": "bundled"
     },
@@ -661,7 +639,7 @@
        "ops": [
         "−"
        ],
-       "result": "$c \\equiv a-b$"
+       "result": "新しい名前 $c$"
       },
       "options": {}
      },
@@ -714,10 +692,13 @@
      "sketch": {
       "type": "points_mean",
       "labels": {
-       "samples": "多数の値",
-       "mean": "平均"
+       "samples": "ばらつく多数の値",
+       "mean": "1 つにまとめた平均",
+       "x": "値の番号"
       },
-      "options": {}
+      "options": {
+       "weights": "equal"
+      }
      },
      "origin": "bundled"
     },
@@ -773,7 +754,9 @@
        "right": "別の変数の関数",
        "rule": "変換 ⇄ 逆変換"
       },
-      "options": {}
+      "options": {
+       "spectrum": "curve"
+      }
      },
      "origin": "bundled"
     },
@@ -833,7 +816,9 @@
        ],
        "rule": "基底で分ける"
       },
-      "options": {}
+      "options": {
+       "join": "sum"
+      }
      },
      "origin": "bundled"
     },
@@ -887,7 +872,7 @@
       "labels": {
        "curve": "元の量",
        "point": "その点",
-       "tangent": "変化率"
+       "tangent": "接線（傾き = 変化率）"
       },
       "options": {}
      },
@@ -943,9 +928,12 @@
       "labels": {
        "complex": "本当の関数（未知）",
        "simple": "仮定した形",
-       "diff": "形の外のずれ"
+       "diff": "形の外のずれ",
+       "params": "少数のパラメータで動かす"
       },
-      "options": {}
+      "options": {
+       "family": "adjustable"
+      }
      },
      "origin": "bundled"
     },
@@ -1000,7 +988,7 @@
        "object": "取り方によらない量",
        "view_a": "取り方 A",
        "view_b": "取り方 B",
-       "same": "量の値は同じに残る"
+       "same": "成分は変わり、量そのものは同じ"
       },
       "options": {}
      },
@@ -1060,7 +1048,9 @@
        "moved": "$a$ を変えた曲線",
        "x": "$x$"
       },
-      "options": {}
+      "options": {
+       "level": "zero"
+      }
      },
      "origin": "bundled"
     },
@@ -1267,10 +1257,10 @@
      "sketch": {
       "type": "absorb_coeff",
       "labels": {
-       "coeff": "元の係数",
-       "extra": "都合の悪い部分",
-       "new_coeff": "測って決める係数",
-       "note": "係数に含める"
+       "coeff": "元の係数 $a$",
+       "extra": "都合の悪い部分 $\\Delta$",
+       "new_coeff": "測って決める $a_{\\rm new}$",
+       "note": "係数の中へ含める"
       },
       "options": {}
      },
@@ -1331,7 +1321,7 @@
        ],
        "drop_from": 3,
        "keep": "1 次まで残す",
-       "drop": "高い次数を捨てる"
+       "drop": "$\\epsilon\\ll1$ で高い次数を捨てる"
       },
       "options": {}
      },
@@ -1447,7 +1437,7 @@
        ],
        "drop_from": 3,
        "keep": "主な項",
-       "drop": "小さい項（誤差）"
+       "drop": "落とす（$\\eta\\ll a$）"
       },
       "options": {}
      },
@@ -1558,9 +1548,9 @@
      "sketch": {
       "type": "slot_insert",
       "labels": {
-       "host": "$f(x,\\,y)$",
-       "piece": "$y = g(x)$",
-       "result": "$f(x,\\,g(x))$",
+       "host": "$E=\\tfrac12 m v^2$",
+       "piece": "$v=a\\,t$",
+       "result": "$E=\\tfrac12 m a^2t^2$",
        "note": "別に求めた式を入れる"
       },
       "options": {}
@@ -1605,6 +1595,17 @@
       "before": "\\frac{df}{dt}",
       "after": "\\frac{df}{dt} = \\frac{dx}{dt}\\,\\frac{df}{dx}",
       "step_label": "変数を $t$ から $x$ に取り替える"
+     },
+     "sketch": {
+      "type": "relabel_axes",
+      "labels": {
+       "old_var": "元の変数 $t$",
+       "new_var": "新しい変数 $x(t)$",
+       "rule": "$\\frac{df}{dt}=\\dot x\\,\\frac{df}{dx}$",
+       "same": "一対一なら中身は同じ",
+       "y": "量 $f$"
+      },
+      "options": {}
      },
      "origin": "bundled"
     },
@@ -1659,7 +1660,9 @@
        "form_b": "$\\tfrac{1}{2}(1 - \\cos 2x)$",
        "same": "いつでも等しい"
       },
-      "options": {}
+      "options": {
+       "relation": "equal"
+      }
      },
      "origin": "bundled"
     },
@@ -1768,9 +1771,11 @@
         "2 次の解",
         "3 次の解"
        ],
-       "carry": "下の解を使う"
+       "carry": "下の次数の解すべてを使う"
       },
-      "options": {}
+      "options": {
+       "feed": "all_lower"
+      }
      },
      "origin": "bundled"
     },
@@ -1872,9 +1877,11 @@
       "labels": {
        "form_a": "$y = a\\,x^3 + b$",
        "form_b": "$x = \\left(\\frac{y-b}{a}\\right)^{1/3}$",
-       "same": "同じ関係を書き直す"
+       "same": "同じ関係（$a\\neq0$）"
       },
-      "options": {}
+      "options": {
+       "relation": "equivalent"
+      }
      },
      "origin": "bundled"
     },
@@ -1928,7 +1935,7 @@
         "$z=\\frac{b}{a}y$"
        ],
        "moves": [
-        "一方を x で解く",
+        "$a\\neq0$ で x を解く",
         "もう一方へ入れる"
        ]
       },
@@ -1973,36 +1980,28 @@
      "use_when": "消したい量が複数の式に同じ形で入っているとき。比や差をとれば消えるとき。",
      "breaks_when": "消したい量が式ごとに違う形で入っていると、打ち消し切れない。",
      "general_form": {
-      "before": "y_1 = c\\, x_1,\\; y_2 = c\\, x_2",
-      "after": "\\frac{y_1}{y_2} = \\frac{x_1}{x_2}",
-      "step_label": "割って $c$ を打ち消す"
+      "before": "y = a\\,x + c,\\; -z = -b\\,x - c",
+      "after": "y - z = (a-b)\\,x",
+      "step_label": "2 つの式を足して $c$ を打ち消す"
      },
-     "picture": {
-      "plate_type": "elimination",
-      "spec": {
-       "tokens": [
-        {
-         "label": "共通の係数",
-         "role": "nuisance",
-         "fate": "eliminated"
-        },
-        {
-         "label": "量 1",
-         "role": "observable",
-         "fate": "kept"
-        },
-        {
-         "label": "量 2",
-         "role": "observable",
-         "fate": "kept"
-        }
+     "sketch": {
+      "type": "cancel_pair",
+      "labels": {
+       "row1": [
+        "$y$",
+        "$=a\\,x$",
+        "$+c$"
        ],
-       "steps": [
-        "2 つの式を割る",
-        "共通の係数が消える"
+       "row2": [
+        "$-z$",
+        "$=-b\\,x$",
+        "$-c$"
        ],
-       "result_label": "量 1 と量 2 の比の関係"
-      }
+       "cancel": 3,
+       "result": "$y-z=(a-b)\\,x$",
+       "note": "2 つの式を足すと $c$ が消える"
+      },
+      "options": {}
      },
      "origin": "bundled"
     },
@@ -2170,13 +2169,13 @@
       "type": "steps_chain",
       "labels": {
        "boxes": [
-        "原理（保存則）",
-        "どの領域でも成立",
-        "量の間の関係"
+        "保存則（積分の形）",
+        "1 つの体積の積分 = 0",
+        "局所の式（微分の形）"
        ],
        "moves": [
-        "前提にする",
-        "局所の式へ"
+        "面を通る流れを体積の積分にまとめる",
+        "どの領域でも成り立つので、中身が 0"
        ]
       },
       "options": {}
@@ -2299,7 +2298,9 @@
        "gap": "係数の分のずれ",
        "verdict": "桁は合う"
       },
-      "options": {}
+      "options": {
+       "scale": "orders"
+      }
      },
      "origin": "bundled"
     },
@@ -2349,8 +2350,8 @@
       "type": "fix_knob",
       "labels": {
        "fixed": "固定する値",
-       "free": "残る値",
-       "note": "固定した値以外は調べない"
+       "free": "動かして調べる値",
+       "note": "固定した値の場合だけが分かる"
       },
       "options": {}
      },

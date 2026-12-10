@@ -8,12 +8,12 @@
 
 ## 資料（作業フォルダ）
 - `AUTHOR_BRIEF.md` — カードの形と書き方の規則（先に全部読む）。
-- `sketch_contract.json` — 下絵の型の契約。`types[]` の `draws` = 実際に描かれるもの、`slots` = 埋められる欄、`options` = 選択肢。
+- `backend/core/method_cards/sketch_contract.json` — 下絵の型の契約。`types[]` の `draws` = 実際に描かれるもの、`slots` = 埋められる欄、`options` = 選択肢。
 - `picture_catalog.json` — もう 1 つの絵の手段（既存の絵の部品）。いまカードに付いている `card.picture` はこれ。
 
 ## やること（カード 1 枚ごと）
 1. カードの `intent.must`（伝えたい要点）と `one_line` / `loses` / `breaks_when` を読む。
-2. その要点を**絵で言い直せる**下絵の型を `sketch_contract.json` から 1 つ選ぶ。`draws` を読み、描かれる絵がその手法の要点（何が起きるか・何が失われるか・どこまで使えるか）と合うことを確かめる。
+2. その要点を**絵で言い直せる**下絵の型を `backend/core/method_cards/sketch_contract.json` から 1 つ選ぶ。`draws` を読み、描かれる絵がその手法の要点（何が起きるか・何が失われるか・どこまで使えるか）と合うことを確かめる。
 3. `card.sketch = {"type": "…", "labels": {…}, "options": {…}}` を足す。
    - 欄の文字は 16 字まで（配列の欄は各要素 16 字まで）。「数式可」の欄は `$…$` で短い式を書ける（一般的な文字で）。
    - 欄の言葉は**カードの本文と同じ言葉**を使う（別の言い回しを増やさない）。族・型のカードは分野の語を使わない。

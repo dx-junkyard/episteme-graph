@@ -108,10 +108,10 @@
    "sketch": {
     "type": "absorb_coeff",
     "labels": {
-     "coeff": "元の係数",
-     "extra": "都合の悪い部分",
-     "new_coeff": "測って決める係数",
-     "note": "係数に含める"
+     "coeff": "元の係数 $a$",
+     "extra": "都合の悪い部分 $\\Delta$",
+     "new_coeff": "測って決める $a_{\\rm new}$",
+     "note": "係数の中へ含める"
     },
     "options": {}
    }
@@ -165,7 +165,7 @@
      ],
      "drop_from": 3,
      "keep": "1 次まで残す",
-     "drop": "高い次数を捨てる"
+     "drop": "$\\epsilon\\ll1$ で高い次数を捨てる"
     },
     "options": {}
    }
@@ -266,7 +266,7 @@
      ],
      "drop_from": 3,
      "keep": "主な項",
-     "drop": "小さい項（誤差）"
+     "drop": "落とす（$\\eta\\ll a$）"
     },
     "options": {}
    }
@@ -363,9 +363,9 @@
    "sketch": {
     "type": "slot_insert",
     "labels": {
-     "host": "$f(x,\\,y)$",
-     "piece": "$y = g(x)$",
-     "result": "$f(x,\\,g(x))$",
+     "host": "$E=\\tfrac12 m v^2$",
+     "piece": "$v=a\\,t$",
+     "result": "$E=\\tfrac12 m a^2t^2$",
      "note": "別に求めた式を入れる"
     },
     "options": {}
@@ -405,6 +405,17 @@
     "before": "\\frac{df}{dt}",
     "after": "\\frac{df}{dt} = \\frac{dx}{dt}\\,\\frac{df}{dx}",
     "step_label": "変数を $t$ から $x$ に取り替える"
+   },
+   "sketch": {
+    "type": "relabel_axes",
+    "labels": {
+     "old_var": "元の変数 $t$",
+     "new_var": "新しい変数 $x(t)$",
+     "rule": "$\\frac{df}{dt}=\\dot x\\,\\frac{df}{dx}$",
+     "same": "一対一なら中身は同じ",
+     "y": "量 $f$"
+    },
+    "options": {}
    }
   },
   "requires": [
@@ -451,7 +462,9 @@
      "form_b": "$\\tfrac{1}{2}(1 - \\cos 2x)$",
      "same": "いつでも等しい"
     },
-    "options": {}
+    "options": {
+     "relation": "equal"
+    }
    }
   },
   "requires": [],
@@ -548,9 +561,11 @@
       "2 次の解",
       "3 次の解"
      ],
-     "carry": "下の解を使う"
+     "carry": "下の次数の解すべてを使う"
     },
-    "options": {}
+    "options": {
+     "feed": "all_lower"
+    }
    }
   },
   "requires": [
@@ -640,7 +655,7 @@
       "$z=\\frac{b}{a}y$"
      ],
      "moves": [
-      "一方を x で解く",
+      "$a\\neq0$ で x を解く",
       "もう一方へ入れる"
      ]
     },
@@ -680,36 +695,28 @@
    "use_when": "消したい量が複数の式に同じ形で入っているとき。比や差をとれば消えるとき。",
    "breaks_when": "消したい量が式ごとに違う形で入っていると、打ち消し切れない。",
    "general_form": {
-    "before": "y_1 = c\\, x_1,\\; y_2 = c\\, x_2",
-    "after": "\\frac{y_1}{y_2} = \\frac{x_1}{x_2}",
-    "step_label": "割って $c$ を打ち消す"
+    "before": "y = a\\,x + c,\\; -z = -b\\,x - c",
+    "after": "y - z = (a-b)\\,x",
+    "step_label": "2 つの式を足して $c$ を打ち消す"
    },
-   "picture": {
-    "plate_type": "elimination",
-    "spec": {
-     "tokens": [
-      {
-       "label": "共通の係数",
-       "role": "nuisance",
-       "fate": "eliminated"
-      },
-      {
-       "label": "量 1",
-       "role": "observable",
-       "fate": "kept"
-      },
-      {
-       "label": "量 2",
-       "role": "observable",
-       "fate": "kept"
-      }
+   "sketch": {
+    "type": "cancel_pair",
+    "labels": {
+     "row1": [
+      "$y$",
+      "$=a\\,x$",
+      "$+c$"
      ],
-     "steps": [
-      "2 つの式を割る",
-      "共通の係数が消える"
+     "row2": [
+      "$-z$",
+      "$=-b\\,x$",
+      "$-c$"
      ],
-     "result_label": "量 1 と量 2 の比の関係"
-    }
+     "cancel": 3,
+     "result": "$y-z=(a-b)\\,x$",
+     "note": "2 つの式を足すと $c$ が消える"
+    },
+    "options": {}
    }
   },
   "requires": [],

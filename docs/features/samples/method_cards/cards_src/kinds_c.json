@@ -25,7 +25,9 @@
      "moved": "$a$ を変えた曲線",
      "x": "$x$"
     },
-    "options": {}
+    "options": {
+     "level": "zero"
+    }
    }
   },
   "requires": [
@@ -74,7 +76,9 @@
      "gap": "係数の分のずれ",
      "verdict": "桁は合う"
     },
-    "options": {}
+    "options": {
+     "scale": "orders"
+    }
    }
   },
   "requires": [
@@ -120,9 +124,11 @@
     "labels": {
      "form_a": "$y = a\\,x^3 + b$",
      "form_b": "$x = \\left(\\frac{y-b}{a}\\right)^{1/3}$",
-     "same": "同じ関係を書き直す"
+     "same": "同じ関係（$a\\neq0$）"
     },
-    "options": {}
+    "options": {
+     "relation": "equivalent"
+    }
    }
   },
   "requires": [

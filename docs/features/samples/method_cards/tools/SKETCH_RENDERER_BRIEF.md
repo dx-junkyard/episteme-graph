@@ -7,7 +7,7 @@
 - 書くのは作業フォルダの `mc-sketch.js` と確認用の `sketch_sheet.html`・`sketch_shoot.py`・`sketch_shots/` だけ。`cards_src/`・`build.py`・`gallery_template.html` に触れない。
 
 ## 契約
-`sketch_contract.json`（作業フォルダ）が正本。`types[]` の各型について、`draws`（描くもの）・`slots`（欄）・`options` を満たす絵を描く。
+`backend/core/method_cards/sketch_contract.json`（リポジトリ）が正本。`types[]` の各型について、`draws`（描くもの）・`slots`（欄）・`options` を満たす絵を描く。
 
 ```js
 window.MCSketch = {

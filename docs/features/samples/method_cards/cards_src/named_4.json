@@ -19,6 +19,17 @@
     "before": "-\\tfrac12 K(\\phi)(\\partial\\phi)^2 - V(\\phi)",
     "after": "-\\tfrac12 (\\partial\\chi)^2 - U(\\chi)",
     "step_label": "$\\phi(\\chi)$ は $d\\chi=\\sqrt{K}d\\phi$ を積分し逆に解く。$U(\\chi)=V(\\phi(\\chi))$"
+   },
+   "sketch": {
+    "type": "relabel_axes",
+    "labels": {
+     "old_var": "元の場 $\\phi$",
+     "new_var": "新しい場 $\\chi$",
+     "rule": "$d\\chi=\\sqrt{K}\\,d\\phi$",
+     "same": "同じ物理・運動項は標準の形に",
+     "y": "ポテンシャル $V$"
+    },
+    "options": {}
    }
   },
   "requires": [
@@ -81,13 +92,13 @@
     "type": "combine_blocks",
     "labels": {
      "parts": [
-      "$D^n(a)$：実際の宇宙",
-      "$F_n$：EdS の形"
+      "時間: 実際の $D(a)^n$",
+      "形: 物質だけの宇宙の $F_n$"
      ],
      "ops": [
       "×"
      ],
-     "result": "$\\delta^{(n)}$ の近似"
+     "result": "$n$ 次の密度の近似"
     },
     "options": {}
    }
@@ -137,14 +148,15 @@
    "sketch": {
     "type": "approx_window",
     "labels": {
-     "exact": "天球",
-     "approx": "平面",
-     "window": "狭い範囲",
-     "outside": "曲がりの補正が効く",
-     "x": "角度"
+     "exact": "球面の断面（弧）",
+     "approx": "接する平面",
+     "window": "接点の近くの狭い範囲",
+     "outside": "離れると曲がりが効く",
+     "x": "接平面に沿った位置"
     },
     "options": {
-     "shape": "line"
+     "shape": "flat",
+     "anchor": "peak"
     }
    }
   },
@@ -267,7 +279,7 @@
     "labels": {
      "parts": [
       "推定した逆共分散（大きめ）",
-      "補正の因子（1 より小）"
+      "$(N-p-2)/(N-1)$"
      ],
      "ops": [
       "×"
@@ -381,6 +393,20 @@
     "before": "\\int d^dx\\, e^{f(x)}",
     "after": "e^{f(x_0)}\\frac{(2\\pi)^{d/2}}{\\sqrt{\\det(-\\partial\\partial f(x_0))}}",
     "step_label": "$f$ を最大点 $x_0$ で二次まで展開。$d$: 変数の数、$\\partial\\partial f$: 2 階微分の行列"
+   },
+   "sketch": {
+    "type": "approx_window",
+    "labels": {
+     "exact": "被積分関数 $e^{f(x)}$",
+     "approx": "ガウスの山",
+     "window": "最大点のまわり",
+     "outside": "両側の裾では合わない",
+     "x": "変数 $x$"
+    },
+    "options": {
+     "shape": "curve",
+     "anchor": "peak"
+    }
    }
   },
   "requires": [
@@ -447,11 +473,14 @@
     "labels": {
      "whole": "角度に依存する量",
      "parts": [
-      "$\\ell=0$（等方）",
-      "$\\ell=2$（四重極）",
-      "$\\ell\\ge4$（高い成分）"
+      "$\\ell=0$ の成分",
+      "$\\ell=1$ の成分",
+      "$\\ell=2,3,\\ldots$ の成分"
      ],
-     "rule": "ルジャンドル多項式で射影"
+     "rule": "$\\mathcal L_\\ell(\\mu)$ に射影して分ける"
+    },
+    "options": {
+     "join": "sum"
     }
    }
   },
@@ -504,11 +533,13 @@
    "sketch": {
     "type": "points_mean",
     "labels": {
-     "samples": "場所ごとの値",
-     "mean": "平均の値",
+     "samples": "場所ごとに違う $W(x)$",
+     "mean": "平均 $\\bar W$ で置く",
      "x": "場所"
     },
-    "options": {}
+    "options": {
+     "samples": "curve"
+    }
    }
   },
   "requires": [
@@ -553,18 +584,21 @@
     "type": "steps_chain",
     "labels": {
      "boxes": [
-      "単体（変数+1 個の点）",
-      "最悪の点を裏返す",
-      "伸ばす・縮める",
-      "極小の近くで縮む"
+      "点の組（変数＋1 個）",
+      "値が最悪の点",
+      "反対側へ移した点",
+      "伸ばすか縮める"
      ],
      "moves": [
       "値を比べる",
-      "結果で選ぶ",
-      "くり返す"
-     ]
+      "重心の反対側へ",
+      "結果で選ぶ"
+     ],
+     "loop_label": "収まるまでくり返す"
     },
-    "options": {}
+    "options": {
+     "loop": "back"
+    }
    }
   },
   "requires": [
@@ -732,7 +766,9 @@
      ],
      "rule": "積の形と仮定する"
     },
-    "options": {}
+    "options": {
+     "join": "product"
+    }
    }
   },
   "requires": [
@@ -865,12 +901,12 @@
     "labels": {
      "terms": [
       "$q$",
-      "$D\\Psi^{(1)}$",
-      "$D^2\\Psi^{(2)}$",
+      "$D\\,\\Psi^{(1)}$",
+      "$D_2\\,\\Psi^{(2)}$",
       "$\\cdots$"
      ],
      "drop_from": 3,
-     "keep": "一次まで残す",
+     "keep": "初期位置 $q$ ＋ 1 次の変位",
      "drop": "二次以上を落とす"
     },
     "options": {}

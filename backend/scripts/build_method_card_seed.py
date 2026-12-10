@@ -20,8 +20,9 @@
 - 名前のある手法（``named_*.json``）は別のファイル ``method_cards_named.json`` に書く（§22.1）。``seed_key`` は
   ``mc|named|{slug}``・候補で入る（凍結しない）。``aliases`` は ``library_entries.aliases``、``compare_with`` は
   ``body.method_card`` に ``[{key, line}]`` の形で入れる。``examples`` は入れない。
-- 検査は ``core.method_cards.schema``（字数の上限・内部 ID・絵の部品の検査）と、見本の ``sketch_contract.json``
-  （下絵の欄と選択肢）。1 件でも通らなければ書き出さずに exit 1。
+- 検査は ``core.method_cards.schema`` の 1 箇所（字数の上限・内部 ID・絵の部品の検査、下絵は契約の正本
+  ``backend/core/method_cards/sketch_contract.json`` による欄・欄の種類・選択肢の検査 = §24 SK4）。
+  1 件でも通らなければ書き出さずに exit 1。
 - 並び: 族のカード（``ICON_FAMILIES`` の順）→ 型のカード（``METHOD_KINDS`` の順）。
 - 攻略の型のライブラリの欄（``attack_pattern_library_design.md`` §6）: ``docs/features/samples/attack_patterns/cards/
   method_tags.json``（``{"<card_key>": {"concession": "<key>", "serves": ["strategy:<slug>", ...]}}``・card_key は
@@ -107,31 +108,9 @@ def tag_warnings(entries: list[dict], tags: dict[str, dict]) -> list[str]:
     return warnings
 
 
-def _sketch_contract() -> dict[str, dict]:
-    data = json.loads((SAMPLES / "sketch_contract.json").read_text(encoding="utf-8"))
-    return {t["type"]: t for t in data.get("types", [])}
-
-
-def _check_sketch_contract(key: str, sketch: dict | None, contract: dict[str, dict]) -> list[str]:
-    if not sketch:
-        return []
-    problems: list[str] = []
-    spec = contract.get(str(sketch.get("type") or ""))
-    if spec is None:
-        return [f"{key}: 下絵の型が契約に無い: {sketch.get('type')}"]
-    for slot in (sketch.get("labels") or {}):
-        if slot not in spec.get("slots", {}):
-            problems.append(f"{key}: 下絵 {sketch['type']} に無い欄: {slot}")
-    for option, value in (sketch.get("options") or {}).items():
-        if value not in (spec.get("options") or {}).get(option, []):
-            problems.append(f"{key}: 下絵の選択肢が不正: {option}={value}")
-    return problems
-
-
 def build_entries(tags: dict[str, dict] | None = None) -> tuple[list[dict], list[str]]:
     """見本 → 同梱エントリの列。``(entries, problems)``。``tags`` 省略時は ``method_tags.json`` を読む。"""
     tags = _load_tags() if tags is None else tags
-    contract = _sketch_contract()
     problems: list[str] = []
     by_key: dict[str, dict] = {}
     for src in _load_sources():
@@ -167,7 +146,6 @@ def build_entries(tags: dict[str, dict] | None = None) -> tuple[list[dict], list
         except ValueError as exc:
             problems.append(f"{key}: {str(exc)[:300]}")
             continue
-        problems.extend(_check_sketch_contract(key, card.get("sketch"), contract))
         if level == vocab.LEVEL_KIND:
             row = vocab.kind_row(key.split(":", 1)[1])
             if row is not None and row[2] != name:
@@ -206,7 +184,6 @@ def _compare_with(raw: object) -> list[dict]:
 def build_named_entries(tags: dict[str, dict] | None = None) -> tuple[list[dict], list[str]]:
     """見本の名前のある手法 → 同梱エントリの列（§22.1）。``(entries, problems)``。"""
     tags = _load_tags() if tags is None else tags
-    contract = _sketch_contract()
     problems: list[str] = []
     entries: list[dict] = []
     seen: set[str] = set()
@@ -248,7 +225,6 @@ def build_named_entries(tags: dict[str, dict] | None = None) -> tuple[list[dict]
         except ValueError as exc:
             problems.append(f"{key}: {str(exc)[:300]}")
             continue
-        problems.extend(_check_sketch_contract(key, card.get("sketch"), contract))
         entries.append({
             "seed_key": vocab.seed_key_for(key),
             "review_status": "candidate",
