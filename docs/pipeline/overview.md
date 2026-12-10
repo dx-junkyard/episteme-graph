@@ -73,7 +73,7 @@
 | — | （フック） `_hook_equation_evidence_backfill` | 式レコードへ `source_evidence_ids` を還流（決定論・追加のみ） | Det | — |
 | 12 | `claim_object_builder` | **ClaimObjectBuilder** 最終 claims.json 組立 | Det | ClaimObjectBuildResult |
 | — | （フック） `_hook_claim_equation_canonicalization` | claim/equation の正規化後処理 | Det | — |
-| 13 | `symbol_registry` | **SymbolRegistryBuilder** 数式記号の定義・表記ゆれ管理 | Det | SymbolRegistryResult |
+| 13 | `symbol_registry` | **SymbolRegistryBuilder** 数式記号の定義・表記ゆれ管理 + 式どうしのつながりの正規化（`EquationLinkNormalizer`。規則は [agents.md](agents.md)「式どうしのつながりの正規化」） | Det | SymbolRegistryResult |
 | 14 | `derivation_chain` | **DerivationChainAgent** 式間導出チェーン構築 | Det | DerivationChainResult |
 | — | （フック） `_hook_equation_claim_synthesis` | 式↔claim の合成後処理 + step ⇄ claim 参照のバックフィル | Det | — |
 | 15 | `figure_table_semantics` | **FigureTableSemanticsAgent** 図表の意味復元（caption-first。LLM enricher は任意で現状未配線） | Det | FigureTableSemanticsResult |
