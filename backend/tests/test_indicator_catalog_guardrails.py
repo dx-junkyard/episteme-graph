@@ -307,6 +307,11 @@ _NON_INDICATOR_ROUTES: dict[str, str] = {
     "/api/admin/landscape/courses/{course_id}/placements": _R_WORKSPACE,
     "/api/admin/landscape/documents/{document_ref}/placements": _R_WORKSPACE,
     # -- L層ライブラリ -------------------------------------------------------
+    # -- 紹介の枠（reading_path_design.md。本人が書いた読む順と、項目に選ぶ論文・見る所の候補） --
+    "/api/admin/reading-paths": _R_OBJECT,
+    "/api/admin/reading-paths/{path_id}": _R_OBJECT,
+    "/api/admin/reading-paths/documents": _R_OBJECT,
+    "/api/admin/reading-paths/documents/{document_id}/look-choices": _R_WORKSPACE,
     "/api/admin/library/domains": _R_SETTING,
     # goal_loop r1（IK-1210〜1212）: 分野の選択肢・1 エントリの所在・部品 × 論文の題の列挙（数を返さない）。
     "/api/admin/library/domain-choices": _R_SETTING,

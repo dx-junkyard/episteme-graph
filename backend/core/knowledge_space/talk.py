@@ -24,7 +24,8 @@ from typing import Any, Callable, Mapping
 
 from pydantic import BaseModel, Field
 
-from core.knowledge_space import builder, schema, search
+from core.discuss.mirroring import extract_mirror
+from core.knowledge_space import actions, builder, schema, search
 from core.label_vocab import AI_READING_LABEL
 from core.text_hygiene import UNTRUSTED_SOURCE_NOTICE, strip_control_sequences
 
@@ -88,15 +89,51 @@ PROMPT_HEADER = (
     "確かめていないと書いてください。\n"
     "12. 「通ってきた論文」に現れるかどうかは、材料の「通ってきた論文」の行のとおりに言ってください。\n"
     "\n"
+    "発話の読み分け（turn_kind）:\n"
+    "13. 利用者の文を読み、turn_kind に次のどれか 1 つを入れてください。迷ったら guide にしてください。\n"
+    "  - operate: 画面の操作を頼んでいる（広げて・戻って・開いて・比べて・閉じて など）。\n"
+    "  - guide: 場所・関係・説明を尋ねている（これまでどおりの案内）。\n"
+    "  - think: 自分の考え・仮説・迷いを話している（答えや行き先を求めていない）。\n"
+    "14. operate のときは、下の「画面の操作の候補」の中から持ち手（A1 のような印）を 1 つ action に入れ、"
+    "move_to は null にし、reply は 1 文にしてください。候補に無い操作を作らないでください。"
+    "operate 以外では action を null にしてください。\n"
+    "15. think のときは、画面を動かさないので move_to と action を null にし、reply を次の順に組んでください。\n"
+    "  (1) 利用者の言葉を「」で逐語に引いて、考えを 1 文で言い直し、その 1 文を〔鏡〕と〔/鏡〕で囲む。\n"
+    "  (2) 行き先の候補の中から、その考えに関わるもの（支える・食い違う・別の攻め方をしている）を 2 つまで、"
+    "材料の札（論文の文 / 解析の要約 / 確定 / 候補（未確認））のとおりに伝え、destinations に入れる。\n"
+    "  (3) 最後に問いを 1 つだけ返す（前提・適用範囲・食い違う材料との関係のどれか）。\n"
+    "  考えの当否・良し悪し・検証されているかどうか、このコーパスの外に有る・無い、材料に無い論文の中身は言わないでください。"
+    "材料に無いことを言うときは「一般的には」と断って 1 文までにし、数と式を含めないでください。"
+    "合う材料が無ければ「このコーパスの中では、関わる材料が見つかりませんでした」と言い、言い直しと問いだけを返してください。\n"
+    "\n"
     + UNTRUSTED_SOURCE_NOTICE
+)
+
+#: 読み上げ用の文の契約（``response_mode="spoken"`` のときだけヘッダ末尾に足す。route が共通骨格の
+#: ``build_turn_messages(spoken_contract=)`` に渡す。text 経路の LLM 入力は一字も変えない）。
+SPOKEN_CONTRACT = (
+    "\n音声で読み上げるための spoken を別に返してください。結論を先に、2〜4 文、箇条書き・見出し・記号・LaTeX を使わず、"
+    "数式は言葉で読み下してください。持ち手（K1・A1 のような印）と内部の識別子は言わず、行き先は名前で呼んでください。"
+    "行き先を出したときは、最後に「" + schema.SPOKEN_DESTINATIONS_NOTE + "」と添え、いくつ出したかは言わないでください。"
+    "「" + AI_READING_LABEL + "」のような出所の印は言わないでください。〔鏡〕の印は spoken に書かないでください。"
 )
 
 _GROUNDING_CENTER_TITLE = "[いまの場所（資料由来のデータ）]"
 _GROUNDING_CANDIDATES_TITLE = "[行き先の候補（資料由来のデータ・持ち手で選ぶ）]"
 _GROUNDING_NO_CANDIDATES = "（候補はありません）"
+_GROUNDING_ACTIONS_TITLE = "[画面の操作の候補（持ち手 A… で選ぶ。operate のときだけ使う）]"
 
 _HANDLE_RE = re.compile(r"^\s*[\[［(（]?\s*[Kk]\s*(\d{1,3})\s*[\]］)）]?\s*$")
 _HANDLE_IN_TEXT_RE = re.compile(r"(?<![A-Za-z0-9_])K(\d{1,3})(?![0-9])")
+_ACTION_HANDLE_IN_TEXT_RE = re.compile(r"(?<![A-Za-z0-9_])A(\d{1,3})(?![0-9])")
+_MIRROR_MARKERS = ("〔鏡〕", "〔/鏡〕")
+
+
+#: 読み違いの訂正（``read_as="guide"``）のときだけ指示の末尾に足す 1 文（設計書 §5.1）。
+READ_AS_GUIDE_NOTE = (
+    "この発話は、場所・関係・説明を尋ねるものとして読んでください（turn_kind は guide）。"
+    "操作は選ばず、壁打ちの返事の形（言い直しと問い）にもしないでください。"
+)
 
 
 class TalkDestination(BaseModel):
@@ -110,6 +147,10 @@ class TalkOutput(BaseModel):
     reply: str = ""
     move_to: str | None = None
     destinations: list[TalkDestination] = Field(default_factory=list)
+    #: 発話の読み分け（operate / guide / think。語彙外・空は guide に倒す）。
+    turn_kind: str = "guide"
+    #: 画面の操作の持ち手（A1…）。operate のときだけ。
+    action: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +314,7 @@ def _material(text: Any, limit: int = PROMPT_LINE_MAX_CHARS) -> str:
 
 
 def grounding_text(index: Mapping[str, Any], center_ref: str, candidates: list[dict], *,
-                   trail_paper: str = "") -> str:
+                   trail_paper: str = "", actions: list[dict] | None = None) -> str:
     """資料由来の区画（いまの場所・候補の一覧）。件数・濃さ・参照は入れない。"""
     center = builder.node_dto(index, center_ref, center=True) or {}
     lines = [_GROUNDING_CENTER_TITLE]
@@ -310,6 +351,14 @@ def grounding_text(index: Mapping[str, Any], center_ref: str, candidates: list[d
         if cand.get("trail_paper"):
             parts.append(f"通ってきた論文: {_material(cand['trail_paper'], schema.TALK_NOTE_MAX_CHARS)}")
         lines.append(" | ".join(parts))
+    if actions:
+        lines.append("")
+        lines.append(_GROUNDING_ACTIONS_TITLE)
+        for act in actions:
+            label = _material(act.get("label"))
+            if act.get("needs_confirm"):
+                label += "（利用者の確かめを受けてから実行されます）"
+            lines.append(f"{act['handle']} | {label}")
     return "\n".join(lines)
 
 
@@ -324,12 +373,15 @@ def _note_line(note: Mapping[str, Any]) -> str:
 
 
 def prompt_parts(index: Mapping[str, Any], center_ref: str, candidates: list[dict], *,
-                 trail: Any = ()) -> tuple[str, str]:
-    """``(指示, 資料由来の区画)``。route は ``build_turn_messages(inject="current_user")`` に渡す。"""
+                 trail: Any = (), actions: list[dict] | None = None) -> tuple[str, str]:
+    """``(指示, 資料由来の区画)``。route は ``build_turn_messages(inject="current_user")`` に渡す。
+
+    ``actions`` = 画面の操作の候補（``actions.build_action_candidates``）。行き先の候補とは別の区画に入れる。
+    """
     trail_refs = normalize_trail(index, center_ref, trail)
     nodes = index.get("nodes") or {}
     trail_paper = next((r for r in trail_refs if nodes.get(r, {}).get("type") == schema.TYPE_PAPER), "")
-    return PROMPT_HEADER, grounding_text(index, center_ref, candidates, trail_paper=trail_paper)
+    return PROMPT_HEADER, grounding_text(index, center_ref, candidates, trail_paper=trail_paper, actions=actions)
 
 
 # ---------------------------------------------------------------------------
@@ -352,8 +404,9 @@ def _field(obj: Any, key: str) -> Any:
     return getattr(obj, key, None)
 
 
-def replace_handles(text: str, by_handle: Mapping[str, dict]) -> str:
-    """本文に書かれた持ち手を候補の名前に置き換える（内部の印を画面に出さない）。"""
+def replace_handles(text: str, by_handle: Mapping[str, dict],
+                    action_by_handle: Mapping[str, dict] | None = None) -> str:
+    """本文に書かれた持ち手を候補の名前（操作の持ち手は操作の表示名）に置き換える（内部の印を画面に出さない）。"""
 
     def _sub(match: re.Match) -> str:
         cand = by_handle.get(handle_for(int(match.group(1))))
@@ -361,7 +414,16 @@ def replace_handles(text: str, by_handle: Mapping[str, dict]) -> str:
             return match.group(0)
         return "「" + str(cand["node"].get("name") or "") + "」"
 
-    return _HANDLE_IN_TEXT_RE.sub(_sub, text)
+    def _sub_action(match: re.Match) -> str:
+        cand = (action_by_handle or {}).get(actions.action_handle_for(int(match.group(1))))
+        if cand is None:
+            return match.group(0)
+        return "「" + str(cand.get("label") or "") + "」"
+
+    text = _HANDLE_IN_TEXT_RE.sub(_sub, text)
+    if action_by_handle:
+        text = _ACTION_HANDLE_IN_TEXT_RE.sub(_sub_action, text)
+    return text
 
 
 def validate_choice(parsed: Any, candidates: list[dict]) -> tuple[dict | None, list[dict]]:
@@ -391,19 +453,82 @@ def validate_choice(parsed: Any, candidates: list[dict]) -> tuple[dict | None, l
 # ---------------------------------------------------------------------------
 
 
-def degraded_result(index: Mapping[str, Any], center_ref: str, message: Any) -> dict:
-    """呼び出しが失敗したときの応答（固定文 + 検索の上位・``degraded: True``）。"""
+def degraded_result(index: Mapping[str, Any], center_ref: str, message: Any, *, spoken: bool = False) -> dict:
+    """呼び出しが失敗したときの応答（固定文 + 検索の上位・``degraded: True``）。
+
+    読み分けは ``guide``・操作は無し・鏡は無し。``spoken`` のときは固定文をそのまま読み上げ用の文にする。
+    """
     hits = [
         node for node in search.find_candidates_for_message(index, message, limit=schema.SEARCH_LIMIT)
         if node.get("ref") and node.get("ref") != center_ref
     ][:DESTINATION_LIMIT]
-    return {
-        "reply": DEGRADED_REPLY if hits else DEGRADED_REPLY_NO_MATCH,
+    reply = DEGRADED_REPLY if hits else DEGRADED_REPLY_NO_MATCH
+    out = {
+        "reply": reply,
         "stance_label": None,
         "destinations": [{"node": node, "reason": DEGRADED_REASON} for node in hits],
         "move_to": None,
         "degraded": True,
+        "turn_kind": schema.TURN_GUIDE,
+        "turn_kind_label": schema.turn_kind_label(schema.TURN_GUIDE),
+        "action": None,
+        "mirror": None,
     }
+    if spoken:
+        out["spoken"] = reply
+    return out
+
+
+def normalize_turn_kind(value: Any) -> str:
+    """語彙外・空は ``guide`` に倒す。"""
+    text = str(value or "").strip().lower() if isinstance(value, str) else ""
+    return text if text in schema.TURN_KINDS else schema.TURN_GUIDE
+
+
+def _strip_mirror_markers(text: str) -> str:
+    for marker in _MIRROR_MARKERS:
+        text = text.replace(marker, "")
+    return text
+
+
+def resolve_choices(
+    parsed: Any,
+    candidates: list[dict],
+    action_candidates: list[dict],
+) -> tuple[str, dict | None, list[dict], dict | None]:
+    """``(turn_kind, move_to, destinations, action)`` をサーバ側で検証する（プロンプトに頼らない）。
+
+    1. ``turn_kind`` は語彙外・空を ``guide`` に倒す。
+    2. 行き先と操作は候補に無い持ち手を捨てる。
+    3. ``think`` では ``move_to`` と ``action`` を null（KV4 — 考えているときは画面を動かさない）。
+    4. ``move_to`` と ``action`` が両方あれば ``action`` を捨てる（1 往復で画面が動くのは 1 回）。
+    5. 有効な ``action`` が残れば ``operate``（画面の印と実際の動きを一致させる）。``operate`` で有効な
+       ``action`` が無ければ ``guide`` として扱う（行き先だけ返す）。
+    """
+    turn_kind = normalize_turn_kind(_field(parsed, "turn_kind"))
+    move_to, destinations = validate_choice(parsed, candidates)
+    action = actions.validate_action(action_candidates, _field(parsed, "action"))
+    if turn_kind == schema.TURN_THINK:
+        return turn_kind, None, destinations, None
+    if move_to is not None and action is not None:
+        action = None
+    if action is not None:
+        turn_kind = schema.TURN_OPERATE
+    elif turn_kind == schema.TURN_OPERATE:
+        turn_kind = schema.TURN_GUIDE
+    return turn_kind, move_to, destinations, action
+
+
+def _spoken_text(raw: Any, reply: str, by_handle: Mapping[str, dict],
+                 action_by_handle: Mapping[str, dict], has_destinations: bool) -> str:
+    """読み上げ用の文（空なら ``reply``）。持ち手・鏡の印を落とし、行き先を出したときは在処の 1 文を添える。"""
+    text = strip_control_sequences(str(raw or "")).strip()
+    text = _strip_mirror_markers(replace_handles(text, by_handle, action_by_handle)).strip()
+    if not text:
+        text = _strip_mirror_markers(reply).strip()
+    if has_destinations and schema.SPOKEN_DESTINATIONS_NOTE.rstrip("。") not in text:
+        text = (text + " " + schema.SPOKEN_DESTINATIONS_NOTE).strip()
+    return text
 
 
 def run_talk(
@@ -414,17 +539,32 @@ def run_talk(
     prior_messages: list[dict],
     turn: Callable[..., Any],
     trail: Any = (),
+    view: Any = None,
+    response_mode: str = "text",
+    read_as: str = "",
 ) -> dict:
-    """1 往復（呼び出しは ``turn`` 1 回）。
+    """1 往復（呼び出しは ``turn`` 1 回 — KV5）。
+
+    ``read_as="guide"`` = 読み違いの訂正（設計書 §5.1）。操作の候補を作らず、指示に 1 文を足し、
+    ``turn_kind`` を ``guide`` に固定する（その 1 往復だけ・持ち越さない）。
 
     ``turn(header=, grounding_text=, message=, prior_messages=, output_model=, degraded_reply=,
-    stance_label=)`` は ``reply`` / ``parsed`` / ``degraded`` を持つ結果を返す（route が共通骨格
-    ``structured_turn`` を包んで渡す）。
+    stance_label=, spoken=, spoken_contract=)`` は ``reply`` / ``parsed`` / ``degraded``（spoken のときは
+    ``spoken`` も）を持つ結果を返す（route が共通骨格 ``structured_turn`` を包んで渡す）。
 
-    戻り値: ``{reply, stance_label, destinations: [{node, reason}], move_to: node | None, degraded}``。
+    戻り値: ``{reply, stance_label, destinations: [{node, reason}], move_to: node | None, degraded,
+    turn_kind, turn_kind_label, action, mirror}``（``response_mode="spoken"`` のときだけ ``spoken`` を足す）。
+    ``view`` = 画面の表示状態（``focus_group`` だけを読む）。
     """
+    spoken_mode = response_mode == "spoken"
     candidates = build_candidates(index, center_ref, message, trail=trail)
-    header, grounding = prompt_parts(index, center_ref, candidates, trail=trail)
+    hood = builder.build_neighborhood(index, center_ref) if center_ref else None
+    forced_guide = read_as == schema.TURN_GUIDE
+    action_candidates = [] if forced_guide else actions.build_action_candidates(
+        index, center_ref, hood, trail=trail, view=view)
+    header, grounding = prompt_parts(index, center_ref, candidates, trail=trail, actions=action_candidates)
+    if forced_guide:
+        header = header + "\n\n" + READ_AS_GUIDE_NOTE
     try:
         result = turn(
             header=header,
@@ -434,27 +574,51 @@ def run_talk(
             output_model=TalkOutput,
             degraded_reply=DEGRADED_REPLY,
             stance_label=AI_READING_LABEL,
+            spoken=spoken_mode,
+            spoken_contract=SPOKEN_CONTRACT,
         )
     except Exception:  # noqa: BLE001 — 同期パスは 500 にしない（KS8）
         logger.warning("knowledge_space talk: turn failed", exc_info=True)
         result = None
     parsed = getattr(result, "parsed", None) if result is not None else None
     if result is None or getattr(result, "degraded", False) or parsed is None:
-        return degraded_result(index, center_ref, message)
+        return degraded_result(index, center_ref, message, spoken=spoken_mode)
 
     by_handle = {c["handle"]: c for c in candidates}
-    move_to, destinations = validate_choice(parsed, candidates)
+    action_by_handle = {c["handle"]: c for c in action_candidates}
+    turn_kind, move_to, destinations, action = resolve_choices(parsed, candidates, action_candidates)
+    if forced_guide:
+        turn_kind, action = schema.TURN_GUIDE, None
     reply = strip_control_sequences(str(getattr(result, "reply", "") or "")).strip()
-    reply = replace_handles(reply, by_handle).strip()
+    reply = replace_handles(reply, by_handle, action_by_handle).strip()
+    mirror = None
+    if turn_kind == schema.TURN_THINK:
+        reply, mirror = extract_mirror(reply, message, moved_note=schema.MIRROR_MOVED_NOTE)
+        reply = reply.strip()
+    else:
+        reply = _strip_mirror_markers(reply).strip()
     if not reply:
         reply = EMPTY_REPLY if destinations else EMPTY_REPLY_NO_DEST
-    return {
+    # 確かめてから実行する操作（KV3）は、AI の「〜します」という言い切りを出さず、サーバの確かめの文を
+    # 返事と読み上げの両方に使う（言い切りのあとに「よろしいですか」と聞く二重の言い方にしない）。
+    confirm_text = str((action or {}).get("confirm_text") or "") if (action or {}).get("needs_confirm") else ""
+    if confirm_text:
+        reply = confirm_text
+    out = {
         "reply": reply,
         "stance_label": AI_READING_LABEL,
         "destinations": [{"node": d["candidate"]["node"], "reason": d["reason"]} for d in destinations],
         "move_to": move_to["node"] if move_to else None,
         "degraded": False,
+        "turn_kind": turn_kind,
+        "turn_kind_label": schema.turn_kind_label(turn_kind),
+        "action": actions.public_action(action),
+        "mirror": mirror,
     }
+    if spoken_mode:
+        out["spoken"] = confirm_text or _spoken_text(getattr(result, "spoken", None) or _field(parsed, "spoken"),
+                                     reply, by_handle, action_by_handle, bool(destinations))
+    return out
 
 
 __all__ = [
@@ -469,6 +633,9 @@ __all__ = [
     "MESSAGE_MAX_CHARS",
     "ORIGINAL_TEXT_PLACES",
     "PROMPT_HEADER",
+    "SPOKEN_CONTRACT",
+    "normalize_turn_kind",
+    "resolve_choices",
     "TalkOutput",
     "build_candidates",
     "normalize_trail",

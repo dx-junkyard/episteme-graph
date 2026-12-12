@@ -48,6 +48,7 @@ RESEARCHER_TEACHER_FILES: frozenset[str] = frozenset(
         "28-admin-visual-explainer.md",
         "29-admin-paper-compare.md",
         "30-admin-knowledge-space.md",
+        "31-teacher-reading-paths.md",
     }
 )
 

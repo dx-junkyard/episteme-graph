@@ -163,6 +163,9 @@ def _chunk_section_blocks(
         if tei_section_id:
             meta["tei_section_id"] = tei_section_id
         meta.update(_tex_reference_metadata_from_blocks(pending_block_ids, blocks))
+        kinds = _block_kinds(pending_block_ids, blocks)
+        if kinds:
+            meta["block_kinds"] = kinds
         return SourceChunk(
             chunk_index=0,  # 後で全体採番
             text=text,
@@ -209,6 +212,9 @@ def _chunk_section_blocks(
             if block_tei_section_id:
                 long_meta["tei_section_id"] = block_tei_section_id
             long_meta.update(_tex_reference_metadata_from_blocks([block.block_id], blocks))
+            long_kinds = _block_kinds([block.block_id], blocks)
+            if long_kinds:
+                long_meta["block_kinds"] = long_kinds
             for sub in _split_long_text(text, max_chars):
                 yield SourceChunk(
                     chunk_index=0,
@@ -470,6 +476,21 @@ def _renumber_formulas(formulas: list[dict], start: int) -> list[dict]:
             updated["latex"] = str(updated.get("latex") or "").replace(old_id, new_id)
         renumbered.append(updated)
     return renumbered
+
+
+#: チャンクに載せる「どんな種類のブロックでできているか」（要約の母集合の選び方に使う — IK-1386）。
+#: 後付けの節（参考文献・謝辞）は ``back_matter`` の印で区別する。
+def _block_kinds(block_ids: list[str], blocks: list) -> list[str]:
+    kinds: set[str] = set()
+    for block in _block_by_id(block_ids, blocks):
+        raw = getattr(block, "raw", None) or {}
+        if isinstance(raw, dict) and raw.get("back_matter"):
+            kinds.add("back_matter")
+        else:
+            kind = str(getattr(block, "block_type", "") or "")
+            if kind:
+                kinds.add(kind)
+    return sorted(kinds)
 
 
 def _block_by_id(block_ids: list[str], blocks: list) -> list:

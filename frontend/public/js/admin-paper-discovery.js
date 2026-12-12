@@ -177,6 +177,8 @@
     query: "",
     closedWorldNote: "",
     total: null,
+    // 網の広さの段階の事実文（サーバの total_note — paper_radar_design.md §28）。
+    totalNote: "",
     searched: false,
     selected: {},
     showDismissed: false,
@@ -553,6 +555,7 @@
     state.query = "";
     state.closedWorldNote = "";
     state.total = null;
+    state.totalNote = "";
     state.searched = false;
     // 再オープン時は描き直したチェックボックス（未チェック）と状態を一致させる。
     state.showDismissed = false;
@@ -748,6 +751,7 @@
     state.query = "";
     state.closedWorldNote = "";
     state.total = null;
+    state.totalNote = "";
     state.searched = false;
     state.mode = "search";
     state.ranking = null;
@@ -893,6 +897,11 @@
               "分野の語彙から " + String(added) + "件のキーフレーズを供給しました。";
           } else {
             note.textContent = "";
+          }
+          // 英語の検索語が未登録の地図の概念（候補に出していない）をサーバの事実文のまま添える（§27）。
+          var missingNote = data && data.missing_english_note;
+          if (missingNote) {
+            note.textContent = (note.textContent ? note.textContent + " " : "") + String(missingNote);
           }
         }
         renderChips();
@@ -1181,6 +1190,7 @@
         state.query = (data && data.query) || "";
         state.closedWorldNote = (data && data.closed_world_note) || "";
         state.total = data && typeof data.total === "number" ? data.total : null;
+        state.totalNote = (data && data.total_note) || "";
         // サーバが実際に適用した並び順を記録する（要求と食い違ってもそのまま出す）。
         state.appliedOrder =
           data && data.order === "relevance" ? "relevance" : "date";
@@ -1275,7 +1285,8 @@
         "並び順: " + (ORDER_LABELS[state.appliedOrder] || ORDER_LABELS.date)
       );
     }
-    if (state.total !== null) parts.push("該当件数: " + String(state.total));
+    // 該当件数は数字で出さず、網の広さの段階の事実文にする（paper_radar_design.md §28・IK-1392）。
+    if (state.totalNote) parts.push(state.totalNote);
     if (state.closedWorldNote) parts.push(state.closedWorldNote);
     node.textContent = parts.join(" ／ ");
   }
@@ -1397,6 +1408,7 @@
     state.query = (data && data.query) || "";
     state.closedWorldNote = (data && data.closed_world_note) || "";
     state.total = data && typeof data.total === "number" ? data.total : null;
+        state.totalNote = (data && data.total_note) || "";
     state.appliedOrder =
       data && data.order === "relevance" ? "relevance" : "date";
     state.ranking = (data && data.ranking) || null;
@@ -1455,6 +1467,7 @@
     state.appliedOrder = "date";
     state.query = "";
     state.total = null;
+    state.totalNote = "";
     state.citationNote = "";
     state.citationSeeds = [];
     clearComplementState();
@@ -1556,6 +1569,7 @@
     state.appliedOrder = "date";
     state.query = "";
     state.total = null;
+    state.totalNote = "";
     state.citationSeeds = (data && data.seeds) || [];
     state.closedWorldNote = (data && data.closed_world_note) || "";
     state.citationNote = data && data.note ? String(data.note) : "";

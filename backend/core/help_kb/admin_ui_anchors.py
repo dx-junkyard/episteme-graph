@@ -404,6 +404,8 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "materials.landscape-propose",
         "materials.radar-compare",
         "materials.radar-distance",
+        # 取り出す順（検索語との一致の強い順 / 新しい順 — paper_radar_design.md §28）。
+        "materials.radar-fetch-order",
         # 取得する形式（TeX ソース / PDF）— arXiv の「Access Paper」の選択肢に対応。
         "materials.radar-format",
         "materials.radar-language",
@@ -512,6 +514,10 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         # ks_loop 第 1 周 担当 B（IK-1328）: 空間の中の検索・来た元の論文と並べて比べる。
         "knowledge-space.search",
         "knowledge-space.compare",
+        # 知識の空間の音声対話（knowledge_space_voice_design.md §8）: 🎤・確かめの「はい / いいえ」・この会話を控える。
+        "knowledge-space.voice",
+        "knowledge-space.voice-confirm",
+        "knowledge-space.talk-copy",
         "simulation.generate",
         "simulation.ledger-candidate",
         "simulation.ledger-candidate-decide",
@@ -572,6 +578,8 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "visual-explainer.parts-gallery",
         "visual-explainer.parts-gallery-copy",
         "visual-explainer.parts-gallery-filter",
+        # 手法の下絵（method_cards_design.md §24 SK3）: 部品の一覧の下絵の選択肢の切り替え。
+        "visual-explainer.parts-gallery-sketch-option",
     }
 )
 
@@ -908,6 +916,9 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "knowledge-space.talk": "teacher/30-admin-knowledge-space.md#knowledge-space-talk",
     "knowledge-space.search": "teacher/30-admin-knowledge-space.md#knowledge-space-search",
     "knowledge-space.compare": "teacher/30-admin-knowledge-space.md#knowledge-space-compare",
+    "knowledge-space.voice": "teacher/30-admin-knowledge-space.md#knowledge-space-voice",
+    "knowledge-space.voice-confirm": "teacher/30-admin-knowledge-space.md#knowledge-space-voice-confirm",
+    "knowledge-space.talk-copy": "teacher/30-admin-knowledge-space.md#knowledge-space-talk-copy",
 
     # --- simulation.* — 検証シミュレーション（simulation_bridge_design.md §7） ----------
     "simulation.generate": "teacher/27-admin-simulation-bridge.md#simulation-generate",
@@ -947,6 +958,7 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "visual-explainer.parts-gallery": "teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery",
     "visual-explainer.parts-gallery-filter": "teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery-filter",
     "visual-explainer.parts-gallery-copy": "teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery-copy",
+    "visual-explainer.parts-gallery-sketch-option": "teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery-sketch-option",
     # 説明レビューキュー：この論文の図解（グループ全体）と「図解の画面で確かめる」
     "deliberation.visual-plate-group": "teacher/28-admin-visual-explainer.md#review-queue-group",
     "deliberation.visual-plate-open": "teacher/28-admin-visual-explainer.md#review-queue-open",
@@ -1300,6 +1312,8 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "materials.radar-compare": "teacher/11-admin-materials.md#radar-compare",
     # 距離（近い / 中間 / 同じ分野の別テーマ。段階ラベルのみ・数値は出さない）
     "materials.radar-distance": "teacher/11-admin-materials.md#radar-distance",
+    # 取り出す順（arXiv から取る論文そのものが変わる。分野購読の並び順とは別 — §28）
+    "materials.radar-fetch-order": "teacher/11-admin-materials.md#radar-fetch-order",
     # 取得する形式（TeX ソース / PDF）— 既定は TeX ソース。TeX を公開していない
     # 論文では arXiv が返した PDF をそのまま取り込む（形式の判定はサーバ側）
     "materials.radar-format": "teacher/11-admin-materials.md#radar-format",

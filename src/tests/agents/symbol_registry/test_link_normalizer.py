@@ -35,13 +35,15 @@ def _equation(
     input_ids=None,
     output_ids=None,
     can_derive=True,
+    block_id=None,
 ):
     src = EquationSourceExtraction(
         raw_text=raw_text,
         latex=None,
         plain_text=raw_text,
+        # block_id=None → _result() が並び順の番号を振る（文書の順の手掛かり）。
         source_location={"page": 1, "section_id": "s1",
-                         "block_id": f"b_{equation_id}", "bbox": None},
+                         "block_id": block_id, "bbox": None},
         extraction_source="pdf_text_layer",
         extraction_status="complete",
     )
@@ -85,7 +87,13 @@ def _equation(
 
 
 def _result(equations):
-    return EquationSemanticsResult("doc", None, [], list(equations))
+    """並べた順を文書の順とする（block_id 未指定の式に ``tb{n}`` を振る）。"""
+    equations = list(equations)
+    for i, eq in enumerate(equations, start=1):
+        loc = eq.source_extraction.source_location
+        if not loc.get("block_id"):
+            loc["block_id"] = f"tb{i}"
+    return EquationSemanticsResult("doc", None, [], equations)
 
 
 def _provenance(eq):

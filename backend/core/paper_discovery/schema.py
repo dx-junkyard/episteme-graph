@@ -57,6 +57,13 @@ CANDIDATE_STATUSES = ("new", "ingested", "dismissed")
 #: ``core.label_vocab.RADAR_DISTANCE_SCALE`` 側にある（PR2 — 閾値・文字列をここに置かない）。
 RADAR_DISTANCES = ("near", "mid", "far")
 
+#: 論文レーダーが arXiv から**どの順で取り出すか**（§28・IK-1393）。arXiv API の
+#: ``sortBy`` に 1 対 1 で対応し、1 検索 1 回の呼び出しは変えない。
+#: ``match`` = arXiv の検索語との一致の強い順（古い原典・総説も届く）/
+#: ``newest`` = 投稿の新しい順。分野購読の ``order``（``date`` / ``relevance`` =
+#: 取得した後に手元で並べ替える）とは別の語で、取得する母集団そのものを変える。
+RADAR_FETCH_ORDERS = ("match", "newest")
+
 #: arXiv API の宛先ホスト（PD7 — 呼び出し側から URL を渡せない固定値）。
 ARXIV_API_HOST = "export.arxiv.org"
 
@@ -327,6 +334,11 @@ class ArxivEntry:
     version: Optional[int] = None
     pdf_url: str = ""
     abs_url: str = ""
+    #: 著者のコメント（``arxiv:comment``）と掲載情報（``arxiv:journal_ref``）。文書の種類
+    #: （総説・講義）の判定にだけ使い、:meth:`to_dict` には載せない（写しの列も増やさない —
+    #: §28・IK-1395）。第三者が書いた untrusted 入力。
+    comment: str = ""
+    journal_ref: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {

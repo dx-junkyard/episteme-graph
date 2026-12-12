@@ -1891,3 +1891,104 @@ paper_goal）/ `TestSeedKeyphraseSupply::test_title_keyphrases_rules`（題名�
 `test_paper_radar_wave26.py`（否定の文脈・名前・修飾語・単位・数詞・切れ端・概念の 1 語・検索項と一致チップ・校正した帯・
 配置からの分野・比較の文体）/ `test_paper_radar_guardrails.py::TestCompareGuards`（契約フレーズを `本文は簡潔な断定調で書く` に更新）/
 `test_paper_radar_ui_static.py::test_no_threshold_literals`（新しい閾値も JS に持たない）。
+
+## 27. 追補 — 新しい分野（ループ量子重力）の周回の是正: 文書の種類の語・所有格の名前・地図の英語の検索語・接続失敗のあとの抑制（2026-12-10・migration / env / アンカー / LLM コールなし）
+
+**出発点**（`uxsim/runs/lqg_loop/r1/`）: ①総説 2104.04394「A Short Review of Loop Quantum Gravity」を起点にすると、既定で有効な供給語が
+`Loop Quantum Gravity` / `Short Review` / `general relativity` / `Einstein` だった（`seed_review.json`）。②分野の地図を凍結した直後、
+分野購読のキーフレーズ候補が日本語の地図ラベル 30 件で、arXiv の検索語として使えなかった（T1.md 所見 2）。③検索の接続失敗（502）の
+直後に、同じ操作の流れで seed のメタデータを取りに行き 429 を受けて 10 分の抑制に入った。
+
+| 所見 | 根で直したこと | 正本 |
+|---|---|---|
+| ① `Short Review` | 文書の種類の語（review / lecture / introduction / overview / tutorial / report / essay）を名詞句の区切りにし、文書の種類の語と添う形容詞（short / brief / status …）だけの句を検索語の契約で落とす。`survey`（銀河サーベイ）・`summary`（summary statistics）・`primer`（PCR primer）・`perspective` は他分野の主題語になるので入れない | `radar._DOCUMENT_GENRE_WORDS` / `is_document_genre_phrase` / `_is_phrase_separator` |
+| ① `Einstein` | 所有格の出現（`Einstein's smooth continuum`）は 1 語の固有名に数えない（`Doppler shifts` §23 と同じ理由 — 名前が後ろの名詞を修飾しているだけ）。英字に挟まれた en ダッシュ類は材料の段で ASCII のハイフンにそろえ、`Press–Schechter` を 1 語のまま保つ（割れた `Press` / `Schechter` を出さない） | `radar._is_possessive_occurrence` / `strip_tex_for_phrases` |
+| ② 日本語ラベル | 骨格の概念に任意の欄 `search_terms`（英語の検索語・最大 3）を足した。骨格の生成（AI）が候補として書き、教員が draft で直して凍結する（凍結が人の確定 — KN-3 / AB4 を変えない）。供給は正本 `core.atlas.concept_search_terms`（`search_terms` → 英語のラベル → ラベルの括弧内の英語）だけを使い、分野購読（`vocab._skeleton_phrases`）と論文レーダーの段②（`radar._confirmed_placement_phrases`）が同じ関数を通る。英字を含まない語は全供給元で候補に出さない。英語の検索語も英語の確定別名も無い概念は `GET …/keyphrase-candidates` の `missing_english_labels` / `missing_english_note`（最大 8 件 + 「ほか」・件数なし）で事実として言い、画面はサーバ文言を素通しする | `core/atlas.py` / `core/atlas_generator.py` / `core/paper_discovery/vocab.py` / `routes/paper_discovery.py` / `admin-paper-discovery.js` |
+| ③ 接続失敗 → 429 | 接続の失敗（タイムアウト・接続拒否）のあと `CONNECT_FAILURE_BACKOFF_SECONDS`（60 秒・混雑クールダウンの秒数を超えない・0 で無効）は HTTP を出さずに `ArxivApiError` を投げる。429 ではないので `arxiv_blocked`（アクセス制限中のバナー）は立てない。検索の中の seed 取得が接続失敗なら、続く検索は HTTP を出さずに 502 になる | `arxiv_client._begin_connect_backoff` / `connect_backoff_active` |
+
+- **実データでの過不足**（開発 DB の 37 本の題 + 写しの要旨 + 中心命題で `title_thesis_keyphrases` を前後比較）: 変わったのは 3 本だけ —
+  2104.04394（`Short Review` / `Einstein` が落ちた）/ 1102.3660（`Zakopane lectures` が落ち `loop gravity` が残る）/
+  2611.15188（`Press` / `Schechter` → `Press-Schechter`）。ほかの 34 本は不変。
+- **判断点（落とさなかったもの）**: 日本語の名詞が続く名前（`Einstein フレーム`）は数える — `Euclid 型` の「型」のような接尾辞と名詞を文字だけでは
+  見分けられず、落とすと主題の名前（Euclid）まで失った（試して取り下げた）。引用の著者名（`Kitaura and Sinigaglia` の `Kitaura`）も、理論名
+  （`Galileon and Horndeski`）と文字だけでは区別できないので残した。ラベルの括弧の外の英字の断片（「EPRL 模型」の `EPRL`・「LOST 定理」の
+  `LOST`）は主語の名詞を失った断片で、別の主題に網を広げるので取らない（英語の別名を登録すれば候補に出る）。
+- **既存の凍結骨格**（astrophysics / particle_physics / loop_quantum_gravity）は `search_terms` を持たないので、凍結版のバイト列は変わらない
+  （空の欄は書かない）。英語の検索語は ①英語の別名の登録（VA6 — 確定は人）か ②次版の draft で `search_terms` を足す、のどちらかで足す。
+  学習者向けビュー（`learner_view`）には出さない。アンカーベクトルの合成テキストにも入れていない（`source_hash` を変えない）。
+
+### 27.1 設計時の検査（pre-mortem）
+
+| 変更の性質 | 型 | 本書での扱い |
+|---|---|---|
+| 供給語の材料に日本語ラベルが流れ、検索で何も当たらない | `contract-changed-one-side` | 当たる。検索語の契約（英字を含む）を供給の 1 箇所（`keyphrase_candidates` の全供給元・`seed_keyphrase_candidates` の全段）で検査 |
+| 地図のラベルを読む 2 経路（分野購読・レーダー段②）が別々に英語化する | `duplicate-canonical-sources` | 当たる。`core.atlas.concept_search_terms` 1 本に寄せた |
+| 英語の検索語の無い概念を黙って候補から消す | `information-dropped-as-unrepresentable` | 当たる。`missing_english_note` で事実として言う |
+| AI が骨格に英語を書く | `human-decision-authority`（族） | draft の候補として書くだけ。確定は凍結（人）・別名は VA6 のまま |
+| 接続失敗の直後の呼び出しが 429 を招く | `ordering-and-budget`（族） | 短い抑制（リトライではない）。429 の目印とは混ぜない |
+
+当たらない族: 再実行と削除（行も凍結版も書き換えない）。
+
+### 27.2 ガードレール
+
+`test_paper_discovery_supply_terms.py`（文書の種類の語・所有格・ダッシュ・`Euclid 型` を落とさないこと・ラベルからの英語の取り出し・
+parse / serialize の往復と空の欄を書かないこと・学習者ビュー非露出・生成の後処理・供給に英字の無い語が出ないこと・事実文に数字が無いこと・
+レーダー段②・接続失敗の窓と 0 秒での無効化）+ `test_paper_discovery_api.py::TestKeyphraseCandidates`。
+
+## 28. 追補 — ループ量子重力の周回（r1）の是正: 既定の語・網の広さの言い方・区別にならない注釈・取り出す順・総説と講義の印（2026-12-10・migration / env / LLM コール / arXiv 呼び出しの回数は増やさない）
+
+**出発点**（`uxsim/runs/lqg_loop/r1/` の S1_A / S2_A / S3_A と保存済みの応答 `radar_*.json`）: LQG にこれから着手する若手 3 名が、紹介された
+論文を起点に「次に読む 1 本」を選んだ。①起点 2104.04394 の既定クエリが主張の断片・上位の一般語の OR になり、網が gr-qc の大半に広がった
+（40 件中 LQG は 1 件）。関心語 1 語に絞ると 30 件すべてが該当分野になった。②該当件数が生の数字（127408 等）で出ていた。③着地の近さが
+全件「かなり近い」、着地・新しい面に同じノード（運動学的量子化・Chern-Simons 理論・Ashtekar-Lewandowski 測度）が候補の大半に付いた。
+④新着しか取らず、原典・定番の総説に届かなかった。⑤総説・講義か専門研究かを見分けられなかった。
+
+| 所見 | 根で直したこと | 正本 |
+|---|---|---|
+| ① 既定の網 | 既定で有効にする出所を**題名・承認済み部品・確認済みの地図**（`KEYPHRASE_DEFAULT_ENABLED_SOURCES`）に限る。中心命題・主張の概念の語は外した状態のチップで並べ（情報は落とさない）、理由を `seed.keyphrase_supply.default_note` で言う。既定の出所の語が無ければ中心命題 → 主張の順に 1 段だけ有効にする（near をカテゴリの新着に縮退させない）。題名の段を主張の概念の段より先に採る（上限で押し出されないように — §17 の段の順を改めた）。主張の概念名の断片（1 字の語・`of` / `and` 以外の前置詞・最後の語が過去分詞）は供給しない | `radar.apply_default_enabled` / `is_claim_fragment_phrase` / `seed_keyphrase_candidates` |
+| ② 生の件数 | `total` は API に残す（後方互換）が画面は描かない。網の広さは `search.total_scope_note` の 3 段（すべて / 一部 / ごく一部 — 「ごく一部」は該当 `TOTAL_VERY_BROAD_MIN` 件以上）の事実文 `total_note` で言う。レーダーと分野購読の両画面が同じ正本を使う | `search.total_scope_note` |
+| ③ 区別にならない注釈 | `radar.thin_common_annotations`: 地図のノードが着地か新しい面として、注釈の付いた候補の 1/3 以上（3 件以上）に現れるなら、候補ごとには出さず事実文 1 行で言う（着地は `common: true` の印を付けて残す — 測れなかったとは言わない）。近さがどの候補も同じ段階なら `nearness_label` を外して事実文 1 行。閾値の表（label_vocab）は増やさない・数は書かない | `radar.thin_common_annotations` |
+| ④ 新着だけ | 取り出す順 `fetch_order`（`match` = arXiv の検索語との一致の強い順 / `newest` = 新しい順・`schema.RADAR_FETCH_ORDERS`）。省略時は「近い + 有効なキーフレーズあり」なら `match`、それ以外（カテゴリだけ）は `newest`。arXiv の呼び出しは 1 検索 1 回のまま（`sortBy` を変えるだけ）。分野購読の `order`（取得後の手元の並べ替え）と紛れないよう別の語にした。帯の母集団・並び順の事実文も取り出す順に合わせる | `radar.resolve_fetch_order` / `arxiv_client.ARXIV_SORT_BY_MATCH` |
+| ⑤ 総説・講義 | `arxiv:comment` / `arxiv:journal_ref` をパースして `ArxivEntry` に持つ（`to_dict` と写しの列には載せない）。`radar.document_genre` が題 → コメント → 掲載情報 → 要旨の順に一般語（lectures / review / overview / non-experts …）を見て `document_genre {kind, label, basis, basis_label, cue}` を付ける。要旨では「この総説」のように文書が自分を名指す言い方だけを数え、`we review the setup` は数えない。コメントの `Physical Review` / `under review` は数えない。判定できない候補には何も付けない（研究論文とは言わない）。帯の中の並びは変えない | `radar.document_genre` / `label_vocab.DOCUMENT_GENRE_LABELS` |
+
+- **実物での確認**（保存済みの 4 応答 = `backend/tests/fixtures/paper_radar/lqg_loop_r1.json`）: ①2104.04394 の既定は `Loop Quantum Gravity` だけが
+  有効になり、`general relativity` / `cosmic microwave background` / 主張の断片は外れる。③スピンフォームの検索で「運動学的量子化」「Ashtekar-Lewandowski 測度」、
+  既定の検索で「Chern-Simons 理論」「ブラックホール」、LQC の検索で「ループ量子宇宙論」が候補ごとには出なくなり、「スピンフォーム模型」などの区別に
+  なる着地は残る。⑤印が付くのは 2612.10143（題に Review）/ 2403.09364（Overview）/ 2607.22412（lectures）/ 2611.39722（Lecture）だけで、スピンフォームの
+  検索の残りの研究論文には付かない。
+- **画面**: 距離の下に「取り出す順」（アンカー `materials.radar-fetch-order`・マニュアル `teacher/11-admin-materials.md#radar-fetch-order`）。教員が選ぶまでは
+  何も送らずサーバの既定に任せ、検索後に応答の `fetch_order` で選択を合わせる。候補カードに種類の印と根拠（「題に「Review」」）。JS の取り出す順の
+  ラベルは `label_vocab.RADAR_FETCH_ORDER_LABELS` の逐語ミラー（テストで固定）。種類のラベルは JS に持たない。
+
+### 28.1 設計時の検査（pre-mortem）
+
+| 変更の性質 | 型 | 本書での扱い |
+|---|---|---|
+| 既定で有効な語を変える（選ばなかった語が検索条件になっていた） | `default-hides-choice` | 当たる。既定は題名と人が確かめた語だけ。外した語はチップで残し、理由を言う |
+| 主張の概念名を検索語にする契約 | `contract-changed-one-side` | 当たる。名詞句の契約を供給の段で検査 |
+| 該当件数の表示を数値の規律に揃える | `rule-enforced-per-surface` | 当たる。正本 1 つ（`total_scope_note`）を両画面が使う |
+| 着地の近さの段階が英語どうしで全件同じ | `threshold-reused-across-regimes` | 当たる。閾値は変えず、集合の中で区別にならない値を候補ごとに出さない。上位と次点の差を見る規則はベクトルが要るので入れていない（IK-1396） |
+| arXiv の一致順を使う（外部 API の呼び出し） | `external-budget-exceeded` | 当たらない。1 検索 1 回のまま `sortBy` を変えるだけ |
+| 取り出す順と分野購読の並び順の語が紛れる | `same-name-different-referents` | 当たる。別の語（`fetch_order` / `match`）。`"relevance"` の字面は arXiv の `sortBy` の値 1 行だけ（ガードレール） |
+| 種類の判定に分野の語を使う | `domain-vocabulary-hardcoded` | 当たらない。英語の一般語だけ |
+
+当たらない族: 再実行と削除（行も写しも書き換えない）。
+
+### 28.2 限界・非スコープ
+
+- 少数の候補に付く誤った着地（κ(R,T) 重力の論文の「Chern-Simons 理論」など）は残る。最近傍の上位と次点の差を見る規則が候補（IK-1396・未解決）。
+- 一致の強い順で実際に原典が並ぶかは arXiv を呼んでいないので確かめていない。写しから再表示した候補はコメントを持たない（題・要旨だけで判定）。
+- S3 の「`Loop Quantum Gravity` 単独・カテゴリなしで total 0」は保存時の状態が不明で、再現していない。
+- 開発 DB のほかの教材の既定の語は読めていない（実物は保存済みの応答だけ）。
+
+### 28.3 ガードレール
+
+`test_paper_radar_lqg_loop.py`（既定の有効化と既定クエリ・主張の断片・件数の段階と画面が数字を描かないこと・区別にならない注釈の 4 応答での出方と
+入力非変更・取り出す順の既定と arXiv 1 回・種類の印と誤検出しない言い方・Atom のパース・アンカーとマニュアルと逐語ミラー）+
+`test_paper_discovery_guardrails.py::TestNoNumericScores`（`"relevance"` は arXiv の `sortBy` の定義 1 行だけ）。
+
+### 28.4 追補 — 候補カードに arXiv の番号を出す（2026-12-11・IK-1403）
+
+候補の arXiv 番号はタイトルのリンクの中にしか無く、研究者が「この論文」を人に伝えられなかった（LQG 周回 S3）。`candidateCardHtml` のメタ行に
+`arXiv: {番号}` を足す（文字は textContent 相当の既存のエスケープを通す・新 API・アンカーなし）。ガードレールは
+`test_paper_radar_ui_static.py::TestCandidateCardShowsArxivNumber`。

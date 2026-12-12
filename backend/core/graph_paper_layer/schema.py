@@ -85,6 +85,8 @@ NODE_COMPONENT_REF_LIST_KEYS: tuple[str, ...] = ("linked_component_ids",)
 
 #: 本文スニペットの上限（reference index と同じ 200 字）。
 TEXT_SNIPPET_MAX = 200
+#: 中心命題の全文（``central_thesis.full_text``）の上限。要点の帯と詳細は切らずに出す（IK-1445）。
+CENTRAL_THESIS_FULL_MAX = 1200
 
 #: display_label 用の短い本文上限（PL7 の「番号なし: 本文先頭」）。
 LABEL_SNIPPET_MAX = 40

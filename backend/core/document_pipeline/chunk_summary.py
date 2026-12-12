@@ -69,6 +69,8 @@ class SummaryStats:
     skipped_empty: int = 0
     #: 中身の無い一節として NONE が返った数（NULL のまま。再実行ではまた問い合わせる）。
     no_content: int = 0
+    #: 問い合わせる前に中身が無いと分かった数（参考文献・謝辞・見出しだけ・切れ端。LLM を呼ばない — IK-1386）。
+    skipped_no_content: int = 0
     seconds: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
@@ -78,6 +80,7 @@ class SummaryStats:
             "failed": self.failed,
             "skipped_empty": self.skipped_empty,
             "no_content": self.no_content,
+            "skipped_no_content": self.skipped_no_content,
             "seconds": round(self.seconds, 1),
         }
 
@@ -98,11 +101,66 @@ def summary_language() -> str:
     return value
 
 
-def build_summary_messages(
-    text: str, *, section_title: str = "", document_title: str = ""
-) -> list[dict[str, str]]:
-    """1 チャンクの要約を頼む messages を組む。"""
+def expand_formula_placeholders(text: str, formulas: Any) -> str:
+    """チャンクの本文の ``[[FORMULA_N]]`` を、同じチャンクの式（``chunks.formulas``）の LaTeX に戻す。
+
+    要約の材料に占位子のまま渡すと、式の中身が LLM に届かない（IK-1387）。規則は RAG の文脈と同じ
+    正本（:func:`core.text_hygiene.resolve_formula_placeholders`）。"""
+    from core.text_hygiene import resolve_formula_placeholders
+
+    return resolve_formula_placeholders(text or "", formulas)
+
+
+#: 要約する中身を持たないブロックの種類（チャンクがこれだけでできているなら問い合わせない）。
+_NON_CONTENT_BLOCK_KINDS = frozenset({
+    "reference_entry", "back_matter", "section_heading", "subsection_heading",
+})
+_YEAR_RE = re.compile(r"\b(?:1[89]|20)\d\d[a-z]?\b")
+_REFERENCE_SHAPE_RE = re.compile(r"arXiv\s*:|\bdoi\b|\b\d+\s*[-–]\s*\d+\b|\(\s*(?:1[89]|20)\d\d\s*\)")
+_ABBREVIATION_RE = re.compile(r"\b[A-Z][a-z]{0,5}\.")
+_SENTENCE_END_RE = re.compile(r"[.!?。:：;]\s*$")
+
+
+def _looks_like_reference(paragraph: str) -> bool:
+    if not _YEAR_RE.search(paragraph):
+        return False
+    return bool(_REFERENCE_SHAPE_RE.search(paragraph)) or len(_ABBREVIATION_RE.findall(paragraph)) >= 2
+
+
+def summary_skip_reason(text: str, metadata: Any = None) -> str | None:
+    """要約の LLM 呼び出しを出さずに済む一節の理由（中身があるなら ``None``）。
+
+    参考文献の列・謝辞・見出しだけ・長いブロックを字数で割った短い切れ端は、問い合わせても
+    NONE が返るだけで 1 回分の呼び出しになる（IK-1386）。新しいチャンクはブロックの種類
+    （``source_metadata.block_kinds``）で、種類を持たない既存のチャンクは本文の形で決める。"""
     body = (text or "").strip()
+    if not body:
+        return "empty"
+    meta = metadata if isinstance(metadata, dict) else {}
+    kinds = meta.get("block_kinds")
+    if isinstance(kinds, list) and kinds and {str(k) for k in kinds} <= _NON_CONTENT_BLOCK_KINDS:
+        return "non_content_blocks"
+    if re.match(r"(?i)acknowledge?ments?\b", body):
+        return "acknowledgments"
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", body) if p.strip()]
+    if len(paragraphs) >= 2 and sum(_looks_like_reference(p) for p in paragraphs) >= 0.7 * len(paragraphs):
+        return "reference_list"
+    words = body.split()
+    if ("\n" not in body and len(words) <= 10 and not _SENTENCE_END_RE.search(body)
+            and "[[FORMULA_" not in body and "$" not in body):
+        section_title = str(meta.get("section_title") or "").strip()
+        if not section_title or body.casefold() == section_title.casefold() or len(words) <= 6:
+            return "heading_only"
+    if meta.get("split_long_block") and len(body) < 300 and not body[:1].isupper():
+        return "split_fragment"
+    return None
+
+
+def build_summary_messages(
+    text: str, *, section_title: str = "", document_title: str = "", formulas: Any = None
+) -> list[dict[str, str]]:
+    """1 チャンクの要約を頼む messages を組む（式の占位子は LaTeX に戻す）。"""
+    body = expand_formula_placeholders((text or "").strip(), formulas)
     if len(body) > _MAX_INPUT_CHARS:
         body = body[:_MAX_INPUT_CHARS] + " …"
     head: list[str] = []
@@ -157,13 +215,16 @@ def summarize_chunk_text(
     generate: Callable[..., str] | None = None,
     model: str | None = None,
     reasoning_effort: str | None = None,
+    formulas: Any = None,
 ) -> str:
     """1 チャンクの日本語の要約を返す（失敗・空は空文字。例外は投げない）。"""
     if not (text or "").strip():
         return ""
     if generate is None:
         from core.llm import generate_text as generate
-    messages = build_summary_messages(text, section_title=section_title, document_title=document_title)
+    messages = build_summary_messages(
+        text, section_title=section_title, document_title=document_title, formulas=formulas
+    )
     try:
         raw = generate(messages, model=model, reasoning_effort=reasoning_effort)
     except Exception:  # noqa: BLE001 — 要約の失敗は致命にしない
@@ -180,7 +241,9 @@ def select_summary_targets(session, document_id: str, *, only_missing: bool = Tr
             SELECT c.id::text AS id,
                    c.text,
                    COALESCE(c.source_metadata->>'section_title', '') AS section_title,
-                   COALESCE(d.title, '') AS document_title
+                   COALESCE(d.title, '') AS document_title,
+                   c.formulas AS formulas,
+                   c.source_metadata AS source_metadata
             FROM chunks c
             LEFT JOIN documents d ON d.id = c.document_id
             WHERE c.document_id = CAST(:doc_id AS uuid)
@@ -253,6 +316,15 @@ def summarize_document_chunks(
     try:
         targets = select_summary_targets(session, document_id, only_missing=only_missing)
         stats.targets = len(targets)
+        # 中身の無い一節は問い合わせない（呼び出しを出す前に母集合から外す — IK-1386）。
+        kept: list[dict] = []
+        for row in targets:
+            reason = summary_skip_reason(str(row.get("text") or ""), row.get("source_metadata"))
+            if reason and reason != "empty":  # 空の行は従来どおり skipped_empty で数える
+                stats.skipped_no_content += 1
+            else:
+                kept.append(row)
+        targets = kept
         # 要約づくり（数分かかり得る）の間、読み取りのトランザクションを開いたままにしない。
         session.commit()
         if dry_run or not targets:
@@ -307,6 +379,7 @@ def _summarize_batch(
             str(row.get("text") or ""),
             section_title=str(row.get("section_title") or ""),
             document_title=str(row.get("document_title") or ""),
+            formulas=row.get("formulas"),
             generate=generate,
             model=model,
             reasoning_effort=effort,

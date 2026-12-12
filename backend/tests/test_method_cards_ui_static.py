@@ -23,7 +23,7 @@ ADMIN_JS = (JS_DIR / "admin.js").read_text(encoding="utf-8")
 CSS = (ROOT / "frontend" / "public" / "css" / "method-card.css").read_text(encoding="utf-8")
 HTML = (ROOT / "frontend" / "public" / "admin.html").read_text(encoding="utf-8")
 CONTRACT = json.loads(
-    (ROOT / "docs" / "features" / "samples" / "method_cards" / "sketch_contract.json").read_text(encoding="utf-8")
+    (ROOT / "backend" / "core" / "method_cards" / "sketch_contract.json").read_text(encoding="utf-8")
 )
 SAMPLE_SKETCH = (ROOT / "docs" / "features" / "samples" / "method_cards" / "mc-sketch.js").read_text(encoding="utf-8")
 MANUAL = (ROOT / "docs" / "manual" / "teacher" / "26-admin-graph-review.md").read_text(encoding="utf-8")
@@ -177,3 +177,22 @@ class TestWiring:
                 if not part:
                     continue
                 assert ".mc-" in part, part
+
+
+class TestSketchRefitAfterAttach:
+    """下絵の数式の縮小は DOM に付いた後に効く（2026-12-05 実機: カードの中で式が切れていた）。"""
+
+    def test_mcsketch_exposes_refit_and_watches_unattached_renders(self):
+        assert "refit: refit" in SKETCH_JS
+        fn = SKETCH_JS[SKETCH_JS.index("function render(container, sketch, options)"):SKETCH_JS.index("window.MCSketch = {")]
+        assert "if (!measurable(wrap)) watchUntilMeasured(wrap);" in fn
+        watch = SKETCH_JS[SKETCH_JS.index("function watchUntilMeasured(wrap)"):SKETCH_JS.index("function refit(container)")]
+        assert "ResizeObserver" in watch and "requestAnimationFrame" in watch
+
+    def test_refit_resets_before_measuring(self):
+        fit = SKETCH_JS[SKETCH_JS.index("function fitFigure(wrap)"):SKETCH_JS.index("function watchUntilMeasured(wrap)")]
+        assert fit.index("resetFit(ctx)") < fit.index("fitMaths(ctx.maths)") < fit.index("unifyGroups(ctx.groups)")
+
+    def test_method_card_refits_after_it_is_attached(self):
+        fn = CARD_JS[CARD_JS.index("function scheduleFit(root)"):CARD_JS.index("function groupStyle(")]
+        assert "window.MCSketch.refit(root)" in fn

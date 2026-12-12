@@ -882,6 +882,26 @@ _SPECS: tuple[DisclosureSpec, ...] = (
                 sends="尋ねた文・直前の会話・いまの場所と行き先の候補の名前と 1 行の説明",
                 feature="admin:knowledge_space_talk",
             ),
+            AiTouchpoint(
+                operation="知識の空間で話した声の文字起こし",
+                sends="話した声・聞き取りの手がかりにする部品の名前（いまの場所と近くの点の名前と別名）",
+                feature="admin:knowledge_space_voice_stt",
+            ),
+            AiTouchpoint(
+                operation="知識の空間の返事の読み上げ",
+                sends="読み上げる返事の文",
+                feature="admin:knowledge_space_voice_tts",
+            ),
+            AiTouchpoint(
+                operation="グラフ対話レビューで話した声の文字起こし",
+                sends="話した声",
+                feature="deliberation:voice_stt",
+            ),
+            AiTouchpoint(
+                operation="グラフ対話レビューの返事の読み上げ",
+                sends="読み上げる返事の文",
+                feature="deliberation:voice_tts",
+            ),
         ),
         without_ai=(
             "開示範囲の変更・承認・却下・版の発行は、外部の AI を通りません。",

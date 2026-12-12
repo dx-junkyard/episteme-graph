@@ -267,6 +267,7 @@
       "</div>";
     html += facts(data.facts);
     html += renderLibrary(data.library || {});
+    html += renderConcepts(data.concepts);
     html += renderSection("equations", data.equations || {}, renderEquationBoth, renderEquationOne);
     html += renderSection("symbols", data.symbols || {}, renderSymbolBoth, renderSymbolOne);
     html += renderSection("procedures", data.procedures || {}, renderProcedureBoth, renderProcedureOne);
@@ -381,6 +382,37 @@
     }
     html += facts(lib.facts);
     return html + "</section>";
+  }
+
+  // 語（概念）の重なり（paper_pair_compare_design.md §9）: 分野の地図の同じ場所に置かれている組。
+  // 見出し・出所・観点の言葉はサーバの文言をそのまま描く（数は描かない）。
+  function renderConcepts(concepts) {
+    if (!concepts) return "";
+    var items = concepts.both || [];
+    var html = '<section class="pc-concepts"><h3>' + esc(concepts.label || "") + "</h3>";
+    if (items.length) {
+      html += '<ul class="pc-library-list">';
+      for (var i = 0; i < items.length; i++) html += conceptItem(items[i]);
+      html += "</ul>";
+    }
+    html += facts(concepts.facts);
+    return html + "</section>";
+  }
+
+  function conceptSide(side) {
+    side = side || {};
+    var text = (side.perspective_labels || []).join("・");
+    var prov = (side.provenance_labels || []).join("・");
+    return esc(text) + (prov ? '<span class="pc-chip pc-chip-soft">' + esc(prov) + "</span>" : "");
+  }
+
+  function conceptItem(item) {
+    var where = [item.domain_label, item.region_label].filter(function (x) { return !!x; }).join(" ／ ");
+    return '<li class="pc-library-item">' +
+      '<span class="pc-library-name">' + esc(item.label) + "</span>" +
+      (where ? '<span class="pc-chip">' + esc(where) + "</span>" : "") +
+      '<div class="pc-library-sides"><span>A: ' + conceptSide(item.a) + "</span>" +
+      "<span>B: " + conceptSide(item.b) + "</span></div></li>";
   }
 
   function libraryItem(item, confirmed) {

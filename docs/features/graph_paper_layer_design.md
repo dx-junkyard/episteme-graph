@@ -502,3 +502,48 @@ DTO 契約（§3）・core・route・migration・アンカーはいずれも変�
   を除いて読み、式の記録は `equation_semantics` の 1 stage だけを読む。
 - **公開口**: `window.GraphReview.openAt(documentId, title, opts)`（`opts.view = "paper"` / `sectionId` / `equationId` /
   `nodeId`。該当が無ければ無視）。
+
+## 17. 追補 — 式チップの行き先・同名の章・数式の平文化（LQG 周回 r1 B2・B3・2026-12-11・IK-1410〜1413）
+
+ループ量子重力の論文 3 本を読んだ若手研究者 3 名の所見。論文層の DTO（`paper.sections[].equations` と `equations`
+の表）は式の LaTeX 全体と説明を持っていたので、崩れはすべて画面と平文化の段で起きていた（DTO は変えない）。
+
+- **式チップの既定は式そのものの詳細**（IK-1411）: 論文の順の式チップは右ペインに「式の全体（`window.EGMath` に
+  `$` で区切らず渡す）・何を定める式か（理論モジュールの `defined_symbols`）・この式の説明（二層説明）・論文での場所
+  （章 ID のチップ → `showPaperSection`）・この式を使う手順・理論モジュール」を出す。共通の部品に結ぶのは詳細の中の
+  ボタン。チップは短い形のまま（押した先で全体）。新 API なし。
+- **同じ見出しのノードチップは 1 つに畳む**（IK-1412）: 導出の連なりごとに同じ操作のノードがあり、章のチップが 4 回
+  並んだ。畳んだノードは `data-graph-review-node-ids` に持ち、選択強調に使う。
+- **同名の章は章 ID で同定し、見出しに見分けを添える**（IK-1413）: `paperSectionTitles` が親の章の見出し（無ければ
+  何番目の同名の章か）を添える。該当箇所の行は式が実際に在る章を先に並べる。章の見出し・出典の章名は `richText`
+  で描く（`$SU(2)$` が生で出ていた）。
+- **平文化の正本で TeX を扱う**（IK-1410）: `theory_modules/schema.py::plain_math` が区切りの大きさの命令（`\Big` /
+  `\bigl` …）を字に残さず、時間微分の点（`\dot` / `\ddot`）を結合文字で残し（NFC）、波括弧なしの分数（`\frac12`）を開き、
+  数式の中で未定義の `\l` を ℓ にする。KaTeX 側の受け皿は `math-macros.js` の `MACROS`（`\l → \ell`）。`\l_P` は著者
+  マクロの展開漏れではなく原稿の書き方（定義が無い）なので、取り込み側は変えず表示の正本 2 箇所で扱う。
+
+### pre-mortem
+
+| 型 | 当たるか | 確かめ方 |
+|---|---|---|
+| `available-but-unwired` | 当たる（説明は DTO にあったのに押した先が別の画面） | 3 論文の論文の順で式チップを押し、右ペインに説明が出ることを撮って見る（反映後に指揮者が実施） |
+| `same-name-different-referents` | 当たる（同名の章） | Zakopane の「Transition amplitudes」2 章が見分けられ、式の在る章が先に並ぶことを見る |
+| `information-dropped-as-unrepresentable` | 当たる（ȧ の点） | `plain_math` のテストで点が残ることを固定（`test_graph_review_paper_equation_detail.py`） |
+| `rule-enforced-per-surface` | 避けた — 面ごとの置換を足さず平文化の正本と EGMath の 2 箇所で扱う | 全面の文字列に `Big` / `$` が残らないことを反映後に走査 |
+
+## 18. 追補 — 章の主張の一覧で同じ文を 1 行に畳む（LQG 周回 S3・2026-12-11・IK-1404）
+
+「論文の順」の章の主張の一覧に、同じ文の主張（親の主張と、言い直しの無いまま残った atomic の子）が 4 回並んだ。`_build_paper` が章ごとの
+主張を、空白を畳んで casefold した本文をキーに 1 行へ畳む。代表は DB の行に結ばれた主張（`claim_id` あり）を優先し、吊られるノードは合わせる。
+**行は消さない**（artifact・`theory_claims` は不変・表示の一覧だけ）。本文が空の主張は畳まない。pre-mortem: `rule-enforced-per-surface` は
+避けた（畳むのは論文層 DTO の 1 箇所で、画面に置換を足さない）。確かめていない範囲: 実機の 3 論文での見え方（反映後）・言い直しが
+わずかに違う主張（畳まない — 同一とは言えないため）。テストは `test_graph_paper_layer_core.py::TestPaperSpine::test_same_text_claims_fold_into_one_row`。
+
+## 19. 追補 — 中心命題を切らずに出す（LQG 周回 第 4 周・2026-12-12・IK-1445）
+
+中心命題が一覧向けの抜粋（200 字）のまま要点の帯・詳細に出て、結論の手前（「…Bekenstein」）で終わっていた。論文層 DTO の
+`central_thesis` に `full_text`（上限 `schema.CENTRAL_THESIS_FULL_MAX`）を足し、`admin-graph-review.js` の 3 箇所（要点の帯・詳細・
+吸い込み口）が `full_text` を使う（無ければ従来の `text`）。抜粋の `text` は一覧向けに残す。`admin.html` の `?v=` を上げた。
+実機: 若手 3 名が「切れずに読める」と報告。確かめていない範囲: 上限を超える中心命題（上限で切れる）。pre-mortem:
+`information-dropped-as-unrepresentable`（抜粋を全文の面に流用）— 欄を分けて全文を運んだ。
+

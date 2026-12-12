@@ -907,7 +907,7 @@ class TestArxivProvenanceRegistration:
 class TestCacheBuster:
     def test_admin_html_bumps_the_radar_cache_buster(self):
         src = _read(ADMIN_HTML)
-        assert "js/admin-paper-radar.js?v=paper-radar-20261022-wave24" in src
+        assert "js/admin-paper-radar.js?v=paper-radar-20261211-1" in src
 
 
 # ---------------------------------------------------------------------------
@@ -1482,3 +1482,11 @@ class TestRadarWave24WideningChip:
         assert ".enabled = !state.keyphrases[index].enabled" in body
         run = _extract_function(self.src, "runSearch")
         assert "enabled = false" not in run
+
+
+class TestCandidateCardShowsArxivNumber:
+    """候補カードの本文に arXiv の番号を出す（リンクの中だけだと人に伝えられない — IK-1403）。"""
+
+    def test_card_meta_carries_arxiv_number(self):
+        body = _extract_function(_strip_comments(_read(RADAR_JS)), "candidateCardHtml")
+        assert 'meta.push("arXiv: " + arxivId)' in body

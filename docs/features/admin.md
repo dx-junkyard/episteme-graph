@@ -318,6 +318,10 @@ AI が論文の解析結果から作った図の候補を、学習者と同じ�
   見本の絵（`PaperPlates.renderPicture`）・名前・描かれるもの・使いどころ・部品キーを並べ、札（scope / pins）の見本も 1 区画。
   グループの切替（`parts-gallery-filter`）と「仕様をコピー」（`parts-gallery-copy`・見本の spec の JSON）。読み取り専用・
   数値や点数は出さない。目録の正本はサーバ（`core/visual_explainer/catalog.py`）で、JS に型の表を持たない。
+  グループ「手法の下絵」（目録の `sketches`・手法のカードの設計書 §24）は、見本の下絵を `MCSketch.render` で描き、欄（種類つき）・選択肢・
+  使っているカードの名前を並べる。選択肢の値（`parts-gallery-sketch-option`）を押すと、選んでいる値の組み合わせで描き直す。「仕様をコピー」は
+  いま表示している下絵の仕様を写す。目録は `apiFetch("/admin/visual-plates/catalog")`（`apiFetch` が `/api` を前に付ける）で読み、応答が JSON で
+  ない・目録の形でないときは事実文を出す（空の目録として飲み込まない — 2026-12-05 に実機で空白だった欠陥の是正）。
 - 図の型の日本語は `core/label_vocab.py::PLATE_TYPE_LABELS` の逐語ミラー（JS 2 箇所）。
 - アンカー・マニュアル（`docs/manual/teacher/28-admin-visual-explainer.md`）・capability
   `materials.visual_explainer`（道案内のみ）の 3 点セット。ガードレールは

@@ -93,11 +93,23 @@ def _score(row: Mapping[str, Any]) -> float:
         return 0.0
 
 
+#: 判定の候補に足す「名指しの箇所」の行の上限（IK-1448）。
+NAMED_EXTRA = 3
+
+
+def _is_named(row: Mapping[str, Any]) -> bool:
+    return bool(row.get("named_location"))
+
+
 def floor_adoption(rows: Iterable[Mapping[str, Any]], *, error: str | None = None, k: int = 0) -> AdoptionResult:
-    """従来の下限 ``score >= FLOOR`` で採用する（判定が使えないときの落とし先）。"""
+    """従来の下限 ``score >= FLOOR`` で採用する（判定が使えないときの落とし先）。
+
+    問いが章の題・式のラベルで名指しした箇所の行（``named_location``）は、下限に届かなくても採用する
+    （IK-1448。名指しは本人の明示の指定で、類似度の低さは問いと本文の言語の違いで起きる）。
+    """
     items = list(rows or [])
     return AdoptionResult(
-        adopted_ids=[_row_id(r) for r in items if _score(r) >= FLOOR],
+        adopted_ids=[_row_id(r) for r in items if _score(r) >= FLOOR or _is_named(r)],
         rule=RULE_FLOOR_FALLBACK,
         k=k,
         judged=[],
@@ -107,10 +119,19 @@ def floor_adoption(rows: Iterable[Mapping[str, Any]], *, error: str | None = Non
 
 
 def judge_candidates(rows: Iterable[Mapping[str, Any]], k: int) -> list[Mapping[str, Any]]:
-    """判定にかける候補 = 類似度の上位 ``k`` 件（同点は入力の順）。"""
+    """判定にかける候補 = 類似度の上位 ``k`` 件（同点は入力の順）+ 名指しの箇所の行（IK-1448）。
+
+    名指しの行（``named_location``）は上位 ``k`` 件に入っていなくても ``NAMED_EXTRA`` 件まで候補に足す
+    （判定にかからない行は採用されないため）。``k`` が 0 以下なら候補なし。
+    """
     items = [r for r in (rows or []) if _row_id(r)]
     order = sorted(range(len(items)), key=lambda i: (-_score(items[i]), i))
-    return [items[i] for i in order[: max(0, int(k))]]
+    limit = max(0, int(k))
+    if limit <= 0:
+        return []
+    head = order[:limit]
+    extra = [i for i in order[limit:] if _is_named(items[i])][:NAMED_EXTRA]
+    return [items[i] for i in head + extra]
 
 
 def _focus_title(rows: Iterable[Mapping[str, Any]], focus_doc_ids: Iterable[str]) -> str:

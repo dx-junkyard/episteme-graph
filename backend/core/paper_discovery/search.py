@@ -47,6 +47,36 @@ CLOSED_WORLD_NOTE = "この一覧は検索条件に一致した範囲のみを�
 #: 1回の検索で取得する既定件数。
 DEFAULT_MAX_RESULTS = 50
 
+#: 検索の網の広さの事実文（``result["total_note"]``・paper_radar_design.md §28・IK-1392）。
+#: arXiv が返す該当件数（``totalResults``）は画面に数字では出さず、並べた候補が一致した論文の
+#: すべてか・一部か・ごく一部か、の 3 段の事実文にする（PD4 / PR2 — 件数そのものは読む人の
+#: 判断の材料にならず、「網が広すぎる」ことだけが要る）。
+TOTAL_NOTE_ALL = "条件に一致した論文はすべて一覧に並べています。"
+TOTAL_NOTE_PART = "条件に一致した論文のうち、取得した一部を並べています。"
+TOTAL_NOTE_VERY_BROAD = (
+    "条件に一致する論文がとても多く、並べているのはそのごく一部です。"
+    "キーフレーズを足すか外すかして網を絞ると、近い論文が並びやすくなります。"
+)
+#: 「とても多い」の下限（arXiv の該当件数）。env にしない・値を変えるときは §28 に実測を足す
+#: （実測: 主題の語 1 つで数百〜数千件、上位の一般語を含む OR で十万件を超えた）。
+TOTAL_VERY_BROAD_MIN = 10000
+
+
+def total_scope_note(total: Any, shown: Any) -> str:
+    """該当件数を段階の事実文にする（純関数・§28）。候補ゼロでは空（言うことが無い）。"""
+    try:
+        total_value = int(total or 0)
+        shown_value = int(shown or 0)
+    except (TypeError, ValueError):
+        return ""
+    if total_value <= 0 or shown_value <= 0:
+        return ""
+    if total_value <= shown_value:
+        return TOTAL_NOTE_ALL
+    if total_value >= TOTAL_VERY_BROAD_MIN:
+        return TOTAL_NOTE_VERY_BROAD
+    return TOTAL_NOTE_PART
+
 
 # ---------------------------------------------------------------------------
 # クエリ組み立て
@@ -357,4 +387,7 @@ def run_search(
 
     result["total"] = int(total or 0)
     result["candidates"] = candidates
+    note = total_scope_note(result["total"], len(candidates))
+    if note:
+        result["total_note"] = note
     return result

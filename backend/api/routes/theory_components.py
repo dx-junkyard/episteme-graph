@@ -4227,7 +4227,11 @@ def _merge_part_names(document_id: str, dto: dict) -> dict:
 
 
 def build_theory_modules_for_document(
-    document_id: str, *, artifacts_sink: dict | None = None, include_step_readings: bool = False,
+    document_id: str,
+    *,
+    artifacts_sink: dict | None = None,
+    include_step_readings: bool = False,
+    artifacts: dict | None = None,
 ) -> dict:
     """理論モジュール DTO を組み立てる（**権限ゲートは呼び出し側の責務**）。
 
@@ -4256,11 +4260,14 @@ def build_theory_modules_for_document(
     except Exception:
         logger.debug("theory_modules: stored graph unavailable for document %s", document_id, exc_info=True)
         graph = {}
-    try:
-        artifacts = document_run_artifacts(document_id)
-    except Exception:
-        logger.debug("theory_modules: artifacts unavailable for document %s", document_id, exc_info=True)
-        artifacts = {}
+    # ``artifacts`` を渡されたら読み直さない（グラフ全体対話が論文層と同じ読みを使い回す —
+    # 式の多い論文で artifact を二度読まない・IK-1207 / IK-1400）。
+    if artifacts is None:
+        try:
+            artifacts = document_run_artifacts(document_id)
+        except Exception:
+            logger.debug("theory_modules: artifacts unavailable for document %s", document_id, exc_info=True)
+            artifacts = {}
     if artifacts_sink is not None:
         artifacts_sink["artifacts"] = artifacts or {}
     try:

@@ -3677,6 +3677,31 @@ def _maybe_sync_document_title(document_id: Any, artifacts: Any) -> None:
         sync_document_title_from_structure(document_id, artifacts)
 
 
+def get_run_artifact_times(run_id: str | None) -> dict:
+    """``{stage: updated_at}``（生成ログ表の各 stage の最終更新時刻）。失敗は空 dict（fail-soft）。
+
+    作り直しの途中で止まった run を再開するとき、作り直しより前に作られた後段の成果を
+    見分けるために使う（IK-1446）。payload は読まない。
+    """
+    if not run_id:
+        return {}
+    session = _pg_session()
+    try:
+        rows = session.execute(
+            sa_text(
+                "SELECT stage, updated_at FROM document_analysis_artifacts "
+                "WHERE run_id = CAST(:run_id AS uuid)"
+            ),
+            {"run_id": str(run_id)},
+        ).fetchall()
+        return {str(row[0]): row[1] for row in rows if row[1] is not None}
+    except Exception:
+        logger.warning("get_run_artifact_times failed", exc_info=True)
+        return {}
+    finally:
+        session.close()
+
+
 def get_latest_analysis_run(
     *,
     document_id: str,

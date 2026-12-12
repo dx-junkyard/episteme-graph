@@ -250,6 +250,79 @@ def load_modules(document_id: str, artifacts: dict) -> list[dict] | None:
     return [m for m in dto.get("modules") or [] if (m.get("level") or "outer") == "outer"]
 
 
+_PLACEMENTS_SQL = """
+    SELECT document_id::text, domain_key, node_id, perspective, status
+      FROM landscape_placements
+     WHERE document_id = ANY(CAST(:document_ids AS uuid[]))
+       AND status IN ('confirmed', 'inferred', 'review_required')
+"""
+
+_DOMAIN_NAMES_SQL = """
+    SELECT domain_key, name FROM atlas_domain_meta WHERE domain_key = ANY(:domain_keys)
+"""
+
+
+def load_concept_placements(session: Any, document_ids: list[str]) -> tuple[list[dict], dict]:
+    """論文の位置づけ（live な配置）と、分野ごとの読み替え器・ラベル（§9）。
+
+    戻り値は ``(placements, atlas)``。``placements`` の各行は ``current_node_id`` を持つ（現行版へ読み替え、
+    対応が付かなければ ``None``）。``atlas`` は ``{domain_key: {"name", "nodes": {node_id: (label, region_label)}}}``。
+    読めなければ ``([], {})``（区画だけ縮退する）。SELECT だけ（PC1）。
+    """
+    from sqlalchemy import text as sa_text
+
+    try:
+        rows = session.execute(sa_text(_PLACEMENTS_SQL), {"document_ids": document_ids}).fetchall()
+    except Exception:  # noqa: BLE001
+        logger.debug("paper_compare: placements unavailable", exc_info=True)
+        session.rollback()
+        return [], {}
+    placements = [
+        {
+            "document_id": _text(r[0]),
+            "domain_key": _text(r[1]),
+            "node_id": _text(r[2]),
+            "perspective": _text(r[3]),
+            "status": _text(r[4]),
+        }
+        for r in rows
+    ]
+    domain_keys = sorted({p["domain_key"] for p in placements if p["domain_key"]})
+    atlas: dict[str, dict] = {}
+    if not domain_keys:
+        return placements, atlas
+    try:
+        from core import atlas_store
+        from core.atlas_correspondence import build_node_resolver
+
+        names = {
+            _text(r[0]): _text(r[1])
+            for r in session.execute(sa_text(_DOMAIN_NAMES_SQL), {"domain_keys": domain_keys}).fetchall()
+        }
+        for domain_key in domain_keys:
+            history = atlas_store.load_frozen_history(session, domain_key)
+            resolver = build_node_resolver(history)
+            nodes: dict[str, tuple[str, str]] = {}
+            if history:
+                for region in getattr(history[-1], "regions", ()) or ():
+                    nodes[region.id] = (region.label, "")
+                    for concept in getattr(region, "concepts", ()) or ():
+                        nodes[concept.id] = (concept.label, region.label)
+            atlas[domain_key] = {"name": names.get(domain_key, ""), "nodes": nodes}
+            for p in placements:
+                if p["domain_key"] != domain_key:
+                    continue
+                resolved = resolver.resolve(p["node_id"]) if resolver.available else {
+                    "current_node_id": p["node_id"] if p["node_id"] in nodes else None
+                }
+                p["current_node_id"] = resolved.get("current_node_id")
+    except Exception:  # noqa: BLE001
+        logger.debug("paper_compare: atlas unavailable", exc_info=True)
+        session.rollback()
+        return [], {}
+    return placements, atlas
+
+
 def load_link_rows(session: Any, document_ids: list[str]) -> list[dict]:
     from sqlalchemy import text as sa_text
 

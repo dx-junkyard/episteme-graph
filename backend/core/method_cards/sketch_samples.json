@@ -1,0 +1,663 @@
+{
+ "_about": "手法のカードの下絵の見本（全 30 型）。分野に寄らない一般的な語で書く。選択肢を持つ型は variants に値ごとの選択肢を持つ（labels はその型の見本と同じ）。目録（sketch_catalog.build_sketch_catalog）が読む正本。",
+ "samples": [
+  {
+   "type": "approx_window",
+   "labels": {
+    "exact": "元の式",
+    "approx": "近似した式",
+    "window": "ずれが小さい範囲",
+    "outside": "ずれが広がる",
+    "x": "変数"
+   },
+   "options": {
+    "shape": "line"
+   },
+   "variants": [
+    {
+     "options": {
+      "shape": "line"
+     }
+    },
+    {
+     "options": {
+      "shape": "curve"
+     }
+    },
+    {
+     "options": {
+      "shape": "flat"
+     }
+    },
+    {
+     "options": {
+      "shape": "chord"
+     }
+    },
+    {
+     "options": {
+      "shape": "periodic"
+     }
+    },
+    {
+     "options": {
+      "shape": "line",
+      "anchor": "inside"
+     }
+    },
+    {
+     "options": {
+      "shape": "curve",
+      "anchor": "peak"
+     }
+    },
+    {
+     "options": {
+      "shape": "flat",
+      "anchor": "peak"
+     }
+    },
+    {
+     "options": {
+      "shape": "line",
+      "anchor": "origin"
+     }
+    }
+   ]
+  },
+  {
+   "type": "limit_arrow",
+   "labels": {
+    "family": "$f(x,\\epsilon)$",
+    "limit": "$f_0(x)$",
+    "param": "$\\epsilon \\to 0$"
+   },
+   "options": {}
+  },
+  {
+   "type": "terms_drop",
+   "labels": {
+    "terms": [
+     "$a$",
+     "$b\\,\\epsilon$",
+     "$c\\,\\epsilon^2$"
+    ],
+    "drop_from": 3,
+    "rhs": "右辺",
+    "keep": "残す項",
+    "drop": "小さい項"
+   },
+   "options": {}
+  },
+  {
+   "type": "tangent_slope",
+   "labels": {
+    "curve": "元の量",
+    "point": "その点",
+    "tangent": "その点の傾き",
+    "x": "変数"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "anchor": "inside"
+     }
+    },
+    {
+     "options": {
+      "anchor": "origin"
+     }
+    }
+   ]
+  },
+  {
+   "type": "points_mean",
+   "labels": {
+    "samples": "多数の値",
+    "mean": "平均",
+    "x": "試行",
+    "unweighted": "重みなしの平均"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "weights": "equal"
+     }
+    },
+    {
+     "options": {
+      "weights": "varied"
+     }
+    },
+    {
+     "options": {
+      "samples": "points"
+     }
+    },
+    {
+     "options": {
+      "samples": "curve"
+     }
+    }
+   ]
+  },
+  {
+   "type": "points_fit",
+   "labels": {
+    "data": "データ",
+    "model": "当てはめた式",
+    "others": "ほかの候補",
+    "x": "変数",
+    "residual": "縦のずれ"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "residuals": "none"
+     }
+    },
+    {
+     "options": {
+      "residuals": "vertical"
+     }
+    }
+   ]
+  },
+  {
+   "type": "area_integral",
+   "labels": {
+    "integrand": "$f(x)$",
+    "area": "足し上げた面積",
+    "result": "1 つの量",
+    "x": "$x$"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "range": "finite"
+     }
+    },
+    {
+     "options": {
+      "range": "to_infinity"
+     }
+    },
+    {
+     "options": {
+      "range": "tail"
+     }
+    },
+    {
+     "options": {
+      "range": "whole"
+     }
+    }
+   ]
+  },
+  {
+   "type": "interval_domain",
+   "labels": {
+    "allowed": "使える範囲",
+    "outside": "扱えない範囲",
+    "boundary": "境目",
+    "x": "変数"
+   },
+   "options": {}
+  },
+  {
+   "type": "slot_insert",
+   "labels": {
+    "host": "$f(x,\\,y)$",
+    "piece": "$y = g(x)$",
+    "result": "$f(x,\\,g(x))$",
+    "note": "式を入れる"
+   },
+   "options": {}
+  },
+  {
+   "type": "relabel_axes",
+   "labels": {
+    "old_var": "元の変数 $x$",
+    "new_var": "新しい変数 $u$",
+    "rule": "$u = g(x)$",
+    "same": "中身は同じ",
+    "y": "量 $f$"
+   },
+   "options": {}
+  },
+  {
+   "type": "two_forms",
+   "labels": {
+    "form_a": "$q$",
+    "form_b": "$f(a,\\,b)$",
+    "same": "同じ量"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "relation": "define"
+     }
+    },
+    {
+     "options": {
+      "relation": "equal"
+     }
+    },
+    {
+     "options": {
+      "relation": "equivalent"
+     }
+    }
+   ]
+  },
+  {
+   "type": "intersect_lines",
+   "labels": {
+    "eq1": "条件 1",
+    "eq2": "条件 2",
+    "solution": "両方を満たす値",
+    "x": "$x$",
+    "y": "$y$"
+   },
+   "options": {}
+  },
+  {
+   "type": "ladder_orders",
+   "labels": {
+    "steps": [
+     "1 段目の答え",
+     "2 段目の答え",
+     "3 段目の答え"
+    ],
+    "carry": "下の答えを使う"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "feed": "previous"
+     }
+    },
+    {
+     "options": {
+      "feed": "all_lower"
+     }
+    }
+   ]
+  },
+  {
+   "type": "grid_march",
+   "labels": {
+    "true_curve": "本当の変化",
+    "steps": "刻んだ近似",
+    "step": "刻み幅",
+    "x": "変数"
+   },
+   "options": {}
+  },
+  {
+   "type": "cancel_pair",
+   "labels": {
+    "row1": [
+     "$a$",
+     "$+b$",
+     "$c$"
+    ],
+    "row2": [
+     "$d$",
+     "$-b$",
+     "$e$"
+    ],
+    "cancel": 2,
+    "result": "$a+c+d+e$",
+    "note": "打ち消し合う"
+   },
+   "options": {}
+  },
+  {
+   "type": "absorb_coeff",
+   "labels": {
+    "coeff": "元の係数",
+    "extra": "余分な因子",
+    "new_coeff": "新しい係数",
+    "note": "係数に含める"
+   },
+   "options": {}
+  },
+  {
+   "type": "two_views",
+   "labels": {
+    "object": "同じ対象",
+    "view_a": "見方 A",
+    "view_b": "見方 B",
+    "same": "対象は変わらない"
+   },
+   "options": {}
+  },
+  {
+   "type": "fix_knob",
+   "labels": {
+    "fixed": "止める量",
+    "free": "動かす量",
+    "note": "1 つずつ調べる"
+   },
+   "options": {}
+  },
+  {
+   "type": "sieve_conditions",
+   "labels": {
+    "candidates": "候補",
+    "condition": "満たすべき条件",
+    "remain": "残った候補"
+   },
+   "options": {}
+  },
+  {
+   "type": "combine_blocks",
+   "labels": {
+    "parts": [
+     "量 1",
+     "量 2",
+     "量 3"
+    ],
+    "ops": [
+     "×",
+     "÷"
+    ],
+    "result": "新しい量"
+   },
+   "options": {}
+  },
+  {
+   "type": "split_parts",
+   "labels": {
+    "whole": "元の量",
+    "parts": [
+     "成分 A",
+     "成分 B",
+     "成分 C"
+    ],
+    "rule": "性質で分ける"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "join": "list"
+     }
+    },
+    {
+     "options": {
+      "join": "sum"
+     }
+    },
+    {
+     "options": {
+      "join": "product"
+     }
+    },
+    {
+     "options": {
+      "join": "sum",
+      "rest": "open"
+     }
+    },
+    {
+     "options": {
+      "rest": "closed"
+     }
+    }
+   ]
+  },
+  {
+   "type": "transform_pair",
+   "labels": {
+    "left": "元の表し方",
+    "right": "成分ごとの強さ",
+    "rule": "変換 ⇄ 逆変換"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "spectrum": "bars"
+     }
+    },
+    {
+     "options": {
+      "spectrum": "curve"
+     }
+    },
+    {
+     "options": {
+      "direction": "both"
+     }
+    },
+    {
+     "options": {
+      "direction": "forward"
+     }
+    }
+   ]
+  },
+  {
+   "type": "steps_chain",
+   "labels": {
+    "boxes": [
+     "$a\\,x + b = 0$",
+     "$a\\,x = -b$",
+     "$x = -b/a$"
+    ],
+    "moves": [
+     "移す",
+     "$a$ で割る"
+    ],
+    "loop_label": "条件を満たすまでくり返す"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "loop": "none"
+     }
+    },
+    {
+     "options": {
+      "loop": "back"
+     }
+    }
+   ]
+  },
+  {
+   "type": "principle_branch",
+   "labels": {
+    "principle": "1 つの原理",
+    "results": [
+     "関係 1",
+     "関係 2"
+    ],
+    "note": "原理から導く"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "mark": "mirror"
+     }
+    },
+    {
+     "options": {
+      "mark": "none"
+     }
+    },
+    {
+     "options": {
+      "mark": "turn"
+     }
+    }
+   ]
+  },
+  {
+   "type": "replace_shape",
+   "labels": {
+    "complex": "入り組んだ形",
+    "simple": "単純な形",
+    "diff": "残るずれ",
+    "params": "少数のパラメータ"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "family": "fixed"
+     }
+    },
+    {
+     "options": {
+      "family": "adjustable"
+     }
+    }
+   ]
+  },
+  {
+   "type": "compare_bars",
+   "labels": {
+    "a": "予想",
+    "b": "結果",
+    "gap": "差",
+    "verdict": "合うかを見る",
+    "error": "誤差の幅"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "scale": "linear"
+     }
+    },
+    {
+     "options": {
+      "scale": "orders"
+     }
+    },
+    {
+     "options": {
+      "errors": "none"
+     }
+    },
+    {
+     "options": {
+      "errors": "bars"
+     }
+    }
+   ]
+  },
+  {
+   "type": "ruler_rescale",
+   "labels": {
+    "top": "元の目盛り",
+    "bottom": "基準を 1 とした目盛り",
+    "span": "同じ量",
+    "unit": "基準の量 = 1"
+   },
+   "options": {
+    "ratio": "one"
+   },
+   "variants": [
+    {
+     "options": {
+      "ratio": "one"
+     }
+    },
+    {
+     "options": {
+      "ratio": "one_and_half"
+     }
+    }
+   ]
+  },
+  {
+   "type": "stretch_circle",
+   "labels": {
+    "before": "どの向きも同じ",
+    "after": "向きで違う",
+    "along": "縦の伸び",
+    "across": "横の伸び",
+    "note": "向きごとに伸ばす"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "eye": "none"
+     }
+    },
+    {
+     "options": {
+      "eye": "along"
+     }
+    },
+    {
+     "options": {
+      "stretch": "both"
+     }
+    },
+    {
+     "options": {
+      "stretch": "both_along"
+     }
+    },
+    {
+     "options": {
+      "stretch": "along"
+     }
+    },
+    {
+     "options": {
+      "stretch": "across"
+     }
+    }
+   ]
+  },
+  {
+   "type": "curve_root",
+   "labels": {
+    "curve": "$F(x,a)$",
+    "level": "条件 $F=0$",
+    "root": "決まる $x$",
+    "moved": "$a$ を変えた曲線",
+    "x": "$x$"
+   },
+   "options": {},
+   "variants": [
+    {
+     "options": {
+      "level": "value"
+     }
+    },
+    {
+     "options": {
+      "level": "zero"
+     }
+    }
+   ]
+  },
+  {
+   "type": "sum_two_curves",
+   "labels": {
+    "part_a": "寄与 A",
+    "part_b": "寄与 B",
+    "sum": "足した全体",
+    "range_a": "A が効く範囲",
+    "range_b": "B が効く範囲",
+    "x": "変数"
+   },
+   "options": {}
+  }
+ ]
+}

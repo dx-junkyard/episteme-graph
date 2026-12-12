@@ -882,3 +882,31 @@ LLM が別のチャンクの文を `[出典N]` に帰属させる誤帰属は、
 
 検証: `backend/tests/test_round25_wave6_chat_rag.py`。確かめていない範囲: 砂場での再演（docker を使わない波）、焦点の
 document が PDF 版であることの実データ、照合の SQL の応答時間。
+
+## 追補（2026-12-11・LQG 周回）1 通に問いが複数あるときの検索（IK-1440）
+
+- 症状: 入門講義に 3 問を 1 通で送ると、問い全体の埋め込み 1 本の検索では最初の問いの箇所が上位を占め、面積演算子の章が採用件数に
+  入らず、AI が「抜粋に見当たりません」と答えた（同じチャンクは単独の問いなら 1 位で採れる）。
+- `services.split_question_parts(message)` が発話を問いに分ける（問いが 1 つなら空）。`search_chunks_with_metadata(..., query_parts=)` は
+  発話全体の検索に加えて問いごとにも検索し（上限 `QUESTION_PART_LIMIT` = 3）、問いごとの上位行を `_keep_question_part_rows` で `top_k` の
+  中に残す（行に `question_part` の印）。可視性（`allowed_document_ids`）・版の畳み・非本文の除外は全体の検索と同じ。
+- 焦点の優先は `prefer_focus(..., keep_ids=)`（FD3・`focus_document_design.md` の追補）で、印の付いた行を `limit=8` の切り詰めで落とさない。
+- 呼び出しは `routes/learning.py` の 2 箇所（検索と焦点の優先）。採用の判定（②の adoption）は不変。
+- 確かめた範囲: 検索関数の単体の実測で、面積の章のチャンクが 12 件に入った。確かめていない範囲: 議論の実応答・問いの分け方が当たらない
+  発話・埋め込みの回数の増加による遅延。テスト `backend/tests/test_search_question_parts.py`。
+- pre-mortem: 当たる型は `information-dropped-as-unrepresentable`（上限の内に収まらない問いの材料が黙って落ちる）。
+
+## 追補（2026-12-12・LQG 周回）論文にある章・式を名指しで引く（IK-1448）
+
+- 症状: 議論の検索が、論文にある章・式を取りこぼした。原因は 2 つ — (a) TeX 経路は参考文献を最後の節にぶら下げるので、書誌だけのチャンクが
+  見出しの述語で落ちず、書誌の題名が問いに一致して本文の章より上に来た (b) 問いが章の題や式のラベルを名指ししても、その箇所を引く段が無く、
+  採用の判定も類似度の上位 5 件しか見なかった。
+- `services._BACK_MATTER_ONLY_FILTER_SQL` が書誌だけのチャンクを本文の検索から外す（見出しの述語と併用）。
+- `services.named_section_titles` / `named_label_tokens` が問いの中の章の題・式のラベルを拾い、`_named_location_rows` がその箇所の行を引く
+  （行に `named_location` の印。可視性 `allowed_document_ids` は全体の検索と同じ）。
+- `core/retrieval_adoption.py` は採用の判定の候補に名指しの行を足し、類似度の下限への落とし先でも採用する。`routes/learning.py` の `keep_ids`
+  が焦点の優先（`prefer_focus`）で名指しの行を落とさない（IK-1440 の問いごとの行と同じ席）。
+- 確かめた範囲: 単体テスト + 実機の検索関数（入門講義の Master Constraint の問いに Current approaches の章が入り書誌が消えた・EPRL の章名と
+  ラベル名の名指しに印が付いた）。確かめていない範囲: 実際の対話の応答・日本語に訳した章名（英語の章の題と一致しない）・PDF 経路（ラベルが無い）。
+  テスト `backend/tests/test_search_named_location.py`。
+- pre-mortem: 当たる型は `extent-decided-by-proxy-signal`（非本文の範囲を見出しの信号で決めていた）。

@@ -29,7 +29,7 @@ from services import list_research_visible_document_ids
 
 from core.config import get_settings
 from core.llm import generate_conversation_turn
-from core.llm_worker.chat_turn import build_turn_messages, structured_turn
+from core.llm_worker.chat_turn import build_turn_messages, spoken_variant, structured_turn
 from core.llm_worker.cost_gate import CostGate
 from core.llm_worker.history import window_history
 
@@ -42,6 +42,15 @@ UNAVAILABLE_DETAIL = "知識の空間を読み込めませんでした。時間�
 QUERY_DETAIL = "探す言葉を 1〜200 字で入れてください。"
 TALK_MESSAGE_DETAIL = "尋ねる文を 1〜600 字で入れてください。"
 TALK_LIMIT_DETAIL = "きょうの対話の上限に達しました。明日もう一度お試しください。検索はこのまま使えます。"
+TALK_MODE_DETAIL = "response_mode は text か spoken を指定してください。"
+
+#: 要求の ``response_mode`` の語彙（音声対話の設計書 §6.1）。
+TALK_RESPONSE_MODES = ("text", "spoken")
+#: 要求の ``read_as`` の語彙（空 = 指定なし）。
+TALK_READ_AS = ("", "guide")
+TALK_READ_AS_DETAIL = "read_as は guide だけを指定できます。"
+#: 要求の ``view.focus_group`` の上限（字）。
+TALK_VIEW_MAX_CHARS = 400
 
 #: 対話の日次上限（本人キー。プロセスローカルの in-memory カウンタ）。
 _talk_gate = CostGate()
@@ -185,24 +194,59 @@ class TalkRequest(BaseModel):
     history: list[dict] = Field(default_factory=list, max_length=200)
     #: 通ってきた場所の参照（古い順。サーバは新しい方から 8 個まで・索引に無いものは捨てる）。
     trail: list[str] = Field(default_factory=list, max_length=50)
+    #: ``text``（既定）/ ``spoken``（読み上げ用の文 ``spoken`` を同じ 1 コールで受ける）。それ以外は 422。
+    response_mode: str = "text"
+    #: 画面の表示状態（``focus_group`` = いま図で広げているまとまりの key だけを読む）。
+    view: dict = Field(default_factory=dict)
+    #: 読み違いの訂正（``guide`` だけ。空 = 指定なし — 音声対話の設計書 §5.1）。
+    read_as: str = ""
+
+
+#: 読み上げ用の派生スキーマ（出力モデルごとに 1 回だけ作る）。
+_SPOKEN_MODELS: dict = {}
+
+
+def _spoken_model(output_model):
+    model = _SPOKEN_MODELS.get(output_model)
+    if model is None:
+        model = spoken_variant(output_model)
+        _SPOKEN_MODELS[output_model] = model
+    return model
+
+
+def _talk_view(view: dict) -> dict:
+    """``view`` から ``focus_group`` だけを取り出す（文字列以外は捨て、上限で切る）。"""
+    value = (view or {}).get("focus_group") if isinstance(view, dict) else None
+    if not isinstance(value, str) or not value.strip():
+        return {}
+    return {"focus_group": value.strip()[:TALK_VIEW_MAX_CHARS]}
 
 
 def _talk_turn(user_id: str):
-    """core の ``run_talk`` に渡す 1 往復（共通骨格 ``structured_turn`` で 1 回だけ呼ぶ）。"""
+    """core の ``run_talk`` に渡す 1 往復（共通骨格 ``structured_turn`` で 1 回だけ呼ぶ — KV5）。
+
+    ``spoken=True`` のときは同じ 1 コールの出力に ``spoken`` を足した派生スキーマを使い、読み上げの契約を
+    ヘッダ末尾に足す（text 経路の LLM 入力・スキーマは変えない）。
+    """
     from core import llm_policy
     from core.knowledge_space import talk
 
-    def turn(*, header, grounding_text, message, prior_messages, output_model, degraded_reply, stance_label):
+    def turn(*, header, grounding_text, message, prior_messages, output_model, degraded_reply, stance_label,
+             spoken=False, spoken_contract=""):
         messages = build_turn_messages(
             prior_messages, message, header=header, grounding_text=grounding_text, inject="current_user",
+            spoken=bool(spoken), spoken_contract=spoken_contract,
         )
         return structured_turn(
             messages,
-            output_model,
+            _spoken_model(output_model) if spoken else output_model,
             feature=talk.FEATURE_TALK,
             degraded_reply=degraded_reply,
             model=lambda: llm_policy.resolve_scene_model(talk.FEATURE_TALK).model,
             user_id=user_id or None,
+            spoken=bool(spoken),
+            # 空の spoken はそのまま渡し、reply への置き換えと持ち手の除去は core（talk）が行う。
+            spoken_resolver=lambda raw, _reply: str(raw or ""),
             stance_label=stance_label,
             empty_reply_fallback=None,
             call=generate_conversation_turn,
@@ -223,13 +267,17 @@ def talk_knowledge_space(
     message = str(body.message or "").strip()
     if not message or len(message) > talk.MESSAGE_MAX_CHARS:
         raise HTTPException(status_code=422, detail=TALK_MESSAGE_DETAIL)
+    if body.response_mode not in TALK_RESPONSE_MODES:
+        raise HTTPException(status_code=422, detail=TALK_MODE_DETAIL)
+    if body.read_as not in TALK_READ_AS:
+        raise HTTPException(status_code=422, detail=TALK_READ_AS_DETAIL)
     index, ref = resolve_center(body.node, current_user)
     user_id = str(current_user.get("id") or "")
     # 上限の消費は 422 / 404 の検査の後（拒否された要求を数えない）。
     consume_daily_quota(
         _talk_gate,
         user_id=user_id,
-        limit=int(getattr(get_settings(), "knowledge_space_talk_max_calls_per_day", 60) or 0),
+        limit=int(getattr(get_settings(), "knowledge_space_talk_max_calls_per_day", 120) or 0),
         message=TALK_LIMIT_DETAIL,
     )
     prior = window_history(
@@ -239,4 +287,6 @@ def talk_knowledge_space(
         current_message=message,
     )
     return talk.run_talk(index, ref, message, prior_messages=prior, turn=_talk_turn(user_id),
-                         trail=[str(t or "")[:400] for t in body.trail])
+                         trail=[str(t or "")[:400] for t in body.trail],
+                         view=_talk_view(body.view), response_mode=body.response_mode,
+                         read_as=body.read_as)

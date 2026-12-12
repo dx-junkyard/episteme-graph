@@ -359,3 +359,19 @@ class TestShapeAndLimits:
         )
         for d in dropped:
             assert not any(ch.isdigit() for ch in d["reason"])
+
+
+class TestOverlayWordInsideKatakana:
+    """「ピン」はカタカナの語の一部（スピン）には当てない（LQG の周回・図解の作り直しの誤検出）。"""
+
+    def test_spin_is_not_a_pin(self):
+        from core.visual_explainer import validator
+
+        assert validator.overlay_word_count("スピンネットワークの線はスピン j を運ぶ。") == 0
+        assert validator.overlay_word_count("ピントを合わせる。タイピングする。") == 0
+
+    def test_plain_pin_and_fuda_still_count(self):
+        from core.visual_explainer import validator
+
+        assert validator.overlay_word_count("絵に刺したピンと札を見てください。") == 2
+        assert validator.overlay_word_count("ピンの先を見る。") == 1

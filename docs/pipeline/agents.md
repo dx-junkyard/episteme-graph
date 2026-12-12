@@ -66,6 +66,9 @@
   `DocumentStructureResult` を組み立てる）。TeX 経路の数式では `\ensuremath{X}` を `X` に外す（入れ子も・
   `tex_archive._unwrap_ensuremath`）。引用の目印の直後に空白なしで次の文が続く原文（`\cite{…}.In`）は
   空白 1 字だけ補う（語は足さない。式の後ろの句点が原文に無い場合は補わない）（2026-10-16）
+  題の脚注（`\title{…\footnote{…}}`）は題から外す（`tex_archive._clean_title`。本文の脚注は不変・既存の題は再取り込みまで変わらない。
+  IK-1443）。節の見出しが 1 つも無い論文（レター形式）は、本文のブロックを見出しなしの 1 つの節に入れる（見出しのブロックは作らない。
+  `tex_archive._attach_implicit_section`。節単位で入力を組む paper_skeleton・論文の順へ本文が届かなかった — IK-1444）（2026-12-12）
 - 出力: `DocumentStructureResult`（blocks, sections, metadata）
 - 設計上は「曖昧なブロックのみ LLM 補助」だが**その補助は未実装**で、実態は完全に決定論的
   （`_PIPELINE_STEPS` の宣言も `llm_kind="none"`。orchestrator の当該行のコメントが正）。
@@ -164,8 +167,43 @@ claim を作る。
 `symbol_registry/builder.py`。数式記号の定義・表記ゆれ・スコープを一元管理。LaTeX 正規化（`\mathrm` 除去、`\beta`→`β`、数式の大文字小文字は保持）+ カートリッジ aliases で重複排除、再定義検出。
 - 出力: `SymbolRegistryResult`
 
+#### 式どうしのつながりの正規化（EquationLinkNormalizer）
+`symbol_registry/link_normalizer.py`（#432）。`symbol_registry` の段で、式の登録簿の `input_equation_ids` /
+`output_equation_ids` を構造の手掛かりだけから作り直す決定論の処理（分野の語は使わない）。結んだ入力ごとに出所
+`link_provenance` を持つ: `derivation_step`（上流の AI が宣言し、登録簿の式に解決できる入力）/ `shared_symbol`
+（D が定義する記号を U が使う → D→U）/ `textual_reference`（U の本文が R の番号を参照する → R→U）。解決できない ID と
+自己ループは落とし、入力の無い結果・関係式には `link_status`（`axiomatic` / `external_reference` / `unresolved`）を付ける。
+
+`shared_symbol` は字面の一致だけで結ばず、次の規則で絞る（2026-12-05 改訂）。
+
+1. **文書の順**: 定義する式は、使う式より文書の順で前にあるもの、または同じブロックの中にあるもの（「…, where X = …」）だけ。
+   順は `source_location.block_id` の番号列（`tex_b30` → (30,)、`blk_003_0012` → (3,12)）で、同じ形の番号を持つ式が
+   文書の式の過半のときだけ使う。同じブロックの中の前後は候補の `span_start`。順の取れない式は `shared_symbol` で結ばない。
+2. **直前の定義 1 つ**: 同じ記号を定義する式が複数あれば、使う式から見て直前の定義だけを採る（再定義・別物の同名記号）。
+3. **値の設定は定義に使わない**: 右辺が数値（の並び・±・単位）だけで左辺に演算の無い式（`a = 5`）は、同じ字面の一般の
+   記号の定義として結ばない（宣言された入力としては残る）。
+4. **共有の基礎**: 1〜3 のあとで `shared_symbol` の候補として `SHARED_FOUNDATION_MIN_CONSUMERS`（4）本以上の式に付く定義は、
+   その式にほかの入力があるときだけ入力にしない（基礎しか上流に無い式では唯一の入力なので残す）。値と考え方は理論モジュール層の
+   同名の定数とそろえてある。
+5. **宣言どうしの 2 本循環**: 互いを入力にする上流の宣言の組は 1 本を落とす。記号の定義の向きと合う方を残し、決まらなければ
+   文書の順で前 → 後を残す。落とした宣言は次回の正規化で宣言として戻し、同じ判断をする。
+6. **冪等**: `link_status` か `link_provenance` を持つ式（正規化済み）は、出所に `derivation_step` を持つ入力（と出所の記録が
+   無い入力）だけを宣言として扱い、`shared_symbol` / `textual_reference` だけの入力は捨てて計算し直す。正規化済みの式の
+   `output_equation_ids` は相手の入力の写しなので宣言として読まない。出所も状態も無い古い成果は、従来どおり入力・出力の両方を
+   宣言として扱う。
+
+外した入力は捨てず、`EquationSemantics.withheld_input_links`（`{入力の式ID: [理由]}`・理由の語彙は
+`equation_semantics/schema.py::WITHHELD_LINK_REASONS` = `shared_foundation` / `declared_cycle`）に残す。`asdict` /
+`_record_from_dict` / `to_equations_export` の往復で落ちない。正規化の要約には `withheld_counts` / `shared_symbol_skipped` /
+`document_order_available` が付く（既存キーは不変）。上流の宣言（`derivation_step`）の中身は変えない。
+
+経緯: 旧規則は「定義する式 → 使う式」を文書全体で全部結び、ほぼ全論文で手順の入力に無関係な式・逆向き・循環を作っていた。
+保存済みの成果に掛け直すと旧い `shared_symbol` の入力が宣言に化けた（再点検の記録は
+[再現性レビュー §8](../architecture/knowledge_reproduction_review_2026-09-19.md)・IK-1350 / IK-1351）。残る限界
+（付録で導く論文の向き・循環を切る側・GROBID 経路の順）は IK-1352。
+
 ### DerivationChainAgent（#237）— 決定論
-`derivation_chain/agent.py`。EquationSemantics のリンクから **式間導出チェーン**を構築（leaf-first 後方走査）。任意で claim チェーンも。
+`derivation_chain/agent.py`。EquationSemantics のリンク（上の正規化を通った入力・出力）から **式間導出チェーン**を構築（leaf-first 後方走査）。任意で claim チェーンも。
 - 出力: `DerivationChainResult`（steps, operations, claims）
 - step ⇄ claim 参照（`required_claim_ids`）は本 agent の実行時点では未確定（式由来の合成 claim は
   本 agent より後に生まれるため結べない）。合成フックが実行後に結び直し（出力式 ∪ 入力式）、

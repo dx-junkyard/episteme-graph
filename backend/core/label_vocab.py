@@ -72,6 +72,9 @@ __all__ = [
     "CITATION_INTENT_LABELS",
     "COMPLEMENT_SKY_THRESHOLD",
     "KEYPHRASE_SOURCE_LABELS",
+    "DOCUMENT_GENRE_LABELS",
+    "DOCUMENT_GENRE_BASIS_LABELS",
+    "RADAR_FETCH_ORDER_LABELS",
     "AUDIO_STATUS_LABELS",
     "CONFIDENCE_LABELS_LOW_MED_HIGH",
     "CONFIDENCE_LABEL_HIGH",
@@ -424,6 +427,35 @@ KEYPHRASE_SOURCE_LABELS = MappingProxyType(
         "title": "題名から",
         "thesis": "論文の中心命題・要旨から",
         "manual": "手動",
+    }
+)
+
+# ── 論文レーダー: 候補の文書の種類・取り出す順（§28・IK-1393 / IK-1395）──────────
+#: 候補の arXiv メタデータ（題・著者のコメント・掲載情報・要旨）の語から決定論で付ける
+#: 文書の種類の印。判定できない候補には何も付けない（「研究論文」とは言わない）。
+DOCUMENT_GENRE_LABELS = MappingProxyType(
+    {
+        "review": "総説・概説",
+        "lecture": "講義・入門",
+    }
+)
+
+#: 種類の印の根拠がメタデータのどの欄にあったか。
+DOCUMENT_GENRE_BASIS_LABELS = MappingProxyType(
+    {
+        "title": "題",
+        "comment": "著者のコメント",
+        "journal_ref": "掲載情報",
+        "summary": "要旨",
+    }
+)
+
+#: 論文レーダーが arXiv から取り出す順（語彙の正本は
+#: ``core.paper_discovery.schema.RADAR_FETCH_ORDERS``）。
+RADAR_FETCH_ORDER_LABELS = MappingProxyType(
+    {
+        "match": "検索語との一致の強い順",
+        "newest": "新しい順",
     }
 )
 

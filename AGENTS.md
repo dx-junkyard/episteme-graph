@@ -3623,7 +3623,7 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
   `GET /api/admin/knowledge-space/neighborhood?node=` / `GET .../search?q=`（非LLM・8 件・空と 200 字超は 422）/
   `POST .../talk`（`{node, message, history, trail?}` → `{reply, stance_label, destinations[{node, reason}], move_to, degraded}`。
   上限の消費は 422・404 の検査の後・429 は数値なしの事実文・履歴は保存しない）。scene `knowledge_space`・feature
-  `admin:knowledge_space_talk`・env `KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY`（60）/ `KNOWLEDGE_SPACE_LLM_MODEL`。
+  `admin:knowledge_space_talk`・env `KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY`（120）/ `KNOWLEDGE_SPACE_LLM_MODEL`。
 - **画面**: `frontend/public/js/knowledge-space.js`（ES5・`window.KnowledgeSpace = {init, open({node, title, returnTo}), close, drawnPoints}`）+
   `css/knowledge-space.css`。Canvas 2D と自前の透視投影（描画ライブラリなし）。移動のたびに neighborhood を 1 回だけ取る・ポーリングなし・
   閉じたらキャッシュと履歴を捨てる。1 つ先は全体で十数個、まとまりごとに枠を割り、溢れは束 1 つ（「図で広げる」でそのまとまりだけ広げる）。
@@ -3656,6 +3656,24 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
 - **非スコープ（v1）**: 自分の見立てを点として置く / 「この部品を扱う論文を探す」 / 論文の中の部品（理論モジュール・主グラフのノード）を
   空間の点にする / 学習者向け / モデルが生成した「あるはず」の点 / 全体を一望する表示 / 対話の履歴の保存・音声。オーナー判断
   PG-O3 / PG-O4（`screen_structure_design.md` §13.6）は推奨どおりに実装した状態で裁定待ち。
+- **音声対話（2026-12-05・migration なし・正本は `docs/features/knowledge_space_voice_design.md`・KV1〜KV10）**: 対話の窓に声の入出力を足し、
+  声で動かす・声で探す・声で考える（壁打ち）を同じ 1 往復（LLM 1 コール）で扱う。文字で打っても同じ。オーナー裁定 KV-O1（KS8 を「行き先と、閉じた語彙の
+  操作を、持ち手で選ぶ」と読む）/ KV-O2（壁打ちの一般的な知識は「一般的には」と断って 1 文まで）は推奨どおり。
+  - **操作は閉じた 6 語**（`spread` / `unfocus` / `back` / `open_target` / `compare` / `close`。語彙・表示名・確かめの文の正本は
+    `core/knowledge_space/schema.py`）。いま実行できる操作を `actions.build_action_candidates` が決定論で並べ（持ち手 `A1…`）、AI は 1 つ選ぶだけ。
+    検証は `talk.resolve_choices`（候補外を捨てる・`move_to` と両方なら操作を捨てる）。**会話が消える操作（`compare`・`close`・グラフレビューを開く `open_target`）は確かめてから**
+    （`needs_confirm`。返事と読み上げはサーバの確かめの文）。
+  - **`turn_kind`**（`operate` / `guide` / `think`）は同じ 1 コールの出力。**`think`（壁打ち）ではサーバが移動と操作を null にする**（プロンプトに頼らない）。
+    言い直しは `core/discuss/mirroring.extract_mirror` で逐語を検査して `mirror` に。読み違いの訂正は要求の `read_as: "guide"`（その 1 往復だけ）。
+  - talk の要求に `response_mode`（`spoken` のときだけ `spoken` を返す・`chat_turn.spoken_variant`）と `view.focus_group`。既存の 5 キーは不変。
+  - **声のルート 2 本** `POST /api/admin/knowledge-space/voice/{transcribe,speak}`（`routes/knowledge_space_voice.py`・`research.read`・書き込みなし・
+    声も文字起こしも保存しない）。本体は `backend/api/voice_io.py` で、グラフレビューの音声 2 本も同じ補助関数に委譲している（**音声ルートの 3 本目の複製を書かない**）。
+    文字起こしには、利用者の索引（読める論文だけ）から作った名前の手がかりを渡す（`core/knowledge_space/voice.py`・写り込みは空として返す）。
+    feature `admin:knowledge_space_voice_{stt,tts}`・env `KNOWLEDGE_SPACE_VOICE_MAX_CALLS_PER_DAY`（200・対話の上限とは別）。
+  - **画面**: エンジンは既存の `window.AdminVoiceChat`（非改変）。「はい / いいえ」「戻って」「一つ目」「もう一度」「音声を終わる」は発話全体が一致したときだけ
+    画面が処理し、対話を呼ばない（表は `knowledge-space.js` の 1 か所）。マイクは利用者が入れたときだけ入り、空間を閉じる・上に別の画面が出る・
+    しばらく声が無い、で切れる。声から確定・承認・保存の API を呼ばない（KV1）。
+  - **定額の経路（bridge）の受け口は文字起こしと読み上げを持たない。** 画面の確認は 2 つを偽の応答に差し替えて行い、実呼び出しは従量として数える。
 
 ### 理論の構成図（Theory Architecture Diagram — 理論モジュールをアイコンと構成図の文法で見せる, migration なし, 2026-11-23）
 
@@ -3766,9 +3784,16 @@ TeacherDisplayRoute・両方を `_ensure_document_viewable`・不可視と不在
   `step` は表示投影で内部 ID として置き換わる）と SA層の kind `method_card`（`selection.method_card_key`）が入口。画面は `method-card.js` の
   学習者モード（`open(ref, {mode:"learner", course_id})`）。**カードの本文に欄を足しても、同梱の取り込みは既存行を上書きしない** —
   既存の DB で欄が欠けるので、同梱由来のカードは読み時に `core/method_cards/bundled_defaults.py` の 1 箇所で同梱 JSON から補う。
+- **カードの下絵（2026-12-05・migration なし・設計書 §24 SK1〜SK7）**: 契約の正本は `core/method_cards/sketch_contract.json`（30 型の 名前・描かれるもの・
+  いつ使うか・欄・欄の種類・選択肢・配列の個数 `slot_counts`・整数の範囲 `slot_ranges`。見本フォルダに写しを置かない）、読み口と検査は
+  `sketch_contract.py`（`schema.SKETCH_TYPES` はここから導く）、見本は `sketch_samples.json`、目録は `sketch_catalog.py`（絵の部品ライブラリの目録の
+  `sketches` に合流・図解の絵の型にはしない）。`schema.Sketch` が保存の前に契約で検査する（同梱の組み立てもこれを通る・読み時は検査しない）。
+  同梱由来・候補のまま・凍結版なし・一度も編集されていない行は、読み時に同梱 JSON の `sketch` / `picture` を使う（`bundled_defaults.pictures_follow_bundle`・
+  DB に書かない）。描くのは `window.MCSketch.render(container, {type, labels, options}, {color, tex})`、DOM に付いた後の測り直しは `MCSketch.refit(container)`。
+  **下絵の型・欄・選択肢を足すときは 契約 → 見本 → 描画 → 撮って確かめる の順。日本語名・見本を JS に写さない**（描画の型の一覧は契約との一致をテストで固定）。
 - オーナー判断 MC-O1（未確定のカードを学習者に見せるか・推奨「見せない」）/ MC-O2（「まだ分からない」の k-匿名集約・推奨「見せる」）は
   推奨どおりに実装した状態で裁定待ち。
-- ガードレール: `test_method_cards_*.py` / `test_method_kinds_*.py` / `test_method_names_*.py`。
+- ガードレール: `test_method_cards_*.py` / `test_method_kinds_*.py` / `test_method_names_*.py` / `test_method_card_sketch_{contract,catalog,defaults}.py`。
 
 ### 攻略の型のライブラリ（Attack Pattern Library — 論文が何に阻まれ、何を手放して進んだかを型で並べる, migration 107/108/110, 2026-12-03）
 
@@ -3995,6 +4020,8 @@ D層の台帳へ**候補**として戻る。
   絵 1 枚）/ `describeKeys(…)` ③部品ギャラリー = 図解のモーダルの「部品の一覧」（`admin-plates-gallery.js`）。描画は登録口
   `registerPicture(type, fn, {group, wide})` にそろえ、`paper-plates.js`（核）/ `-chart.js`（量の模式図 12）/ `-space.js` / `-matter.js` の 4 本。
   **新しい絵の型は設計書 §20.5 の順で足し、型の一覧・見本・日本語の表を別の場所に書き写さない。外から仕様を渡す側は必ず validator を通す。**
+  目録の応答には手法のカードの下絵 30 型が `sketches`（グループ「手法の下絵」）として載る（正本は手法のカードの側 §24・設計書 §20.7）。
+  「部品の一覧」は `/api/api/…` を要求して実機で空白のまま出荷されていた — **画面の確認は応答を差し替えた環境だけで終わらせず、実機の URL のままで 1 回開く。**
 - **照合の指摘の種別（2026-11-22・設計書 §19.4d）**: 学習者への表示を止めるのは論文との食い違いの指摘だけ（`projection.blocks_learner_display` の
   1 箇所）。伝わり方の指摘 `clarity` は教員の画面と作り直しに使い、表示は止めない。山・領域の絵は欄 `relation` から位置と幅を決める（§19.4c）。
 - **ガードレール**: `test_visual_explainer_{schema,store,api,opening,material,validator,builder,guardrails,audio,audio_api,admin_ui_static,direction,video,video_api,video_ui_static,picture_plates}.py` / `test_videorenderer_static.py` /
@@ -4059,6 +4086,33 @@ D層の台帳へ**候補**として戻る。
 - ガードレール: `test_workbench_{store,fit,compare,api,guardrails,migration,challenger,rival,ai_api,ai_guardrails,ui_static}.py`。
 - **非スコープ**: 枠・部品のグループ共有 / 利用者が前提を仮に倒す操作 / 自分の切り方（モジュールの境目）/ 管理画面のタブの組み直し / 別分野での転用の確認。
 
+### 紹介の枠（Reading Path — 指導者が、読む順と見る所と問いを若手に渡す面, migration 112, 2026-12-11）
+
+指導者（`research.work` = 研究者・教員・管理者）が順序つきの読む順を書き、既存の開示範囲の語彙で若手に渡す層。正本は
+`docs/features/reading_path_design.md`（RP1〜RP8）。要求の出どころは LQG 周回（uxsim/runs/lqg_loop/r1/T2_exam（gitignore 対象の周回記録） §4-1）。
+
+- **作業台の枠とは別の種類**（別の表・別のルーター）。作業台の WB1（本人のみ）・非スコープ（枠のグループ共有）は不変で、
+  作業台の中の例外（WB-O4 = 数を本人に見せる等）は持ち出さない — 読み手のルートは `LearnerDisplayRoute` を通り数を出さない。
+- **項目**: 段（見出し）か論文（取り込み済みの document・解析中も可）+ なぜ読むか + 見る所（論文層 DTO の章か式。送るのは ID だけで
+  ラベルはサーバが付け直す = RP4・自由文の章名を保存しない）+ 問い 0〜3 + 探す方向。語彙・上限の正本は `core/reading_paths/schema.py`。
+- **宛先は private（既定）/ group（書き手が所属するグループ）/ public（`teach` だけ）**。**渡しても論文の閲覧権限は広がらない（RP3）**:
+  可視性は `services.list_research_visible_document_ids`（document 直付け discuss の `can_view` と同じ直接の可視）を必須引数で受け、
+  題は `ANY(:doc_ids)` で可視集合との積だけを引く。閲覧できない論文の項目は題・本文・ID を出さず「この論文は閲覧できません。」だけ。
+- **監視にしない（RP5）**: 自動で開かない・バッジ / 未読の印なし・読んだ印・閲覧の事実を記録しない・新しい痕跡の kind を作らない。
+  退役は status 遷移（DELETE なし）。共有の操作は `AUDIT_ENTITY_READING_PATH`（本文は載せない）。
+- **実装**: migration `112_reading_paths.sql` / core `backend/core/reading_paths/`（schema / store / projection / look_choices。FastAPI 非 import）/
+  route `routes/reading_paths.py`（`/api/admin/reading-paths` = `route_capabilities.py` に `research.work` で宣言・`/api/learning/reading-paths` =
+  全ロール読み取り専用）/ `account_lifecycle.RETAIN_TABLES` に `reading_paths`。
+- **画面**: 読み手は学習画面のサイドバー「📚 紹介された読む順」（`sidebar.reading-paths`・`js/reading-path-view.js` = `window.ReadingPaths`）。
+  題 → `CorpusSea.openDocument`（document 直付け discuss）、問い →「入力欄に入れる」（送信は本人）。書き手は独立ページ `reading-paths.html`
+  （`js/reading-path-editor.js`・入口は作業台のトップバー「紹介の枠」・管理画面のタブは足していない）。マニュアルは
+  `student/02-student.md#reading-paths` と `teacher/31-teacher-reading-paths.md`（`RESEARCHER_TEACHER_FILES` に宣言）。
+- **論文の議論への注記（§13・RP-N1〜N3）**: 本人に宛てられた読む順のうち当の論文の項目の注記を、document 直付けの議論の開幕 DTO
+  `reading_path_notes` と議論の system 末尾の区画に出す（`core/reading_paths/notes.py`・出どころは指導者の注記と明示・保存なし・LLM 0 回・コース配下の議論には出さない）。
+- ガードレール: `test_reading_paths_{store,api,ui_static}.py` / `test_reading_path_notes.py`。
+- **非スコープ（v1）**: 若手の答えの提出 / 読んだ印・進み具合 / 指導者向けの集約 / AI による読む順の生成 / 未取り込みの arXiv 論文 /
+  見る所からグラフレビューの「論文の順」への入口。オーナー判断 RP-O1〜O3（設計書 §10）は推奨どおりに実装した状態で裁定待ち。
+
 ### 論文の再現性レビューと是正（migration なし, 2026-09-19）
 
 Phase 0〜4 実装後の**再照合**（実論文 12 本の原本 ⇄ 成果）。正本は
@@ -4111,6 +4165,16 @@ Phase 0〜4 実装後の**再照合**（実論文 12 本の原本 ⇄ 成果）�
   （JS に直書きしない）。
 - **改善しきれないもの**（§5.2）: 表のセル構造化 / PDF 数式の vision OCR / main グラフの集約粒度 /
   日次予算の run 按分（O-A）/ 既定 cartridge の運用 / 旧 run の再生（再解析はオーナー操作）/ TeX 図の画像化。
+- **式どうしのつながり（2026-12-05 追補・§8）**: 式の入力・出力は `symbol_registry` の段の決定論の
+  `EquationLinkNormalizer`（`src/episteme_graph/agents/symbol_registry/link_normalizer.py`）が作り直す。出所は
+  `derivation_step`（上流の宣言）/ `shared_symbol`（記号の定義 → 使用）/ `textual_reference`（番号の参照）。`shared_symbol` は
+  字面の一致では結ばず、①文書の順で前か同じブロックの定義だけ（`block_id` の番号列で順が取れない式は結ばない）②直前の定義 1 つ
+  ③値の設定（`a = 5`）は定義に使わない ④4 本以上に付く共有の基礎は、ほかに入力がある式では入力にしない ⑤宣言どうしの 2 本循環は
+  記号の向き（決まらなければ文書の順）で 1 本落とす ⑥正規化済みの式は `derivation_step` の入力だけを宣言として読み直す（冪等。
+  `output_equation_ids` は写しなので読まない）。外した入力は `EquationSemantics.withheld_input_links`（理由
+  `shared_foundation` / `declared_cycle`）に残す。**字面の一致で式を全部結ぶ規則に戻さない・正規化済みの `shared_symbol` を宣言として
+  読まない**。規則の正本は `docs/pipeline/agents.md`「式どうしのつながりの正規化」、残る限界（付録で導く論文の向き・循環を切る側・
+  GROBID 経路の順）は IK-1352。
 
 ### 横断基盤（共有ユーティリティ、2026-07 整理で新設）
 
