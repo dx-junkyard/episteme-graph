@@ -4107,7 +4107,9 @@ D層の台帳へ**候補**として戻る。
   題 → `CorpusSea.openDocument`（document 直付け discuss）、問い →「入力欄に入れる」（送信は本人）。書き手は独立ページ `reading-paths.html`
   （`js/reading-path-editor.js`・入口は作業台のトップバー「紹介の枠」・管理画面のタブは足していない）。マニュアルは
   `student/02-student.md#reading-paths` と `teacher/31-teacher-reading-paths.md`（`RESEARCHER_TEACHER_FILES` に宣言）。
-- ガードレール: `test_reading_paths_{store,api,ui_static}.py`。
+- **論文の議論への注記（§13・RP-N1〜N3）**: 本人に宛てられた読む順のうち当の論文の項目の注記を、document 直付けの議論の開幕 DTO
+  `reading_path_notes` と議論の system 末尾の区画に出す（`core/reading_paths/notes.py`・出どころは指導者の注記と明示・保存なし・LLM 0 回・コース配下の議論には出さない）。
+- ガードレール: `test_reading_paths_{store,api,ui_static}.py` / `test_reading_path_notes.py`。
 - **非スコープ（v1）**: 若手の答えの提出 / 読んだ印・進み具合 / 指導者向けの集約 / AI による読む順の生成 / 未取り込みの arXiv 論文 /
   見る所からグラフレビューの「論文の順」への入口。オーナー判断 RP-O1〜O3（設計書 §10）は推奨どおりに実装した状態で裁定待ち。
 

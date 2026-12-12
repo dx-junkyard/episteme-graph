@@ -895,3 +895,18 @@ document が PDF 版であることの実データ、照合の SQL の応答時�
 - 確かめた範囲: 検索関数の単体の実測で、面積の章のチャンクが 12 件に入った。確かめていない範囲: 議論の実応答・問いの分け方が当たらない
   発話・埋め込みの回数の増加による遅延。テスト `backend/tests/test_search_question_parts.py`。
 - pre-mortem: 当たる型は `information-dropped-as-unrepresentable`（上限の内に収まらない問いの材料が黙って落ちる）。
+
+## 追補（2026-12-12・LQG 周回）論文にある章・式を名指しで引く（IK-1448）
+
+- 症状: 議論の検索が、論文にある章・式を取りこぼした。原因は 2 つ — (a) TeX 経路は参考文献を最後の節にぶら下げるので、書誌だけのチャンクが
+  見出しの述語で落ちず、書誌の題名が問いに一致して本文の章より上に来た (b) 問いが章の題や式のラベルを名指ししても、その箇所を引く段が無く、
+  採用の判定も類似度の上位 5 件しか見なかった。
+- `services._BACK_MATTER_ONLY_FILTER_SQL` が書誌だけのチャンクを本文の検索から外す（見出しの述語と併用）。
+- `services.named_section_titles` / `named_label_tokens` が問いの中の章の題・式のラベルを拾い、`_named_location_rows` がその箇所の行を引く
+  （行に `named_location` の印。可視性 `allowed_document_ids` は全体の検索と同じ）。
+- `core/retrieval_adoption.py` は採用の判定の候補に名指しの行を足し、類似度の下限への落とし先でも採用する。`routes/learning.py` の `keep_ids`
+  が焦点の優先（`prefer_focus`）で名指しの行を落とさない（IK-1440 の問いごとの行と同じ席）。
+- 確かめた範囲: 単体テスト + 実機の検索関数（入門講義の Master Constraint の問いに Current approaches の章が入り書誌が消えた・EPRL の章名と
+  ラベル名の名指しに印が付いた）。確かめていない範囲: 実際の対話の応答・日本語に訳した章名（英語の章の題と一致しない）・PDF 経路（ラベルが無い）。
+  テスト `backend/tests/test_search_named_location.py`。
+- pre-mortem: 当たる型は `extent-decided-by-proxy-signal`（非本文の範囲を見出しの信号で決めていた）。

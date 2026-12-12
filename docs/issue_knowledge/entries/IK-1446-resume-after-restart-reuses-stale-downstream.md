@@ -45,9 +45,8 @@ resolution:
     - "backend/core/document_pipeline/persistence.py"
     - "backend/tests/test_pipeline_restart_resume_stale.py"
   verification:
-    methods: [guardrail]
+    methods: [guardrail, reproduction_rerun]
     unverified:
-      - "実機で同じ状況（作り直しの中断 → 再開）を起こしての確認（是正後に起こしていない）"
       - "印を持たない是正前の run（再開は従来どおり）"
 related: [IK-1447]
 view_of: []
@@ -65,6 +64,7 @@ LQG 周回の症状報告（同じ run の骨格と中心の問いの出所が�
 ## 解決の観点
 
 作り直しの開始点と開始時刻を run に残し、再開はそれより古い後段の成果を再利用しない。
+2026-12-12 に実機で再現確認: 作り直しを途中で止めて再開すると、run の `resume.stale_stages_recomputed` に開始点以降の段が並んだ。
 
 ## 一般化
 

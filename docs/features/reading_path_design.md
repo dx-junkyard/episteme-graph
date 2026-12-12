@@ -163,3 +163,19 @@ arXiv の未取り込み論文を項目にすること / 見る所からグラ�
 title, prefill, {onClose})` が閉じたときの戻り先を一度だけ呼び、`reading-path-view.js` は同じ枠を開き直す `onClose` を渡す。`index.html` の
 `?v=` を上げた。テスト `test_reading_paths_ui_static.py`。確かめていない範囲: 実機の画面。pre-mortem: `context-lost-across-execution-boundary`
 （開いた元の文脈が閉じる段へ渡らない）。
+
+## 13. 読む順の注記を論文の議論に出す（2026-12-12・IK-1449）
+
+指導者が読む順の項目に書いた「なぜ読むか」・問い・探す方向（後の研究による訂正など）は、読む順の一覧の中でしか読めなかった。論文を別の入口
+（論文の海・検索）から開いた議論では見えず、AI にも渡っていなかった（LQG 周回 C3）。正本は `backend/core/reading_paths/notes.py`。
+
+- **RP-N1**: 出すのは本人に宛てられた読む順（`store.list_readable`）の、当の論文の項目だけ。論文の閲覧権限は document 直付けの議論の
+  ゲート（`can_view`）が確かめ済みであることを前提にする（注記が論文の閲覧権限を広げない = RP3）。
+- **RP-N2**: 注記は指導者の文であって論文の本文ではない。開幕 DTO の区画は見出し「紹介された読む順での注記」と添え書きで出どころを示し、
+  議論の system 末尾の区画は「指導者の注記によると」と出どころを言って触れるよう指示する（注記に無いことを注記として述べさせない）。
+- **RP-N3**: 読み取り専用・保存しない・LLM を呼ばない・数を出さない（上限は注記 3 件・1 件 600 字・問い 3 つ）。
+- 配線: document 直付けの議論の開幕 DTO に `reading_path_notes`（注記が無ければキーを足さない）/ 議論の system 末尾の区画
+  （`notes.prompt_block`）/ `frontend/public/js/discuss.js` の `renderReadingPathNotesSection`。見出しと添え書きは DTO から描く（JS に書き写さない）。
+- 非スコープ: コース配下の議論への表示 / 注記への若手の返信 / 注記を読んだかの記録（RP5）/ 注記の AI による要約・言い換え。
+- 確かめた範囲: 単体テスト（`backend/tests/test_reading_path_notes.py`）+ 開幕 API の実応答。確かめていない範囲: AI が実際の対話で注記に触れるか。
+- pre-mortem: 当たる型は `available-but-unwired`（一覧の面にだけ配線された注記が、同じ論文の議論の面と AI の文脈に届かない）。
