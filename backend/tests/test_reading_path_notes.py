@@ -74,6 +74,8 @@ class TestGuardrails:
         src = (ROOT / "backend/api/routes/learning.py").read_text(encoding="utf-8")
         assert 'result["reading_path_notes"] = _notes_section' in src
         assert "if _is_discuss and scope_document_ids is not None and len(scope_document_ids) == 1:" in src
+        # コース配下の議論は、焦点の論文が 1 本のときだけ。
+        assert "elif _is_discuss and len(tuple(_focus.document_ids)) == 1:" in src
 
     def test_ui_draws_server_text(self):
         js = (ROOT / "frontend/public/js/discuss.js").read_text(encoding="utf-8")

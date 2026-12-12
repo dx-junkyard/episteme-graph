@@ -8395,10 +8395,14 @@ def _learning_chat_core(
         _system_prompt += "\n\n" + _correction_block
     # 読む順の注記（reading_path_design.md §13）: 論文 1 本に直付けの議論で、指導者がその論文に
     # 書いた注記（後の研究による訂正など）を出どころつきで渡す。LLM 呼び出しは増やさない。
+    # コース配下の議論では、焦点の論文がちょうど 1 本に決まっているときだけ（範囲は広げない）。
+    _rp_doc_id = ""
     if _is_discuss and scope_document_ids is not None and len(scope_document_ids) == 1:
-        _rp_block = rp_notes.prompt_block(
-            _reading_path_notes(current_user["id"], next(iter(scope_document_ids)))
-        )
+        _rp_doc_id = str(next(iter(scope_document_ids)))
+    elif _is_discuss and len(tuple(_focus.document_ids)) == 1:
+        _rp_doc_id = str(tuple(_focus.document_ids)[0])
+    if _rp_doc_id:
+        _rp_block = rp_notes.prompt_block(_reading_path_notes(current_user["id"], _rp_doc_id))
         if _rp_block:
             _system_prompt += "\n\n" + _rp_block
     # レビュー確定の修正3（DA1/DA2）: 足場メッセージ（context 注入の user ターンと
