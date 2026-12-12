@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- 紹介の枠 — 書き手のページ（docs/features/reading_path_design.md §6）。
+     指導者（research.work）が読む順を書き、宛先を決める。research.work を持たない人には
+     書く欄を出さず、読み手と同じ一覧だけを出す。管理画面のタブは足さない（作業台のトップバーから来る）。
+     このページに data-ui-anchor は置かない（作業台と同じ扱い）。 -->
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>紹介の枠 — Episteme Graph</title>
+  <link rel="stylesheet" href="/css/styles.css?v=pv8-library-20261123-ak3-20261203">
+  <link rel="stylesheet" href="/css/workbench.css?v=workbench-20261127-2-attack-20261203-1">
+  <link rel="stylesheet" href="/css/reading-paths.css?v=rp1">
+</head>
+<body class="wb-body">
+  <div class="wb-app">
+    <div class="topbar wb-topbar">
+      <div class="topbar-l">
+        <span class="logo">Episteme Graph</span>
+        <span class="sep">/</span>
+        <span class="crse">紹介の枠</span>
+      </div>
+      <div class="topbar-r">
+        <a href="/workbench.html" class="topbar-btn wb-link">作業台へ</a>
+        <span class="topbar-sep" aria-hidden="true">|</span>
+        <a href="/" class="topbar-btn wb-link">学習画面へ</a>
+      </div>
+    </div>
+    <main class="rpe-page" id="rpe-root">
+      <p class="rpe-fact" id="rpe-status">読み込み中…</p>
+    </main>
+  </div>
+  <script src="/js/reading-path-view.js?v=rp1"></script>
+  <script src="/js/reading-path-editor.js?v=rp1"></script>
+</body>
+</html>

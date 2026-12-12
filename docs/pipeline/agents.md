@@ -66,6 +66,9 @@
   `DocumentStructureResult` を組み立てる）。TeX 経路の数式では `\ensuremath{X}` を `X` に外す（入れ子も・
   `tex_archive._unwrap_ensuremath`）。引用の目印の直後に空白なしで次の文が続く原文（`\cite{…}.In`）は
   空白 1 字だけ補う（語は足さない。式の後ろの句点が原文に無い場合は補わない）（2026-10-16）
+  題の脚注（`\title{…\footnote{…}}`）は題から外す（`tex_archive._clean_title`。本文の脚注は不変・既存の題は再取り込みまで変わらない。
+  IK-1443）。節の見出しが 1 つも無い論文（レター形式）は、本文のブロックを見出しなしの 1 つの節に入れる（見出しのブロックは作らない。
+  `tex_archive._attach_implicit_section`。節単位で入力を組む paper_skeleton・論文の順へ本文が届かなかった — IK-1444）（2026-12-12）
 - 出力: `DocumentStructureResult`（blocks, sections, metadata）
 - 設計上は「曖昧なブロックのみ LLM 補助」だが**その補助は未実装**で、実態は完全に決定論的
   （`_PIPELINE_STEPS` の宣言も `llm_kind="none"`。orchestrator の当該行のコメントが正）。

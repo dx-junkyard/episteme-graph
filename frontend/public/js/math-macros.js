@@ -51,7 +51,10 @@
     "\\eval": "\\left.#1\\right|",
     "\\comm": "\\left[#1,#2\\right]",
     "\\acomm": "\\left\\{#1,#2\\right\\}",
-    "\\indices": "#1"
+    "\\indices": "#1",
+    // \\l は LaTeX では地の文の字（ł）で数式では未定義。物理の論文は \\l_P（プランク長）のように ℓ の意味で書く
+    // （IK-1410）。プレーンテキスト側の同じ扱いは backend/core/theory_modules/schema.py の plain_math。
+    "\\l": "\\ell"
   };
 
   var FAIL_NOTE = "この式は描画できませんでした";

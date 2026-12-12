@@ -262,11 +262,18 @@ resume 判定・前回 run の options 継承（orchestrator / `routes/admin.py`
   `stage_outputs.resume.backfilled_stages`（補完したステージ名の配列）に残す。
 - **単一ステージ実行（`target_stage` 指定）** — 必要な先行 artifact が欠けていれば
   `PipelineStageError`（挙動は不変）。DB は更新しない点検用の経路。
+- **作り直しの中断からの再開（2026-12-12・IK-1446）** — restart の開始時に `stage_outputs[RESTART_KEY]`
+  （`{start_stage, started_at}`）を残す。その run を resume するとき、`stale_stages_after_restart` が
+  「作り直しの開始点以降のステージで、artifact の作成時刻（`persistence.get_run_artifact_times`）が開始時刻より前のもの」を
+  再利用せず作り直す（`stale_stages_recomputed` に記録）。作り直した前段と作り直し前の後段が 1 つの run に混ざるのを防ぐ。
+  印の無い run（是正前）は従来どおり。
 - `_hook_*` フックは artifact ゲートを持たないため、restart の起点に関わらず毎回走る
   （ただし `target_stage` がフックより手前で止まる単一ステージ実行では到達しない）。
 - **使用モデルの記録（M7）** — 実際に実行した LLM ステージ（`LLM_STAGE_NAMES`）だけ、解決済みモデル名を
   `stage_outputs._stage_models` に記録する。artifact を再利用したステージは前回の記録がそのまま残り、
   skip されたステージは記録しない。
+  単一ステージ実行（`start_stage` と `target_stage` が同じ LLM ステージ）で run が終わったあとの記録は、`run_finished` を渡して
+  completed のまま書く（以前は running に書き戻し、次の起動で取り残しとして failed に倒された — IK-1447）。
 - **役割判定の窓判定とステージ内チェックポイント（2026-10-22・IK-0699 / IK-0710）** — rhetorical_role は同じ節の
   連続する本文ブロックを窓（既定 6 ブロック・本文 6000 字まで。`config["blocks_per_call"]` /
   `config["window_max_chars"]` > env `RHETORICAL_ROLE_BLOCKS_PER_CALL` / `RHETORICAL_ROLE_WINDOW_MAX_CHARS` >

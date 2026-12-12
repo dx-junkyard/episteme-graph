@@ -108,6 +108,7 @@ from services import (
     paper_original_formula_latex,
     paper_version_siblings,
     search_chunks_with_metadata,
+    split_question_parts,
     user_can_access_group,
     user_can_view_course,
 )
@@ -249,6 +250,7 @@ from core.element_context import (
 # 概念レジストリ P3-5（concept_registry_design.md §7）: 記号の「直前の定義」。
 # 読み取り専用・LLM 0 回・コース sources へ SQL 内でスコープ強制する。
 from core.symbol_lookup import lookup_symbol_definition
+from core.reading_paths import notes as rp_notes
 from core.retrieval_adoption import select_adopted_chunks
 from core.focus_document import (
     FocusDocument,
@@ -8068,6 +8070,8 @@ def _learning_chat_core(
             prefer_document_ids=tuple(_focus.document_ids),
             # 第 6 波: 前の往復で番号を振った版のチャンクを残す（出典番号を会話の中で揃える）。
             prefer_chunk_ids=tuple(_citation_numbers.mapping()),
+            # IK-1440: 1 通に問いが複数あるとき、問いごとの箇所も top_k 件の中に残す。
+            query_parts=split_question_parts(_turn_question),
         )
     # IK-1192: 根拠の採用の有無は、類似度の上位 K 件それぞれが問いの答えを含むかの fast の判定で決める
     # （順位は類似度のまま。判定の失敗・時間切れ・形式の誤り・設定で無効のときは従来の下限 0.30）。
@@ -8079,7 +8083,15 @@ def _learning_chat_core(
         course_id=course_id,
     )
     if _focus_doc_ids:
-        chunk_results = prefer_focus(chunk_results, _focus, limit=8, adopted_ids=_adoption.adopted_ids)
+        chunk_results = prefer_focus(
+            chunk_results, _focus, limit=8, adopted_ids=_adoption.adopted_ids,
+            # IK-1440: 問いごとの検索で控えた行は、採用できるかぎり 8 件の中に残す。
+            # IK-1448: 問いが名指しした章・ラベルの行も同じ扱い。
+            keep_ids=tuple(
+                str(r.get("id") or "") for r in chunk_results
+                if r.get("question_part") or r.get("named_location")
+            ),
+        )
     cited_chunks = []
     cited_sources: list[dict] = []  # L1: 文脈に採用した根拠の tier 一覧
     has_topic_material = False
@@ -8381,6 +8393,14 @@ def _learning_chat_core(
     )
     if _correction_block:
         _system_prompt += "\n\n" + _correction_block
+    # 読む順の注記（reading_path_design.md §13）: 論文 1 本に直付けの議論で、指導者がその論文に
+    # 書いた注記（後の研究による訂正など）を出どころつきで渡す。LLM 呼び出しは増やさない。
+    if _is_discuss and scope_document_ids is not None and len(scope_document_ids) == 1:
+        _rp_block = rp_notes.prompt_block(
+            _reading_path_notes(current_user["id"], next(iter(scope_document_ids)))
+        )
+        if _rp_block:
+            _system_prompt += "\n\n" + _rp_block
     # レビュー確定の修正3（DA1/DA2）: 足場メッセージ（context 注入の user ターンと
     # それを受ける assistant ターン）は全モード共通で「以下の質問に答えてください」/
     # 「お答えします」という Q&A フレームを強制していた。system プロンプトが
@@ -9265,6 +9285,18 @@ def _record_document_discuss_event(event: str, user_id: str, context_id: str) ->
         logger.warning("document discuss: metric event %s failed", event, exc_info=True)
 
 
+def _reading_path_notes(user_id: str, document_id: str) -> list[dict]:
+    """本人に宛てられた読む順の、この論文への注記（fail-soft・読み取り専用）。"""
+    session = _pg_session()
+    try:
+        return rp_notes.load_notes(session, user_id=str(user_id), document_id=str(document_id))
+    except Exception:
+        logger.warning("reading path notes lookup failed", exc_info=True)
+        return []
+    finally:
+        session.close()
+
+
 @router.get("/documents/{document_ref}/discuss/opening")
 def get_document_discussion_opening(
     document_ref: str,
@@ -9293,6 +9325,12 @@ def get_document_discussion_opening(
         "label": DOCUMENT_DISCUSSION_TOPIC_LABEL,
     }
     _attach_attack_storyline_flags(result, {document_id})
+    # 読む順の注記（reading_path_design.md §13）: 指導者がこの論文に書いた「なぜ読むか」を、
+    # 読む順の一覧の外から開いたときにも見せる。注記が無ければキーを足さない。
+    _notes = _reading_path_notes(current_user["id"], document_id)
+    _notes_section = rp_notes.opening_section(_notes)
+    if _notes_section:
+        result["reading_path_notes"] = _notes_section
     _record_document_discuss_event("document_discuss_opened", current_user["id"], context_id)
     return result
 

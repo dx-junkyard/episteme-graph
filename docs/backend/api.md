@@ -383,6 +383,27 @@ intention / 軽量アンカーは行削除せず状態遷移のみで保持す�
 
 > `{user_id}` パスパラメータは作らない。ログイン ID・パスワード・トークン世代には触れない。
 
+### 紹介の枠（`routes/reading_paths.py`、書き手 = research.work・読み手 = 全ロール・migration 112）
+
+指導者が若手に「読む順・見る所・問い・探す方向」を渡す層。正本は `docs/features/reading_path_design.md`（RP1〜RP8）。
+実体は `backend/core/reading_paths/`（schema / store / projection / look_choices。FastAPI 非 import）。書き手のルートは
+`_require_teacher` + `core/route_capabilities.py` の `research.work` 宣言で、本人の行だけ（他人は 404）。読み手のルートは
+`LearnerDisplayRoute`・`_get_current_user`（全ロール）で、本人が書いたもの・所属グループ宛て・公開の読む順を読み取り専用で返す。
+閲覧できない論文の項目は題・本文を出さず「この論文は閲覧できません。」だけ（可視性は `list_research_visible_document_ids`）。
+DELETE メソッドは無い。監査 `AUDIT_ENTITY_READING_PATH`（作成・宛先の変更・退役・復帰）。
+
+| メソッド | パス | 説明 |
+|---|---|---|
+| GET | `/api/admin/reading-paths` | 本人が書いた読む順（題・宛先・状態。項目の中身は含めない） |
+| POST | `/api/admin/reading-paths` | 作成（201）。body `{title, intro, visibility, group_id, items}`。閲覧できない論文・論文層に無い見る所・グループ外・研究者の `public` は 422 |
+| GET | `/api/admin/reading-paths/{id}` | 編集用の詳細（項目に論文の題と状態の事実文） |
+| PUT | `/api/admin/reading-paths/{id}` | 全置換（`revision` 必須・不一致は 409） |
+| POST | `/api/admin/reading-paths/{id}/retire` / `/restore` | 状態遷移 |
+| GET | `/api/admin/reading-paths/documents?q=` | 項目に選べる論文（書き手が閲覧できる論文・解析中を含む） |
+| GET | `/api/admin/reading-paths/documents/{document_id}/look-choices` | 見る所の選択肢（論文層の章と式・閲覧できない論文は 404） |
+| GET | `/api/learning/reading-paths` | 本人に宛てられた読む順の一覧（退役は出さない・数は出さない） |
+| GET | `/api/learning/reading-paths/{id}` | 読み取り用の詳細（項目ごとに `available` / `open_state` / `can_open` / 事実文） |
+
 ### 作業台（`routes/workbench.py`、全ロール・本人のみ・migration 102 / 104）
 
 利用者が自分の枠（問い・軸・領域・概念）と部品を立て、読める論文に当てはめる層。正本は

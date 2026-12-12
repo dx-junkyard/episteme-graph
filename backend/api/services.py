@@ -115,6 +115,56 @@ def update_background_task(
         session.close()
 
 
+#: サーバの再起動で中断したタスクに残す事実文（IK-1397）。
+ORPHANED_TASK_MESSAGE = "サーバの再起動で中断しました。もう一度実行してください。"
+
+
+def fail_orphaned_background_tasks() -> int:
+    """起動時に、前のプロセスが残した実行中のタスクを失敗に倒す（IK-1397）。
+
+    バックグラウンドのタスクはプロセス内のスレッドで走るので、サーバが再起動すると
+    ``pending`` / ``processing`` の行だけが残り、誰も進めない。残った行は
+    ``_get_active_task_for_material`` に「実行中」と数えられ、同じ教材の再実行を
+    いつまでも 409 にしていた。起動直後（まだどのスレッドも走っていない時点）に
+    1 回だけ呼ぶ。行は消さない（status の遷移と理由の記録だけ）。
+    """
+    session = _pg_session()
+    try:
+        result = session.execute(
+            sa_text(
+                """
+                UPDATE background_tasks
+                SET status = 'failed', error_message = :msg, updated_at = now()
+                WHERE status IN ('pending', 'processing')
+                """
+            ),
+            {"msg": ORPHANED_TASK_MESSAGE},
+        )
+        # 同じ理由で、解析の run と教材の状態も「実行中」のまま残る（教材一覧が解析中のまま動かない・
+        # 走っていない run が「running」と出る — LQG 周回 12-11）。通常の失敗の経路と同じ状態へ倒す。
+        session.execute(
+            sa_text(
+                """
+                UPDATE document_analysis_runs
+                SET status = 'failed', error_message = :msg, completed_at = now(), updated_at = now()
+                WHERE status = 'running'
+                """
+            ),
+            {"msg": ORPHANED_TASK_MESSAGE},
+        )
+        session.execute(
+            sa_text("UPDATE documents SET status = 'failed', updated_at = now() WHERE status = 'processing'")
+        )
+        session.commit()
+        return int(result.rowcount or 0)
+    except Exception:
+        session.rollback()
+        logger.warning("Failed to fail orphaned background tasks", exc_info=True)
+        return 0
+    finally:
+        session.close()
+
+
 def get_background_task(task_id: str) -> dict | None:
     """background_tasks テーブルからタスク情報を取得する。"""
     session = _pg_session()
@@ -1990,13 +2040,22 @@ _SECTION_TITLE_NORMALIZED_SQL = (
     r"lower(regexp_replace(btrim(COALESCE(c.source_metadata->>'section_title', '')), "
     r"'^[0-9]+(\.[0-9]+)*\.?\s*', ''))"
 )
+#: IK-1448: 後付け（参考文献・謝辞）のブロック**だけ**でできたチャンク。TeX 経路は後付けを最後の節に
+#: ぶら下げるので、見出しの述語では落ちない（「On quantum geometry」の節に書誌の列が 4 チャンク入り、
+#: 書誌の題名（"… The master constraint"）が問いに一致して本文の章より上に来た）。本文と混ざった
+#: チャンク（``["back_matter", "body_paragraph"]``）は落とさない。
+_BACK_MATTER_ONLY_FILTER_SQL = (
+    "AND NOT (COALESCE(c.source_metadata->'block_kinds', CAST('[]' AS jsonb)) "
+    "= CAST('[\"back_matter\"]' AS jsonb))"
+)
 _NON_CONTENT_SECTION_FILTER_SQL = (
     f"AND NOT ({_SECTION_TITLE_NORMALIZED_SQL} = ANY(CAST(:non_content_titles AS text[])) "
     + " ".join(
         f"OR {_SECTION_TITLE_NORMALIZED_SQL} LIKE :non_content_prefix_{i}"
         for i in range(len(NON_CONTENT_SECTION_PREFIXES))
     )
-    + ")"
+    + ") "
+    + _BACK_MATTER_ONLY_FILTER_SQL
 )
 
 _YEAR_RE = re.compile(r"\b(?:1[6-9]|20)\d{2}[a-z]?\b")
@@ -2163,43 +2222,11 @@ _LATEX_ERROR_MARKER = "[LaTeX extraction error"
 def resolve_formula_placeholders(text: object, formulas: object) -> str:
     """チャンク本文の ``[[FORMULA_i]]`` を ``$<latex>$`` に解決する（IK-0391）。
 
-    ``chunks.formulas`` は ``[{"id": "[[FORMULA_0]]", "latex": ...}, ...]``。``id`` が
-    一致する要素を優先し、``id`` の無い要素は位置で引く。LaTeX が空・抽出エラーの
-    目印のとき・対応する要素が無いときは :data:`FORMULA_UNRESOLVED_TEXT` に置き換え、
-    LLM に中身の無い記号を読ませない。LaTeX は PDF 由来の untrusted 入力なので制御文字を
-    除き、改行を含む式は1行に畳む（一つの式が行ごとに割れて渡るのを防ぐ）。
-    """
-    body = str(text or "")
-    if "FORMULA_" not in body:
-        return body
-    items = formulas
-    if isinstance(items, str):
-        try:
-            items = json.loads(items)
-        except Exception:  # noqa: BLE001
-            items = []
-    if not isinstance(items, list):
-        items = []
-    by_id: dict[int, str] = {}
-    by_index: dict[int, str] = {}
-    for position, item in enumerate(items):
-        if not isinstance(item, dict):
-            continue
-        latex = " ".join(strip_control_sequences(str(item.get("latex") or "")).split())
-        latex = latex.strip().strip("$").strip()
-        if not latex or latex.startswith(_LATEX_ERROR_MARKER):
-            latex = ""
-        by_index.setdefault(position, latex)
-        match = _FORMULA_REF_RE.fullmatch(str(item.get("id") or "").strip())
-        if match:
-            by_id.setdefault(int(match.group(1)), latex)
+    正本は :func:`core.text_hygiene.resolve_formula_placeholders`（要約の材料づくり — IK-1387 — と
+    同じ規則を使うため core へ移した）。"""
+    from core.text_hygiene import resolve_formula_placeholders as _resolve
 
-    def _replace(match: re.Match) -> str:
-        index = int(match.group(1))
-        latex = by_id[index] if index in by_id else by_index.get(index, "")
-        return f"${latex}$" if latex else FORMULA_UNRESOLVED_TEXT
-
-    return _FORMULA_REF_RE.sub(_replace, body)
+    return _resolve(text, formulas)
 
 
 #: IK-1191: ``search_chunks_with_metadata`` の行の ``matched_by`` の値。
@@ -2292,6 +2319,95 @@ def _matched_by(row) -> str:
     return MATCHED_BY_SUMMARY_JA if value == MATCHED_BY_SUMMARY_JA else MATCHED_BY_TEXT
 
 
+#: 1 つの発話に問いが複数あるとき、問いごとに引く行の数と、扱う問いの数の上限（IK-1440）。
+QUESTION_PART_ROWS = 2
+QUESTION_PART_LIMIT = 3
+_QUESTION_PART_SPLIT_RE = re.compile(r"(?<=[？?。])|\n+")
+_QUESTION_PART_LEAD_RE = re.compile(r"^\s*(?:[（(]?\d+[）).．、]|[①-⑩]|[-・*])\s*")
+_QUESTION_PART_CUE_RE = re.compile(
+    r"[？?]|か[。．]?$|なぜ|どこ|どの|どう|どれ|(?<!幾)何|いつ|\b(?:what|why|how|where|which|when)\b",
+    re.IGNORECASE,
+)
+
+
+def split_question_parts(message: str) -> tuple[str, ...]:
+    """発話に問いが 2 つ以上あるとき、問いごとの文を返す（1 つ以下なら空）。
+
+    3 つの問いを 1 通で送ると、問い全体の埋め込み 1 本では 1 つ目の問いの箇所ばかりが上位を占め、
+    残りの問いの箇所（別の章）が検索に入らなかった（LQG の周回 D2: 「作用のどこに γ が入るか」の
+    章が 8 件に入らず、AI が「抜粋に見当たりません」と答えた）。決定論・非LLM。
+    """
+    parts: list[str] = []
+    seen: set[str] = set()
+    for raw in _QUESTION_PART_SPLIT_RE.split(str(message or "")):
+        part = _QUESTION_PART_LEAD_RE.sub("", (raw or "").strip()).strip()
+        if len(part) < 6 or not _QUESTION_PART_CUE_RE.search(part):
+            continue
+        key = re.sub(r"\s+", "", part)
+        if key in seen:
+            continue
+        seen.add(key)
+        parts.append(part)
+    if len(parts) < 2:
+        return ()
+    return tuple(parts[:QUESTION_PART_LIMIT])
+
+
+#: IK-1448: 問いが章の題・式のラベルを名指ししたとき、その箇所の行を検索に足す。
+NAMED_SECTION_TITLE_MIN = 6
+NAMED_SECTION_LIMIT = 2
+NAMED_SECTION_ROWS = 2
+NAMED_LABEL_MIN = 3
+NAMED_LABEL_LIMIT = 6
+NAMED_LABEL_ROWS = 2
+_NAMED_LABEL_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_:.\-])[A-Za-z0-9][A-Za-z0-9_:.\-]{2,40}(?![A-Za-z0-9_:\-])")
+
+
+def named_section_titles(message: object, titles: "list[str] | tuple[str, ...]") -> list[str]:
+    """問いの中に**語の境界つきで**現れる章の題（長い順・最大 ``NAMED_SECTION_LIMIT``）。
+
+    ``titles`` はその検索の範囲の論文が実際に持つ章の題。題は ``NAMED_SECTION_TITLE_MIN`` 字以上で、
+    本文でない節（参考文献・謝辞）の題は数えない。短い題が長い題の一部として当たっただけのときは
+    長い方だけを残す（"Canonical approach" と "approach"）。部分文字列の一致は使わない（F-7）。
+    """
+    text = str(message or "").casefold()
+    if not text:
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for title in sorted({str(t or "").strip() for t in titles}, key=lambda t: (-len(t), t)):
+        key = title.casefold()
+        if len(key) < NAMED_SECTION_TITLE_MIN or key in seen:
+            continue
+        if key in NON_CONTENT_SECTION_TITLES or key.startswith(NON_CONTENT_SECTION_PREFIXES):
+            continue
+        if not re.search(r"(?<![a-z0-9])" + re.escape(key) + r"(?![a-z0-9])", text):
+            continue
+        if any(key in longer.casefold() for longer in found):
+            continue
+        seen.add(key)
+        found.append(title)
+        if len(found) >= NAMED_SECTION_LIMIT:
+            break
+    return found
+
+
+def named_label_tokens(message: object) -> list[str]:
+    """問いの中の、原稿のラベルでありうる語（英数字で始まる 3 字以上・数字だけの語は除く）。
+
+    照合は SQL 側でラベルとの**完全一致**（``tex_labels`` の要素）。ここは候補を切り出すだけ。
+    """
+    out: list[str] = []
+    for match in _NAMED_LABEL_TOKEN_RE.finditer(str(message or "")):
+        token = match.group(0).rstrip(".:-")
+        if len(token) < NAMED_LABEL_MIN or token.isdigit() or token in out:
+            continue
+        out.append(token)
+        if len(out) >= 24:
+            break
+    return out
+
+
 def search_chunks_with_metadata(
     query: str,
     top_k: int = 8,
@@ -2299,8 +2415,14 @@ def search_chunks_with_metadata(
     allowed_document_ids: "set[str] | list[str] | None",
     prefer_document_ids: "tuple[str, ...] | list[str] | set[str]" = (),
     prefer_chunk_ids: "tuple[str, ...] | list[str] | set[str]" = (),
+    query_parts: "tuple[str, ...] | list[str]" = (),
 ) -> list[dict]:
     """システム全域の chunks をベクトル検索し、出典情報を付けて返す。
+
+    ``query_parts``（IK-1440）: 発話に問いが複数あるとき、呼び出し側が :func:`split_question_parts` の
+    結果を渡す。問いごとに同じ SQL（同じ可視性の絞り込み）で上位 ``QUESTION_PART_ROWS`` 行を引き、
+    全体の検索の上位に入っていなければ下位の行と入れ替えて ``top_k`` 件の中に残す（件数は増やさない）。
+    空なら従来どおり埋め込み 1 回・SQL 1 本。
 
     discuss モード設計書 §6.1（Phase 0）: `allowed_document_ids` は必須キーワード引数にして
     呼び忘れを構造的に防ぐ（`core/help_kb/manual.py::search_manual(..., audience)` と同じ規律）。
@@ -2369,6 +2491,62 @@ def search_chunks_with_metadata(
                 row for row in rows
                 if row[1] and non_content_chunk_reason(row[1]) is None
             ]
+            # IK-1440: 問いごとの上位の行。全体の検索の top_k 件に入っていないものだけを控える。
+            part_row_ids: list[str] = []
+            if query_parts and int(top_k) > 0:
+                head_ids = {str(row[0]) for row in kept_rows[: int(top_k)]}
+                known_ids = {str(row[0]) for row in kept_rows}
+                for part in list(query_parts)[:QUESTION_PART_LIMIT]:
+                    try:
+                        part_vector = embed_text(part)
+                    except Exception as exc:  # 問いごとの検索は補助。失敗したら全体の検索だけで続ける
+                        logger.warning("Embedding failed for a question part: %s", exc)
+                        continue
+                    part_rows = session.execute(
+                        sa_text(search_chunks_sql(dim, doc_filter_sql, summary_in_focus=bool(summary_doc_ids))),
+                        {**params, "query_vector": str(part_vector), "limit": QUESTION_PART_ROWS * 2},
+                    ).fetchall()
+                    taken = 0
+                    for row in part_rows:
+                        if taken >= QUESTION_PART_ROWS:
+                            break
+                        if not row[1] or non_content_chunk_reason(row[1]) is not None:
+                            continue
+                        taken += 1
+                        rid = str(row[0])
+                        if rid in head_ids or rid in part_row_ids:
+                            continue
+                        part_row_ids.append(rid)
+                        if rid not in known_ids:
+                            known_ids.add(rid)
+                            kept_rows.append(row)
+            # IK-1448: 問いが章の題・式のラベルを名指ししたとき、その箇所の行を足す（範囲は
+            # allowed_document_ids の中だけ。焦点の論文があればその中だけ）。補助なので失敗は握りつぶす。
+            named_row_ids: list[str] = []
+            if allowed_document_ids is not None and int(top_k) > 0:
+                try:
+                    named_rows = _named_location_rows(
+                        session, query, dim=dim, params=params, doc_filter_sql=doc_filter_sql,
+                        focus_document_ids=summary_doc_ids,
+                    )
+                except Exception as exc:
+                    logger.warning("Named-location lookup failed: %s", exc)
+                    session.rollback()
+                    named_rows = []
+                head_ids = {str(row[0]) for row in kept_rows[: int(top_k)]}
+                known_ids = {str(row[0]) for row in kept_rows}
+                for row in named_rows:
+                    rid = str(row[0])
+                    if rid in named_row_ids:
+                        continue
+                    named_row_ids.append(rid)
+                    if rid not in known_ids:
+                        known_ids.add(rid)
+                        kept_rows.append(row)
+                # 名指しの行を先に（席は top_k の半分まで）。上位に入っている行は控えに回さない。
+                part_row_ids = [rid for rid in named_row_ids if rid not in head_ids] + [
+                    rid for rid in part_row_ids if rid not in named_row_ids
+                ]
             results = [
                 {
                     "id": str(row[0]),
@@ -2407,7 +2585,12 @@ def search_chunks_with_metadata(
                 results, kept_rows,
                 prefer_document_ids=prefer_document_ids,
                 prefer_chunk_ids=prefer_chunk_ids,
-            )[: max(int(top_k), 0)]
+            )
+            results = _keep_question_part_rows(results, part_row_ids, max(int(top_k), 0))
+            if named_row_ids:
+                # 名指しの箇所の印（採用の判定の候補に必ず入れる。学習者 DTO には載せない）。
+                _named = set(named_row_ids)
+                results = [{**r, "named_location": True} if r.get("id") in _named else r for r in results]
             # 第 25 周 第 6 波（IK-1009 の残り）: 同じ式 (N) が PDF 版の抜粋で［AI復元］・TeX 版の
             # 教材で原文、と食い違わないよう、同じ論文の別の版の原文の式で照合し直す。
             results = confirm_formula_facts_across_versions(
@@ -2423,6 +2606,95 @@ def search_chunks_with_metadata(
     except Exception as exc:
         logger.warning("System-wide pgvector search failed: %s", exc)
         return []
+
+
+def _named_location_rows(
+    session,
+    query: str,
+    *,
+    dim: int,
+    params: dict,
+    doc_filter_sql: str,
+    focus_document_ids: "list[str] | tuple[str, ...]" = (),
+) -> list:
+    """問いが名指しした章・式のラベルの箇所の行（``search_chunks_sql`` と同じ列の並び・IK-1448）。
+
+    * 章: 範囲の論文が持つ章の題のうち問いに現れるもの（:func:`named_section_titles`）の章から、
+      問いに近い順に ``NAMED_SECTION_ROWS`` 行ずつ。
+    * ラベル: ``tex_labels`` に問いの語（:func:`named_label_tokens`）と**完全一致**する要素を持つ行を、
+      問いに近い順に ``NAMED_LABEL_ROWS`` 行。
+
+    可視性（``doc_filter_sql``）と非本文の述語は全体の検索と同じものが掛かる。埋め込みは増やさない
+    （全体の検索の ``query_vector`` を使う）。
+    """
+    scope_sql = doc_filter_sql
+    scope_params = dict(params)
+    if focus_document_ids:
+        scope_sql += " AND c.document_id = ANY(CAST(:named_focus_ids AS uuid[]))"
+        scope_params["named_focus_ids"] = list(focus_document_ids)
+    rows: list = []
+    title_sql = "btrim(COALESCE(c.source_metadata->>'section_title', ''))"
+    title_rows = session.execute(
+        sa_text(
+            f"""
+            SELECT DISTINCT {title_sql} AS title
+            FROM chunks c
+            LEFT JOIN documents d ON c.document_id = d.id
+            WHERE c.embedding IS NOT NULL
+            {scope_sql}
+              AND length({title_sql}) >= :named_title_min
+              AND position(lower({title_sql}) in :named_query_lower) > 0
+            LIMIT 40
+            """
+        ),
+        {
+            **{k: v for k, v in scope_params.items() if k in {"doc_ids", "named_focus_ids"}},
+            "named_title_min": NAMED_SECTION_TITLE_MIN,
+            "named_query_lower": str(query or "").lower(),
+        },
+    ).fetchall()
+    for title in named_section_titles(query, [r[0] for r in title_rows]):
+        rows.extend(
+            session.execute(
+                sa_text(search_chunks_sql(dim, scope_sql + f" AND {title_sql} = :named_title")),
+                {**scope_params, "named_title": title, "limit": NAMED_SECTION_ROWS},
+            ).fetchall()
+        )
+    tokens = named_label_tokens(query)
+    if tokens:
+        rows.extend(
+            session.execute(
+                sa_text(
+                    search_chunks_sql(
+                        dim,
+                        scope_sql
+                        + " AND jsonb_exists_any(COALESCE(c.source_metadata->'tex_labels', CAST('[]' AS jsonb)),"
+                        " CAST(:named_labels AS text[]))",
+                    )
+                ),
+                {**scope_params, "named_labels": tokens[: NAMED_LABEL_LIMIT * 4], "limit": NAMED_LABEL_ROWS},
+            ).fetchall()
+        )
+    return [row for row in rows if row[1] and non_content_chunk_reason(row[1]) is None]
+
+
+def _keep_question_part_rows(results: list[dict], part_row_ids: list[str], top_k: int) -> list[dict]:
+    """``top_k`` 件に詰める。問いごとに控えた行（``part_row_ids``）は下位の行と入れ替えて残す（IK-1440）。
+
+    控えた行が無ければ従来どおり先頭 ``top_k`` 件。並びは score の降順のまま（控えた行の score は
+    その問いとの類似度）。控えた行は ``top_k`` の半分までしか席を取らない。控えた行には
+    ``question_part=True`` を付ける（後段の焦点の切り詰めで落とさないための目印。DTO には載せない）。
+    """
+    if top_k <= 0:
+        return []
+    wanted = [rid for rid in part_row_ids if any(r.get("id") == rid for r in results)]
+    wanted = wanted[: max(top_k // 2, 1)]
+    if not wanted:
+        return results[:top_k]
+    wanted_set = set(wanted)
+    others = [r for r in results if r.get("id") not in wanted_set][: max(top_k - len(wanted), 0)]
+    extras = [{**r, "question_part": True} for r in results if r.get("id") in wanted_set]
+    return sorted(others + extras, key=lambda r: float(r.get("score") or 0.0), reverse=True)
 
 
 def _collapse_search_paper_versions(

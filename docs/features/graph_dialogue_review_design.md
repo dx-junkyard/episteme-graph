@@ -904,3 +904,73 @@ debug 層を除く全ノード・層トグルに依らない）で**保存しな
 - **主ノードの日本語表示名**（IK-0566）: 読み時に `display_label` を付け（`_attach_main_stage_display_labels`）、description は全文で渡す。
   graph_json の #308 ラベル規律は不変。
 - **grounding の畳み込み**（IK-0565）: 同文ノードは 1 行、双方向辺は 1 つの事実文にし、内部 ID を置換する。
+
+## 19. グラフ全体対話の材料に「この論文の式」を載せる（2026-12-11・IK-1400）
+
+### 19.1 症状と原因
+
+ループ量子重力の論文を読む研究者役 3 名（uxsim/runs/lqg_loop・所見 B1）が、構成図・「論文の順」に出ている式（面積の固有値
+$a_j=\sqrt{j(j+1)}$・スピンフォームの $Z_{\cal C}$・LQC の修正フリードマン方程式）についてグラフ全体の対話に聞くと
+「このグラフには現れていません」と返された。開発 DB の 3 本で grounding を組み直すと、材料は主グラフの段の箱（4 個前後）・
+関係・読み方だけで、式は 1 つも入っていなかった（式の詳細層は処理の記録の区画で「展開していません」の 1 行）。
+**画面が見せている層と、同じ画面の AI に渡す材料の層が一致していなかった。**
+
+### 19.2 pre-mortem（recall.md）
+
+- `available-but-unwired` — 論文層（章ごとの式・二層説明）と理論モジュール（外へ出す式・結果の式）は作られて画面に出ていたが、
+  対話の材料に配線されていなかった。確かめ方: 実 DB の 3 本で grounding を組み、式が区画に現れることを読んだ。
+- `information-dropped-as-unrepresentable` — 予算で載せきれない式を黙って落とすと、AI が「無い」と言う。載せきれないときは
+  「ほかにも式があります」の 1 行で言う（数は書かない）。
+- `duplicate-canonical-sources` — 式の表示ラベルを対話用に書き直さない。論文層 DTO の `display_label`（`equation_display_label` 済み）と
+  `equation_latex_snippet` を使う。
+
+### 19.3 決めたこと
+
+- 区画 `[この論文の式（…）]` を**論文の事実の側**に置く（§18 の 2 区画の規律は不変。処理の記録の区画より前）。各行は
+  式（印字番号があれば `式 (12)` + 本文、無ければ本文の短い形）・章・何を定める式か（二層説明の最初の 1 文。承認前は
+  「説明（AI・未確認）」と明示。無ければ理論モジュールの成員の説明由来の要約）。内部 ID・数は載せない。
+- 予算はコード定数（`_MAX_EQUATION_LINES` / `_MAX_EQUATION_BLOCK_CHARS`）。選ぶ順は ①理論モジュールの外へ出す式・結果の式
+  ②印字番号のある式 ③章の代表 ④説明のある式 ⑤そのほか、表示は章の順。
+- プロンプトに「『この論文の式』も論文についての事実」「材料に無い式は『渡された材料には見当たりません』と述べ、論文に無いとは
+  言わない」を足す。既存の契約フレーズ（「グラフには現れていません」など）は逐語のまま。
+
+### 19.4 実装
+
+- `core/deliberation/graph_dialogue.py::build_equation_digest(paper_layer, theory_modules)`（純関数・非LLM）+ `graph_grounding_to_text`
+  が `grounding["equations"]` を描く。
+- route（`post_graph_dialogue_message`）は CostGate の**後**で論文層を 1 ターン 1 回だけ組み（`_graph_paper_layer_for_turn`）、
+  画面文脈の解決（`_screen_context_block(..., paper_layer=)`）と共有する。理論モジュールは論文層の組み立てで読んだ artifact を
+  `build_theory_modules_for_document(..., artifacts=)` に渡して読み直さない。どこで失敗しても式の区画が無いだけで対話は続く。
+- テスト: `backend/tests/test_graph_dialogue_equations.py`。
+
+### 19.5 学習側との関係（直していない）
+
+学習側の「論文との議論」が同じ式を「この論文に無い（一般知識）」と答えた例（S1）は根が別。学習側の材料は検索で採ったチャンクの本文で、
+本文の `[[FORMULA_i]]` は LaTeX に解決されて渡っている（`services.search_chunks_with_metadata` / IK-0391）。当該の式を持つチャンクが
+採用されなかった（検索の順位）か、採用されずに応答が一般知識として補った可能性が高い。検索の順位の課題として別に扱う。
+
+### 19.6 追補 — 問われた式を予算の内に入れる・式の本文を切らない（2026-12-11・IK-1401・IK-1402）
+
+- **問いに当たる式を先に選ぶ**（IK-1401）: 式の多い論文では、問われた式が 30 行の予算（`_MAX_EQUATION_LINES`）の外に落ち、AI が
+  「材料に見当たりません」と答えた。`build_equation_digest(..., query=)` は、そのターンの教員の問い（route が `user_content` を渡す）から
+  `_query_terms` で語（英数字の語・漢字やカタカナの連なり。「この」「論文」のような語は除く）を取り、説明・章名・式に語が現れる式を
+  `_MAX_QUERY_EQUATION_LINES`（12）まで先に選ぶ。残りの枠は従来の優先（理論モジュールの外へ出す式・結果の式 → 印字番号 → 章の代表）。
+  埋め込みも LLM も使わない（1 ターン 1 コールは不変）。
+- **式の本文を表示ラベルの頭出しに落とさない**（IK-1402）: `_equation_head` が式の読み手 `equation_latex_snippet` に平たい
+  `{"latex": …}` を渡していたため空が返り、表示ラベルの短い頭出し（40 字ほど）に落ちて、AI が「式の先頭しか示されていません」と答えた。
+  読み手が読むネスト形（`source_extraction.latex`）で渡す。あわせて `_EQUATION_LATEX_CHARS` を 90 → 240、`_MAX_EQUATION_BLOCK_CHARS` を
+  4000 → 8000 にした（コード定数・env から読まない）。
+- pre-mortem は §19.2 のまま（`available-but-unwired` / 材料の予算で切った事実を数なしで言う）。読み手の入力の形の食い違いは
+  `unchecked-type-contract-at-boundary` に当たる。確かめていない範囲: 実機の LLM 応答（live 呼び出しなし）・語の切り方が当たらない問い（記号だけの問い）。
+- テスト: `test_graph_dialogue_equations.py`（問いの語で予算外の式が入る・汎用語が全部に当たらない・式の本文が右辺まで載る）。
+
+### 19.7 追補 — 原稿のラベルで問われた式を材料に入れる（2026-12-11・IK-1442）
+
+- 教員が原稿のラベル名（「式 (simp)」）で尋ねた式が材料に入らなかった（LQG 周回 D3）。原稿のラベル（equation_semantics の record の
+  `label`）が論文層の式 DTO に運ばれていなかった。
+- 論文層の式に `source_label` を持たせ（`graph_paper_layer/builder.py`）、`build_equation_digest(..., query=)` が問いの語とラベルの一致でも
+  式を先に選び、行に「（原稿でのラベル: …）」を添える。1 ターン 1 コール・予算の定数は不変。
+- テスト `test_graph_dialogue_equations.py::TestSourceLabelQuery`。確かめていない範囲: 実機の LLM 応答・原稿のラベルが無い PDF 経路。
+  pre-mortem: `available-but-unwired`（素材はあるが照合の段に配線されていない）。
+- 追記（2026-12-12）: 数字で始まるラベル（`4dZBF`）は問いの語の切り出し（英字で始まる語）で `dZBF` になり一致しなかった。
+  `_label_named_in_query` がラベルそのもの（と `eq:` などの接頭辞を外した形）を前後が英数字でない位置で探す（1 文字のラベルは当てない）。

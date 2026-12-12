@@ -333,3 +333,42 @@ def test_cartridge_notation_without_symbols_warning():
     sem.summary = "Relation for R Lambda c."
     issues = VALIDATOR.validate(_result(records=[_record(src=src, sem=sem)]), cartridge)
     assert any(i.rule_id == "cartridge_notation_without_symbols" for i in issues)
+
+
+# ------------------------------------------------------------------
+# IK-1398: linked_text_spans の要素が dict でない（handle の文字列だけ）
+# ------------------------------------------------------------------
+
+def test_string_linked_text_span_is_issue_not_exception():
+    sem = _sem()
+    sem.linked_text_spans = ["S1"]
+    issues = VALIDATOR.validate(_result(records=[_record(sem=sem)]))
+    shape = [i for i in issues if i.rule_id == "invalid_linked_text_span_shape"]
+    assert len(shape) == 1
+    assert shape[0].severity == "error"
+    assert shape[0].field == "eq_1_1.semantics.linked_text_spans"
+
+
+def test_mixed_linked_text_spans_check_dicts_as_before():
+    sem = _sem()
+    sem.linked_text_spans = [
+        "S2",
+        {"handle": "S1", "relation": "not_a_relation"},
+    ]
+    issues = VALIDATOR.validate(_result(records=[_record(sem=sem)]))
+    rule_ids = [i.rule_id for i in issues]
+    assert rule_ids.count("invalid_linked_text_span_shape") == 1
+    assert rule_ids.count("invalid_linked_text_relation") == 1
+
+
+def test_dict_linked_text_span_with_valid_relation_has_no_shape_issue():
+    from episteme_graph.agents.equation_semantics.schema import LINKED_TEXT_RELATIONS
+
+    sem = _sem()
+    relation = sorted(LINKED_TEXT_RELATIONS)[0]
+    sem.linked_text_spans = [{"handle": "S1", "relation": relation}]
+    issues = VALIDATOR.validate(_result(records=[_record(sem=sem)]))
+    assert not [
+        i for i in issues
+        if i.rule_id in ("invalid_linked_text_span_shape", "invalid_linked_text_relation")
+    ]

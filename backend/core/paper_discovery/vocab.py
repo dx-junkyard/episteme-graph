@@ -4,7 +4,8 @@
 
 供給元は4系統で、いずれも**システムが既に持っている分野語彙**である:
 
-1. ``skeleton``  — atlas 骨格（凍結版）の概念ラベル
+1. ``skeleton``  — atlas 骨格（凍結版）の概念の英語の検索語（``search_terms`` と
+   ラベル由来の英語の句。日本語のラベルそのものは供給しない — §27）
 2. ``cartridge`` — カートリッジ ``ontology.json`` の aliases / concept_types
 3. ``alias``     — 教員が確定した骨格ノードの別名（VA層の還流2。正本は
    ``docs/features/atlas_vector_anchoring_design.md`` §7 — 教員の裁定した語彙なので
@@ -51,24 +52,99 @@ def _clean(value: Any) -> str:
     return " ".join(str(value or "").split())
 
 
-def _skeleton_phrases(session, domain_key: str) -> list[str]:
-    """atlas 骨格（凍結版）の概念ラベル。
-
-    領域（region）ラベルは概念より粗く検索語として広すぎるため使わない
-    （PD3 の「骨格概念」）。骨格が無い分野は空リスト（正常な状態）。
-    """
+def _skeleton_concepts(session, domain_key: str) -> list[Any]:
+    """atlas 骨格（凍結版）の概念（region の順・概念の順）。骨格が無い分野は空。"""
     from core import atlas_store  # 遅延 import（テスト時の依存を最小にする）
 
     skeleton = atlas_store.load_learner_skeleton(domain_key, session)
     if skeleton is None:
         return []
+    return [
+        concept
+        for region in getattr(skeleton, "regions", ()) or ()
+        for concept in getattr(region, "concepts", ()) or ()
+    ]
+
+
+def _skeleton_phrases(session, domain_key: str) -> list[str]:
+    """atlas 骨格（凍結版）の概念の**英語の検索語**（§27・IK-1372）。
+
+    地図のラベルは学習者向けの日本語で、arXiv の検索語にならない（「ホロノミー」で
+    arXiv を引いても何も当たらない）。正本 :func:`core.atlas.concept_search_terms`
+    （概念の ``search_terms`` → ラベルが英語ならそのまま → ラベルの括弧内の英語）だけを
+    供給し、英語の検索語を持たない概念は出さない（それは
+    :func:`skeleton_concepts_missing_english` が事実として言う）。
+
+    領域（region）ラベルは概念より粗く検索語として広すぎるため使わない
+    （PD3 の「骨格概念」）。骨格が無い分野は空リスト（正常な状態）。
+    """
+    from core.atlas import concept_search_terms  # 遅延 import
+
     phrases: list[str] = []
-    for region in getattr(skeleton, "regions", ()) or ():
-        for concept in getattr(region, "concepts", ()) or ():
-            label = _clean(getattr(concept, "label", ""))
-            if label:
-                phrases.append(label)
+    for concept in _skeleton_concepts(session, domain_key):
+        phrases.extend(concept_search_terms(concept))
     return phrases
+
+
+#: 英語の検索語が未登録の概念を事実文で挙げるときの上限（残りは「ほか」— 件数を出さない）。
+MISSING_ENGLISH_LABELS_SHOWN = 8
+NOTE_MISSING_ENGLISH_HEAD = "英語の検索語（別名）が未登録のため、候補に出していない地図の概念: "
+NOTE_MISSING_ENGLISH_TAIL = (
+    "。分野の地図の「登録済みの別名」に英語の別名を登録すると、arXiv の検索語の候補に出ます。"
+)
+
+
+def skeleton_concepts_missing_english(session, domain_key: str) -> list[str]:
+    """凍結骨格の概念のうち、英語の検索語を 1 つも持たないもののラベル（地図の順）。
+
+    英語の検索語 = :func:`core.atlas.concept_search_terms` か、教員が確定した英字を含む
+    別名（``atlas_anchor_aliases`` confirmed）。fail-soft（読めなければ空 = 何も言わない）。
+    """
+    key = str(domain_key or "").strip()
+    if not key:
+        return []
+    try:
+        from core.atlas import concept_search_terms  # 遅延 import
+
+        concepts = _skeleton_concepts(session, key)
+        if not concepts:
+            return []
+        try:
+            from core.atlas_vectors.store import confirmed_aliases_by_node  # 遅延 import
+
+            by_node = confirmed_aliases_by_node(session, key) or {}
+        except Exception:  # noqa: BLE001 — 別名が読めなくても骨格だけで判定する
+            logger.debug("alias lookup failed for domain %s", key, exc_info=True)
+            by_node = {}
+        out: list[str] = []
+        for concept in concepts:
+            if concept_search_terms(concept):
+                continue
+            node_id = _clean(getattr(concept, "id", ""))
+            if any(_has_ascii_letter(a) for a in by_node.get(node_id) or ()):
+                continue
+            label = _clean(getattr(concept, "label", ""))
+            if label and label not in out:
+                out.append(label)
+        return out
+    except Exception:  # noqa: BLE001 — 事実文が出ないだけ（候補の供給は止めない）
+        logger.debug("missing-english lookup failed for domain %s", key, exc_info=True)
+        return []
+
+
+def missing_english_note(labels: Any) -> str:
+    """:func:`skeleton_concepts_missing_english` の事実文（無ければ空文字・件数を出さない）。"""
+    names = [_clean(x) for x in labels or () if _clean(x)]
+    if not names:
+        return ""
+    shown = names[:MISSING_ENGLISH_LABELS_SHOWN]
+    body = "、".join(shown) + ("ほか" if len(names) > len(shown) else "")
+    return NOTE_MISSING_ENGLISH_HEAD + body + NOTE_MISSING_ENGLISH_TAIL
+
+
+def _has_ascii_letter(value: Any) -> bool:
+    """英字（ASCII）を含むか。含まない語（日本語だけ）は arXiv の検索語にならない。"""
+    return any("a" <= c.casefold() <= "z" for c in str(value or ""))
 
 
 def _cartridge_phrases(domain_key: str) -> list[str]:
@@ -218,6 +294,10 @@ def keyphrase_candidates(session, domain_key: str, *, limit: int = 40) -> list[d
         for phrase in phrases:
             text = _clean(phrase)
             if len(text) < _MIN_PHRASE_LENGTH:
+                continue
+            if not _has_ascii_letter(text):
+                # 英字を含まない語（日本語の別名・カートリッジの日本語ラベル）は arXiv で
+                # 何も当たらない。どの供給元でも候補に出さない（§27・IK-1372）。
                 continue
             dedupe_key = text.casefold()
             if dedupe_key in seen:

@@ -49,6 +49,17 @@ SEED_STATUS_VALUES = ("verified", "contested", "assumed")
 MAX_REGIONS = 12
 MAX_CONCEPTS_PER_REGION = 6
 
+# 概念ごとの英語の検索語（arXiv 分野購読・論文レーダーのキーフレーズ供給の材料・paper_radar_design.md §27）。
+# 地図のラベルは学習者向けの日本語なので、そのままでは arXiv の検索語にならない。
+# 骨格の生成で AI が候補として書き、教員が draft で直して凍結する（凍結が人の確定）。
+MAX_SEARCH_TERMS_PER_CONCEPT = 3
+SEARCH_TERM_MAX_CHARS = 60
+# 検索語として受ける英語の句（ASCII の英字で始まり、英数字・空白・ハイフン・アポストロフィ・
+# ピリオドだけ）。引用符や括弧は arXiv の ``all:"…"`` を壊すので入れない。
+_ENGLISH_TERM_RE = re.compile(r"[A-Za-z][A-Za-z0-9 \-'.]*[A-Za-z0-9]")
+# ラベルの括弧（全角・半角）の中身（入れ子は見ない）。
+_LABEL_PAREN_RE = re.compile(r"[（(]([^（）()]*)[）)]")
+
 # エッジ種別
 EDGE_KINDS = ("adjacent", "depends", "related")
 
@@ -92,6 +103,8 @@ class SkeletonConcept:
     label: str
     layout: ConceptLayout | None = None
     seed_status: SeedStatus | None = None
+    # 英語の検索語（任意・paper_radar_design.md §27）。学習者向けビューには出さない（検索語の材料だけ）。
+    search_terms: tuple[str, ...] = ()
 
     @property
     def display_seed_status(self) -> str | None:
@@ -238,6 +251,70 @@ class SkeletonParseError(ValueError):
     pass
 
 
+# ---------------------------------------------------------------------------
+# 英語の検索語（キーフレーズ供給の材料・paper_radar_design.md §27）
+# ---------------------------------------------------------------------------
+
+
+def is_english_search_term(value: Any) -> bool:
+    """arXiv の検索語として使える英語の句か（純関数）。
+
+    ASCII だけ・英字で始まり英数字で終わる・:data:`SEARCH_TERM_MAX_CHARS` 字以下・
+    英数字・空白・ハイフン・アポストロフィ・ピリオドだけ。日本語のラベル（「ホロノミー」）・
+    日本語と英字の混ざったラベル（「EPRL 模型」）・括弧を含む句は使えない。
+    """
+    text = " ".join(str(value or "").split())
+    if len(text) < 2 or len(text) > SEARCH_TERM_MAX_CHARS:
+        return False
+    return bool(_ENGLISH_TERM_RE.fullmatch(text))
+
+
+def label_english_terms(label: Any) -> list[str]:
+    """ラベルから決定論で取り出せる英語の句（純関数・paper_radar_design.md §27）。
+
+    - ラベル全体が英語の句（:func:`is_english_search_term`）ならそのまま
+    - 括弧（全角・半角）の中身が英語の句なら、それ（「密度化三脚場（densitized triad）」→
+      ``densitized triad``）。括弧の中に日本語が混ざるもの（「節点の SU(2) 不変テンソル」）は
+      取らない
+
+    括弧の外の英字の断片（「EPRL 模型」の ``EPRL``・「LOST 定理」の ``LOST``）は取らない —
+    主語の名詞（模型・定理）を失った断片で、別の主題に網を広げる（部分一致は F-7 の再発源）。
+    """
+    text = " ".join(str(label or "").split())
+    if not text:
+        return []
+    if is_english_search_term(text):
+        return [text]
+    out: list[str] = []
+    for match in _LABEL_PAREN_RE.finditer(text):
+        inner = " ".join(match.group(1).split())
+        if is_english_search_term(inner) and inner.casefold() not in {o.casefold() for o in out}:
+            out.append(inner)
+    return out
+
+
+def concept_search_terms(concept: Any) -> list[str]:
+    """概念の英語の検索語（``search_terms`` → ラベル由来の順・重複なし・純関数・paper_radar_design.md §27）。
+
+    ``search_terms`` のうち英語の句として使えるものを先に（最大
+    :data:`MAX_SEARCH_TERMS_PER_CONCEPT` 件）、次にラベルから決定論で取れる句を置く。
+    どちらも無ければ空（その概念は「英語の検索語が未登録」— 呼び出し側が事実として言う）。
+    region のように ``search_terms`` を持たない要素はラベルだけを見る。
+    """
+    out: list[str] = []
+    seen: set[str] = set()
+    explicit = [
+        t for t in (getattr(concept, "search_terms", ()) or ()) if is_english_search_term(t)
+    ][:MAX_SEARCH_TERMS_PER_CONCEPT]
+    for term in explicit + label_english_terms(getattr(concept, "label", "")):
+        text = " ".join(str(term).split())
+        if text.casefold() in seen:
+            continue
+        seen.add(text.casefold())
+        out.append(text)
+    return out
+
+
 def _as_float(value: Any, context: str) -> float:
     try:
         return float(value)
@@ -267,11 +344,20 @@ def _parse_concept(raw: Any, context: str) -> SkeletonConcept:
             x=_as_float(layout_raw.get("x"), f"{context}.layout.x"),
             y=_as_float(layout_raw.get("y"), f"{context}.layout.y"),
         )
+    terms_raw = raw.get("search_terms")
+    if terms_raw is not None and not isinstance(terms_raw, list):
+        raise SkeletonParseError(f"{context}({concept_id}): search_terms は文字列の配列が必要です")
+    search_terms: list[str] = []
+    for term in terms_raw or []:
+        text = " ".join(str(term or "").split())
+        if text and text.casefold() not in {t.casefold() for t in search_terms}:
+            search_terms.append(text)
     return SkeletonConcept(
         id=concept_id,
         label=str(raw.get("label") or ""),
         layout=layout,
         seed_status=_parse_seed_status(raw.get("seed_status"), f"{context}({concept_id})"),
+        search_terms=tuple(search_terms),
     )
 
 
@@ -398,6 +484,9 @@ def skeleton_to_dict(skeleton: AtlasSkeleton) -> dict[str, Any]:
                 "value": c.seed_status.value,
                 "reviewed": c.seed_status.reviewed,
             }
+        if c.search_terms:
+            # 空のときはキーを書かない（既存の凍結版のバイト列を変えない）。
+            out["search_terms"] = list(c.search_terms)
         return out
 
     def _region(r: SkeletonRegion) -> dict[str, Any]:
@@ -548,6 +637,21 @@ def validate_skeleton(skeleton: AtlasSkeleton) -> ValidationReport:
                     region_id=region.id,
                     concept_id=concept.id,
                 )
+            if len(concept.search_terms) > MAX_SEARCH_TERMS_PER_CONCEPT:
+                warn(
+                    f"概念 '{concept.id}' の search_terms が {MAX_SEARCH_TERMS_PER_CONCEPT} 件を"
+                    "超えています（先頭から使います）",
+                    region_id=region.id,
+                    concept_id=concept.id,
+                )
+            for term in concept.search_terms:
+                if not is_english_search_term(term):
+                    warn(
+                        f"概念 '{concept.id}' の search_terms {term!r} は英語の検索語として"
+                        "使えません（英字・数字・空白・ハイフンだけの句にしてください）",
+                        region_id=region.id,
+                        concept_id=concept.id,
+                    )
 
     # 正規化座標の範囲
     for region in skeleton.regions:

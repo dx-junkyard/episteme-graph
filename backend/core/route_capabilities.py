@@ -121,6 +121,15 @@ ROUTE_CAPABILITIES: dict[str, str] = {
     # --- 論文の比較・ゼミ前ブリーフ（学習者からの引き継ぎの区画は関数内で落とす） ----------
     "paper_compare.get_paper_comparison": R,
     # --- 知識の空間（読み取り専用・knowledge_space_design.md §4） ---------------------------
+    # --- 紹介の枠（reading_path_design.md RP1）: 書くのは研究・指導をする人 ---------------
+    "reading_paths.list_my_reading_paths": W,
+    "reading_paths.create_reading_path": W,
+    "reading_paths.search_reading_path_documents": W,
+    "reading_paths.get_reading_path_look_choices": W,
+    "reading_paths.get_my_reading_path": W,
+    "reading_paths.update_reading_path": W,
+    "reading_paths.retire_reading_path": W,
+    "reading_paths.restore_reading_path": W,
     "knowledge_space.get_knowledge_space_neighborhood": R,
     "knowledge_space.search_knowledge_space": R,
     "knowledge_space.talk_knowledge_space": R,

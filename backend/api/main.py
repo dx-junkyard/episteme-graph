@@ -95,6 +95,7 @@ from routes import corpus as corpus_routes
 from routes import indicators as indicators_routes
 from routes import disclosure as disclosure_routes
 from routes import workbench as workbench_routes  # 作業台（workbench_design.md・本人のみ）
+from routes import reading_paths as reading_paths_routes  # 紹介の枠（reading_path_design.md）
 # Tier 3-17c: 旧 routes/admin.py 末尾で `router.include_router(...)` されていた
 # 子ルーター群を、admin.py 経由の二段ネストではなく main.py から直接
 # `/api/admin` prefix でフラットにマウントする（下記「ルーターのマウント」参照）。
@@ -167,6 +168,17 @@ async def _lifespan(application: FastAPI):
                     logger.info("System administrator account 'Administrator' already exists.")
             finally:
                 session.close()
+
+            # 前のプロセスが残した実行中タスクを失敗に倒す（IK-1397）。タスクはプロセス内の
+            # スレッドなので、再起動後は誰も進めない。残すと同じ教材の再実行が 409 のままになる。
+            try:
+                from services import fail_orphaned_background_tasks
+
+                orphaned = fail_orphaned_background_tasks()
+                if orphaned:
+                    logger.info("Marked %d orphaned background task(s) as failed", orphaned)
+            except Exception:
+                logger.warning("orphaned background task cleanup failed", exc_info=True)
 
             # 骨格 DB 管理化 (027): カートリッジ同梱の凍結骨格を一度だけ DB へ取り込む (冪等)
             atlas_session = _pg_session()
@@ -452,6 +464,10 @@ app.include_router(my_profile_routes.me_router)
 # 作業台（workbench_design.md §5）。全ロール・本人のみ（/api/me/workbench 配下）。数（置けた・
 # はみ出した・増減）を本人に見せるため LearnerDisplayRoute を付けない（WB6 / WB-O4）。
 app.include_router(workbench_routes.me_router)
+# 紹介の枠（reading_path_design.md §5）。書き手は research.work（route_capabilities.py で宣言）、
+# 読み手は全ロール・LearnerDisplayRoute・読み取り専用。
+app.include_router(reading_paths_routes.admin_router)
+app.include_router(reading_paths_routes.learning_router)
 # 知識ランドスケープ（knowledge_landscape_design.md §9.2）の学習者向け読み取り。
 # ルーター自身が /api/learning プレフィックスを持つため追加 prefix は付けない。
 app.include_router(landscape_routes.learning_router)

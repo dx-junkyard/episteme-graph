@@ -80,6 +80,21 @@
   // 数式・節構造が原稿のまま読めるぶん解析の素材として PDF より欠落が少ない。
   // 語彙の正本はサーバ（core/paper_discovery/schema.py の SOURCE_FORMATS）で、
   // ここはその値をそのまま送る担体（クライアントで形式を判定・変換しない）。
+  // arXiv から取り出す順（§28・IK-1393）。ラベルは core.label_vocab.RADAR_FETCH_ORDER_LABELS の
+  // 逐語ミラー（一致はテストで固定）。分野購読の「並び順」（取得後の並べ替え）とは別物で、
+  // 取得する母集団そのものが変わる。arXiv の呼び出しは 1 検索 1 回のまま。
+  var FETCH_ORDER_OPTIONS = [
+    { value: "match", label: "検索語との一致の強い順" },
+    { value: "newest", label: "新しい順" }
+  ];
+  var FETCH_ORDER_NOTICE =
+    "次の検索から適用されます。既定は、キーフレーズで絞るときは一致の強い順（古い原典・総説も並びます）、" +
+    "カテゴリだけのときは新しい順です。";
+  // 総説・講義の印（サーバの document_genre の素通し — §28・IK-1395）。
+  var GENRE_CHIP_STYLE =
+    "border:1px solid var(--color-border);background:var(--color-background-secondary, transparent);" +
+    "color:var(--color-text-primary)";
+
   var FORMAT_OPTIONS = [
     { value: "tex", label: "TeX ソース" },
     { value: "pdf", label: "PDF" }
@@ -274,6 +289,14 @@
     // 検索した事実文（search の keyphrase_note）。どちらもサーバ文言の素通し（§16）。
     keyphraseSupplyNote: "",
     keyphraseNote: "",
+    // 既定で外した語の理由（seed.keyphrase_supply.default_note の素通し — §28）。
+    keyphraseDefaultNote: "",
+    // 取り出す順。教員が選ぶまでは空（サーバが距離とキーフレーズから決める — §28）。
+    fetchOrder: "",
+    fetchOrderTouched: false,
+    fetchOrderLabel: "",
+    // 網の広さの段階の事実文（サーバの total_note。生の件数は出さない — §28・IK-1392）。
+    totalNote: "",
     total: null,
     banding: null,
     // 重なり・着地の下地が使えたか（サーバの relation_context）。使えなかったときは
@@ -520,6 +543,39 @@
     return html;
   }
 
+  // 教員が選ぶまでは距離から既定を推す（近い = 一致の強い順・それ以外 = 新しい順）。
+  // 実際の既定はサーバが決め、検索後に応答の fetch_order で選択を合わせる。
+  function effectiveFetchOrder() {
+    if (state.fetchOrderTouched && state.fetchOrder) return state.fetchOrder;
+    return state.distance === "near" ? "match" : "newest";
+  }
+
+  function fetchOrderRadiosHtml() {
+    var html = "";
+    var current = effectiveFetchOrder();
+    for (var i = 0; i < FETCH_ORDER_OPTIONS.length; i++) {
+      var option = FETCH_ORDER_OPTIONS[i];
+      html +=
+        '<label style="font-size:12px;color:var(--color-text-primary);display:inline-flex;align-items:center;gap:4px">' +
+        '<input type="radio" name="pr-fetch-order-choice" class="pr-fetch-order-choice" value="' +
+        esc(option.value) +
+        '"' +
+        (option.value === current ? " checked" : "") +
+        ">" +
+        esc(option.label) +
+        "</label>";
+    }
+    return html;
+  }
+
+  function syncFetchOrderRadios(applied) {
+    var container = el("pr-fetch-order");
+    if (!container) return;
+    var current = applied || effectiveFetchOrder();
+    var nodes = container.querySelectorAll(".pr-fetch-order-choice");
+    for (var i = 0; i < nodes.length; i++) nodes[i].checked = nodes[i].value === current;
+  }
+
   function formatRadiosHtml() {
     var html = "";
     for (var i = 0; i < FORMAT_OPTIONS.length; i++) {
@@ -562,6 +618,13 @@
             distanceRadiosHtml() +
             '<span style="font-size:11.5px;color:var(--color-text-tertiary)">距離は次の検索から適用されます。</span>' +
           "</div>" +
+          '<div id="pr-fetch-order" data-ui-anchor="materials.radar-fetch-order" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:8px">' +
+            '<span style="font-size:12px;color:var(--color-text-secondary)">取り出す順</span>' +
+            fetchOrderRadiosHtml() +
+            '<span style="font-size:11.5px;color:var(--color-text-tertiary)">' +
+              esc(FETCH_ORDER_NOTICE) +
+            "</span>" +
+          "</div>" +
 
           '<div style="margin-bottom:8px">' +
             '<div style="font-size:12px;color:var(--color-text-secondary);margin-bottom:3px">arXiv カテゴリ</div>' +
@@ -579,6 +642,7 @@
             '<div style="font-size:12px;color:var(--color-text-secondary);margin-bottom:3px">キーフレーズ<span style="color:var(--color-text-tertiary);font-size:11px">（クリックで外す/戻す。外したものも条件として保持されます）</span></div>' +
             '<div id="pr-keyphrases" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px"></div>' +
             '<div id="pr-keyphrase-supply-note" style="font-size:11.5px;color:var(--color-text-secondary);margin-bottom:4px"></div>' +
+            '<div id="pr-keyphrase-default-note" style="font-size:11.5px;color:var(--color-text-secondary);margin-bottom:4px;display:none"></div>' +
             // 直前の検索で当たらなかった語・全件に当たった語（サーバ文言の素通し — §20 A / B）。
             '<div id="pr-keyphrase-hits-note" style="font-size:11.5px;color:var(--color-text-secondary);margin-bottom:4px;display:none"></div>' +
             '<div style="display:flex;gap:6px">' +
@@ -670,6 +734,11 @@
     state.closedWorldNote = "";
     state.keyphraseSupplyNote = "";
     state.keyphraseNote = "";
+    state.keyphraseDefaultNote = "";
+    state.fetchOrder = "";
+    state.fetchOrderTouched = false;
+    state.fetchOrderLabel = "";
+    state.totalNote = "";
     state.total = null;
     state.banding = null;
     state.relationContext = null;
@@ -719,6 +788,7 @@
     bindEnter("pr-category-input", addCategoryFromInput);
     bindEnter("pr-keyphrase-input", addKeyphraseFromInput);
     bindDistanceChoices();
+    bindFetchOrderChoices();
     bindFormatChoices();
 
     renderSeed();
@@ -748,6 +818,22 @@
         if (!this.checked) return;
         state.distance = this.value;
         renderKeyphraseSection();
+        // 取り出す順を教員がまだ選んでいなければ、距離の既定に合わせて選択を動かす。
+        if (!state.fetchOrderTouched) syncFetchOrderRadios();
+      });
+    }
+  }
+
+  // 取り出す順の切り替えでは検索し直さない（PR5: 明示操作のみ）。
+  function bindFetchOrderChoices() {
+    var container = el("pr-fetch-order");
+    if (!container) return;
+    var nodes = container.querySelectorAll(".pr-fetch-order-choice");
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].addEventListener("change", function () {
+        if (!this.checked) return;
+        state.fetchOrder = this.value;
+        state.fetchOrderTouched = true;
       });
     }
   }
@@ -871,6 +957,8 @@
     state.keyphrases = [];
     state.keyphraseSupplyNote =
       (seed && seed.keyphrase_supply && seed.keyphrase_supply.note) || "";
+    state.keyphraseDefaultNote =
+      (seed && seed.keyphrase_supply && seed.keyphrase_supply.default_note) || "";
     var candidates = (seed && seed.keyphrase_candidates) || [];
     for (var i = 0; i < candidates.length; i++) {
       var entry = candidates[i] || {};
@@ -1216,6 +1304,12 @@
     if (!node) return;
     node.textContent = state.keyphraseSupplyNote || "";
     node.style.display = state.keyphraseSupplyNote ? "" : "none";
+    // 中心命題・主張の語を既定で外した理由（サーバ文言の素通し — §28）。
+    var defaultNode = el("pr-keyphrase-default-note");
+    if (defaultNode) {
+      defaultNode.textContent = state.keyphraseDefaultNote || "";
+      defaultNode.style.display = state.keyphraseDefaultNote ? "" : "none";
+    }
   }
 
   // 直前の検索の当たり外れ（サーバの keyphrase_hits_note / keyphrase_widening_note の素通し）。
@@ -1368,6 +1462,8 @@
       // 「近い」以外はキーフレーズを条件に使わない（UI の非表示と挙動を一致させる）。
       keyphrases: state.distance === "near" ? enabledKeyphrases() : []
     };
+    // 取り出す順は教員が選んだときだけ送る（選ぶまではサーバの既定 — §28）。
+    if (state.fetchOrderTouched && state.fetchOrder) payload.fetch_order = state.fetchOrder;
 
     api("/admin/discovery/radar/search", {
       method: "POST",
@@ -1386,6 +1482,12 @@
         state.closedWorldNote = (data && data.closed_world_note) || "";
         state.keyphraseNote = (data && data.keyphrase_note) || "";
         state.total = data && typeof data.total === "number" ? data.total : null;
+        state.totalNote = (data && data.total_note) || "";
+        state.fetchOrderLabel = (data && data.fetch_order_label) || "";
+        // 教員が選んでいなければ、サーバが実際に使った順に選択を合わせる（送る値は変えない）。
+        if (!state.fetchOrderTouched && data && data.fetch_order) {
+          syncFetchOrderRadios(String(data.fetch_order));
+        }
         state.banding = (data && data.banding) || null;
         // 古いレスポンス（キーなし）でも壊れない。null なら未測定注記を出さない。
         state.relationContext = (data && data.relation_context) || null;
@@ -1480,7 +1582,10 @@
     } else {
       parts.push("検索条件: まだ検索していません。");
     }
-    if (state.total !== null) parts.push("該当件数: " + String(state.total));
+    // 取り出した順（サーバが実際に使った順のラベル）。
+    if (state.fetchOrderLabel) parts.push("取り出した順: " + state.fetchOrderLabel);
+    // 該当件数は数字で出さず、網の広さの段階の事実文にする（§28・IK-1392）。
+    if (state.totalNote) parts.push(state.totalNote);
     if (state.closedWorldNote) parts.push(state.closedWorldNote);
     // キーフレーズ無しの near はカテゴリの新着（§16）。「近い論文」と読ませない。
     if (state.keyphraseNote) parts.push(state.keyphraseNote);
@@ -1536,6 +1641,8 @@
   function landingLineHtml(candidate) {
     var landing = candidate && candidate.landing;
     if (!landing || !landing.node_label) return "";
+    // 候補の多くに同じ着地が付くときは候補ごとに書かない（一覧の上の事実文で 1 回言う — §28）。
+    if (landing.common) return "";
     var parts = [];
     if (landing.nearness_label) parts.push(String(landing.nearness_label));
     if (landing.skeleton_version) {
@@ -1551,6 +1658,28 @@
           (parts.length ? "（" + parts.join("・") + "）" : "")
       ) +
       "</div>"
+    );
+  }
+
+  // 総説・講義の印。根拠の欄と逐語の語を添える（なぜ印が付いたかを読めるように — §28）。
+  // 印が無い候補に「研究論文」とは書かない（判定できないだけ）。
+  function genreChipHtml(candidate) {
+    var genre = candidate && candidate.document_genre;
+    if (!genre || !genre.label) return "";
+    var basis = genre.basis_label && genre.cue
+      ? String(genre.basis_label) + "に「" + String(genre.cue) + "」"
+      : "";
+    return (
+      '<span class="pr-genre-chip" style="display:inline-block;margin-top:3px;margin-left:6px;border-radius:10px;padding:0 7px;font-size:11px;' +
+      GENRE_CHIP_STYLE +
+      '">' +
+      esc(String(genre.label)) +
+      "</span>" +
+      (basis
+        ? '<span class="pr-genre-basis" style="font-size:11px;color:var(--color-text-tertiary);margin-left:4px">' +
+          esc(basis) +
+          "</span>"
+        : "")
     );
   }
 
@@ -1848,6 +1977,8 @@
     if (authors.length) meta.push(authors.join(", "));
     if (candidate && candidate.published) meta.push(String(candidate.published));
     if (categories.length) meta.push(categories.join(" / "));
+    // arXiv の番号をカードの本文に出す（リンクの中だけだと、人に「この論文」と伝えられない — LQG 周回 S3）。
+    if (arxivId) meta.push("arXiv: " + arxivId);
 
     var html =
       '<div class="pr-candidate" data-arxiv-id="' +
@@ -1899,6 +2030,7 @@
         esc(DISTANCE_CHIP_HEAD + candidate.distance_label) +
         "</span>";
     }
+    html += genreChipHtml(candidate);
 
     html +=
       '<div style="font-size:11.5px;color:var(--color-text-tertiary);margin-top:2px">' +

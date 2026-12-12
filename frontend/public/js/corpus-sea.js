@@ -1319,11 +1319,34 @@
     }
   }
 
+  // 紹介の枠（docs/features/reading_path_design.md §6）: 読む順の項目から、その論文との
+  // 議論（document 直付け discuss）を開く。prefill は入力欄に入れるだけで送信しない（送信は本人）。
+  // 閲覧できるかの判定はサーバ（discuss の can_view）のまま — ここでは広げない。
+  async function openDocument(documentId, title, prefill, opts) {
+    if (!token() || !documentId) return; // fail-closed: 未ログインでは開かない
+    // 開いた元の面（紹介された読む順）へ、閉じたときに 1 回だけ戻る（IK-1441）。
+    state.onCloseOnce = opts && typeof opts.onClose === "function" ? opts.onClose : null;
+    ensureOverlay();
+    state.lastFocus = document.activeElement;
+    state.overlayEl.hidden = false;
+    await openDiscuss(documentId, title || "");
+    if (prefill) {
+      const input = el("corpus-sea-input");
+      if (input) {
+        input.value = String(prefill);
+        input.focus();
+      }
+    }
+  }
+
   function close() {
     if (!state.overlayEl) return;
     if (state.view === "discuss") leaveDiscussView();
     state.overlayEl.hidden = true;
     if (state.lastFocus && typeof state.lastFocus.focus === "function") state.lastFocus.focus();
+    const back = state.onCloseOnce;
+    state.onCloseOnce = null;
+    if (typeof back === "function") back();
   }
 
   function invalidate() {
@@ -1349,6 +1372,7 @@
   window.CorpusSea = {
     init: init,
     open: open,
+    openDocument: openDocument,
     close: close,
     invalidate: invalidate,
   };

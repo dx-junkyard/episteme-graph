@@ -404,6 +404,8 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "materials.landscape-propose",
         "materials.radar-compare",
         "materials.radar-distance",
+        # 取り出す順（検索語との一致の強い順 / 新しい順 — paper_radar_design.md §28）。
+        "materials.radar-fetch-order",
         # 取得する形式（TeX ソース / PDF）— arXiv の「Access Paper」の選択肢に対応。
         "materials.radar-format",
         "materials.radar-language",
@@ -1310,6 +1312,8 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "materials.radar-compare": "teacher/11-admin-materials.md#radar-compare",
     # 距離（近い / 中間 / 同じ分野の別テーマ。段階ラベルのみ・数値は出さない）
     "materials.radar-distance": "teacher/11-admin-materials.md#radar-distance",
+    # 取り出す順（arXiv から取る論文そのものが変わる。分野購読の並び順とは別 — §28）
+    "materials.radar-fetch-order": "teacher/11-admin-materials.md#radar-fetch-order",
     # 取得する形式（TeX ソース / PDF）— 既定は TeX ソース。TeX を公開していない
     # 論文では arXiv が返した PDF をそのまま取り込む（形式の判定はサーバ側）
     "materials.radar-format": "teacher/11-admin-materials.md#radar-format",

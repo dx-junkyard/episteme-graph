@@ -144,6 +144,8 @@ RETAIN_TABLES: tuple[RetainNote, ...] = (
     RetainNote("documents", "所有教材。purge の前提チェック対象（移管または個別削除が先）"),
     RetainNote("learning_courses", "所有コース。同上（受講者の learning_states を巻き添えにしない）"),
     RetainNote("groups", "作成グループ。同上（他教員の共有権限を巻き添えにしない）"),
+    RetainNote("reading_paths", "指導者が書いた紹介の枠（読む順）。宛先の読み手が読んでいる共有物で、"
+               "退役は status の遷移（reading_path_design.md RP7）。書き手の名前は墓標名になる"),
     # --- 監査・テレメトリ ---
     RetainNote("theory_review_events", "監査台帳（AL8）。誰が何をしたかの記録は消さない"),
     RetainNote("auth_events", "認証テレメトリ（FK なし・append-only, AL5）"),

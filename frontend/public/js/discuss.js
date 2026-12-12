@@ -1380,6 +1380,26 @@
     return html;
   }
 
+  // 読む順の注記（reading_path_design.md §13）: 指導者がこの論文について読む順に書いたもの。
+  // 見出し・添え書きはサーバの文をそのまま描く（JS に書き写さない）。注記が無ければ区画を出さない。
+  function renderReadingPathNotesSection(section) {
+    var notes = section && Array.isArray(section.notes) ? section.notes : [];
+    if (!notes.length) return "";
+    var html = '<div class="discuss-section discuss-section-focus discuss-section-rpnotes">';
+    html += '<div class="discuss-section-hd">' + esc(section.heading || "") + '</div>';
+    if (section.sub) html += '<div class="discuss-section-sub">' + esc(section.sub) + '</div>';
+    notes.forEach(function (note) {
+      html += '<div class="discuss-rpnote">';
+      var from = [note.path_title, note.author_label].filter(function (t) { return !!t; }).join(" ／ ");
+      if (from) html += '<div class="discuss-rpnote-from">' + esc(from) + '</div>';
+      if (note.why) html += '<div class="discuss-focus-text">' + esc(note.why) + '</div>';
+      if (note.direction) html += '<div class="discuss-focus-text">' + esc(note.direction) + '</div>';
+      html += '</div>';
+    });
+    html += '</div>';
+    return html;
+  }
+
   // 開幕画面に一度に並べるのは少数（このコースで議論したいこと・きっかけ・問い・主張）。
   // 残り（バックボーン・支持構造・別の見方・まだ確認できていないところ）は同じ画面の
   // 「くわしく見る」から到達できるようにする。この画面から到達できない情報は作らない（OA7）。
@@ -1396,6 +1416,7 @@
     html += renderCycleOpeningSection(data);
     // 教員の提示を最初に読ませる（誰が開いても同じ画面、を非LLMで解く唯一の手段）。
     html += renderCourseFocusSection(focus);
+    html += renderReadingPathNotesSection(data && data.reading_path_notes);
     // 進行の型を先に予告する（discuss_dialogue_alignment_design.md §6）。序盤の
     // 「言い直し＋確認」の往復が冗長に見えないよう、静的文言で流れだけ伝える（DM6）。
     html += '<div class="discuss-opening-note">' +

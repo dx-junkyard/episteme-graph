@@ -448,7 +448,21 @@ class TestNoNumericScores:
         )
 
     def test_tree_has_no_score_keys(self):
-        assert_module_tree_forbids(CORE_DIR, list(self._FORBIDDEN_KEYS))
+        """``"relevance"`` の唯一の例外は arXiv API の ``sortBy`` の値（§28・IK-1393）。
+
+        論文レーダーの「検索語との一致の強い順」は arXiv に並び順を頼むだけで、点数は受け取らず
+        DTO にも載せない。その語は ``arxiv_client.ARXIV_SORT_BY_MATCH`` の定義 1 行にだけ現れる。
+        """
+        others = [k for k in self._FORBIDDEN_KEYS if k != '"relevance"']
+        assert_module_tree_forbids(CORE_DIR, others)
+        for path in sorted(CORE_DIR.rglob("*.py")):
+            src = path.read_text(encoding="utf-8")
+            if path.name == "arxiv_client.py":
+                lines = [ln for ln in src.splitlines() if '"relevance"' in ln]
+                assert len(lines) == 1, lines
+                assert lines[0].startswith("ARXIV_SORT_BY_MATCH = "), lines
+                continue
+            assert '"relevance"' not in src, str(path)
 
     def test_entry_dto_carries_only_arxiv_metadata(self):
         from core.paper_discovery.schema import ArxivEntry

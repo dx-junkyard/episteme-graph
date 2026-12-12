@@ -1280,7 +1280,7 @@ def _screen_method_card_for_teacher(ctx: Any) -> dict[str, Any]:
     return dto if dto.get("available") else {}
 
 
-def _screen_context_block(body: Any, document_id: str) -> str:
+def _screen_context_block(body: Any, document_id: str, *, paper_layer: dict | None = None) -> str:
     """``body.screen_context`` を事実文ブロックへ解決する（§4.4・両対話経路の共通経路）。
 
     - セッションの document と ``selection.document_id`` が一致するときだけ解決する
@@ -1309,7 +1309,8 @@ def _screen_context_block(body: Any, document_id: str) -> str:
     try:
         from routes.theory_components import build_paper_layer_for_document
 
-        sources = {"paper_layer": build_paper_layer_for_document(doc_id)}
+        # グラフ全体対話はこのターンで組んだ論文層を渡す（二度組まない・IK-1400）。
+        sources = {"paper_layer": paper_layer if paper_layer is not None else build_paper_layer_for_document(doc_id)}
     except Exception:
         logger.debug("screen_context: paper layer unavailable for %s", doc_id, exc_info=True)
         sources = {}
@@ -1324,6 +1325,36 @@ def _screen_context_block(body: Any, document_id: str) -> str:
     except Exception:  # pragma: no cover - 防御的（resolve/render は例外を出さない契約）
         logger.debug("screen_context: resolution failed for %s", doc_id, exc_info=True)
         return ""
+
+
+def _graph_paper_layer_for_turn(document_id: str) -> tuple[dict | None, dict]:
+    """グラフ全体対話の1ターンで使う論文層と、その組み立てで読んだ artifact（閲覧ゲートは
+    呼び出し側で通過済み）。失敗は ``(None, {})``。artifact は理論モジュールに渡し、読み直さない。"""
+    try:
+        from routes.theory_components import build_paper_layer_for_document
+
+        sink: dict[str, Any] = {}
+        dto = build_paper_layer_for_document(document_id, artifacts_sink=sink)
+    except Exception:
+        logger.debug("graph dialogue: paper layer unavailable for %s", document_id, exc_info=True)
+        return None, {}
+    if not isinstance(dto, dict):
+        return None, {}
+    return dto, (sink.get("artifacts") or {})
+
+
+def _graph_theory_modules_for_turn(document_id: str, artifacts: dict) -> dict | None:
+    """理論モジュール DTO（外へ出す式・結果の式の優先に使う）。artifact が無ければ組まない。失敗は None。"""
+    if not artifacts:
+        return None
+    try:
+        from routes.theory_components import build_theory_modules_for_document
+
+        dto = build_theory_modules_for_document(document_id, artifacts=artifacts)
+    except Exception:
+        logger.debug("graph dialogue: theory modules unavailable for %s", document_id, exc_info=True)
+        return None
+    return dto if isinstance(dto, dict) and dto.get("available", True) else None
 
 
 def _session_response(session: dict[str, Any]) -> dict[str, Any]:
@@ -1679,7 +1710,6 @@ def post_graph_dialogue_message(
         grounding = graph_dialogue.build_graph_grounding(graph)
     except graph_dialogue.GraphNotAvailableError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    grounding_text = graph_dialogue.graph_grounding_to_text(grounding)
 
     # CostGate の消費は全 422 経路（モデル検証・グラフ不在）の**後**に置く —
     # 失敗するリクエストで上限を焼かない（2026-08-29 レビュー是正）。
@@ -1697,10 +1727,19 @@ def post_graph_dialogue_message(
     # 要素対話と同じウィンドウ規約（16/4000/head_keep=1 — 先頭 user に grounding が乗る）。
     prior_messages = window_history(prior_messages, max_messages=16, max_chars=4000, head_keep=1)
 
+    # この論文の式（graph_dialogue_review_design.md §19・IK-1400）: 構成図・論文の順に出ている
+    # 式を grounding に載せる。論文層はこのターンで1回だけ組み、画面文脈の解決と共有する。
+    paper_layer, turn_artifacts = _graph_paper_layer_for_turn(doc_id)
+    if isinstance(grounding, dict):
+        grounding["equations"] = graph_dialogue.build_equation_digest(
+            paper_layer, _graph_theory_modules_for_turn(doc_id, turn_artifacts), query=user_content
+        )
+    grounding_text = graph_dialogue.graph_grounding_to_text(grounding)
+
     # 画面文脈（§4.4）: 当該ターンの LLM 入力にだけ足す。保存する content は
     # 生の user_content のまま（SA6）。
     llm_user_content = user_content
-    screen_block = _screen_context_block(body, doc_id)
+    screen_block = _screen_context_block(body, doc_id, paper_layer=paper_layer)
     if screen_block:
         llm_user_content = screen_block + "\n\n" + llm_user_content
 

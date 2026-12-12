@@ -225,8 +225,13 @@ def prefer_focus(
     drop_off_focus: bool = True,
     adopted_ids: "Iterable[str] | None" = None,
     id_key: str = "id",
+    keep_ids: "Iterable[str] | None" = None,
 ) -> list:
     """検索結果に焦点の論文を優先する**唯一の規則**（FD3・決定論・純関数）。
+
+    IK-1440: ``keep_ids``（1 通に問いが複数あるとき、問いごとの検索で控えた行）は、採用できる
+    焦点の行であるかぎり切り詰め（``limit``）で落とさない。席は ``limit`` の半分までで、押し出すのは
+    切り詰め後の末尾の行から。並べ替えの規則・除外の規則は変えない。
 
     1. 並べ替え（``reorder``）: ``(採用の下限未満, 焦点の論文でない, -score)`` の安定ソート。
        採用の下限を満たす行を先に置くので、切り詰めで採用できる別論文の行が採用できない
@@ -282,7 +287,27 @@ def prefer_focus(
             key=lambda r: (not _adoptable(r), not _in_focus(r), -_score(r, score_key)),
         )
     if limit is not None:
-        items = items[:limit]
+        _keep = {str(x) for x in (keep_ids or ()) if x}
+        head, tail = items[:limit], items[limit:]
+        if _keep and limit > 0 and tail:
+            wanted = [
+                r for r in tail
+                if str(r.get(id_key) or "") in _keep and _adoptable(r) and _in_focus(r)
+            ][: max(limit // 2, 1)]
+            for row in wanted:
+                victim = next(
+                    (i for i in range(len(head) - 1, -1, -1) if str(head[i].get(id_key) or "") not in _keep),
+                    None,
+                )
+                if victim is None:
+                    break
+                head[victim] = row
+            if wanted and reorder:
+                head = sorted(
+                    head,
+                    key=lambda r: (not _adoptable(r), not _in_focus(r), -_score(r, score_key)),
+                )
+        items = head
     if not drop_off_focus:
         return items
     focus_scores = [_score(r, score_key) for r in items if _in_focus(r) and _adoptable(r)]

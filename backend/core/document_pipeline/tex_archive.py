@@ -101,6 +101,9 @@ class TexMacro:
     name: str
     replacement: str
     arg_count: int = 0
+    #: ``\\def\\SU(2){…}`` のように、命令名の直後に決まった文字列を要求する定義の、その文字列
+    #: （引数は取らない。一致しないときは展開しない — IK-1382）。
+    delimiter: str = ""
 
 
 @dataclass(frozen=True)
@@ -382,11 +385,17 @@ def _expand_inputs(name: str, members: dict[str, str], *, seen: set[str]) -> str
     return _INPUT_RE.sub(replace, text)
 
 
+#: コメント ``%`` から行末まで。TeX は行末の改行も食べる（``The sum%`` の次の行は同じ段落に続く）。
+#: 次の行が空行なら改行は残す（空行 = 段落の区切りは TeX でも段落の区切り）。
+_COMMENT_RE = re.compile(r"(?<!\\)%[^\n]*(?:\n(?![ \t]*(?:\n|$))[ \t]*)?")
+
+
 def _strip_comments(text: str) -> str:
-    lines = []
-    for line in text.splitlines():
-        lines.append(re.sub(r"(?<!\\)%.*", "", line))
-    return "\n".join(lines)
+    """コメントを外す。**コメントの行末の改行も一緒に外す**（TeX と同じ）。
+
+    改行を残すと、コメントだけの行が空行になって段落が割れ、``The sum%`` / ``%`` /
+    ``\\footnote{…}`` / ``%`` / `` is over …`` の文が 3 つのブロックに分かれる（IK-1385）。"""
+    return _COMMENT_RE.sub("", text.replace("\r\n", "\n"))
 
 
 def _tex_to_blocks_and_sections(
@@ -398,6 +407,8 @@ def _tex_to_blocks_and_sections(
 ) -> tuple[list[TypedBlock], list[Section]]:
     macros = _extract_simple_macros(tex)
     body = _expand_structural_aliases(_document_body(tex), macros)
+    # 描画の命令（``picture`` 環境）は式・本文の母集合に入れない。式の中では印に置き換える（IK-1381）。
+    body, drawings = _omit_drawing_environments(body)
     # 略語参照（``\\gls`` / ``\\pve``）は本文の順で解決する（初出だけフル表記 — U1 seq 3019）。
     body = _resolve_glossary(body, macros, _extract_glossary(tex))
     preamble = _preamble(tex)
@@ -414,6 +425,9 @@ def _tex_to_blocks_and_sections(
     in_appendix = False
     back_matter_kind: str | None = None
     stats["footnotes"] += len(_FOOTNOTE_CMD_RE.findall(body))
+    seen_equation_labels: set[str] = set()
+    if drawings:
+        stats["drawing_environments_omitted"] = drawings
     blocks: list[TypedBlock] = []
     sections: list[Section] = []
     current_section_id: str | None = None
@@ -624,6 +638,14 @@ def _tex_to_blocks_and_sections(
             label = _extract_equation_label(raw_equation)
             latex = _clean_equation(raw_equation, macros=macros, env=env, labels=labels)
             metadata = _tex_reference_metadata(raw_equation, bibliography)
+            if label and label in seen_equation_labels:
+                # 原本が同じ \label を 2 つの式に付けている。2 つ目以降に同じ式 ID を配らない
+                # （式 ID がラベル由来のため、別の式が 1 つに潰れる — IK-1383）。ラベルは落とさず残す。
+                metadata["duplicate_label"] = label
+                stats["duplicate_equation_labels"] = stats.get("duplicate_equation_labels", 0) + 1
+                label = None
+            elif label:
+                seen_equation_labels.add(label)
             if len(segment) > 3:
                 metadata.update(segment[3])
             printed = [
@@ -635,6 +657,18 @@ def _tex_to_blocks_and_sections(
                 # 印字番号（TeX には書かれず組版で数える番号）を決定論で数えられたときだけ持たせる
                 # （IK-0681 / IK-0697 — 地の文の「式 (N)」と同じ数え方）。
                 metadata["printed_numbers"] = printed
+            if is_drawing_only_equation(latex):
+                # 図だけの「式」（描画の環境・画像を式の形で置いたもの）は式として数えない。
+                # 図の注記として本文側に残し、元の LaTeX と描画の印は raw に保つ（IK-1421・P4）。
+                stats["drawing_only_equations"] = stats.get("drawing_only_equations", 0) + 1
+                add_block(
+                    f"${latex}$",
+                    "unknown",
+                    section_id=current_section_id,
+                    raw={"latex": latex, "extraction_source": "tex_source", "drawing_equation": True,
+                         **({"equation_label": label} if label else {}), **metadata},
+                )
+                continue
             add_block(
                 latex,
                 "equation_block",
@@ -664,10 +698,56 @@ def _tex_to_blocks_and_sections(
         stats["relocated_floats"] = moved
 
     stats["equation_connectives"] += _mark_equation_connectives(blocks)
+    if _attach_implicit_section(blocks, sections):
+        stats["implicit_section"] = 1
 
     if sections and blocks:
         _refresh_section_ranges(sections, blocks)
     return blocks, sections
+
+
+#: 節の見出しが 1 つも無い論文（レター形式）に置く、見出しなしの節の題（IK-1444）。
+IMPLICIT_SECTION_TITLE = "本文（節の見出しのない論文）"
+_IMPLICIT_SECTION_BLOCK_TYPES = frozenset({
+    "body_paragraph", "equation_block", "figure_caption", "table_caption", "list_item", "unknown",
+})
+
+
+def _attach_implicit_section(blocks: list[TypedBlock], sections: list[Section]) -> bool:
+    """節の見出しが無い論文で、本文のブロックを 1 つの節にまとめる。まとめたら True。
+
+    ``\\section`` を持たないレター形式の論文は ``sections`` が空のまま通り、節を単位に材料を選ぶ
+    後段（論文の骨格の入力・論文の順・学ぶ単位）に本文が 1 行も届かなかった（ABCK: 骨格が
+    「入力にはタイトルしかなく」と題からの推定になった）。見出しのブロックは作らない
+    （論文に無い見出しを本文に足さない）。参考文献など本文でないブロックは節に入れない。
+    """
+    if sections or not blocks:
+        return False
+    body = [
+        block for block in blocks
+        if not getattr(block, "section_id", None)
+        and getattr(block, "block_type", "") in _IMPLICIT_SECTION_BLOCK_TYPES
+        and not ((getattr(block, "raw", None) or {}).get("back_matter"))
+    ]
+    if not any(getattr(block, "block_type", "") == "body_paragraph" for block in body):
+        return False
+    section_id = "sec_1"
+    sections.append(
+        Section(
+            section_id=section_id,
+            title=IMPLICIT_SECTION_TITLE,
+            level=1,
+            order=0,
+            page_start=1,
+            page_end=1,
+            parent_section_id=None,
+            section_number=None,
+            is_appendix=False,
+        )
+    )
+    for block in body:
+        block.section_id = section_id
+    return True
 
 
 def _relocate_floats_to_referencing_section(
@@ -1194,7 +1274,7 @@ def _resolve_glossary(
         # 略語参照へ展開される引数なしの論文マクロ（``\\pve``）を先に開く（初出の順序を本文で決める）。
         def open_macro(match: re.Match[str]) -> str:
             macro = macros.get(match.group(0))
-            if macro is None or macro.arg_count != 0:
+            if macro is None or macro.arg_count != 0 or macro.delimiter:
                 return match.group(0)
             expanded = _expand_simple_macros(macro.replacement, macros)
             if _GLOSSARY_REF_RE.search(expanded):
@@ -1284,6 +1364,95 @@ def _paragraphs(text: str) -> list[str]:
     return [part for part in re.split(r"\n\s*\n+", text) if part.strip()]
 
 
+#: 描画の環境（座標と線の命令の並び。式・本文として読める中身を持たない）。
+_DRAWING_ENVS = ("picture", "tikzpicture", "pspicture")
+_DRAWING_ENV_TOKEN_RE = re.compile(r"\\(?P<kind>begin|end)\s*\{(?P<env>picture|tikzpicture|pspicture)\}")
+#: 描画にだけ効く長さ・線の太さの指定（環境の外に置かれる）。
+_DRAWING_SETUP_RE = re.compile(
+    r"\\setlength\s*\{?\s*\\unitlength\s*\}?\s*\{[^{}]*\}"
+    r"|\\unitlength\s*=?\s*[-+.\d]+\s*(?:pt|cm|mm|in|em|ex|bp)\b"
+    r"|\\linethickness\s*\{[^{}]*\}"
+)
+#: 描画を外した跡の印（本文では消し、式の中では :data:`DRAWING_MATH_MARKER` に置く）。
+_DRAWING_SENTINEL = "\\egdrawing"
+_DRAWING_SENTINEL_RE = re.compile(r"\$\s*\\egdrawing(?![A-Za-z@])\s*\$|\\egdrawing(?![A-Za-z@])")
+#: 式の中に描画があった位置の印（座標の並びを式として渡さない）。
+DRAWING_MATH_MARKER = r"\text{[diagram]}"
+
+
+def _omit_drawing_environments(body: str) -> tuple[str, int]:
+    """``picture`` 等の描画環境を外し、跡に印を置く（入れ子を数える。戻り値は外した数）。"""
+    if not body or "\\begin" not in body:
+        return body or "", 0
+    out: list[str] = []
+    pos = 0
+    depth = 0
+    start = 0
+    count = 0
+    for match in _DRAWING_ENV_TOKEN_RE.finditer(body):
+        if match.group("kind") == "begin":
+            if depth == 0:
+                out.append(body[pos:match.start()])
+                start = match.start()
+            depth += 1
+        elif depth:
+            depth -= 1
+            if depth == 0:
+                out.append(f" {_DRAWING_SENTINEL} ")
+                pos = match.end()
+                count += 1
+    if depth:
+        # 閉じていない描画は触らない（どこまでが描画か決められない）。
+        out.append(body[start:] if start >= pos else body[pos:])
+    else:
+        out.append(body[pos:])
+    text = "".join(out)
+    if count:
+        text = _DRAWING_SETUP_RE.sub("", text)
+    return text, count
+
+
+_EQUATION_GRAPHICS_RE = re.compile(
+    r"\\raisebox\s*\{[^{}]*\}\s*(?:\[[^\]]*\]\s*)*\{\s*\\includegraphics\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}\s*\}"
+    r"|\\includegraphics\s*(?:\[[^\]]*\])?\s*\{[^{}]*\}"
+)
+#: 式の両辺を分ける関係（描画だけの辺を見つけるため）。
+_DRAWING_RELATION_RE = re.compile(
+    r"\\(?:longmapsto|mapsto|longrightarrow|rightarrow|to|equiv|simeq|approx|sim|Longrightarrow)(?![A-Za-z])|:=|=|&"
+)
+_DRAWING_FILLER_RE = re.compile(
+    r"\\(?:quad|qquad|,|;|:|!| |left|right|big|Big|bigg|Bigg|nonumber|notag)(?![A-Za-z])|\\\\|[\s.,;{}()]"
+)
+
+
+def is_drawing_only_equation(latex: str) -> bool:
+    """描画の印を含み、印のほかに式の中身が無い辺がある式（``\\Gamma_5 = [図]`` / ``[図] \\longmapsto …``）。
+
+    こうした「式」は図の注記であって、式として意味を解析させない（IK-1421）。印が因子の 1 つに
+    すぎない式（``Z = \\sum \\prod_f (2j_f+1) \\prod_v [図]``）は式のまま残す。
+    """
+    if DRAWING_MATH_MARKER not in (latex or ""):
+        return False
+    sides = _DRAWING_RELATION_RE.split(latex)
+    marker_only = False
+    content_sides = 0
+    for side in sides:
+        rest = _DRAWING_FILLER_RE.sub("", side.replace(DRAWING_MATH_MARKER, ""))
+        if rest:
+            content_sides += 1
+        elif DRAWING_MATH_MARKER in side:
+            marker_only = True
+    # 図だけの辺があり、図のほかに関係で結ばれた中身が 2 辺そろっていない（``A = [図] = e\\gamma\\delta``
+    # のように図を挟んで式が成り立っているものは式のまま）。
+    return marker_only and content_sides <= 1
+
+
+def _drop_drawing_sentinel(text: str) -> str:
+    if not text or "egdrawing" not in text:
+        return text or ""
+    return re.sub(r"[ \t]{2,}", " ", _DRAWING_SENTINEL_RE.sub(" ", text))
+
+
 def _clean_equation(
     text: str,
     *,
@@ -1292,6 +1461,12 @@ def _clean_equation(
     labels: dict[str, "TexLabelTarget"] | None = None,
 ) -> str:
     cleaned = text.strip()
+    if "egdrawing" in cleaned:
+        cleaned = re.sub(r"\\egdrawing(?![A-Za-z@])", lambda _m: DRAWING_MATH_MARKER, cleaned)
+    if "includegraphics" in cleaned:
+        # 式の中に貼った画像（``\\prod_v \\raisebox{-1.6cm}{\\includegraphics{Euclidean.pdf}}``）も
+        # 描画の印に置く。ファイル名・寸法を式として渡さない（IK-1421）。
+        cleaned = _EQUATION_GRAPHICS_RE.sub(lambda _m: DRAWING_MATH_MARKER, cleaned)
     if env == "alignat":
         # ``\\begin{alignat}{2}`` の列数の引数は式の中身ではない。
         cleaned = re.sub(r"^\{\s*\d+\s*\}", "", cleaned).strip()
@@ -1341,7 +1516,7 @@ def _math_mode_macros(macros: dict[str, TexMacro] | None) -> dict[str, TexMacro]
         return cached[1]
     derived = {
         name: (
-            TexMacro(macro.name, _text_body_as_math(macro.replacement), macro.arg_count)
+            TexMacro(macro.name, _text_body_as_math(macro.replacement), macro.arg_count, macro.delimiter)
             if _UNESCAPED_DOLLAR_RE.search(macro.replacement)
             else macro
         )
@@ -1396,7 +1571,7 @@ def _extract_simple_macros(tex: str) -> dict[str, TexMacro]:
             if "\\xspace" in macro.replacement:
                 # ``\xspace`` は「後ろが語なら空白を入れる」だけの組版指示。展開先に残すと数式の中で
                 # 未知の命令になり、地の文では数式の目印に誤読される（U1 seq 3022 / 3076）。
-                macro = TexMacro(macro.name, _XSPACE_RE.sub("", macro.replacement).strip(), macro.arg_count)
+                macro = TexMacro(macro.name, _XSPACE_RE.sub("", macro.replacement).strip(), macro.arg_count, macro.delimiter)
             if _is_safe_simple_macro(macro):
                 macros[macro.name] = macro
             pos = end
@@ -1445,15 +1620,34 @@ def _expand_simple_macros(latex: str, macros: dict[str, TexMacro]) -> str:
                 continue
             replacement = macro.replacement
             end = match.end()
-            if macro.arg_count == 1:
-                arg_start = _skip_ws(expanded, end)
-                if arg_start >= len(expanded) or expanded[arg_start] != "{":
+            if macro.delimiter:
+                if not expanded.startswith(macro.delimiter, end):
                     continue
-                arg, arg_end = _read_balanced_braced(expanded, arg_start)
-                if arg is None:
+                end += len(macro.delimiter)
+            if macro.arg_count:
+                args: list[str] = []
+                cursor = end
+                for _ in range(macro.arg_count):
+                    arg_start = _skip_ws(expanded, cursor)
+                    arg, arg_end = _read_macro_argument(expanded, arg_start)
+                    if arg is None:
+                        break
+                    args.append(arg)
+                    cursor = arg_end
+                if len(args) != macro.arg_count:
                     continue
-                replacement = replacement.replace("#1", arg)
-                end = arg_end
+                # ``#1`` … ``#9`` を一度に置き換える（引数の中の ``#`` を二度読まない）。
+                template = replacement
+
+                def fill(m: re.Match[str], template: str = template) -> str:
+                    arg = args[int(m.group(1)) - 1]
+                    # ``\\langle#1`` + ``W`` → ``\\langle W``（詰めると ``\\langleW`` という別の制御語になる）。
+                    if arg[:1].isalpha() and re.search(r"\\[A-Za-z@]+$", template[:m.start()]):
+                        return " " + arg
+                    return arg
+
+                replacement = re.sub(r"#([1-9])", fill, template)
+                end = cursor
             before = expanded[pos:match.start()] or ("".join(parts) if parts else "")
             parts.append(expanded[pos:match.start()])
             if replacement[:1].isalpha() and re.search(r"\\[A-Za-z@]+$", before):
@@ -1483,6 +1677,18 @@ _STRUCTURAL_ALIAS_RE = re.compile(
     r"^\s*(?:\\(?:begin|end)\s*\{[A-Za-z*]+\}"
     r"|\\(?:section|subsection|subsubsection|paragraph)\*?\s*\{[^{}]*\})\s*$"
 )
+#: 別名の置き換え先の前後に付く、組版にしか効かない命令（``\\newcommand{\\be}{\\nopagebreak[3]\\begin{equation}}``）。
+#: 環境の印を判定する前に外す。外さないと別名が環境として戻らず、式が地の文に流れて
+#: ``\\int`` / ``\\prod`` / ``\\langle`` が剥がれた断片になる（IK-1380）。
+_LAYOUT_NOOP_RE = re.compile(
+    r"\\(?:nopagebreak|pagebreak|nolinebreak|linebreak|allowbreak|goodbreak|filbreak)(?![A-Za-z@])\s*(?:\[\s*\d\s*\])?"
+    r"|\\(?:noindent|indent|par|medskip|smallskip|bigskip|vfill|hfill|centering|relax|null)(?![A-Za-z@])"
+    r"|\\(?:vspace|hspace|vskip)\*?\s*(?:\{[^{}]*\}|[-+.\d]+\s*(?:pt|cm|mm|in|em|ex)\b)"
+)
+
+
+def _strip_layout_noops(replacement: str) -> str:
+    return _LAYOUT_NOOP_RE.sub("", replacement or "").strip()
 
 
 def _expand_structural_aliases(text: str, macros: dict[str, TexMacro] | None) -> str:
@@ -1497,17 +1703,73 @@ def _expand_structural_aliases(text: str, macros: dict[str, TexMacro] | None) ->
     if not text or not macros:
         return text or ""
     aliases = {
-        name: macro.replacement.strip()
+        name: _strip_layout_noops(macro.replacement)
         for name, macro in macros.items()
-        if macro.arg_count == 0 and _STRUCTURAL_ALIAS_RE.match(macro.replacement or "")
+        if macro.arg_count == 0 and _STRUCTURAL_ALIAS_RE.match(_strip_layout_noops(macro.replacement))
     }
-    if not aliases:
-        return text
+    if aliases:
+        def replace(match: re.Match[str]) -> str:
+            return aliases.get(match.group(0), match.group(0))
 
-    def replace(match: re.Match[str]) -> str:
-        return aliases.get(match.group(0), match.group(0))
+        text = _CONTROL_SEQUENCE_RE.sub(replace, text)
+    # 参照の別名（``\\newcommand{\\eq}[1]{(\\ref{#1})}``）も本文の段で開く。地の文では引数つきの
+    # マクロを展開しないので、開かないと ``\\eq{gauge}`` が命令ごと消えて「gives rise to gauge.」の
+    # ように番号の代わりにラベルの名前が残る（IK-1385）。
+    ref_aliases = {
+        name: macro for name, macro in macros.items()
+        if macro.arg_count == 1 and _REFERENCE_ALIAS_RE.match(macro.replacement or "")
+    }
+    if ref_aliases:
+        text = _expand_simple_macros(text, ref_aliases)
+    # 引数で式を包む環境の別名（``\\def\\eq#1{\\begin{equation}#1\\end{equation}}`` /
+    # ``\\def\\eqs#1{\\eq{\\Align{#1}}}``）も本文の段で開く。開かないと ``\\eq{…}`` の中の式が
+    # 地の文に流れ、式ブロックが 1 つもできない（IK-1421・2611.39722）。
+    wrappers = _environment_wrapper_macros(macros)
+    if wrappers:
+        text = _expand_simple_macros(text, wrappers)
+    return text
 
-    return _CONTROL_SEQUENCE_RE.sub(replace, text)
+
+#: 環境の別名マクロが包んでよい環境（数式の環境と、その中で使う整列・場合分けの環境）。
+_WRAPPER_ENVS = _MATH_ENV_BASE | {
+    "aligned", "gathered", "alignedat", "cases", "matrix", "pmatrix", "bmatrix", "vmatrix", "array",
+}
+_WRAPPER_ENV_RE = re.compile(r"\\(?:begin|end)\s*\{(?P<env>[A-Za-z*]+)\}")
+_WRAPPER_RESIDUE_RE = re.compile(r"\\label\s*\{#\d\}|#\d|[{}\s]")
+
+
+def _environment_wrapper_macros(macros: dict[str, TexMacro]) -> dict[str, TexMacro]:
+    """引数を環境で包むだけのマクロ（置き換え先が ``\\begin``/``\\end``・引数・``\\label{#n}``・
+    ほかの包みマクロの呼び出しだけ）。包む環境は :data:`_WRAPPER_ENVS` に限る（図・引用の箱は開かない）。"""
+    candidates: dict[str, tuple[TexMacro, set[str], bool]] = {}
+    for name, macro in macros.items():
+        if not (1 <= macro.arg_count <= 2) or macro.delimiter:
+            continue
+        body = macro.replacement or ""
+        envs = [m.group("env") for m in _WRAPPER_ENV_RE.finditer(body)]
+        if any(env.rstrip("*") not in _WRAPPER_ENVS for env in envs):
+            continue
+        rest = _WRAPPER_RESIDUE_RE.sub("", _WRAPPER_ENV_RE.sub("", body))
+        calls = set(_CONTROL_SEQUENCE_RE.findall(rest))
+        if _CONTROL_SEQUENCE_RE.sub("", rest):
+            continue  # 包む以外の文字（記号・語）を足すマクロは開かない
+        candidates[name] = (macro, calls, bool(envs))
+    # ほかの包みマクロだけを呼び、どこかで環境に届くものに絞る（不動点）。
+    keep = {name for name, (_m, calls, has_env) in candidates.items() if has_env and not calls}
+    changed = True
+    while changed:
+        changed = False
+        for name, (_m, calls, _has_env) in candidates.items():
+            if name not in keep and calls and calls <= keep | {name} and calls - {name}:
+                keep.add(name)
+                changed = True
+    return {name: candidates[name][0] for name in keep}
+
+
+#: 置き換え先が参照 1 つ（前後の括弧・語・空白だけ）の別名マクロ。
+_REFERENCE_ALIAS_RE = re.compile(
+    r"^[^\\{}]{0,20}\\(?:ref|eqref|autoref|cref|Cref)\s*\{#1\}[^\\{}]{0,10}$"
+)
 
 
 def _parse_def_macro(text: str, pos: int) -> tuple[TexMacro, int] | None:
@@ -1517,19 +1779,27 @@ def _parse_def_macro(text: str, pos: int) -> tuple[TexMacro, int] | None:
         return None
     pos = _skip_ws(text, pos)
     arg_count = 0
-    if pos < len(text) and text[pos] == "#":
-        if pos + 1 >= len(text) or text[pos + 1] != "1":
+    delimiter = ""
+    # 引数の並び ``#1#2…`` だけ（区切り文字つきの引数は扱わない）。
+    while pos < len(text) and text[pos] == "#":
+        if pos + 1 >= len(text) or text[pos + 1] != str(arg_count + 1):
             return None
-        arg_count = 1
+        arg_count += 1
         pos = _skip_ws(text, pos + 2)
-        if pos < len(text) and text[pos] == "#":
+    if arg_count == 0 and pos < len(text) and text[pos] != "{":
+        # ``\\def\\SU(2){…}``: 命令名の直後に要求する決まった文字列（引数なし）。
+        brace = text.find("{", pos)
+        literal = text[pos:brace] if brace != -1 else ""
+        if not literal or len(literal) > 20 or re.search(r"[#\\\s%}]", literal):
             return None
+        delimiter = literal
+        pos = brace
     if pos >= len(text) or text[pos] != "{":
         return None
     replacement, end = _read_balanced_braced(text, pos)
     if replacement is None:
         return None
-    return TexMacro(macro_name, replacement.strip(), arg_count), end
+    return TexMacro(macro_name, replacement.strip(), arg_count, delimiter), end
 
 
 def _parse_newcommand_macro(text: str, pos: int) -> tuple[TexMacro, int] | None:
@@ -1552,7 +1822,7 @@ def _parse_newcommand_macro(text: str, pos: int) -> tuple[TexMacro, int] | None:
         if arg_text is None:
             return None
         arg_text = arg_text.strip()
-        if arg_text not in ("", "0", "1"):
+        if not re.fullmatch(r"[0-9]?", arg_text):
             return None
         arg_count = int(arg_text or "0")
         pos = _skip_ws(text, pos)
@@ -1597,6 +1867,25 @@ def _read_balanced_braced(text: str, pos: int) -> tuple[str | None, int]:
     return None, pos
 
 
+def _read_macro_argument(text: str, pos: int) -> tuple[str | None, int]:
+    """引数 1 つを読む（``{…}`` か、波括弧の無い 1 トークン = 制御語か 1 文字。TeX と同じ）。
+
+    ``\\bk{W}\\psi`` の 2 つ目の引数は ``\\psi``。区切りの記号（``}`` ``&`` ``^`` ``_`` ``$``）は
+    引数にしない（式の断片で取り違えないため）。"""
+    if pos >= len(text):
+        return None, pos
+    if text[pos] == "{":
+        return _read_balanced_braced(text, pos)
+    if text[pos] == "\\":
+        token, end = _read_control_sequence(text, pos)
+        if not token or token == "\\\\":
+            return None, pos
+        return token, end
+    if text[pos] in "}&^_$%#~":
+        return None, pos
+    return text[pos], pos + 1
+
+
 def _read_bracket_arg(text: str, pos: int) -> tuple[str | None, int]:
     if pos >= len(text) or text[pos] != "[":
         return None, pos
@@ -1615,12 +1904,14 @@ def _skip_ws(text: str, pos: int) -> int:
 def _is_safe_simple_macro(macro: TexMacro) -> bool:
     if not macro.name.startswith("\\"):
         return False
-    if macro.arg_count not in (0, 1):
+    if not 0 <= macro.arg_count <= 9:
         return False
-    invalid_arg_refs = re.sub(r"#1", "", macro.replacement)
+    if macro.delimiter and macro.arg_count:
+        return False
+    # 置き換え先が参照できるのは宣言した数までの引数だけ（``#`` の他の用法は扱わない）。
+    allowed = "".join(str(i) for i in range(1, macro.arg_count + 1))
+    invalid_arg_refs = re.sub(rf"#[{allowed}]", "", macro.replacement) if allowed else macro.replacement
     if "#" in invalid_arg_refs:
-        return False
-    if macro.arg_count == 0 and "#1" in macro.replacement:
         return False
     if len(macro.name) > 80 or len(macro.replacement) > 500:
         return False
@@ -1814,6 +2105,7 @@ def _clean_prose(
     """
     if not text:
         return ""
+    text = _drop_drawing_sentinel(text)
     # 脚注は数式の切り分けより先に区切る（脚注の中の数式も「（脚注: …）」の内側に残す）。
     text = _mark_footnotes(text)
     # 引用は段落全体で置く（主語の位置かを、数式で区切った断片ではなく文の並びで判断する）。
@@ -1905,7 +2197,7 @@ def _text_mode_macro_math(
 
     def replace(match: re.Match[str]) -> str:
         macro = macros.get(match.group(0))
-        if macro is None or macro.arg_count != 0:
+        if macro is None or macro.arg_count != 0 or macro.delimiter:
             return match.group(0)
         expanded = _XSPACE_RE.sub("", _expand_simple_macros(macro.replacement, macros)).strip()
         inner = expanded
@@ -2064,6 +2356,12 @@ def _clean_title(text: str | None, macros: dict[str, TexMacro] | None = None) ->
     from core.theory_modules.schema import plain_math
 
     prose = _clean_prose(text, macros=macros)
+    # 題の脚注（\\title{…\\footnote{Lectures given at …}}）は題名に含めない（IK-1443）。題は一覧・
+    # レーダー・読む順・議論の見出しに 1 行で出るので、脚注が付くと題が読めなくなる。
+    # 脚注を外して題が空になるときだけ、外す前の文を使う。
+    without_notes, notes = _split_footnote_markers(prose)
+    if notes and without_notes.strip():
+        prose = without_notes
     plain = _INLINE_MATH_SEGMENT_RE.sub(
         lambda m: plain_math(m.group("dd") or m.group("d") or m.group("p") or ""), prose
     )
@@ -2099,7 +2397,49 @@ def _infer_title(tex: str, macros: dict[str, TexMacro] | None = None) -> str | N
             title = _clean_title(match.group(1), macros)
             if title:
                 return title
-    return None
+    return _infer_sized_title_lines(titlepage, macros)
+
+
+#: 手組みの表紙で題に使われる大きさの指定（大きいほど後ろ）。
+_TITLE_SIZES = ("large", "Large", "LARGE", "huge", "Huge")
+_SIZED_GROUP_RE = re.compile(r"\\centerline\s*(?=\{)|\{(?=\s*\\(?:large|Large|LARGE|huge|Huge)(?![A-Za-z]))")
+_SIZE_CMD_RE = re.compile(r"\\(large|Large|LARGE|huge|Huge)(?![A-Za-z])")
+
+
+def _infer_sized_title_lines(titlepage: str, macros: dict[str, TexMacro] | None = None) -> str | None:
+    """``\\centerline{\\LARGE …}`` を行ごとに並べた手組みの表紙（LaTeX 2.09・\\title なし）から題を取る。
+
+    いちばん大きな文字の行が続く範囲を 1 つの題として結ぶ（題が 2 行に割られていることがある）。
+    太字の指定を要求しない（旧来の表紙は大きさだけで題を組む — IK-1384）。"""
+    groups: list[tuple[int, str]] = []
+    pos = 0
+    while True:
+        match = _SIZED_GROUP_RE.search(titlepage, pos)
+        if not match:
+            break
+        brace = match.end() if titlepage[match.end():match.end() + 1] == "{" else match.start()
+        brace = titlepage.find("{", brace)
+        content, end = _read_balanced_braced(titlepage, brace)
+        if content is None:
+            pos = match.end()
+            continue
+        size = _SIZE_CMD_RE.search(content[:40])
+        rank = _TITLE_SIZES.index(size.group(1)) + 1 if size and not content[:size.start()].strip("{ ") else 0
+        groups.append((rank, _SIZE_CMD_RE.sub(" ", content, count=1) if rank else content))
+        pos = end
+    if not groups:
+        return None
+    best = max(rank for rank, _ in groups)
+    if best < _TITLE_SIZES.index("Large") + 1:
+        return None
+    lines: list[str] = []
+    for rank, content in groups:
+        if rank == best:
+            lines.append(content)
+        elif lines:
+            break
+    title = _clean_title(" ".join(lines), macros)
+    return title or None
 
 
 def _infer_authors(tex: str) -> str:

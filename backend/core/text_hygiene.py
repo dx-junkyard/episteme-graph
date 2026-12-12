@@ -27,6 +27,7 @@ __all__ = [
     "strip_control_sequences",
     "UNTRUSTED_SOURCE_NOTICE",
     "scrub_internal_placeholders",
+    "resolve_formula_placeholders",
     "INTERNAL_FORMULA_PLACEHOLDER_TEXT",
     "INTERNAL_FIGURE_PLACEHOLDER_TEXT",
     "sanitize_source_text_for_prompt",
@@ -96,6 +97,55 @@ _INTERNAL_FIGURE_REF_RE = re.compile(
     r"!?\[\[\s*(?:FIGURE_\d+|figure:[^\]\n]+)\s*\]\]",
     re.IGNORECASE,
 )
+
+
+_FORMULA_REF_RE = re.compile(r"\[\[\s*FORMULA_(\d+)\s*\]\]")
+_LATEX_ERROR_MARKER = "[LaTeX extraction error"
+
+
+def resolve_formula_placeholders(text: object, formulas: object) -> str:
+    """チャンク本文の ``[[FORMULA_i]]`` を ``$<latex>$`` に解決する（IK-0391・正本）。
+
+    ``chunks.formulas`` は ``[{"id": "[[FORMULA_0]]", "latex": ...}, ...]``。``id`` が
+    一致する要素を優先し、一致しなければ位置で引く（後段が ``id`` を式 ID に書き換えた行も
+    ある — IK-1387）。LaTeX が空・抽出エラーの目印・対応する要素が無いときは
+    :data:`INTERNAL_FORMULA_PLACEHOLDER_TEXT` に置き換え、LLM に中身の無い記号を読ませない。
+    LaTeX は untrusted 入力なので制御文字を除き、改行を含む式は1行に畳む。
+    （2026-12-10 に ``api/services.py`` から移した。services は再エクスポートする。）
+    """
+    import json
+
+    body = str(text or "")
+    if "FORMULA_" not in body:
+        return body
+    items = formulas
+    if isinstance(items, str):
+        try:
+            items = json.loads(items)
+        except Exception:  # noqa: BLE001
+            items = []
+    if not isinstance(items, list):
+        items = []
+    by_id: dict[int, str] = {}
+    by_index: dict[int, str] = {}
+    for position, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        latex = " ".join(strip_control_sequences(str(item.get("latex") or "")).split())
+        latex = latex.strip().strip("$").strip()
+        if not latex or latex.startswith(_LATEX_ERROR_MARKER):
+            latex = ""
+        by_index.setdefault(position, latex)
+        match = _FORMULA_REF_RE.fullmatch(str(item.get("id") or "").strip())
+        if match:
+            by_id.setdefault(int(match.group(1)), latex)
+
+    def _replace(match: re.Match) -> str:
+        index = int(match.group(1))
+        latex = by_id[index] if index in by_id else by_index.get(index, "")
+        return f"${latex}$" if latex else INTERNAL_FORMULA_PLACEHOLDER_TEXT
+
+    return _FORMULA_REF_RE.sub(_replace, body)
 
 
 def scrub_internal_placeholders(text: str) -> str:

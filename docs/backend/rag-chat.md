@@ -882,3 +882,16 @@ LLM が別のチャンクの文を `[出典N]` に帰属させる誤帰属は、
 
 検証: `backend/tests/test_round25_wave6_chat_rag.py`。確かめていない範囲: 砂場での再演（docker を使わない波）、焦点の
 document が PDF 版であることの実データ、照合の SQL の応答時間。
+
+## 追補（2026-12-11・LQG 周回）1 通に問いが複数あるときの検索（IK-1440）
+
+- 症状: 入門講義に 3 問を 1 通で送ると、問い全体の埋め込み 1 本の検索では最初の問いの箇所が上位を占め、面積演算子の章が採用件数に
+  入らず、AI が「抜粋に見当たりません」と答えた（同じチャンクは単独の問いなら 1 位で採れる）。
+- `services.split_question_parts(message)` が発話を問いに分ける（問いが 1 つなら空）。`search_chunks_with_metadata(..., query_parts=)` は
+  発話全体の検索に加えて問いごとにも検索し（上限 `QUESTION_PART_LIMIT` = 3）、問いごとの上位行を `_keep_question_part_rows` で `top_k` の
+  中に残す（行に `question_part` の印）。可視性（`allowed_document_ids`）・版の畳み・非本文の除外は全体の検索と同じ。
+- 焦点の優先は `prefer_focus(..., keep_ids=)`（FD3・`focus_document_design.md` の追補）で、印の付いた行を `limit=8` の切り詰めで落とさない。
+- 呼び出しは `routes/learning.py` の 2 箇所（検索と焦点の優先）。採用の判定（②の adoption）は不変。
+- 確かめた範囲: 検索関数の単体の実測で、面積の章のチャンクが 12 件に入った。確かめていない範囲: 議論の実応答・問いの分け方が当たらない
+  発話・埋め込みの回数の増加による遅延。テスト `backend/tests/test_search_question_parts.py`。
+- pre-mortem: 当たる型は `information-dropped-as-unrepresentable`（上限の内に収まらない問いの材料が黙って落ちる）。

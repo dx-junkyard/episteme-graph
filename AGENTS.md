@@ -4086,6 +4086,31 @@ D層の台帳へ**候補**として戻る。
 - ガードレール: `test_workbench_{store,fit,compare,api,guardrails,migration,challenger,rival,ai_api,ai_guardrails,ui_static}.py`。
 - **非スコープ**: 枠・部品のグループ共有 / 利用者が前提を仮に倒す操作 / 自分の切り方（モジュールの境目）/ 管理画面のタブの組み直し / 別分野での転用の確認。
 
+### 紹介の枠（Reading Path — 指導者が、読む順と見る所と問いを若手に渡す面, migration 112, 2026-12-11）
+
+指導者（`research.work` = 研究者・教員・管理者）が順序つきの読む順を書き、既存の開示範囲の語彙で若手に渡す層。正本は
+`docs/features/reading_path_design.md`（RP1〜RP8）。要求の出どころは LQG 周回（uxsim/runs/lqg_loop/r1/T2_exam（gitignore 対象の周回記録） §4-1）。
+
+- **作業台の枠とは別の種類**（別の表・別のルーター）。作業台の WB1（本人のみ）・非スコープ（枠のグループ共有）は不変で、
+  作業台の中の例外（WB-O4 = 数を本人に見せる等）は持ち出さない — 読み手のルートは `LearnerDisplayRoute` を通り数を出さない。
+- **項目**: 段（見出し）か論文（取り込み済みの document・解析中も可）+ なぜ読むか + 見る所（論文層 DTO の章か式。送るのは ID だけで
+  ラベルはサーバが付け直す = RP4・自由文の章名を保存しない）+ 問い 0〜3 + 探す方向。語彙・上限の正本は `core/reading_paths/schema.py`。
+- **宛先は private（既定）/ group（書き手が所属するグループ）/ public（`teach` だけ）**。**渡しても論文の閲覧権限は広がらない（RP3）**:
+  可視性は `services.list_research_visible_document_ids`（document 直付け discuss の `can_view` と同じ直接の可視）を必須引数で受け、
+  題は `ANY(:doc_ids)` で可視集合との積だけを引く。閲覧できない論文の項目は題・本文・ID を出さず「この論文は閲覧できません。」だけ。
+- **監視にしない（RP5）**: 自動で開かない・バッジ / 未読の印なし・読んだ印・閲覧の事実を記録しない・新しい痕跡の kind を作らない。
+  退役は status 遷移（DELETE なし）。共有の操作は `AUDIT_ENTITY_READING_PATH`（本文は載せない）。
+- **実装**: migration `112_reading_paths.sql` / core `backend/core/reading_paths/`（schema / store / projection / look_choices。FastAPI 非 import）/
+  route `routes/reading_paths.py`（`/api/admin/reading-paths` = `route_capabilities.py` に `research.work` で宣言・`/api/learning/reading-paths` =
+  全ロール読み取り専用）/ `account_lifecycle.RETAIN_TABLES` に `reading_paths`。
+- **画面**: 読み手は学習画面のサイドバー「📚 紹介された読む順」（`sidebar.reading-paths`・`js/reading-path-view.js` = `window.ReadingPaths`）。
+  題 → `CorpusSea.openDocument`（document 直付け discuss）、問い →「入力欄に入れる」（送信は本人）。書き手は独立ページ `reading-paths.html`
+  （`js/reading-path-editor.js`・入口は作業台のトップバー「紹介の枠」・管理画面のタブは足していない）。マニュアルは
+  `student/02-student.md#reading-paths` と `teacher/31-teacher-reading-paths.md`（`RESEARCHER_TEACHER_FILES` に宣言）。
+- ガードレール: `test_reading_paths_{store,api,ui_static}.py`。
+- **非スコープ（v1）**: 若手の答えの提出 / 読んだ印・進み具合 / 指導者向けの集約 / AI による読む順の生成 / 未取り込みの arXiv 論文 /
+  見る所からグラフレビューの「論文の順」への入口。オーナー判断 RP-O1〜O3（設計書 §10）は推奨どおりに実装した状態で裁定待ち。
+
 ### 論文の再現性レビューと是正（migration なし, 2026-09-19）
 
 Phase 0〜4 実装後の**再照合**（実論文 12 本の原本 ⇄ 成果）。正本は

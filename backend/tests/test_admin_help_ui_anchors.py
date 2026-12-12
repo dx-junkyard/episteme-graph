@@ -300,7 +300,7 @@ class TestAdminUiAnchorsModule:
         # ks_loop 第 2 周 担当 Y（2026-12-04・IK-1345）: +1 = graph-review.attack-confirm-reason（確定の理由）。
         # 知識の空間の音声対話（2026-12-05・knowledge_space_voice_design.md §8）: +3 =
         #   knowledge-space.{voice,voice-confirm,talk-copy}。
-        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 495
+        assert len(admin_anchors_mod.ADMIN_UI_ANCHORS) == len(admin_anchors_mod.KNOWN_ADMIN_UI_ANCHOR_IDS) == 496
 
     def test_resolve_against_real_docs_has_no_broken_mapping_for_system_admin(self):
         """docs/manual/{teacher,system_admin}/ の実データに対し、マップした全アンカーが解決できる。"""

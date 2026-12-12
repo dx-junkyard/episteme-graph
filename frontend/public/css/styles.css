@@ -13261,3 +13261,8 @@ details.ve-section > summary.ve-section-title, details.ve-dismissed > summary.ve
   font-size: 11px;
   color: var(--color-text-tertiary);
 }
+
+/* 読む順の注記（reading_path_design.md §13）: 指導者の文であることを出どころの行で示す。 */
+.discuss-rpnote { margin-top: 8px; }
+.discuss-rpnote + .discuss-rpnote { padding-top: 8px; border-top: 1px solid var(--color-border-secondary); }
+.discuss-rpnote-from { font-size: 11.5px; color: var(--color-text-secondary); margin-bottom: 2px; }
