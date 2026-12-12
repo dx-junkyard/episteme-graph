@@ -636,6 +636,30 @@ arXiv API を検索し、教員が選んだ候補だけを既存の URL 取得�
 - **非スコープ（v1）**: 引用グラフ候補の関連度ランキング / OpenAlex 等の第3供給源。
   学習者向け表示・コーパス回遊は §7 → 専用設計書で**実装済み**（下記コーパス回遊層）。
 
+### 論文のライセンス（arXiv の利用条件を論文と一緒に持つ, migration 113, 2026-12-13）
+
+arXiv から論文を取得するたびにライセンスを確かめ、論文の行に残す層。正本は `docs/features/paper_license_design.md`（LC-1〜LC-7）。
+
+- **取得口は arXiv の OAI-PMH**（`oaipmh.arxiv.org/oai`・`metadataPrefix=arXiv`）。検索 API（Atom）はライセンスを返さない。
+  クライアントは `core/paper_discovery/license_client.py`（宛先固定・1 回の確認 = HTTP 1 回・リトライなし・3 秒間隔・429 の窓。
+  検索 API のクライアントとは別のホストなので状態も別）。
+- **保存は URL だけ**（`documents.license_url` / `license_checked_at` / `license_arxiv_id`）。種別のキー 12 語・表示名・再配布の 4 段は
+  `core/paper_discovery/license.py` が URL から読み時に導き、表示名と条文の要約は `label_vocab.PAPER_LICENSE_*`。**JS に語彙の表を持たない。**
+  `license_checked_at` が NULL = 未確認、時刻あり・URL 空 = arXiv の記録に記載なし。**失敗は書かない**（未確認のまま残す）。
+- **確認は解決器の 1 箇所**（`api/source_resolution.py::fetch_arxiv_source` が本体の取得に成功したあと `lookup_license` を 1 回）。
+  3 つの取り込み口（URL から取得・発見層の取り込み・キューの worker）は `_accept_material_source(license_fact=resolved.license)` で渡す。
+  **取得を止めない** — 確かめられなければ未確認で受理する。arXiv の論文 1 本の取り込みで外へ出るのは最大 3 回（本体 2 + ライセンス 1）。
+- **未確認・知らないライセンス・記載なしを「再配布できる」側に倒さない。** 条文の要約は法的な助言ではない。
+- 読み手は 2 つ: 教材行（`MaterialOut.license` → `admin.js::materialLicenseChipHtml`・事実の表示なのでアンカーなし）と
+  束の来歴（export の `provenance.source_licenses`・未確認も載せる）。
+- 後付け: `POST /api/admin/discovery/licenses/backfill`（自分の論文・管理者は全員分。1 回の要求の問い合わせは
+  `ARXIV_LICENSE_BACKFILL_PER_CALL` 本まで・同じ論文の確かめ済みは問い合わせずに写す・429 で止める）。
+- テストの既定では問い合わせを切ってある（`conftest.py` の `arxiv_license_check_enabled=False`）。
+- **論文由来の文（主張・式・引用・要旨）や画面の写しをリポジトリ・fixture・公開物に入れる前に、その論文のライセンスを確かめる。**
+  再配布を許さないライセンスの論文は合成データに置き換える。fixture のフォルダには出典の `ATTRIBUTION.md` を置く。
+- ガードレール: `test_paper_license.py`。非スコープ: ライセンスによる取り込み・公開・持ち出しの制止（v1 は事実を出すだけ）/ 後付けの画面のボタン /
+  学習者向けの表示 / arXiv 以外の出所。
+
 ### コーパス回遊層（コース無し論文議論・コーパス地図・地図の端, migration 073, 2026-08-27）
 
 育てたコーパスを学習者がコースの外から歩ける層。正本は

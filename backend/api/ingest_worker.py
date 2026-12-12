@@ -300,6 +300,7 @@ def process_item(item: dict, *, clock=time.monotonic) -> bool:
             current_user={"id": requested_by},
             # 実際にバイト列を返した URL を出所として記帳する（フォールバック時は /pdf/）。
             source_url=resolved.source_url,
+            license_fact=resolved.license,
             # migration 090: 投入時に教員が選んだ分野（API 層で検証済み・再検証しない）。
             # None = 未指定（env 既定）/ "" = 「指定しない」の明示。キュー行が運ばないと
             # 非同期の受理で分野が落ちる（condition-not-propagated）。

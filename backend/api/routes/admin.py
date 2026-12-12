@@ -601,8 +601,13 @@ def _accept_material_source(
     source_url: str | None = None,
     cartridge_id: str | None = None,
     language: str | None = None,
+    license_fact=None,
 ) -> dict:
     """教材ソース（実バイト）を受理して解析パイプラインを起動する共通処理。
+
+    ``license_fact``（migration 113 / paper_license_design.md）: arXiv に確かめたライセンスの
+    事実（``core.paper_discovery.license.LicenseFact``）。あれば論文の行と同じ INSERT で
+    記帳する。``None`` は未確認（列は NULL のまま・後付けで埋まる）。
 
     ``upload_material``（multipart アップロード）と ``upload_material_from_url``
     （URL 指定取得）の**後半**を共有する。両者の違いは「バイト列をどこから得るか」
@@ -646,8 +651,10 @@ def _accept_material_source(
     try:
         session.execute(
             sa_text("""
-                INSERT INTO documents (id, title, filename, status, uploaded_by, doc_type, source_path, source_url)
-                VALUES (:id, :title, :filename, 'uploaded', CAST(:uploaded_by AS uuid), 'textbook', :material_id, :source_url)
+                INSERT INTO documents (id, title, filename, status, uploaded_by, doc_type, source_path, source_url,
+                                       license_url, license_checked_at, license_arxiv_id)
+                VALUES (:id, :title, :filename, 'uploaded', CAST(:uploaded_by AS uuid), 'textbook', :material_id, :source_url,
+                        :license_url, CASE WHEN :license_checked THEN now() ELSE NULL END, :license_arxiv_id)
             """),
             {
                 "id": doc_id,
@@ -656,6 +663,9 @@ def _accept_material_source(
                 "uploaded_by": current_user["id"],
                 "material_id": material_id,
                 "source_url": (source_url or None),
+                "license_url": (license_fact.license_url if license_fact is not None else None),
+                "license_checked": license_fact is not None,
+                "license_arxiv_id": (license_fact.arxiv_id if license_fact is not None else None),
             },
         )
         session.commit()
@@ -950,6 +960,7 @@ def upload_material_from_url(
         current_user=current_user,
         # 実際にバイト列を返した URL を出所として記帳する（arXiv 以外は body.url そのもの）。
         source_url=resolved.source_url,
+        license_fact=resolved.license,
         cartridge_id=cartridge_option,
         language=body.language,
     )
@@ -1382,7 +1393,8 @@ def list_materials(
                              AND rp.object_id = d.id::text
                              AND rgm.user_id = CAST(:user_id AS uuid)
                        ) AS is_editor,
-                       COALESCE(NULLIF(BTRIM(owner_u.profile_name), ''), '') AS owner_name
+                       COALESCE(NULLIF(BTRIM(owner_u.profile_name), ''), '') AS owner_name,
+                       d.license_url, d.license_checked_at
                 FROM documents d
                 LEFT JOIN users owner_u ON owner_u.id = d.uploaded_by
                 LEFT JOIN (
@@ -1627,6 +1639,7 @@ def list_materials(
             section_outline=section_outline,
             has_course=has_course,
             format_label=_material_format_label(r[1]),
+            license=_material_license(r, 16),
         ))
 
     return materials
@@ -1679,7 +1692,8 @@ def get_material(
                     SELECT d.source_path, d.filename, d.title, d.status, d.created_at, d.knowledge_graph,
                            COALESCE(d.visibility, 'private'), d.group_id,
                            COALESCE(d.chunk_count, cs.chunk_count, 0) AS chunk_count,
-                           d.id::text AS document_id
+                           d.id::text AS document_id,
+                           d.license_url, d.license_checked_at
                     FROM documents d
                     LEFT JOIN (
                         SELECT material_id, COUNT(*) AS chunk_count
@@ -1740,7 +1754,24 @@ def get_material(
         visibility=record[6] or "private",
         group_id=str(record[7]) if record[7] else None,
         format_label=_material_format_label(record[1]),
+        license=_material_license(record, 10),
     )
+
+
+def _material_license(record, url_index: int) -> dict | None:
+    """教材行のライセンスの投影（paper_license_design.md LC-5）。
+
+    行に列が無い（古い形の行・テストの短い行）ときは ``None`` = キーを出さない。
+    列があれば未確認でも必ず返す（「未確認」も事実として見せる）。
+    """
+    try:
+        if len(record) <= url_index + 1:
+            return None
+        from core.paper_discovery import license as license_core
+
+        return license_core.license_dto(record[url_index], record[url_index + 1])
+    except Exception:  # noqa: BLE001 — 表示の補助で一覧を落とさない
+        return None
 
 
 def _material_format_label(filename: object) -> str:

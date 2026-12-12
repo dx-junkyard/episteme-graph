@@ -66,6 +66,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -890,6 +891,7 @@ def ingest_candidates(
                 current_user=current_user,
                 # 実際にバイト列を返した URL を出所として記帳する（フォールバック時は /pdf/）。
                 source_url=resolved.source_url,
+                license_fact=resolved.license,
                 language=language_option,
                 cartridge_id=cartridge_option,
             )
@@ -1908,3 +1910,118 @@ def complement_foundation_candidates(
         session.close()
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# 論文のライセンスの後付け（migration 113 / paper_license_design.md LC-6）
+# ---------------------------------------------------------------------------
+
+#: 後付けの候補として 1 回に読む行の上限（arXiv 以外の論文が窓を埋めないよう広めに読む）。
+_LICENSE_BACKFILL_SCAN_LIMIT = 2000
+
+LICENSE_BACKFILL_NOTE_BLOCKED = (
+    "arXiv からアクセスを制限されています。確かめられた分だけを記録しました。"
+    "時間をおいてから、もう一度実行してください。"
+)
+LICENSE_BACKFILL_NOTE_REMAINING = (
+    "まだ確かめていない論文が残っています。もう一度実行すると続きを確かめます。"
+)
+LICENSE_BACKFILL_NOTE_NOT_ARXIV = (
+    "arXiv の論文として読めない教材は確かめていません（ライセンスは未確認のままです）。"
+)
+
+
+@router.post("/licenses/backfill")
+def backfill_paper_licenses(
+    current_user: dict = Depends(_require_teacher),
+) -> dict:
+    """まだライセンスを確かめていない論文を、arXiv に問い合わせて埋める。
+
+    - 対象: 自分が取り込んだ論文（管理者は全員分）のうち ``license_checked_at`` が空の行。
+    - arXiv ID は ``source_url`` から、無ければファイル名からの推定（曖昧なら推定しない）。
+    - 同じ論文の別の取り込みがすでに確かめてあれば、問い合わせずに写す。
+    - 1 回の要求で問い合わせるのは ``ARXIV_LICENSE_BACKFILL_PER_CALL`` 本まで（外部の行儀）。
+      429 を受けたらそこで止め、確かめられた分だけを残す。失敗は書かない（未確認のまま）。
+    """
+    from core.paper_discovery import license as license_core
+    from core.paper_discovery import license_client, license_store
+
+    is_admin = str(current_user.get("role") or "") == ROLE_SYSTEM_ADMIN
+    per_call = max(1, int(get_settings().arxiv_license_backfill_per_call))
+
+    recorded: list[dict] = []
+    failed: list[dict] = []
+    blocked = False
+    remaining = False
+    not_arxiv = False
+
+    session = _pg_session()
+    try:
+        rows = license_store.unchecked_documents(
+            session,
+            owner_id=None if is_admin else str(current_user["id"]),
+            limit=_LICENSE_BACKFILL_SCAN_LIMIT,
+        )
+        targets = [r for r in rows if r["arxiv_id"]]
+        not_arxiv = len(targets) < len(rows)
+        known = license_store.known_for_arxiv_ids(session, [r["arxiv_id"] for r in targets])
+
+        lookups = 0
+        for row in targets:
+            arxiv_id = row["arxiv_id"]
+            if arxiv_id in known:
+                fact = license_core.LicenseFact(arxiv_id=arxiv_id, license_url=known[arxiv_id])
+            elif blocked or lookups >= per_call:
+                remaining = True
+                continue
+            else:
+                lookups += 1
+                try:
+                    fact = license_client.fetch_license(arxiv_id)
+                except license_client.LicenseRateLimitedError:
+                    blocked = True
+                    remaining = True
+                    continue
+                except license_client.LicenseLookupError:
+                    failed.append({"title": row["title"]})
+                    continue
+                known[arxiv_id] = fact.license_url
+            license_store.record(session, row["document_id"], fact)
+            session.commit()
+            recorded.append({
+                "document_id": row["document_id"],
+                "title": row["title"],
+                "license": license_core.license_dto(
+                    fact.license_url, datetime.now(timezone.utc)
+                ),
+            })
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+    for item in recorded:
+        record_review_event(
+            entity_type=AUDIT_ENTITY_PAPER_DISCOVERY,
+            entity_id=item["document_id"],
+            old_status="",
+            new_status="license_recorded",
+            user_id=str(current_user["id"]),
+            metadata={"license_key": item["license"]["key"], "license_url": item["license"]["url"]},
+        )
+
+    notes: list[str] = []
+    if blocked:
+        notes.append(LICENSE_BACKFILL_NOTE_BLOCKED)
+    elif remaining:
+        notes.append(LICENSE_BACKFILL_NOTE_REMAINING)
+    if not_arxiv:
+        notes.append(LICENSE_BACKFILL_NOTE_NOT_ARXIV)
+    return {
+        "recorded": recorded,
+        "failed": failed,
+        "remaining": remaining,
+        "arxiv_blocked": blocked,
+        "notes": notes,
+    }

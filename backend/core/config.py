@@ -869,6 +869,19 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ARXIV_RATE_LIMIT_COOLDOWN_SECONDS"),
     )
 
+    # --- 論文のライセンス（paper_license_design.md・migration 113） ---
+    # arXiv から論文を取得するとき、ライセンスを arXiv の OAI-PMH に 1 回問い合わせて
+    # 論文の行に残す。false にすると問い合わせず「未確認」で受理する（後付けで埋められる）。
+    arxiv_license_check_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("ARXIV_LICENSE_CHECK_ENABLED"),
+    )
+    # 後付け（既存の論文のライセンスを埋める操作）が 1 回の要求で問い合わせる上限。
+    arxiv_license_backfill_per_call: int = Field(
+        default=10,
+        validation_alias=AliasChoices("ARXIV_LICENSE_BACKFILL_PER_CALL"),
+    )
+
     # --- A層パイプライン: rhetorical_role の入力上限（P0-1） ---
     # 役割判定にかける body_paragraph ブロック数の上限。**0 = 上限なし（既定）**。
     # かつて input_builder に 64 がハードコードされ、936 ブロックの論文で 6.8% しか

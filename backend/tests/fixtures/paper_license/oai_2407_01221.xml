@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/" 
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://www.openarchives.org/OAI/2.0/ http://www.openarchives.org/OAI/2.0/OAI-PMH.xsd">
+    <responseDate>2026-12-12T21:26:14Z</responseDate>
+                <request verb="GetRecord" identifier="oai:arXiv.org:2407.01221" metadataPrefix="arXiv">http://oaipmh.arxiv.org/oai</request>
+
+
+    <GetRecord>
+                <record>
+                <header>
+        <identifier>oai:arXiv.org:2407.01221</identifier>
+        <datestamp>2024-09-04</datestamp>
+            <setSpec>physics:astro-ph:CO</setSpec>
+            <setSpec>physics:gr-qc</setSpec>
+            <setSpec>physics:hep-ph</setSpec>
+            <setSpec>physics:hep-th</setSpec>
+    </header>
+
+            <metadata>
+                        <arXiv xmlns="http://arxiv.org/OAI/arXiv/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://arxiv.org/OAI/arXiv/ https://oaipmh.arxiv.org/OAI/arXiv.xsd">
+        <id>2407.01221</id>
+        <created>2024-09-03</created>
+            <updated>2024-09-04</updated>
+        <authors>
+                <author>
+                    <keyname>Yamashita</keyname>
+                        <forenames>Sora</forenames>
+                </author>
+                <author>
+                    <keyname>Matsubara</keyname>
+                        <forenames>Takahiko</forenames>
+                </author>
+                <author>
+                    <keyname>Takahashi</keyname>
+                        <forenames>Tomo</forenames>
+                </author>
+                <author>
+                    <keyname>Yamauchi</keyname>
+                        <forenames>Daisuke</forenames>
+                </author>
+        </authors>
+        <title>Kurtosis consistency relation in large-scale structure as a probe of gravity theories</title>
+            <categories>astro-ph.CO gr-qc hep-ph hep-th</categories>
+            <comments>19 pages, 3 figures</comments>
+            <report-no>KEK-TH-2635, KEK-Cosmo-0350</report-no>
+            <license>http://creativecommons.org/licenses/by/4.0/</license>
+            <abstract>(omitted)</abstract>
+    </arXiv>
+
+            </metadata>
+        </record>
+
+    </GetRecord>
+</OAI-PMH>

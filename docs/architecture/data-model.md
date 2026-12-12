@@ -591,6 +591,7 @@ claim 紐づけの最終確定は必ず教員が行い、AI 候補は `backing_c
 | `110_workbench_attack_reading_part.sql` | 攻略の型のライブラリ Phase 3: 作業台の部品の種別「攻略の読み」 — `workbench_parts.layer` の CHECK に `attack_reading` を足す（106 と同じ冪等な張り替え・102 の 5 語は残す）+ `workbench_parts.attack_reading JSONB`（`{document_id, obstacle_kind, strategy_key, strategy_name, concession_kind, note}`・ほかの種別では空）。新しい表なし・本人のみ・読める論文の中だけ（検査はコード）・共有の対象外・`paper_attack_readings` に結ばない・シードなし・DELETE なし。正本は [攻略の型のライブラリ](../features/attack_pattern_library_design.md) §11 |
 | `111_researcher_role.sql` | 研究者ロール — `users.role` の CHECK に `researcher` を足す（冪等な張り替え・既存の行は動かさない・新しい表と列なし）。ロール → 権能の対応はコード（`core/role_policy.py`）が正本 |
 | `112_reading_paths.sql` | 紹介の枠 — `reading_paths`（指導者が若手に渡す読む順。`items` JSONB の順序つきの列・宛先は private/group/public・退役は status 遷移・DELETE なし・シードなし）。正本は `docs/features/reading_path_design.md` §4 |
+| `113_document_license.sql` | 論文のライセンス — `documents.license_url` / `license_checked_at` / `license_arxiv_id`（arXiv が公開している利用条件の URL の写し・確かめた時刻・問い合わせた ID。失敗は書かない・シードなし）。正本は `docs/features/paper_license_design.md` |
 | `104_workbench_placement_axis.sql` | 作業台の置き方を「論文 × 軸」で 1 行に — `workbench_frame_placements.axis_key UUID NOT NULL DEFAULT 00000000-…`（軸ノードの id・軸の外は既定値・FK なし）を足し、一意制約を `(frame_id, document_id)` → `(frame_id, document_id, axis_key)` に張り替え（2 軸の枠で論文を軸ごとに置き、升目の空きを見せる）。行は消さない・シードなし。正本は `docs/features/workbench_design.md` §11.10 |
 
 > 注（2026-07 アーキテクチャ整理 Tier 3-13 で更新）: マイグレーションの実行方式を一本化した。

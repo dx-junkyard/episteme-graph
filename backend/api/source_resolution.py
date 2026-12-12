@@ -35,6 +35,8 @@ from urllib.parse import urlparse, urlunparse
 
 from core import url_fetch
 from core.document_pipeline.tex_archive import load_tex_archive
+from core.paper_discovery import license as license_core
+from core.paper_discovery import license_client
 from core.paper_discovery import schema as pd_schema
 
 logger = logging.getLogger(__name__)
@@ -71,6 +73,9 @@ class ResolvedSource:
     fell_back: bool = False
     #: 取りに行った URL の列（呼び出し回数の監査用。上限は :data:`MAX_FETCH_ATTEMPTS`）。
     attempts: list[str] = field(default_factory=list)
+    #: arXiv に確かめたライセンスの事実（確かめられなかった・arXiv 以外は ``None`` = 未確認）。
+    #: ``documents.license_*`` に論文と一緒に記帳する（paper_license_design.md LC-2）。
+    license: Optional[license_core.LicenseFact] = None
 
 
 def _format_of(fetched: url_fetch.FetchedSource) -> str:
@@ -114,7 +119,50 @@ def _rate_limited(exc: url_fetch.RateLimitedError) -> url_fetch.RateLimitedError
     return err
 
 
+def lookup_license(arxiv_ref: str) -> Optional[license_core.LicenseFact]:
+    """arXiv の論文のライセンスを 1 回だけ確かめる（確かめられなければ ``None``）。
+
+    取得を止めない（LC-4）: 設定で切ってある・arXiv に届かない・制限中・記録を読めない、の
+    どれでも ``None`` を返し、論文は「未確認」のまま受理される。後付けの操作で埋まる。
+    """
+    try:
+        from core.config import get_settings
+
+        if not get_settings().arxiv_license_check_enabled:
+            return None
+    except Exception:
+        return None
+    try:
+        return license_client.fetch_license(arxiv_ref)
+    except license_client.LicenseLookupError as exc:
+        logger.info("arXiv license lookup failed for %s: %s", arxiv_ref, type(exc).__name__)
+        return None
+    except Exception:  # noqa: BLE001 - ライセンスの確認で取得を落とさない
+        logger.exception("arXiv license lookup crashed for %s", arxiv_ref)
+        return None
+
+
 def fetch_arxiv_source(
+    arxiv_id: str,
+    *,
+    source_format: Optional[str],
+    allowed_domains: Sequence[str],
+    host: Optional[str] = None,
+) -> ResolvedSource:
+    """arXiv の論文を取得し、ライセンスを確かめて一緒に返す。
+
+    本体の取得は :func:`_fetch_arxiv_source_bytes`（最大 2 回）。取得できたときだけ、
+    ライセンスを arXiv の OAI-PMH に 1 回問い合わせる（取得に失敗した論文のライセンスは
+    確かめない — 呼び出しを増やさない）。
+    """
+    resolved = _fetch_arxiv_source_bytes(
+        arxiv_id, source_format=source_format, allowed_domains=allowed_domains, host=host,
+    )
+    resolved.license = lookup_license(arxiv_id)
+    return resolved
+
+
+def _fetch_arxiv_source_bytes(
     arxiv_id: str,
     *,
     source_format: Optional[str],

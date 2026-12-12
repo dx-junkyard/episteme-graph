@@ -182,6 +182,56 @@ def _shared_release_state(scope_type: str, scope_id: str) -> dict | None:
         return None
 
 
+def _source_licenses(document_ids: list[str]) -> list[dict]:
+    """束に入る論文のライセンス（paper_license_design.md LC-7）。best-effort。
+
+    束は論文の文（主張・式・引用）を外へ持ち出すので、元の論文の利用条件を一緒に運ぶ。
+    未確認の論文も「未確認」として載せる（載っていないことを「制限なし」と読ませない）。
+    読めなければ空リスト（書き出しは止めない）。
+    """
+    ids = [str(d) for d in (document_ids or []) if d]
+    if not ids:
+        return []
+    try:
+        from sqlalchemy import text as _sa_text
+
+        from core.paper_discovery import license as license_core
+        from core.postgres import get_session
+
+        session = get_session()
+        try:
+            rows = session.execute(
+                _sa_text("""
+                    SELECT id::text, COALESCE(source_url, ''), license_url, license_checked_at
+                      FROM documents
+                     WHERE id::text = ANY(:ids)
+                """),
+                {"ids": ids},
+            ).fetchall()
+        finally:
+            session.close()
+        by_id = {str(r[0]): r for r in rows}
+        out = []
+        for did in ids:
+            row = by_id.get(did)
+            if row is None:
+                continue
+            dto = license_core.license_dto(row[2], row[3])
+            out.append({
+                "document_id": did,
+                "source_url": str(row[1] or ""),
+                "license_key": dto["key"],
+                "license_label": dto["label"],
+                "license_url": dto["url"],
+                "redistribution": dto["redistribution"],
+                "terms_note": dto["terms_note"],
+                "checked_at": dto["checked_at"],
+            })
+        return out
+    except Exception:  # noqa: BLE001 — ライセンスの欠落で書き出しを止めない
+        return []
+
+
 def _build_provenance(
     *,
     scope_type: str,
@@ -221,6 +271,8 @@ def _build_provenance(
         "review_fields_included": bool(options.get("include_review_fields")),
         "source_snippets_included": bool(options.get("include_source_snippets")),
         "llm_raw_outputs_included": bool(options.get("include_llm_raw_outputs")),
+        # 元の論文の利用条件（arXiv に確かめた事実。未確認も未確認として載せる）。
+        "source_licenses": _source_licenses(document_ids),
         "notice": _PROVENANCE_NOTICE,
     }
 

@@ -482,6 +482,8 @@
       html += materialReferenceHealthChipHtml(m);
       // 解析の縮退（IK-0715）: AI の応答が得られず決定論の代替で作られた段があるときだけ 1 行。
       html += materialAnalysisDegradationChipHtml(m);
+      // 論文のライセンス（paper_license_design.md LC-5）: arXiv に確かめた事実 1 行。
+      html += materialLicenseChipHtml(m);
       html += "</td>";
       html += "<td>" + escHtml(uploadedAt) + "</td>";
       var resumeBtn = canResume
@@ -4545,6 +4547,28 @@
       : "var(--color-text-secondary)";
     return '<div class="admin-reference-health-chip" style="font-size:11px;color:' + color +
       ';margin-top:2px;">' + escHtml(label) + "</div>";
+  }
+
+  // ── 論文のライセンス（paper_license_design.md LC-5・migration 113）──────────────
+  // 表示名・条文の要約・再配布の段はサーバ（core/paper_discovery/license.py と label_vocab）が
+  // 解決済みの文字列で返す。ここに語彙の表を持たない。事実の表示なので data-ui-anchor は付けない。
+  // 未確認は薄色（まだ何も分かっていない）。再配布が許されていない場合も警告色にしない
+  // （このシステムの中で読む分には妨げにならない事実で、失敗ではない）。
+  function materialLicenseChipHtml(m) {
+    var lic = m && m.license;
+    if (!lic || !lic.label) return "";
+    var color = lic.key === "unchecked"
+      ? "var(--color-text-tertiary)"
+      : "var(--color-text-secondary)";
+    var tip = [lic.redistribution_label || "", lic.terms_note || ""].filter(Boolean).join("\n");
+    var text = lic.key === "unchecked" ? lic.label : "ライセンス: " + lic.label;
+    var inner = escHtml(text);
+    if (lic.url && /^https?:\/\//.test(lic.url)) {
+      inner = '<a href="' + escHtml(lic.url) + '" target="_blank" rel="noopener noreferrer" style="color:inherit;">' +
+        inner + "</a>";
+    }
+    return '<div class="admin-license-chip" style="font-size:11px;color:' + color + ';margin-top:2px;"' +
+      (tip ? ' title="' + escHtml(tip) + '"' : "") + ">" + inner + "</div>";
   }
 
   // ── 解析の縮退（IK-0715）────────────────────────────────────────────────

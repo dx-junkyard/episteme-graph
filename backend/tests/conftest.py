@@ -34,6 +34,9 @@ def _override_settings(monkeypatch):
         # IK-1192: 根拠の採用の判定（fast を 1 回呼ぶ）はテストの既定では切る（実 LLM に出ない・
         # 従来の下限 0.30 の挙動）。判定そのものを主題にするテストが各自で有効にする。
         chat_adoption_judge=False,
+        # 論文のライセンスの問い合わせ（arXiv への HTTP）はテストの既定では切る。
+        # 問い合わせそのものを主題にするテストが各自で有効にし、HTTP を差し替える。
+        arxiv_license_check_enabled=False,
     )
 
     _getter = lambda: test_settings
