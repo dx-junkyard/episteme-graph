@@ -228,3 +228,6 @@ uxsim/runs/
 uxsim/sandbox/.env.uxsim
 uxsim/snapshots/*/db.dump
 uxsim/snapshots/*/minio.tgz
+
+# ログイン中のトークンを書き出した控え（周回の道具が作る）
+*.tok
