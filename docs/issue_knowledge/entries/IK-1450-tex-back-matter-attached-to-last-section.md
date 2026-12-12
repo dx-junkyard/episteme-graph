@@ -45,9 +45,8 @@ resolution:
     - "backend/core/document_pipeline/tex_archive.py"
     - "backend/tests/test_tex_back_matter_section.py"
   verification:
-    methods: [guardrail]
+    methods: [guardrail, reproduction_rerun]
     unverified:
-      - "実機での新しい取り込み（是正後に TeX の論文を取り込んでいない）"
       - "既存の教材（再解析まで最後の章に書誌が残る。検索からは IK-1448 で外れている）"
 related: [IK-1448]
 view_of: []
@@ -64,7 +63,7 @@ LQG 周回 第 5 周の症状報告（議論の材料が参考文献の並びだ
 
 ## 解決の観点
 
-後付けのブロックは節に属させない。非本文の印は残し、落とさない。
+後付けのブロックは節に属させない。非本文の印は残し、落とさない。入門講義の実物の原稿を是正後の取り込みに通し、後付けのブロックがどの節にも属さず、最後の章のブロックが本文だけになることを確かめた（2026-12-12）。
 
 ## 一般化
 
