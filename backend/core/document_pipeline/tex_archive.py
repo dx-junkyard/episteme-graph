@@ -514,7 +514,9 @@ def _tex_to_blocks_and_sections(
         add_block(
             cleaned,
             "reference_entry" if kind == "bibliography" else "unknown",
-            section_id=current_section_id,
+            # IK-1450: 後付け（参考文献・謝辞）は最後の節の中身ではない。節にぶら下げると、
+            # 章の表示・章ごとの検索・学ぶ単位に書誌が混ざる（入門講義の最後の章に書誌 4 区画）。
+            section_id=None,
             raw={"back_matter": True, "back_matter_kind": kind},
         )
 
