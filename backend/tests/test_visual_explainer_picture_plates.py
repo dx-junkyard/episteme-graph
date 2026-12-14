@@ -75,9 +75,12 @@ class TestSchema:
 
     def test_picture_types_are_in_the_vocabulary_and_labels(self):
         assert set(schema.PICTURE_PLATE_TYPES) <= set(schema.PLATE_TYPES)
-        assert tuple(PLATE_TYPE_LABELS) == schema.PLATE_TYPES
-        assert all(PLATE_TYPE_LABELS[t] for t in schema.PLATE_TYPES)
-        assert tuple(PLATE_SECTION_LABELS) == schema.PLATE_SECTIONS
+        # ラベル表は保存できる型・区画（閉じた部品の型 + 自由描画 / 本体の区画 + 特有の概念）を覆う。
+        assert tuple(PLATE_TYPE_LABELS) == schema.STORED_PLATE_TYPES
+        assert all(PLATE_TYPE_LABELS[t] for t in schema.STORED_PLATE_TYPES)
+        assert tuple(PLATE_SECTION_LABELS) == schema.STORED_PLATE_SECTIONS
+        # 本体の生成の語彙には自由描画と特有の概念を入れない（concepts.py だけが作る）。
+        assert "freeform" not in schema.PLATE_TYPES and "concept" not in schema.PLATE_SECTIONS
         assert tuple(PLATE_FINDING_KIND_LABELS) == schema.FINDING_KINDS
         assert schema.is_picture_type("scene") and not schema.is_picture_type("glance")
 

@@ -573,6 +573,10 @@
             (window.KnowledgeSpace
               ? '<button type="button" id="graph-review-knowledge-space" class="admin-action-btn" data-ui-anchor="graph-review.open-knowledge-space">知識の空間で見る</button>'
               : "") +
+            // 論文の図解（paper_visual_explainer_design.md §21）: 図と読み上げ原稿の確認・作成の画面を上に開く。
+            (window.VisualExplainer
+              ? '<button type="button" id="graph-review-open-plates" class="admin-action-btn" data-ui-anchor="graph-review.open-plates">図解を見る</button>'
+              : "") +
             '<button type="button" id="graph-review-close" class="admin-action-btn">閉じる</button>' +
           '</div>' +
         '</div>' +
@@ -637,6 +641,10 @@
     modal.querySelector("#graph-review-close").addEventListener("click", close);
     var ksBtn = modal.querySelector("#graph-review-knowledge-space");
     if (ksBtn) ksBtn.addEventListener("click", openKnowledgeSpace);
+    var platesBtn = modal.querySelector("#graph-review-open-plates");
+    if (platesBtn) platesBtn.addEventListener("click", function () {
+      if (state.documentId && window.VisualExplainer) window.VisualExplainer.open(state.documentId, state.title || "");
+    });
     modal.addEventListener("click", function (e) {
       if (e.target === modal) close();
       // 式の項・論文の順の式チップの「共通の部品に結ぶ…」（IK-1277・描き直しに強い委譲）。

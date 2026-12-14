@@ -2973,7 +2973,8 @@
     "apparatus": "装置",
     "landscape_surface": "起伏の面",
     "projection_shadow": "押しつぶした影",
-    "model_knobs": "模型のつまみ"
+    "model_knobs": "模型のつまみ",
+    "freeform": "自由に描いた図"
   };
   var EXPLANATION_STALE_NOTICE = "元の解析結果が変わっています";
   var EXPLANATION_REVIEW_STATUS_LABELS = {

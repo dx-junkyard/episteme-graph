@@ -581,6 +581,16 @@ class Settings(BaseSettings):
         default=9,
         validation_alias=AliasChoices("VISUAL_EXPLAINER_MAX_PLATES"),
     )
+    # 1 本の図解に入れる「この論文ならではの概念」の図（AI が自由に描く SVG）の上限。0 = 作らない
+    visual_explainer_max_concept_plates: int = Field(
+        default=3,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_MAX_CONCEPT_PLATES"),
+    )
+    # 解析パイプラインの末尾で図解を作るか（false = ステージを飛ばす。教員の「図解を作る」は従来どおり）
+    visual_explainer_pipeline_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("VISUAL_EXPLAINER_PIPELINE_ENABLED"),
+    )
     # 1 日あたりの「図解を作る」操作の上限（1 回の操作で LLM は生成・作り直し・照合・指摘による作り直し・再照合の最大 5 回）
     visual_explainer_max_calls_per_day: int = Field(
         default=20,

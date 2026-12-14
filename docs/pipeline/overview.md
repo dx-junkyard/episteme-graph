@@ -94,6 +94,7 @@
 | 29 | `persist_claims_components_graph` | claims/components/graph を PostgreSQL へ永続化 | Det | — |
 | 30 | `theory_modules` | 理論モジュール（外枠・内側）の保存（理論モジュール層 Phase 1・`theory_module_layer_design.md` §13.5）。採用 run の artifact と保存済み `graph_json` を `build_theory_module_records` に通し、`knowledge_theory_modules` へ `sync_live_rows` で同期（DELETE なし・supersede）。素材欠落（導出の解析結果が無い・今回グラフを保存していない）は SQL を発行しない。保存行は表示の正本ではない（画面は読み時導出のまま）。LLM / embedding 0 回・非致命 | Det | `knowledge_theory_modules`（`stage_outputs.theory_modules` に件数と `rule_version`） |
 | 31 | `identity_candidates` | 同一性候補の生成（概念レジストリ P3-6。正規化ラベル一致・他 document の live 親 component・**保存済み** `chunks.embedding` の近傍だけを見る決定論。LLM / embedding 0 回・非致命） | Det | `library_entries`（candidate）/ `element_identity_links`（candidate）/ `theory_components.duplicate_candidates` |
+| 32 | `visual_explainer` | 論文の図解の候補づくり（`paper_visual_explainer_design.md` §21）。教員の「図解を作る」と同じ `build_and_store_plates` を、**今回の run の解析結果**を素材にして通す（本体の図 = 閉じた部品 + 「この論文ならではの概念」の図 = AI が描く SVG・サニタイザ必須）。作るのは候補だけで、作り直しで倒れるのも候補だけ。教員が承認した図のある教材・`VISUAL_EXPLAINER_PIPELINE_ENABLED=false` では AI を呼ばず `skipped_reason` を残す。非致命。モデルは scene `visual_explainer`（M層のステージ別選択の対象外） | LLM | `element_explanations`（`role='visual_plate'`・candidate） |
 | — | `completed` | ラン完了マーク | — | — |
 
 > **入力の種別**: `source_kind` は `"pdf"` と `"tex_archive"`（arXiv の TeX ソース `.tar.gz`）の

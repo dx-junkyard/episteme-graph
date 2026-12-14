@@ -22,6 +22,7 @@ from core.label_vocab import (
     PLATE_GENERAL_NOTE_LABEL,
     PLATE_OVERLAY_TAG_LABELS,
     PLATE_SCHEMATIC_NOTICE,
+    PLATE_FREEFORM_NOTICE,
     PLATE_SECTION_LABELS,
     VISUAL_PLATE_APPROVED_LABEL,
     VISUAL_PLATE_CANDIDATE_LABEL,
@@ -156,7 +157,7 @@ def _overlay(evidence: dict) -> dict | None:
 def _section(evidence: dict) -> str:
     """構成の役割（v1 の行は欠落 → 空文字）。語彙外も空文字。"""
     section = _str(evidence.get("section")).strip()
-    return section if section in schema.PLATE_SECTIONS else ""
+    return section if section in schema.STORED_PLATE_SECTIONS else ""
 
 
 def _base_plate(row: dict, *, audio_flags: dict) -> dict:
@@ -173,6 +174,9 @@ def _base_plate(row: dict, *, audio_flags: dict) -> dict:
         plate["general_note_label"] = PLATE_GENERAL_NOTE_LABEL
     if schema.is_picture_type(plate["plate_type"]):
         plate["schematic_notice"] = PLATE_SCHEMATIC_NOTICE
+    elif schema.is_freeform_type(plate["plate_type"]):
+        # AI が自由に描いた図（§21）: 閉じた部品ではないことを図ごとに言う。
+        plate["schematic_notice"] = PLATE_FREEFORM_NOTICE
     # v4: 絵に重ねる札。キーは display_projection.VERBATIM_KEYS の 1 語（ラベルの LaTeX を射影で壊さない）。
     overlay = _overlay(evidence)
     if overlay is not None:

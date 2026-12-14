@@ -4048,7 +4048,20 @@ D層の台帳へ**候補**として戻る。
   「部品の一覧」は `/api/api/…` を要求して実機で空白のまま出荷されていた — **画面の確認は応答を差し替えた環境だけで終わらせず、実機の URL のままで 1 回開く。**
 - **照合の指摘の種別（2026-11-22・設計書 §19.4d）**: 学習者への表示を止めるのは論文との食い違いの指摘だけ（`projection.blocks_learner_display` の
   1 箇所）。伝わり方の指摘 `clarity` は教員の画面と作り直しに使い、表示は止めない。山・領域の絵は欄 `relation` から位置と幅を決める（§19.4c）。
-- **ガードレール**: `test_visual_explainer_{schema,store,api,opening,material,validator,builder,guardrails,audio,audio_api,admin_ui_static,direction,video,video_api,video_ui_static,picture_plates}.py` / `test_videorenderer_static.py` /
+- **特有の概念の図・自由描画・末尾のステージ（2026-12-13・migration なし・設計書 §21・PV11〜PV16）**: オーナー裁定で PV3 を改訂 —
+  **本体の 7 区画は閉じた部品のまま、「この論文ならではの概念」の図（`section="concept"`・`plate_type="freeform"`）に限り AI が SVG を描く**。
+  作るのは `core/visual_explainer/concepts.py` だけ（概念を選ぶ 1 コール → 概念ごとに描く 1 コール・サニタイザで落ちたら 1 回描き直し →
+  機械検査 → 本体とは別の 1 コールで照合）。**SVG を保存してよい形にするのは `freeform.clean_svg` の 1 箇所**（教材図スタジオの
+  サニタイザ）で、`schema.FreeformSpec` が保存の前に必ず通す。画面は SVG を DOM に差し込まず data URI の `<img>` で出す。概念は節の本文の
+  逐語引用を必須にし、図の中の文字（`freeform.svg_texts`）にも内部 ID・禁止語・数値の検査を掛ける。形そのものは機械で検査できないので、
+  注記（`label_vocab.PLATE_FREEFORM_NOTICE`）を図ごとに出す。**本体の生成の語彙（`PLATE_TYPES` / `SPEC_MODELS` / `PLATE_SECTIONS`）には
+  足さず、保存・投影・描画だけが `STORED_*` で受ける**。上限は env `VISUAL_EXPLAINER_MAX_CONCEPT_PLATES`（3・0 で作らない）・
+  feature `admin:visual_explainer_concept`。パイプライン末尾のステージ **`visual_explainer`**（`identity_candidates` の後・`llm_kind=text`・
+  `model_policy=False`・非致命・env `VISUAL_EXPLAINER_PIPELINE_ENABLED`）は同じ `build_and_store_plates` に**今回の run の解析結果**を渡す
+  （採用 run を読むと 1 つ前の解析から作る）。教員が承認した図のある教材では作り直さない。解析済みの論文のやり直しは
+  `backend/scripts/backfill_visual_explainer.py`。入口は知識の空間の「図解を見る」（スライド再生を空間の上に開く・押したときだけ取得）と
+  グラフレビューの「図解を見る」。ステージは音声を作らない（音声は承認済みの図だけ）。
+- **ガードレール**: `test_visual_explainer_{schema,store,api,opening,material,validator,builder,guardrails,audio,audio_api,admin_ui_static,direction,video,video_api,video_ui_static,picture_plates,concepts,stage}.py` / `test_videorenderer_static.py` /
   `test_paper_plates_ui_static.py`。
 - **非スコープ（v1）**: パイプラインのステージ化 / 論文の原図に注釈を付ける型 / 学習者が自分で作る・図への異議 /
   教材への埋め込み・学習チャットの文脈への供給 / 図の仕様の対話編集 / 視聴の計測。**オーナー判断 PV-O1**

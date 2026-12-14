@@ -230,7 +230,7 @@ class TestApproveOnlyFromClick:
 
 class TestTypeLabelMirror:
     def test_label_vocab_covers_schema(self):
-        assert tuple(label_vocab.PLATE_TYPE_LABELS) == pv_schema.PLATE_TYPES
+        assert tuple(label_vocab.PLATE_TYPE_LABELS) == pv_schema.STORED_PLATE_TYPES
 
     def test_admin_visual_explainer_mirror(self):
         assert _js_table(_read(VE_JS), "PLATE_TYPE_LABELS") == dict(label_vocab.PLATE_TYPE_LABELS)

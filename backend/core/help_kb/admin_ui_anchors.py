@@ -505,6 +505,7 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         "paper-compare.attacks",
         # 知識の空間（knowledge_space_design.md §6）: グラフレビューからの入口・図・一覧・広げる/戻す・着いた先・対話。
         "graph-review.open-knowledge-space",
+        "graph-review.open-plates",
         "knowledge-space.canvas",
         "knowledge-space.list",
         "knowledge-space.spread",
@@ -514,6 +515,7 @@ KNOWN_ADMIN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         # ks_loop 第 1 周 担当 B（IK-1328）: 空間の中の検索・来た元の論文と並べて比べる。
         "knowledge-space.search",
         "knowledge-space.compare",
+        "knowledge-space.open-plates",
         # 知識の空間の音声対話（knowledge_space_voice_design.md §8）: 🎤・確かめの「はい / いいえ」・この会話を控える。
         "knowledge-space.voice",
         "knowledge-space.voice-confirm",
@@ -908,6 +910,7 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
 
     # --- knowledge-space.* — 知識の空間（knowledge_space_design.md §6） ----------------
     "graph-review.open-knowledge-space": "teacher/26-admin-graph-review.md#open-knowledge-space",
+    "graph-review.open-plates": "teacher/26-admin-graph-review.md#open-plates",
     "knowledge-space.canvas": "teacher/30-admin-knowledge-space.md#knowledge-space-canvas",
     "knowledge-space.list": "teacher/30-admin-knowledge-space.md#knowledge-space-list",
     "knowledge-space.spread": "teacher/30-admin-knowledge-space.md#knowledge-space-spread",
@@ -916,6 +919,7 @@ ADMIN_UI_ANCHORS: dict[str, str] = {
     "knowledge-space.talk": "teacher/30-admin-knowledge-space.md#knowledge-space-talk",
     "knowledge-space.search": "teacher/30-admin-knowledge-space.md#knowledge-space-search",
     "knowledge-space.compare": "teacher/30-admin-knowledge-space.md#knowledge-space-compare",
+    "knowledge-space.open-plates": "teacher/30-admin-knowledge-space.md#knowledge-space-open-plates",
     "knowledge-space.voice": "teacher/30-admin-knowledge-space.md#knowledge-space-voice",
     "knowledge-space.voice-confirm": "teacher/30-admin-knowledge-space.md#knowledge-space-voice-confirm",
     "knowledge-space.talk-copy": "teacher/30-admin-knowledge-space.md#knowledge-space-talk-copy",

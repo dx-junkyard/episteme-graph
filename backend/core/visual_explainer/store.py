@@ -213,6 +213,8 @@ def save_candidates(
     - 保存する図が 0 枚なら SQL を発行せず（既存の候補を倒さず）空リストを返す。
     - 各図の dict は ``PlateDraft`` のキーに加えて任意の ``order``（無ければ並び順）と
       ``flags``（``reconstructed`` / ``counts_need_check``）を持てる。
+    - ``flags.verified_separately``（真偽）を持つ図は、引数の ``verification_ran`` ではなくその値を使う
+      （特有の概念の図は本体とは別の呼び出しで照合する）。
     - ``review_findings`` は ``plate_order`` が一致する図の行に、``plate_order`` が None の
       指摘は order が最小の行に入れる（同じ指摘を全行に重複させない）。保存しない図
       （見送り済みと重なって外した図など）を指す指摘はどの行にも入らない。
@@ -266,7 +268,7 @@ def save_candidates(
             "title": draft.title,
             "spec": draft.spec,
             "narration": draft.narration,
-            "section": draft.section if draft.section in schema.PLATE_SECTIONS else "",
+            "section": draft.section if draft.section in schema.STORED_PLATE_SECTIONS else "",
             "general_note": draft.general_note.strip()[: schema.GENERAL_NOTE_MAX_CHARS],
             "overlay": draft.overlay.model_dump(),
             "sources": [s.model_dump() for s in draft.sources],
@@ -274,7 +276,12 @@ def save_candidates(
             "flags": {
                 "reconstructed": bool(p["flags"].get("reconstructed")),
                 "counts_need_check": bool(p["flags"].get("counts_need_check")),
-                "verification_ran": bool(verification_ran),
+                # 図ごとの値があればそれを使う（特有の概念の図は本体とは別に照合する）。
+                "verification_ran": bool(
+                    p["flags"]["verified_separately"]
+                    if p["flags"].get("verified_separately") is not None
+                    else verification_ran
+                ),
                 FLAG_CAPTION_IS_TITLE: caption_is_title,
             },
             "review_findings": findings_by_order.get(p["order"], []),

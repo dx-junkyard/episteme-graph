@@ -57,8 +57,11 @@ class TestPackageDiscipline:
 
     def test_only_builder_and_verify_call_the_llm(self):
         # direction.py = 動画の演出（§17.3・1 回の操作で 1 コール）。
+        # concepts.py = 「この論文ならではの概念」の図（§21・概念を選ぶ 1 コールと、概念ごとに描く 1 コール）。
         callers = {p.name for p in PKG.glob("*.py") if _calls_named(p, "structured_call")}
-        assert callers == {"builder.py", "verify.py", "direction.py"}
+        assert callers == {"builder.py", "verify.py", "direction.py", "concepts.py"}
+        assert _calls_named(PKG / "concepts.py", "structured_call") == 2
+        assert not _imports_module(PKG / "concepts.py", "core.llm")  # LLM 関数は builder が渡す
         importers = {p.name for p in PKG.glob("*.py") if _imports_module(p, "core.llm")}
         assert importers <= {"builder.py", "verify.py", "direction.py"}
         # 1 回の操作で AI は最大 3 コール: 生成と修復は 1 つの関数を 2 度通る。

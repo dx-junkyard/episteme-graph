@@ -609,8 +609,11 @@ def _load_modules(document_id: str, artifacts: Mapping[str, Any]) -> list[dict]:
     return [m for m in dto.get("modules") or [] if isinstance(m, dict)]
 
 
-def build_material(session: Any, document_id: str) -> dict:
+def build_material(session: Any, document_id: str, *, artifacts: Mapping[str, Any] | None = None) -> dict:
     """素材表を返す（非 LLM・決定論）。
+
+    ``artifacts`` を渡すとその解析結果を使う（解析パイプラインの末尾のステージが、まだ採用されていない
+    実行中の run の結果を渡す）。省略時は採用 run の結果を読む。
 
     骨格も中心命題も無ければ ``has_material=False`` / ``skipped_reason="no_source_material"``
     （呼び出し側は AI を呼ばない）。理論モジュールの導出・主張の読み出しが失敗しても、その素材
@@ -620,7 +623,8 @@ def build_material(session: Any, document_id: str) -> dict:
     from core.document_pipeline.persistence import document_run_artifacts
 
     doc_id = str(document_id or "")
-    artifacts = document_run_artifacts(doc_id, policy="adopted", session=session) or {}
+    if artifacts is None:
+        artifacts = document_run_artifacts(doc_id, policy="adopted", session=session) or {}
     try:
         language = _load_language(session, doc_id)
     except Exception:  # noqa: BLE001 — 言語が読めなければ既定（ja）

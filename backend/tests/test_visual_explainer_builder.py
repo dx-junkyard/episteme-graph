@@ -71,6 +71,9 @@ def env(monkeypatch):
         return [f"id-{i}" for i, _ in enumerate(plates)]
 
     monkeypatch.setattr(store, "save_candidates", fake_save)
+    # このファイルは本体の図の流れを確かめる。「この論文ならではの概念」の図（§21）は
+    # test_visual_explainer_concepts.py が確かめるので、ここでは作らない（上限 0）。
+    monkeypatch.setattr(builder, "_max_concepts", lambda: 0)
     return state
 
 

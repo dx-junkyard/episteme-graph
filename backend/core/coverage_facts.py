@@ -144,6 +144,7 @@ EXTRA_STAGE_LABELS: dict[str, str] = {
     "component_graph": "理論操作グラフの構築",
     "theory_modules": "理論モジュールの保存",
     "identity_candidates": "共通する概念の候補づくり",
+    "visual_explainer": "図解づくり",
 }
 
 #: ``stage_outputs`` のうち段階ではないキー（走査から外す）。

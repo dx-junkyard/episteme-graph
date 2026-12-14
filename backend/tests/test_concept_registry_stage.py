@@ -62,6 +62,9 @@ class _FakeCtx:
 class TestStageRegistration:
     def test_stage_is_the_last_named_step(self):
         named = [step.name for step in orch._PIPELINE_STEPS if step.name]
+        # 末尾には論文の図解のステージが続く（paper_visual_explainer_design.md §21）。
+        assert named[-1] == "visual_explainer"
+        named = named[:-1]
         assert named[-1] == STAGE
         # 理論モジュール層 Phase 1（theory_module_layer_design.md §13.5）: 規則 ⑤ が読む
         # knowledge_theory_modules の live 行を揃える theory_modules が直前に入る。
@@ -71,7 +74,8 @@ class TestStageRegistration:
     def test_stage_is_in_pipeline_stages_before_completed(self):
         stages = orch.PIPELINE_STAGES
         assert stages[-1] == "completed"
-        assert stages[-2] == STAGE
+        assert stages[-2] == "visual_explainer"
+        assert stages[-3] == STAGE
 
     def test_stage_declares_no_model_usage(self):
         step = next(s for s in orch._PIPELINE_STEPS if s.name == STAGE)

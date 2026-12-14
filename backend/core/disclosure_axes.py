@@ -858,6 +858,11 @@ _SPECS: tuple[DisclosureSpec, ...] = (
                 feature="admin:visual_explainer_direction",
             ),
             AiTouchpoint(
+                operation="論文の図解の「この論文ならではの概念」の図",
+                sends="論文の骨格・中心命題・式・節の見出しと本文の抜粋、選んだ概念の名前と説明",
+                feature="admin:visual_explainer_concept",
+            ),
+            AiTouchpoint(
                 operation="理論モジュールの部品の名前の候補",
                 sends="部品の説明の最初の 1 文・工程の言葉・記号・論文の中心の問いと結論の文",
                 feature="admin:theory_part_names",

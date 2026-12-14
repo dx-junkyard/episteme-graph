@@ -46,7 +46,7 @@ import re
 import types
 from typing import Any, Literal, Union, get_args, get_origin
 
-from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
+from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator, field_validator
 
 from core.display_projection import FORBIDDEN_KEYS_LEARNER, FORBIDDEN_KEYS_TEACHER
 
@@ -1579,13 +1579,58 @@ def is_picture_type(plate_type: Any) -> bool:
     return str(plate_type or "") in PICTURE_PLATE_TYPES
 
 
+# --- AI が自由に描いた図（「特有の概念」の図・§21） -------------------------------
+#
+# 型の一覧（:data:`PLATE_TYPES`）と生成の 1 コールの出力（wire）には入れない: 本体の生成は閉じた部品の
+# ままで、自由描画は ``core/visual_explainer/concepts.py`` だけが作る。保存・投影・描画はこの型を受ける。
+
+PLATE_TYPE_FREEFORM = "freeform"
+FREEFORM_PLATE_TYPES: tuple[str, ...] = (PLATE_TYPE_FREEFORM,)
+#: 保存できる型（閉じた部品の型 + 自由描画）。
+STORED_PLATE_TYPES: tuple[str, ...] = PLATE_TYPES + FREEFORM_PLATE_TYPES
+
+#: 「この論文ならではの概念」の区画。本体の生成の語彙（:data:`PLATE_SECTIONS`）には入れない。
+CONCEPT_SECTION = "concept"
+#: 保存・投影が受ける区画（本体の 7 区画 + 特有の概念）。
+STORED_PLATE_SECTIONS: tuple[str, ...] = PLATE_SECTIONS + (CONCEPT_SECTION,)
+#: 特有の概念の図を並びのどこに入れるか（この区画までの図の後ろ）。
+CONCEPT_AFTER_SECTIONS: tuple[str, ...] = ("stage", "term")
+#: 1 本の図解に入れる特有の概念の図の上限の既定。
+DEFAULT_MAX_CONCEPT_PLATES = 3
+
+
+def is_freeform_type(plate_type: Any) -> bool:
+    return str(plate_type or "") in FREEFORM_PLATE_TYPES
+
+
+class FreeformSpec(_Model):
+    """AI が描いた SVG 1 枚。``svg`` は保存の前に必ずサニタイザを通る（通らなければ検証失敗）。"""
+
+    svg: str = Field(min_length=1)
+    #: 図に描かれているもの（文字だけの説明。読み上げ・照合・代替テキストに使う）。
+    alt: str = Field(default="", max_length=200)
+
+    @field_validator("svg")
+    @classmethod
+    def _sanitize(cls, value: str) -> str:
+        from core.visual_explainer.freeform import SvgRejected, clean_svg
+
+        try:
+            return clean_svg(value)
+        except SvgRejected as exc:
+            raise ValueError(exc.reason) from exc
+
+
+STORED_SPEC_MODELS: dict[str, type[BaseModel]] = {**SPEC_MODELS, PLATE_TYPE_FREEFORM: FreeformSpec}
+
+
 def validate_spec(plate_type: str, spec_dict: Any) -> BaseModel:
     """型ごとのモデルで仕様を検証して返す。
 
     語彙外の型は ``ValueError``。仕様の検証失敗は pydantic の ``ValidationError``
     （``ValueError`` の部分型）を送出する。
     """
-    model = SPEC_MODELS.get(str(plate_type or ""))
+    model = STORED_SPEC_MODELS.get(str(plate_type or ""))
     if model is None:
         raise ValueError(f"unknown plate_type: {plate_type!r}")
     if not isinstance(spec_dict, dict):
@@ -1670,9 +1715,18 @@ class _PlateDraftBase(_Model):
 
 
 class PlateDraft(_PlateDraftBase):
-    """検査を通したあとの図 1 枚（保存の直前の形）。"""
+    """検査を通したあとの図 1 枚（保存の直前の形）。自由描画（freeform）もこの形で保存する。"""
 
+    plate_type: str
     sources: list[PlateSource] = Field(default_factory=list, max_length=SOURCES_MAX_PER_PLATE)
+
+
+    @field_validator("plate_type")
+    @classmethod
+    def _stored_type(cls, value: str) -> str:
+        if value not in STORED_PLATE_TYPES:
+            raise ValueError(f"unknown plate_type: {value!r}")
+        return value
 
 
 class PlateDraftLLM(_PlateDraftBase):
@@ -1903,6 +1957,16 @@ __all__ = [
     "NARRATION_MAX_CHARS",
     "PLATE_ROLES",
     "PLATE_TYPES",
+    "PLATE_TYPE_FREEFORM",
+    "FREEFORM_PLATE_TYPES",
+    "STORED_PLATE_TYPES",
+    "STORED_PLATE_SECTIONS",
+    "STORED_SPEC_MODELS",
+    "CONCEPT_SECTION",
+    "CONCEPT_AFTER_SECTIONS",
+    "DEFAULT_MAX_CONCEPT_PLATES",
+    "FreeformSpec",
+    "is_freeform_type",
     "PICTURE_PLATE_TYPES",
     "TEXT_PLATE_TYPES",
     "PLATE_SECTIONS",

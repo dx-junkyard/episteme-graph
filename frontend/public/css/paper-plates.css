@@ -1313,3 +1313,11 @@ sup.pp-subsup { vertical-align: 0.5em; }
 }
 .pp-pic-svg .pp-elim-divline { stroke: var(--pp-line-strong); stroke-width: 2; stroke-dasharray: 4 5; }
 .pp-lbl-elimnote { color: var(--pp-muted); font-weight: 700; }
+
+/* ── AI が自由に描いた図（「この論文ならではの概念」の図・設計書 §21） ── */
+.pp-freeform { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pp-freeform-top { display: flex; }
+.pp-freeform-img { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; border-radius: 6px; }
+.pp-section-concept { background: var(--pp-focus); color: var(--pp-on-accent); border-color: transparent; }
+/* スライド再生の中では、図の下の説明文が字幕の帯に隠れない高さに抑える。 */
+.pp-player .pp-freeform-img { max-height: 46vh; }

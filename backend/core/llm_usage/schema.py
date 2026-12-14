@@ -57,6 +57,7 @@ KNOWN_FEATURES = (
     "pipeline:persist_claims_components_graph",
     "pipeline:theory_modules",
     "pipeline:identity_candidates",
+    "pipeline:visual_explainer",
     "pipeline:extractor",
     # --- 学習（routes/learning.py の各チャット経路・音声） ---
     "learning:chat",
@@ -117,6 +118,8 @@ KNOWN_FEATURES = (
     "admin:visual_explainer_tts",
     # 動画の演出（読み上げの文ごとに図のどこを強調するかを閉じた候補から選ぶ 1 コール・§17.3）。
     "admin:visual_explainer_direction",
+    # 特有の概念の図（概念を選ぶ 1 コール + 概念ごとに描く 1 コール。§21）。
+    "admin:visual_explainer_concept",
     # --- 理論モジュールの部品の短い名前（docs/features/theory_architecture_diagram_design.md §12）。
     # 教員の明示操作 1 回 = 生成 1 コール（+ 検査で全滅したときの作り直し 1 コール）。---
     "admin:theory_part_names",

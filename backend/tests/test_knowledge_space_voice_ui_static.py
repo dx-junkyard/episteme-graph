@@ -133,6 +133,8 @@ class TestSafety:
         allowed = {
             "/admin/knowledge-space/neighborhood", "/admin/knowledge-space/search", "/admin/knowledge-space/talk",
             "/admin/knowledge-space/voice/transcribe", "/admin/knowledge-space/voice/speak",
+            # 論文の図解を見る（読み取りの GET だけ・paper_visual_explainer_design.md §21.5）。
+            "/admin/documents/",
         }
         assert paths <= allowed, paths - allowed
         for word in ('method: "PATCH"', 'method: "PUT"', 'method: "DELETE"', "/approve", "/confirm", "/review"):

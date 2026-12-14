@@ -194,6 +194,28 @@
     return node;
   }
 
+  // AI が自由に描いた図（「この論文ならではの概念」の図）。SVG はサーバがサニタイザを通して保存したもの
+  // （core/visual_explainer/freeform.py）。ここでも DOM に差し込まず、画像（data URI の <img>）として
+  // 表示する — 画像として読まれた SVG はスクリプトを実行せず、外部の資源も読まない。
+  // 部品のキーは持たない（動画の演出は「強調なし」で写す）。注記の文言はサーバの schematic_notice。
+  function renderFreeform(spec, plate) {
+    var svg = str(spec.svg);
+    need(svg && svg.indexOf("<svg") >= 0);
+    var wrap = el("div", "pp-freeform");
+    var notice = plate && plate.schematic_notice ? str(plate.schematic_notice) : "";
+    if (notice) {
+      var top = el("div", "pp-freeform-top");
+      top.appendChild(el("p", "pp-schematic", notice));
+      wrap.appendChild(top);
+    }
+    var img = doc.createElement("img");
+    img.className = "pp-freeform-img";
+    img.setAttribute("alt", str(spec.alt) || texToPlain(str(plate && plate.title)));
+    img.setAttribute("src", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg));
+    wrap.appendChild(img);
+    return wrap;
+  }
+
   function renderGlance(spec) {
     need(spec.question || spec.approach || spec.finding);
     // 番号つきの 3 段を矢印でつなぐ（話す順 = 並べる順: 問い → やり方 → わかったこと）。
@@ -944,6 +966,7 @@
   var PICTURE_META = [];
 
   var RENDERERS = {
+    freeform: renderFreeform,
     glance: renderGlance,
     chain: renderChain,
     lanes: renderLanes,

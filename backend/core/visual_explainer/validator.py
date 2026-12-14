@@ -164,7 +164,14 @@ def plate_visible_strings(plate: Mapping[str, Any]) -> list[str]:
         text = plate.get(key)
         if isinstance(text, str) and text.strip():
             out.append(text)
-    out.extend(s for s in iter_strings(plate.get("spec")) if s.strip())
+    if schema.is_freeform_type(plate.get("plate_type")):
+        # 自由描画: マークアップではなく、図の中の文字と「描かれているもの」の説明だけを可視テキストとする。
+        from core.visual_explainer.freeform import svg_texts
+
+        spec = plate.get("spec") if isinstance(plate.get("spec"), Mapping) else {}
+        out.extend(s for s in [str(spec.get("alt") or "")] + svg_texts(spec.get("svg")) if s.strip())
+    else:
+        out.extend(s for s in iter_strings(plate.get("spec")) if s.strip())
     out.extend(s for s in iter_strings(plate.get("notes")) if s.strip())
     out.extend(s for s in overlay_texts(plate.get("overlay")) if s.strip())
     return out

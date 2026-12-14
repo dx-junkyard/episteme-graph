@@ -13,6 +13,8 @@
 .ks-overlay *, .ks-overlay *::before, .ks-overlay *::after { box-sizing: border-box; }
 .ks-overlay button { font: inherit; cursor: pointer; }
 body.ks-open .admin-inspect-tooltip, body.ks-open .admin-inspect-banner { z-index: 11050; }
+/* 図解のスライド再生は空間の上に出す（空間から「図解を見る」で開く）。 */
+body.ks-open .pp-player { z-index: 11100; }
 
 .ks-frame { display: flex; flex-direction: column; height: 100%; }
 .ks-strip { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px;

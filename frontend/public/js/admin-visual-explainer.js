@@ -58,7 +58,8 @@
     "apparatus": "装置",
     "landscape_surface": "起伏の面",
     "projection_shadow": "押しつぶした影",
-    "model_knobs": "模型のつまみ"
+    "model_knobs": "模型のつまみ",
+    "freeform": "自由に描いた図"
   };
 
   // 「図解を作る」「作り直す」「指摘を反映して作り直す」を押す前の確認（設計 §6.1・PV6）。

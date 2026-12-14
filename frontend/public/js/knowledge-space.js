@@ -81,6 +81,9 @@
     talkWelcomeB: "」です。",
     talkSpreadSuffix: "を広げる",
     openGraph: "グラフレビューを開く",
+    openPlates: "図解を見る",
+    platesNone: "この論文の図解はまだありません。",
+    platesFailed: "図解を取得できませんでした。",
     openCard: "カードを開く",
     openLibrary: "ナレッジライブラリで開く",
     openAtlas: "分野の地図で開く",
@@ -1027,6 +1030,13 @@
     b.setAttribute("data-ui-anchor", "knowledge-space.open-target");
     b.addEventListener("click", function () { openTarget(target, said); });
     acts.appendChild(b);
+    // 論文に立っているときは、その論文の図解（図と読み上げ原稿のスライド）をこの場で開ける。
+    if (target.kind === "graph_review" && str(target.document_id) && window.PaperPlates && window.PaperPlates.openPlayer) {
+      var pb = button("ks-act", T.openPlates);
+      pb.setAttribute("data-ui-anchor", "knowledge-space.open-plates");
+      pb.addEventListener("click", function () { openPlates(str(target.document_id), said, pb); });
+      acts.appendChild(pb);
+    }
     acts.appendChild(said);
     panel.appendChild(acts);
     var papers = target.kind === "graph_review" ? comparePapers() : [];
@@ -1081,6 +1091,37 @@
     var curName = plainName(center);
     close();
     window.PaperCompare.open(origin.id, cur, origin.name, curName);
+  }
+
+  // 論文の図解をスライドで開く（空間の上に重なる・閉じると空間に戻る）。押したときだけ取りに行く
+  // （移動のたびには取らない）。出すのは承認済みの図と候補（見送った図は出さない）。図ごとの状態の
+  // ラベルはサーバの status_label を素通しにする。
+  function openPlates(documentId, said, returnTo) {
+    if (!deps.apiFetch || !documentId) return;
+    function say(text) { if (said) said.textContent = text; }
+    say("");
+    deps.apiFetch("/admin/documents/" + encodeURIComponent(documentId) + "/visual-explainer")
+      .then(function (res) {
+        // apiFetch は Response を返す。JSON を取り出してから読む（取り出さずに読むと常に空になる）。
+        if (!res || !res.ok) throw new Error("plates");
+        return res.json();
+      })
+      .then(function (data) {
+        var plates = [];
+        var all = (data && data.plates) || [];
+        for (var i = 0; i < all.length; i++) {
+          if (all[i] && all[i].status !== "dismissed") plates.push(all[i]);
+        }
+        if (!plates.length) { say(T.platesNone); return; }
+        stopVoice(T.voiceOffCovered); // 図解が空間の上に出る（KV10）
+        var player = window.PaperPlates.openPlayer(plates, {
+          showSources: true,
+          returnFocus: returnTo || null,
+          labels: function (plate) { return str(plate.status_label); }
+        });
+        if (!player) say(T.platesNone);
+      })
+      .catch(function () { say(T.platesFailed); });
   }
 
   // said = 事実文を書く場所（一覧の出口の下）。声の操作から呼ぶときは null で、事実文は対話の窓に出す。

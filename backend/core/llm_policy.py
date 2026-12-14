@@ -199,6 +199,7 @@ def scene_for_feature(feature: str) -> str | None:
         "admin:visual_explainer_verify",
         "admin:visual_explainer_tts",
         "admin:visual_explainer_direction",
+        "admin:visual_explainer_concept",
     ):
         # 論文の図解（paper_visual_explainer_design.md §12）。図の生成と独立照合は教員から見て
         # 同じ場面なので 1 つの scene に束ねる（text・vision 不要）。読み上げ（tts）は
@@ -474,6 +475,7 @@ _FEATURE_ENV_SETTINGS: dict[str, tuple[str, str]] = {
     "admin:visual_explainer_verify": ("visual_explainer_llm_model", "analysis"),
     # 動画の演出（§17.3）も同じ設定キーを共有する。
     "admin:visual_explainer_direction": ("visual_explainer_llm_model", "analysis"),
+    "admin:visual_explainer_concept": ("visual_explainer_llm_model", "analysis"),
     # 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）（空は fast tier）。
     "admin:theory_part_names": ("theory_part_names_llm_model", "fast"),
     # 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.3）（空は fast tier）。

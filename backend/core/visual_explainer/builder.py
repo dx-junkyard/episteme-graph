@@ -26,7 +26,7 @@ M層の scene ``visual_explainer``）→ 機械検査（``validator.validate_pla
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Mapping
 
 from pydantic import BaseModel
 
@@ -34,6 +34,7 @@ from core.llm import generate_text_with_structured_output
 from core.llm_usage import usage_context
 from core.llm_worker.single_shot import structured_call
 from core.postgres import get_session
+from core.visual_explainer import concepts as concepts_mod
 from core.visual_explainer import prompt, schema, store
 from core.visual_explainer.material import build_material
 from core.visual_explainer import validator as validator_mod
@@ -78,8 +79,12 @@ NOTICE_NOTHING_SAVED = "見送り済みの図と重なったため、新しい�
 
 REASON_DISMISSED_DUPLICATE = "見送り済みの図と同じ型・同じ題でした。"
 
-#: 1 回の操作の LLM 呼び出しの上限（生成・作り直し・照合・指摘による作り直し・再照合）。
+#: 本体の図の LLM 呼び出しの上限（生成・作り直し・照合・指摘による作り直し・再照合）。
 MAX_LLM_CALLS_PER_OPERATION = 5
+#: 特有の概念の図（§21）の LLM 呼び出しの上限: 概念を選ぶ 1 + 概念ごとに描く（描き直しを含め 2）+ 照合 1。
+def max_concept_llm_calls(max_concepts: int) -> int:
+    n = max(0, int(max_concepts or 0))
+    return 0 if n == 0 else 1 + n * concepts_mod.MAX_LLM_CALLS_PER_CONCEPT + 1
 
 
 def findings_plate_count(findings: list[dict]) -> int:
@@ -112,6 +117,69 @@ def _max_plates() -> int:
         return value if value > 0 else schema.DEFAULT_MAX_PLATES
     except Exception:  # noqa: BLE001
         return schema.DEFAULT_MAX_PLATES
+
+
+def _max_concepts() -> int:
+    try:
+        from core.config import get_settings
+
+        value = int(
+            getattr(get_settings(), "visual_explainer_max_concept_plates", schema.DEFAULT_MAX_CONCEPT_PLATES)
+        )
+        return max(0, value)
+    except Exception:  # noqa: BLE001
+        return schema.DEFAULT_MAX_CONCEPT_PLATES
+
+
+def _add_concept_plates(
+    passed: list[dict],
+    findings: list[dict],
+    *,
+    material: dict,
+    dismissed: set,
+    doc_id: str,
+    user_id: str,
+    model: str | None,
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """本体の図に「この論文ならではの概念」の図（AI が自由に描く SVG）を足す。
+
+    戻り値は ``(図, 指摘, 落とした理由)``。特有の概念の図は本体とは別の 1 コールで照合し、照合が行われたかを
+    図ごとの ``flags.verified_separately`` に持たせる（照合が行われなかった図は学習者に出ない）。
+    失敗しても本体の図はそのまま返す。
+    """
+    try:
+        concept_plates, concept_dropped = concepts_mod.build_concept_plates(
+            material,
+            existing_plates=passed,
+            max_concepts=_max_concepts(),
+            document_id=doc_id,
+            user_id=user_id,
+            model=model,
+            structured_fn=generate_text_with_structured_output,
+            dismissed=dismissed,
+        )
+    except Exception:  # noqa: BLE001 — 特有の概念の図の失敗で本体の図の保存を止めない
+        logger.warning("visual explainer: concept plates failed document=%s", doc_id, exc_info=True)
+        return passed, findings, []
+    if not concept_plates:
+        return passed, findings, concept_dropped
+    merged, moved, concept_orders = concepts_mod.merge_concept_plates(passed, findings, concept_plates)
+    drawn = [p for p in merged if p.get("order") in concept_orders]
+    c_findings, c_ran = run_verification(
+        drawn,
+        material,
+        document_id=doc_id,
+        user_id=user_id,
+        model=model,
+        structured_fn=generate_text_with_structured_output,
+    )
+    first = min(concept_orders)
+    for finding in c_findings:
+        if not isinstance(finding.get("plate_order"), int):
+            finding["plate_order"] = first
+    for plate in drawn:
+        plate["flags"] = {**(plate.get("flags") or {}), "verified_separately": bool(c_ran)}
+    return merged, moved + c_findings, concept_dropped
 
 
 class _Drafts(list):
@@ -391,6 +459,8 @@ def build_and_store_plates(
     user_id: str,
     use_findings: bool = False,
     model: str | None = None,
+    include_concepts: bool = True,
+    artifacts: Mapping[str, Any] | None = None,
 ) -> dict:
     """図の候補を作って保存する。
 
@@ -398,12 +468,21 @@ def build_and_store_plates(
     "dropped": [{"title", "reason"}], "notice": str, "verification_ran": bool}``
     （件数は数値で返さない — 教員に見せる文は事実文）。
     ``use_findings`` = いまの候補・承認済みの図に添えた照合の指摘を、前回の指摘として生成に加える。
+    ``artifacts`` = 素材にする解析結果（省略時は採用 run。解析パイプラインの末尾のステージが実行中の run の
+    結果を渡す）。
+    ``include_concepts`` = 「この論文ならではの概念」の図（AI が自由に描く SVG）を足す（上限は設定
+    ``visual_explainer_max_concept_plates``・0 なら足さない）。
     """
     doc_id = str(document_id or "")
     session = get_session()
     try:
         try:
-            material = build_material(session, doc_id)
+            # 解析結果を渡されたときだけ引数で渡す（省略時は採用 run を読む従来の呼び出しのまま）。
+            material = (
+                build_material(session, doc_id)
+                if artifacts is None
+                else build_material(session, doc_id, artifacts=artifacts)
+            )
         except Exception:  # noqa: BLE001
             logger.warning("visual explainer: material failed document=%s", doc_id, exc_info=True)
             return _result(STATUS_FAILED, NOTICE_MATERIAL_FAILED)
@@ -516,6 +595,19 @@ def build_and_store_plates(
                 model=model,
             )
 
+        # 「この論文ならではの概念」の図（AI が自由に描く SVG・§21）。本体の図が決まったあとで足す。
+        if include_concepts:
+            passed, findings, concept_dropped = _add_concept_plates(
+                passed,
+                findings,
+                material=material,
+                dismissed=dismissed,
+                doc_id=doc_id,
+                user_id=user_id,
+                model=model,
+            )
+            dropped = dropped + concept_dropped
+
         try:
             saved_ids = store.save_candidates(
                 session,
@@ -555,6 +647,7 @@ def _rollback(session: Any) -> None:
 __all__ = [
     "CREATED_BY",
     "MAX_LLM_CALLS_PER_OPERATION",
+    "max_concept_llm_calls",
     "findings_plate_count",
     "learner_displayable_count",
     "with_machine_findings",

@@ -347,6 +347,7 @@
       stages: [
         ["theory_modules", "理論モジュールの保存"],
         ["identity_candidates", "共通する概念の候補づくり"],
+        ["visual_explainer", "図解づくり"],
       ],
     },
   ];

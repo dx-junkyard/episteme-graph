@@ -1117,6 +1117,11 @@ def build_verification_prompt(plates: Iterable[Mapping[str, Any]], material: Map
             if schema.overlay_is_active(p.get("overlay")):
                 entry["section"] = str(p.get("section") or "")
                 entry["overlay"] = p.get("overlay")
+        elif schema.is_freeform_type(p.get("plate_type")):
+            # 自由に描いた図: 形は渡せないので、描かれているものの説明（alt）を添える。
+            spec = p.get("spec") if isinstance(p.get("spec"), Mapping) else {}
+            entry["picture_type"] = "freeform"
+            entry["picture_fields"] = {"alt": str(spec.get("alt") or "")}
         visible.append(entry)
     parts = [
         VERIFY_INTRO,

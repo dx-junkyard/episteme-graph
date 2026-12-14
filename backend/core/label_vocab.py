@@ -49,6 +49,7 @@ __all__ = [
     "PLATE_OVERLAY_TAG_LABELS",
     "PLATE_SCHEMATIC_NOTICE",
     "PLATE_SECTION_LABELS",
+    "PLATE_FREEFORM_NOTICE",
     "PLATE_ROLE_LABELS",
     "PLATE_TYPE_LABELS",
     "PLATE_VIDEO_STATUS_LABELS",
@@ -2065,6 +2066,8 @@ PLATE_TYPE_LABELS = MappingProxyType({
     "landscape_surface": "起伏の面",
     "projection_shadow": "押しつぶした影",
     "model_knobs": "模型のつまみ",
+    # AI が自由に描いた図（「特有の概念」の図。語彙の正本は schema.FREEFORM_PLATE_TYPES）。
+    "freeform": "自由に描いた図",
 })
 
 #: 図の構成の中の役割（語彙の正本は ``core/visual_explainer/schema.py::PLATE_SECTIONS``）。
@@ -2077,7 +2080,11 @@ PLATE_SECTION_LABELS = MappingProxyType({
     "result": "結果",
     "limits": "限界",
     "summary": "まとめ",
+    # 特有の概念（語彙の正本は schema.CONCEPT_SECTION）。
+    "concept": "この論文ならではの概念",
 })
+#: AI が自由に描いた図に添える注記（JS にミラーしない。投影の ``schematic_notice`` で返す）。
+PLATE_FREEFORM_NOTICE = "AI が自由に描いた図です（形・大きさ・位置は正確ではありません）"
 #: 絵に重ねる札（overlay・v4）の見出し（語彙の正本は ``core/visual_explainer/schema.py::OVERLAY_TAGS``）。
 #: JS にミラーしない（投影の各項目の ``tag_label`` としてサーバが解決済みの日本語を返す）。
 PLATE_OVERLAY_TAG_LABELS = MappingProxyType({

@@ -101,6 +101,7 @@ DOCUMENT_PIPELINE_STAGE_LABELS: dict[str, str] = {
     "persist_claims_components_graph": "解析結果の保存",
     "theory_modules": "理論モジュールの保存",
     "identity_candidates": "共通する概念の候補づくり",
+    "visual_explainer": "図解づくり",
 }
 
 

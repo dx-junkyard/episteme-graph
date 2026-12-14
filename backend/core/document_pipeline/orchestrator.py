@@ -413,6 +413,9 @@ PIPELINE_STAGES = [
     # ことで、同一性候補は確定済みの component 行・stable_key を材料にできる。
     # 決定論・非LLM・非致命。
     "identity_candidates",
+    # 論文の図解（paper_visual_explainer_design.md §21）。保存済みの主張と今回の解析結果から図の候補を作る。
+    # LLM を呼ぶ・非致命・教員が承認した図のある教材では作り直さない。
+    "visual_explainer",
     "completed",
 ]
 
@@ -3090,6 +3093,83 @@ def _stage_identity_candidates(ctx: PipelineContext) -> bool:
     return ctx.finish_target_stage("identity_candidates", dict(identity_payload))
 
 
+VISUAL_EXPLAINER_SKIP_DISABLED = "disabled_by_setting"
+VISUAL_EXPLAINER_SKIP_APPROVED = "human_approved_plates_exist"
+
+
+def _build_visual_explainer(ctx: PipelineContext) -> dict:
+    """``visual_explainer`` の本体（非致命）。戻り値はステージの artifact / stage_outputs。
+
+    - 生成の入口は教員の「図解を作る」と同じ ``build_and_store_plates``（生成 → 機械検査 → 独立照合 → 保存）。
+      素材は**今回の run の解析結果**を渡す（採用の切り替えは完了記録の時点で、ここではまだ前の run が採用中）。
+    - 教員が承認した図のある教材では作り直さない（承認済みの図に別の候補の一式を並べない）。
+    - 作り直しで倒れるのは候補だけ（承認済み・見送り済みは動かない = PV6）。
+    - 設定 ``VISUAL_EXPLAINER_PIPELINE_ENABLED=false`` なら AI を呼ばず飛ばす。
+    - 例外は warning に落とし、run は completed のまま。
+    """
+    try:
+        from core.config import get_settings
+
+        if not bool(getattr(get_settings(), "visual_explainer_pipeline_enabled", True)):
+            return {"status": "completed", "skipped_reason": VISUAL_EXPLAINER_SKIP_DISABLED, "llm_calls": 0}
+    except Exception:  # noqa: BLE001 — 設定が読めなければ既定（作る）
+        pass
+    try:
+        from core.postgres import get_session as _pg_session
+        from core.visual_explainer import store as _plate_store
+        from core.visual_explainer.builder import build_and_store_plates
+
+        session = _pg_session()
+        try:
+            approved = _plate_store.approved_plates_for_document(session, ctx.document_id)
+        finally:
+            session.close()
+        if approved:
+            return {"status": "completed", "skipped_reason": VISUAL_EXPLAINER_SKIP_APPROVED, "llm_calls": 0}
+        user_id = ""
+        try:
+            from core.llm_usage.context import current_usage_context
+
+            user_id = str(getattr(current_usage_context(), "user_id", "") or "")
+        except Exception:  # noqa: BLE001 — 帰属が取れなければ未帰属で記録する
+            user_id = ""
+        artifacts = ctx.all_artifacts() if callable(ctx.all_artifacts) else None
+        outcome = build_and_store_plates(
+            ctx.document_id, user_id=user_id, artifacts=artifacts if isinstance(artifacts, dict) else None
+        )
+        return {
+            "status": "completed",
+            "result": str(outcome.get("status") or ""),
+            "notice": str(outcome.get("notice") or ""),
+            "verification_ran": bool(outcome.get("verification_ran")),
+            "plates_saved": len(outcome.get("saved_ids") or []),
+        }
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "visual_explainer stage failed (non-fatal): document=%s material=%s error=%s",
+            ctx.document_id, ctx.material_id, exc, exc_info=True,
+        )
+        return {"status": "completed", "error": str(exc)}
+
+
+def _stage_visual_explainer(ctx: PipelineContext) -> bool:
+    # ── Stage 32: visual_explainer (paper_visual_explainer_design.md §21).
+    # 末尾に置く: 主張の行（theory_claims_live）と理論モジュールが保存済みであること。LLM を呼ぶが、
+    # 失敗しても解析 run を無効にしない。作るのは候補で、承認は教員（PV1）。
+    if ctx.should_use_artifact("visual_explainer"):
+        payload = dict(ctx.artifact("visual_explainer") or {})
+        logger.info(
+            "Resuming document pipeline: loaded visual_explainer artifact for document %s",
+            ctx.document_id,
+        )
+    else:
+        ctx.report_start("visual_explainer", total=1, unit="builder")
+        payload = _build_visual_explainer(ctx)
+        ctx.save_artifact("visual_explainer", payload)
+    ctx.report_done("visual_explainer", dict(payload))
+    return ctx.finish_target_stage("visual_explainer", dict(payload))
+
+
 def _reference_health_snapshot(document_id: str) -> dict:
     """参照の健全性の検査時点の事実（知識の転用層 P4-3 / §6）。
 
@@ -3382,6 +3462,12 @@ _PIPELINE_STEPS: list[PipelineStageDef] = [
     # 保存済みベクトルだけ（embedding API を呼ばない = KR5）。
     PipelineStageDef(
         "identity_candidates", _stage_identity_candidates, progress_unit="builder",
+    ),
+    # 論文の図解（paper_visual_explainer_design.md §21）。LLM を呼ぶ（llm_kind=text）が、モデルは
+    # scene `visual_explainer` で決める（M層のステージ別選択の対象には入れない = model_policy=False）。
+    PipelineStageDef(
+        "visual_explainer", _stage_visual_explainer,
+        llm_kind=LLM_KIND_TEXT, progress_unit="builder",
     ),
 ]
 
