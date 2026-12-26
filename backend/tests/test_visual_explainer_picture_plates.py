@@ -1755,6 +1755,40 @@ class TestRound11:
         assert v.COMPOSITION_RESULT_MEANING_MISSING not in _ci([still])
         assert v.COMPOSITION_RESULT_MEANING_MISSING not in _ci([dict(plate, narration="")])
 
+    def test_plain_conclusions_count_as_meaning(self):
+        """普通の言い切り（分かりました・〜ようになります・〜外せます）で作り直さない（IK-1472）。"""
+        from core.visual_explainer import validator as v
+
+        def missing(last):
+            return v._result_meaning_missing({"section": "result", "narration": "2 つを比べます。" + last})
+
+        for last in (
+            "だから、計算は始まりの点で止まらず、その前まで続けてたどれることが分かりました。",
+            "これで、始まりを調べる人は、もっと前の時代まで計算でたどれるようになります。",
+            "これで、理論を作る人は、この形を前提にした案を候補から外せます。",
+            "だから、この上限で理論を絞り込めます。",
+        ):
+            assert not missing(last), last
+        for last in ("次に、山の幅を調べます。", "中心は重なりました。", "だから、中心は重なりました。"):
+            assert missing(last), last
+        assert "短い 1 文" in prompt.REPAIR_RESULT_MEANING_MISSING
+
+    def test_question_fork_answered_in_result_is_not_a_duplicate(self):
+        """プロンプトが認める再掲（問い → 結果で outcome を変える）を使い回しに数えない（IK-1472）。"""
+        from core.visual_explainer import validator as v
+
+        def fork(section, outcome):
+            return {"plate_type": "question_fork", "section": section, "spec": {
+                "fact_label": "始まりの点が避けられない", "probe_label": "この論文の計算", "outcome": outcome,
+                "candidates": [{"label": "そこで終わる"}, {"label": "向こう側がある"}]}}
+
+        assert "outcome だけ変えて再掲してかまいません" in prompt.RULE_QUESTION_FORK
+        ask, answer = fork("question", "undecided"), fork("result", "supports_one")
+        assert v.near_duplicate_pairs([ask, answer]) == []
+        assert v.COMPOSITION_NEAR_DUPLICATE not in _ci([ask, answer])
+        assert v.near_duplicate_pairs([ask, fork("result", "undecided")]) == [(0, 1)]
+        assert v.near_duplicate_pairs([fork("stage", "undecided"), fork("question", "narrows")]) == [(0, 1)]
+
     def test_near_duplicate_pictures(self):
         from core.visual_explainer import validator as v
 
@@ -2077,3 +2111,37 @@ class TestRound13Relation:
                                                     relation_words=["「Mpcで決める場合」: 抑えられ", "大きい側"])
         assert "「Mpcで決める場合」: 抑えられ が、その山・領域の relation と食い違っています。" in text
         assert "「大きい側」が絵（relation）と食い違っています。" in text
+
+
+class TestPromptMatchesTheContract:
+    """指示文と、仕様の形・枚数の上限・ほかの規則が食い違わない（IK-1509 / IK-1510）。"""
+
+    def test_curved_space_says_when_bodies_are_required(self):
+        text = prompt.describe_model(schema.CurvedSpaceSpec)
+        assert "wells では 1〜2 個を必ず入れる" in text
+        base = {"surface_label": "面", "path": "none"}
+        with pytest.raises(Exception):
+            schema.validate_spec("curved_space", {**base, "shape": "wells", "bodies": []})
+        schema.validate_spec("curved_space", {**base, "shape": "bowl", "bodies": []})
+
+    def test_question_is_not_offered_a_text_flow(self):
+        assert "絵の型か chain" not in prompt.RULE_PLATE_LIMIT
+        assert "chain のうち、どれか 1 枚だけ" in prompt.RULE_PICTURE_TYPES
+
+    def test_copied_pictures_stay_within_the_counted_limits(self):
+        rule = prompt.RULE_PICTURE_LIMITS_SUMMARY
+        assert "question_fork・model_knobs" in rule and "まとめはそちらを写す" in rule
+        fork = {"plate_type": "question_fork", "spec": {}}
+        plates = [dict(fork, section=s) for s in ("question", "result", "summary")]
+        assert "question_fork_over" in _ci(plates)
+
+    def test_limits_base_has_one_order_of_preference(self):
+        assert "新しく選ぶのが第一候補" in prompt.RULE_PICTURE_LIMITS_SUMMARY
+        assert "新しく選ぶのを第一候補" in prompt.RULE_SCOPE_BASE
+        assert "無いときだけ舞台かしくみの図の写し" in prompt.REPAIR_LIMITS_WITHOUT_SCOPE
+
+    def test_exceptions_are_written_where_rules_meet(self):
+        assert "question_fork の再掲は別" in prompt.RULE_STAGE_RESULT_DISTINCT
+        assert "「名前（短い正体）」の形で残して" in prompt.RULE_TERM_BUDGET
+        assert "この 2 枚には当てはめません" in prompt.RULE_OVERLAY_NARRATION
+        assert "空にできない欄なら" in prompt.RULE_LABEL_COUNT

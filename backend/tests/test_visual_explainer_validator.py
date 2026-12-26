@@ -375,3 +375,34 @@ class TestOverlayWordInsideKatakana:
 
         assert validator.overlay_word_count("絵に刺したピンと札を見てください。") == 2
         assert validator.overlay_word_count("ピンの先を見る。") == 1
+
+    def test_fuda_inside_a_kanji_word_is_not_counted(self):
+        from core.visual_explainer import validator
+
+        assert validator.overlay_word_count("線の網で名札を付ける。値札と入札、札束の話。") == 0
+        assert validator.overlay_word_count("問いの札が指す。札付きの絵。札は 3 枚。") == 3
+
+
+class TestOverlayContrastIsKept:
+    """扱った範囲と扱っていない範囲の対句は、1 字違いでも別の札（IK-1507）。"""
+
+    @staticmethod
+    def _labels(covered, outside):
+        from core.visual_explainer import validator
+
+        spec = {
+            "levels": [{"image": "generic", "label": c} for c in "一二三"], "focus": 0,
+        }
+        items = [
+            {"target": "levels/1", "tag": "covered", "label": "扱った範囲", "line": covered},
+            {"target": "", "tag": "outside", "label": "残した話題", "line": outside},
+        ]
+        out = validator.normalize_overlay("nested_zoom", spec, {"kind": "scope", "items": items})
+        return [i["label"] for i in out["items"]]
+
+    def test_one_character_contrast(self):
+        assert self._labels("量の 1 乗で効く型", "量の 2 乗で効く型") == ["扱った範囲", "残した話題"]
+        assert self._labels("大きな波で効く補正の形", "小さな波で効く補正の形") == ["扱った範囲", "残した話題"]
+
+    def test_wording_only_difference_is_still_merged(self):
+        assert self._labels("量の変化について調べる", "量の変化について調べた") == ["扱った範囲"]

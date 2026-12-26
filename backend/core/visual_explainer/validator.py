@@ -732,6 +732,12 @@ def _question_shows_answer(plate: Mapping[str, Any]) -> bool:
 RESULT_MEANING_WORDS: tuple[str, ...] = (
     "できる", "できない", "できま", "できず", "決まる", "決まら", "決ま", "残る", "残ら", "抑え", "変わらない", "変わら",
     "課題", "安心", "良くな", "改善", "まだ", "確かめられ", "分かっ", "わかっ", "見分けられ",
+    "分かり", "わかり", "分かる", "わかる", "ようにな",
+)
+#: 「だから」「これで」などで受けた可能の言い切り（「候補から外せます」「過去へたどれる」）。受ける語が無い文では、
+#: 「調べます」「比べます」のような手順の文と形で区別できないので数えない（IK-1472）。
+_RESULT_CONCLUSION_RE = re.compile(
+    r"^(?:だから|これで|これにより|このため|そのため|つまり|したがって).*[えけげせてねべめれ](?:る|ます|ません|ない)"
 )
 #: 1 本 1 枚までの絵の型のうち、ここで数える型（11 周目: 濃淡と点の 2 枚組・観測者中心の球の使い回し）。
 SINGLE_PICTURE_TYPES: tuple[str, ...] = ("scatter_pair", "sky_shells", "peaks")
@@ -756,7 +762,7 @@ def _result_meaning_missing(plate: Mapping[str, Any]) -> bool:
     if not narration.strip():
         return False
     last = _last_sentence(narration)
-    return not any(w in last for w in RESULT_MEANING_WORDS)
+    return not any(w in last for w in RESULT_MEANING_WORDS) and not _RESULT_CONCLUSION_RE.search(last)
 
 
 def _spec_label_set(plate: Mapping[str, Any]) -> set[str]:
@@ -782,8 +788,22 @@ def _backstage_spec_strings(spec: Any) -> list[str]:
     return out
 
 
+def _is_fork_answer_pair(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """分かれ道の絵を、舞台か問いで出し、結果で ``outcome`` を変えて答えとして出し直した組
+    （``prompt.RULE_QUESTION_FORK`` が認める再掲。候補のラベルは同じであるべきなので使い回しに数えない — IK-1472）。"""
+    if a.get("plate_type") != schema.PLATE_TYPE_QUESTION_FORK or b.get("plate_type") != a.get("plate_type"):
+        return False
+    results = [p for p in (a, b) if p.get("section") == "result"]
+    asked = [p for p in (a, b) if p.get("section") in ("stage", "question")]
+    if len(results) != 1 or len(asked) != 1:
+        return False
+    outcomes = [p["spec"].get("outcome") if isinstance(p.get("spec"), Mapping) else None for p in (a, b)]
+    return outcomes[0] != outcomes[1]
+
+
 def near_duplicate_pairs(plates: Iterable[Mapping[str, Any]]) -> list[tuple[int, int]]:
-    """札なしの 2 枚の図が同じ型で、ラベルの文字の 7 割以上が同じ組（並びの添字の組）。"""
+    """札なしの 2 枚の図が同じ型で、ラベルの文字の 7 割以上が同じ組（並びの添字の組）。
+    問い → 結果の分かれ道の再掲（:func:`_is_fork_answer_pair`）は除く。"""
     items = [p for p in plates or [] if isinstance(p, Mapping)]
     out: list[tuple[int, int]] = []
     for i, a in enumerate(items):
@@ -793,6 +813,8 @@ def near_duplicate_pairs(plates: Iterable[Mapping[str, Any]]) -> list[tuple[int,
         for j in range(i + 1, len(items)):
             b = items[j]
             if b.get("plate_type") != a.get("plate_type") or schema.overlay_is_active(b.get("overlay")):
+                continue
+            if _is_fork_answer_pair(a, b):
                 continue
             lb = _spec_label_set(b)
             if la and lb and len(la & lb) / max(len(la), len(lb)) >= NEAR_DUPLICATE_RATIO:
@@ -1057,13 +1079,18 @@ POSITION_WORDS: tuple[str, ...] = (
 )
 #: 札（overlay）を指す言い回し。札が無い図の原稿に残っていたら作り直しの理由にする。
 OVERLAY_WORDS: tuple[str, ...] = ("札", "ピン")
+# 「札」は漢字の語の一部（名札・値札・入札・札束）には当てない（IK-1508。「札付き」は数える。「各札」は
+# 「名札」と字面で見分けられないので数えない — 別の語に当てて作り直しを頼むより見逃す側に倒す）。
 # 「ピン」はカタカナの語の一部（スピン・スピンネットワーク・ピント・タイピング）には当てない。
 # 素の部分一致だと、スピンを扱う論文の原稿が毎回この検査に掛かった（LQG の周回・図解の作り直し）。
-_OVERLAY_WORD_RE = re.compile(r"札|(?<![\u30a1-\u30fa\u30fc])ピン(?![\u30a1-\u30fa\u30fc])")
+_OVERLAY_WORD_RE = re.compile(
+    r"(?<![\u4e00-\u9fff\u3005])札(?:(?=付)|(?![\u4e00-\u9fff\u3005]))"
+    r"|(?<![\u30a1-\u30fa\u30fc])ピン(?![\u30a1-\u30fa\u30fc])"
+)
 
 
 def overlay_word_count(text: Any) -> int:
-    """原稿が札（overlay）を指す語を言う回数（カタカナの語の中の「ピン」は数えない）。"""
+    """原稿が札（overlay）を指す語を言う回数（カタカナの語の中の「ピン」・漢字の語の中の「札」は数えない）。"""
     return len(_OVERLAY_WORD_RE.findall(str(text or "")))
 
 #: 原稿・説明文・題で「重なる・両立する」を言う語（peaks の絵と原稿の一致の検査）。
@@ -1471,8 +1498,16 @@ def _as_dict(draft: Any) -> dict | None:
     return copy.deepcopy(dict(draft)) if isinstance(draft, Mapping) else None
 
 
+#: 札の文のうち意味を担う文字（漢字・カタカナ・英数字）。ひらがな（助詞・活用）は言い回しの差とみなす。
+_CONTENT_CHAR_RE = re.compile(r"[^\W_\u3041-\u309f]")
+
+
 def _similar_to_any(text: str, seen: set[str]) -> bool:
-    """正規化した文字列が、既に出た札の文と :data:`OVERLAY_SIMILAR_RATIO` 以上似ているか。"""
+    """正規化した文字列が、既に出た札の文と :data:`OVERLAY_SIMILAR_RATIO` 以上似ていて、意味を担う文字が同じか。
+
+    扱った範囲と扱っていない範囲の札は 1 字だけ違う対句になりやすい（「1 乗で効く型」「2 乗で効く型」）。割合だけで
+    見ると、その 1 字が違いの中身なのに同じ札として落ちる（IK-1507）。
+    """
     import difflib
 
     norm = re.sub(r"[\s、。・,.]", "", text or "")
@@ -1480,6 +1515,8 @@ def _similar_to_any(text: str, seen: set[str]) -> bool:
         return False
     for other in seen:
         o = re.sub(r"[\s、。・,.]", "", other or "")
+        if _CONTENT_CHAR_RE.findall(norm) != _CONTENT_CHAR_RE.findall(o):
+            continue
         if o and difflib.SequenceMatcher(None, norm, o).ratio() >= OVERLAY_SIMILAR_RATIO:
             return True
     return False
@@ -1534,7 +1571,7 @@ def normalize_overlay(plate_type: str, spec: Mapping[str, Any], overlay: Any) ->
         if line_key and line_key in seen_lines:
             continue  # 同じ line（説明文）の札の 2 枚目も落とす
         if _similar_to_any(label_key, seen_labels) or (line_key and _similar_to_any(line_key, seen_lines)):
-            continue  # 正規化して 8 割以上同じ文の札も同じ札とみなす
+            continue  # 言い回しだけが違う文の札も同じ札とみなす
         seen_labels.add(label_key)
         if line_key:
             seen_lines.add(line_key)

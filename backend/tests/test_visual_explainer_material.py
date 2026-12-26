@@ -42,8 +42,9 @@ class TestSampleMaterial:
         titles = [s["title"] for s in sample["table"]["S"]]
         assert "Consistency relations" in titles
         assert "Conclusion" in titles
-        for item in sample["table"]["S"]:
-            assert len(item["excerpt"]) <= material_mod.SECTION_EXCERPT_MAX_CHARS
+        # 合計の上限の中で、短い節の余りを長い節に回す（IK-1465）。
+        total = sum(len(item["excerpt"]) for item in sample["table"]["S"])
+        assert total <= material_mod.SECTION_EXCERPT_TOTAL_MAX_CHARS
         # 検査用の全文は切らない（結論の数値は節の全文から照合する）。
         conclusion = next(s for s in sample["sections"].values() if s["title"] == "Conclusion")
         assert "0.92" in conclusion["full_text"]

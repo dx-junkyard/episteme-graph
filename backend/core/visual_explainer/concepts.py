@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from core.display_projection import INTERNAL_ID_TOKEN_RE, contains_pipeline_policy_token
 from core.llm_usage import usage_context
 from core.llm_worker.single_shot import structured_call
+from core.text_excerpt import excerpt as cut_excerpt
 from core.text_hygiene import UNTRUSTED_SOURCE_NOTICE
 from core.visual_explainer import schema
 from core.visual_explainer.freeform import (
@@ -62,8 +63,8 @@ SELECT_RULES: tuple[str, ...] = (
     "教科書に載っている一般的な概念だけの項目は選ばないでください。",
     "最大 {max_concepts} 個。重要な順に並べ、無理に数を埋めないでください（無ければ空の配列）。",
     "概念ごとに、その概念を述べている節の本文からの逐語引用（evidence_quotes）を 1 つ以上付けてください。"
-    "引用は素材の節の本文（S）から一字一句そのまま写してください。要約（B・T）の文は引用にできません。",
-    "name は概念の名前を短く（40 字以内）。論文の語をそのまま使い、新しい呼び名を作らないでください。",
+    "引用は素材の節の本文（S）から一字一句そのまま写し、文を省いた跡「…」をまたがないでください。要約（B・T）の文は引用にできません。",
+    "name は概念の名前を短く（{name_chars} 字以内）。論文の語をそのまま使い、新しい呼び名を作らないでください。",
     "explanation は、その概念が何で、この論文の中でなぜ要になるのかを、分野に初めてふれる学部生に向けて 2〜4 文で書いてください。",
     "narration は読み上げ原稿です。聞き手向けに 4〜6 文、1 文は短く、記号は読みで書き、LaTeX と markdown を書かないでください。",
     "visual_idea は、その概念を 1 枚の絵にするなら何をどう描くかを 2〜3 文で書いてください（形・配置・動きの向き）。"
@@ -147,7 +148,7 @@ def _data_block(title: str, payload: Any) -> str:
 def build_selection_prompt(material: Mapping[str, Any], *, max_concepts: int, existing_titles: list[str]) -> str:
     language = str(material.get("language") or "ja")
     rules = [
-        r.format(max_concepts=int(max_concepts), language_rule=_language_rule(language)) for r in SELECT_RULES
+        r.format(max_concepts=int(max_concepts), name_chars=schema.TITLE_MAX_CHARS, language_rule=_language_rule(language)) for r in SELECT_RULES
     ]
     parts = [
         SELECT_INTRO,
@@ -204,12 +205,17 @@ def _text_problem(strings: list[str], language: str) -> bool:
     return any(term.casefold() in t for term in v.forbidden_terms() for t in lowered)
 
 
+def concept_title(name: Any) -> str:
+    """概念の名前を図の題にする。上限を超えるときだけ、語と ``$…$`` の途中を避けて切る（IK-1465）。"""
+    return cut_excerpt(name, schema.CONCEPT_TITLE_MAX_CHARS - 1, keep_dollar_math=True)
+
+
 def check_concept(
     concept: Mapping[str, Any], drawing: Mapping[str, Any], material: Mapping[str, Any]
 ) -> tuple[dict | None, dict | None]:
     """概念 1 つを保存形の図にする。``(図, 落とした理由)`` のどちらか一方を返す（純関数）。"""
     language = str(material.get("language") or "ja")
-    title = " ".join(str(concept.get("name") or "").split())[: schema.TITLE_MAX_CHARS]
+    title = concept_title(concept.get("name"))
     caption = str(concept.get("explanation") or "").strip()[: schema.CAPTION_MAX_CHARS]
     if not title or not caption:
         return None, _drop(title, "concept", REASON_SHAPE)
@@ -366,7 +372,7 @@ def build_concept_plates(
             return [], []
         concepts = [c for c in ((picked or {}).get("concepts") or []) if isinstance(c, dict)][:limit]
         for concept in concepts:
-            key = normalize_title(" ".join(str(concept.get("name") or "").split())[: schema.TITLE_MAX_CHARS])
+            key = normalize_title(concept_title(concept.get("name")))
             if not key:
                 dropped.append(_drop(concept.get("name"), "concept", REASON_SHAPE))
                 continue

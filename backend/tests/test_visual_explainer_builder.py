@@ -52,6 +52,8 @@ class FakeLLM:
         item = self.generations.pop(0)
         if isinstance(item, Exception):
             raise item
+        if isinstance(item, dict):  # 結論の 1 文・鍵の用語つきの出力
+            return schema.PlatesLLMOutput.model_validate(item)
         return schema.PlatesLLMOutput.model_validate({"plates": item})
 
     def kinds(self):
@@ -173,6 +175,8 @@ class TestBuilderFlow:
         assert fake.kinds() == ["generate", "generate", "verify"]
         repair_text = fake.calls[1]["messages"][-1]["content"]
         assert "絵の型の図が" in repair_text
+        # 前回の出力を添えて、当てはまる図だけを直させる（IK-1466）。
+        assert "# 前回の出力" in repair_text and '"plate_type"' in repair_text
         assert "文の箱の型" in repair_text  # 見本は文の箱が 5 枚 — 同じ 1 回の作り直しに理由を合流する
         types = [p["plate_type"] for p in env["saved"][0]["plates"]]
         assert "apparatus" in types and "elimination" in types
@@ -477,3 +481,65 @@ def test_remaining_relation_conflict_is_saved_as_an_error_finding(env):
     assert out["status"] == "saved"
     machine = [f for f in env["saved"][0]["review_findings"] if f["quoted_text"].startswith(builder.MACHINE_FINDING_PREFIX)]
     assert machine and machine[0]["kind"] == "clarity"
+
+
+def _section_json(text: str, header: str) -> dict:
+    import json
+
+    body = text[text.index(header):]
+    start = body.index("```json") + len("```json")
+    return json.loads(body[start : body.index("\n```", start)])
+
+
+CORE = {"core_message": "量 B は量 A から決まる。", "key_terms": ["量 A", "量 B"]}
+OLD_NOTE = "結論: 量 B は量 A から決まる。／鍵の用語: 量 A・量 B"
+
+
+def test_first_repair_carries_the_previous_core_message(env):
+    """作り直しの要求に、前回の結論の 1 文と鍵の用語が入る（IK-1506）。"""
+    drafts = _with_pictures(env["material"])
+    fake = FakeLLM([{**CORE, "plates": drafts[:1]}, {**CORE, "plates": drafts}])
+    _run(fake)
+    sent = _section_json(fake.calls[1]["messages"][-1]["content"], "# 前回の出力")
+    assert {k: sent[k] for k in CORE} == CORE
+    assert [p["title"] for p in sent["plates"]] == [drafts[0]["title"]]
+
+
+def test_full_repair_carries_the_previous_core_message(env):
+    drafts = _with_pictures(env["material"])
+    broken = [dict(drafts[0], spec={})]
+    fake = FakeLLM([{**CORE, "plates": broken}, {**CORE, "plates": drafts}])
+    _run(fake)
+    text = fake.calls[1]["messages"][-1]["content"]
+    assert "すべて機械検査で落ちました" in text
+    assert _section_json(text, "# 前回の出力")["key_terms"] == CORE["key_terms"]
+
+
+def _run_revision(env, second_core):
+    """作り直しが 2 回走る列（鍵の用語の検査で 1 回・照合の指摘で 1 回）と、指摘による作り直しの要求。"""
+    drafts = _with_pictures(env["material"])
+    fake = FakeLLM(
+        [{**CORE, "plates": drafts}, {**CORE, "plates": drafts}, {**second_core, "plates": drafts}],
+        findings_seq=[[_finding(2)], []],
+    )
+    _run(fake)
+    assert fake.kinds() == ["generate", "generate", "verify", "generate", "verify"]
+    sent = _section_json(fake.calls[3]["messages"][-1]["content"], "# 前回の図")
+    return sent, env["saved"][0]["plates"]
+
+
+def test_revision_carries_the_core_once_and_keeps_order_out_of_the_plate(env):
+    new = {"core_message": "量 C が決まる。", "key_terms": ["量 C"]}
+    sent, saved = _run_revision(env, new)
+    assert {k: sent[k] for k in CORE} == CORE
+    # 機械が足した notes の行は渡さない（写されると新しい結論と並んで残る）。
+    assert not any("結論: " in n for p in sent["plates"] for n in p["plate"]["notes"])
+    # order は出力の形に無いキー。図の中に混ぜると写されて出力が丸ごと形に合わなくなる（IK-1511）。
+    assert [p["plate_order"] for p in sent["plates"]] == list(range(len(sent["plates"])))
+    assert all(set(p["plate"]) <= set(schema.PlateDraftLLMWire.model_fields) for p in sent["plates"])
+    assert [n for n in saved[0]["notes"] if n.startswith("結論: ")] == ["結論: 量 C が決まる。／鍵の用語: 量 C"]
+
+
+def test_revision_without_core_keeps_the_previous_core_note(env):
+    _, saved = _run_revision(env, {})
+    assert OLD_NOTE in saved[0]["notes"]

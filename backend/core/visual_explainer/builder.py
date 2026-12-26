@@ -199,6 +199,21 @@ def _core_of(drafts: Any) -> tuple[str, list[str]]:
     return core, terms
 
 
+#: 1 枚目の図の notes に残す「結論: …／鍵の用語: …」の行の頭（作り直しの入力から外すときの見分けにも使う）。
+_CORE_NOTE_PREFIXES: tuple[str, ...] = ("結論: ", "鍵の用語: ")
+
+
+def _without_core_note(plates: list[dict]) -> list[dict]:
+    """:func:`_attach_core_note` が足した行を外した写し。
+
+    付けたまま作り直しに渡すと、AI が notes に写し、結論が変わったときに古い行が新しい行と並んで残る（IK-1506）。
+    """
+    return [
+        {**p, "notes": [n for n in p.get("notes") or [] if not str(n).startswith(_CORE_NOTE_PREFIXES)]}
+        for p in plates
+    ]
+
+
 def _attach_core_note(plates: list[dict], core: str, terms: list[str]) -> None:
     """結論の 1 文と鍵の用語を、1 枚目の図の notes に「結論: …／鍵の用語: …」として残す。
 
@@ -389,6 +404,8 @@ def _revise_with_findings(
     dropped: list[dict],
     findings: list[dict],
     *,
+    core: str,
+    key_terms: list[str],
     material: dict,
     max_plates: int,
     dismissed: set,
@@ -403,7 +420,9 @@ def _revise_with_findings(
     """
     messages = [
         {"role": "user", "content": content},
-        {"role": "user", "content": prompt.build_revision_prompt(passed, findings)},
+        {"role": "user", "content": prompt.build_revision_prompt(
+            _without_core_note(passed), findings, core_message=core, key_terms=key_terms
+        )},
     ]
     with usage_context(FEATURE_GENERATE, user_id=user_id or None, document_id=doc_id or None):
         try:
@@ -418,6 +437,8 @@ def _revise_with_findings(
     r_passed, r_excess_same = drop_excess_same_type(r_passed)
     trim_overlay_lines(r_passed)
     r_core, r_terms = _core_of(revised)
+    if not (r_core or r_terms):
+        r_core, r_terms = core, key_terms
     _attach_core_note(r_passed, r_core, r_terms)
     r_dropped = r_dropped + r_excess + r_excess_same
     if not r_passed:
@@ -526,7 +547,9 @@ def build_and_store_plates(
             ]
             if not passed or too_few or too_many_boxes or issues:
                 repair_text = (
-                    prompt.build_repair_prompt(dropped)
+                    prompt.build_repair_prompt(
+                        dropped, previous=drafts, core_message=core, key_terms=key_terms
+                    )
                     if not passed
                     else prompt.build_too_few_pictures_prompt(
                         schema.MIN_PICTURE_PLATES,
@@ -537,6 +560,10 @@ def build_and_store_plates(
                         undefined_key_terms=undefined_key_terms(passed, key_terms),
                         missing_pins=missing_pin_tags(passed),
                         relation_words=relation_conflicts(passed),
+                        previous=drafts,
+                        dropped=[d for d in dropped if d.get("check") != "dismissed"],
+                        core_message=core,
+                        key_terms=key_terms,
                     )
                 )
                 messages = [
@@ -587,6 +614,8 @@ def build_and_store_plates(
                 passed,
                 dropped,
                 findings,
+                core=core,
+                key_terms=key_terms,
                 material=material,
                 max_plates=max_plates,
                 dismissed=dismissed,

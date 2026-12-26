@@ -31,6 +31,8 @@ import re
 from typing import Any, Iterable, Mapping
 
 from core.display_projection import INTERNAL_ID_TOKEN_RE
+from core.text_excerpt import excerpt as cut_excerpt
+from core.text_excerpt import split_sentences
 from core.text_hygiene import sanitize_source_text_for_prompt, scrub_internal_placeholders
 
 logger = logging.getLogger(__name__)
@@ -46,8 +48,24 @@ MAX_SYMBOLS = 40
 MAX_MODULES = 10
 MAX_SECTIONS = 16
 MAX_CLAIMS = 40
+#: 最初の見出しより前にある本文（要旨・見出しなしで始まる導入）を束ねる節。構造化の節ではないので ID は索引の中だけ（IK-1473）。
+PREAMBLE_SECTION_ID = "_preamble"
+PREAMBLE_SECTION_TITLE = "冒頭（最初の見出しより前の本文）"
+#: 上の節に入れるブロックの種別（題・著者・参考文献・見出しは入れない。種別の無いブロックは本文とみなす）。
+_PREAMBLE_BLOCK_TYPES = frozenset({
+    "", "body_paragraph", "equation_block", "figure_caption", "table_caption", "list_item", "unknown",
+})
 #: プロンプトに載せる節本文の抜粋（節ごと）。検査用の全文は別に保持する。
 SECTION_EXCERPT_MAX_CHARS = 1500
+#: 全節の抜粋の合計。節の少ない論文（見出しの無い論文は節 1 つ）では、使わない分を長い節に回す（IK-1465）。
+SECTION_EXCERPT_TOTAL_MAX_CHARS = MAX_SECTIONS * SECTION_EXCERPT_MAX_CHARS
+#: 抜粋で文を飛ばした跡。またいだ引用は原文と一致しない（プロンプトで禁じる）。
+EXCERPT_GAP = "…"
+#: 節の書き出し・結びに割り当てる割合（残りは 数値を含む文 → 書き出しの続き の順に使う）。
+_EXCERPT_LEAD_RATIO = 0.4
+_EXCERPT_TAIL_RATIO = 0.15
+#: 図に写せる数値を持つ文（小数・3 桁以上の数・冪・百分率）。年だけの文は数えない。
+_NUMERIC_SENTENCE_RE = re.compile(r"\d\.\d|\d\s*\^|\d\s*\\?%|(?<!\d)(?!(?:1[89]|20)\d\d(?!\d))\d{3,}")
 #: プロンプトに載せる式の LaTeX（検査用の全文は別に保持する）。
 EQUATION_LATEX_MAX_CHARS = 700
 TEXT_MAX_CHARS = 400
@@ -106,7 +124,10 @@ def normalize_ws(text: Any) -> str:
 
 
 def _clean(value: Any, limit: int = TEXT_MAX_CHARS) -> str:
-    """プロンプトに載せる文字列（制御文字・内部参照・内部 ID を除き、上限で切る）。"""
+    """プロンプトに載せる文字列（制御文字・内部参照・内部 ID を除く）。
+
+    上限を超えるときは文・語の境目で切って「…」を付ける（``$…$`` の途中では切らない — IK-1465）。
+    """
     if value is None:
         return ""
     text = sanitize_source_text_for_prompt(str(value))
@@ -115,7 +136,97 @@ def _clean(value: Any, limit: int = TEXT_MAX_CHARS) -> str:
     # 内部 ID を除いた跡の「[] 」や連続空白を詰める。
     text = re.sub(r"\[\s*\]", "", text)
     text = normalize_ws(text)
-    return text[:limit]
+    if len(text) <= limit:
+        return text
+    # 上限より長い数式で始まる文は、数式を保って切れる位置が無い。そのときだけ数式の中の語の境目で切る。
+    return cut_excerpt(text, limit - 1, keep_dollar_math=True) or cut_excerpt(text, limit - 1)
+
+
+def _excerpt_budgets(lengths: list[int]) -> list[int]:
+    """節ごとの抜粋の上限。各節に :data:`SECTION_EXCERPT_MAX_CHARS` を保証し、余りを長い節へ等分に回す。"""
+    budgets = [SECTION_EXCERPT_MAX_CHARS] * len(lengths)
+    spare = SECTION_EXCERPT_TOTAL_MAX_CHARS - sum(min(n, SECTION_EXCERPT_MAX_CHARS) for n in lengths)
+    hungry = [i for i, n in enumerate(lengths) if n > SECTION_EXCERPT_MAX_CHARS]
+    while spare > 0 and hungry:
+        share = spare // len(hungry)
+        if share <= 0:
+            break
+        for i in list(hungry):
+            extra = min(share, lengths[i] - budgets[i])
+            budgets[i] += extra
+            spare -= extra
+            if budgets[i] >= lengths[i]:
+                hungry.remove(i)
+    return budgets
+
+
+def _excerpt_sentences(blocks: Iterable[str]) -> list[str]:
+    """節のブロックを文に分ける（``$…$`` の途中では分けない）。"""
+    out: list[str] = []
+    for block in blocks:
+        pending = ""
+        for sentence in split_sentences(_clean(block, 10**6)):
+            pending = f"{pending} {sentence}" if pending else sentence
+            if pending.count("$") % 2 == 0:
+                out.append(pending)
+                pending = ""
+        if pending:
+            out.append(pending)
+    return out
+
+
+def _section_excerpt(blocks: Iterable[str], limit: int) -> tuple[str, bool]:
+    """節の本文の抜粋（文の単位・原文の順）。戻り値は（抜粋, 省いた文があるか）。
+
+    先頭から字数で切ると、文が途中で終わり、後ろにある結果の数値が 1 つも素材に載らない（IK-1465）。
+    書き出し → 結び → 数値を含む文（節の全体から均等に）→ 書き出しの続き の順に、上限まで文を選ぶ。
+    """
+    sentences = _excerpt_sentences(blocks)
+    whole = " ".join(sentences)
+    if len(whole) <= limit:
+        return whole, False
+    # 1 文の費用は、飛ばした跡の分まで先に見込む（続きの文なら余る）。
+    cost = [len(s) + len(EXCERPT_GAP) + 2 for s in sentences]
+    usable = limit - len(EXCERPT_GAP) - 1
+    chosen: set[int] = set()
+    used = 0
+
+    def take(indexes: Iterable[int], budget: float, *, contiguous: bool) -> None:
+        """``budget`` 字までを足す。``contiguous`` は入らない文に出会ったら止める。"""
+        nonlocal used
+        ceiling = min(usable, used + budget)
+        for i in indexes:
+            if i in chosen:
+                continue
+            if used + cost[i] > ceiling:
+                if contiguous:
+                    break
+                continue
+            chosen.add(i)
+            used += cost[i]
+
+    order = range(len(sentences))
+    take(order, usable * _EXCERPT_LEAD_RATIO, contiguous=True)
+    take(reversed(order), usable * _EXCERPT_TAIL_RATIO, contiguous=True)
+    numeric = [i for i in order if i not in chosen and _NUMERIC_SENTENCE_RE.search(sentences[i])]
+    room = max(1, usable - used)
+    stride = max(1, -(-sum(cost[i] for i in numeric) // room))
+    for offset in range(stride):
+        take(numeric[offset::stride], usable, contiguous=False)
+    take(order, usable, contiguous=True)
+    if not chosen:
+        # 1 文だけで上限を超える（文の区切りの無い本文）。語の境目で切る。
+        return cut_excerpt(whole, limit, keep_dollar_math=True), True
+    parts: list[str] = []
+    previous = -1
+    for i in sorted(chosen):
+        if i != previous + 1:
+            parts.append(EXCERPT_GAP)
+        parts.append(sentences[i])
+        previous = i
+    if previous != len(sentences) - 1:
+        parts.append(EXCERPT_GAP)
+    return " ".join(parts), True
 
 
 def _raw(value: Any) -> str:
@@ -137,6 +248,14 @@ def _strs(value: Any) -> list[str]:
 
 def _mapping(value: Any) -> dict:
     return value if isinstance(value, dict) else {}
+
+
+def _is_preamble_block(block: Mapping[str, Any]) -> bool:
+    """節に属さないブロックのうち、本文として素材に載せるもの（表紙・後付けの印の付いたものは除く）。"""
+    raw = _mapping(block.get("raw"))
+    if raw.get("front_matter") or raw.get("back_matter"):
+        return False
+    return str(block.get("block_type") or "") in _PREAMBLE_BLOCK_TYPES
 
 
 def _coverage(population: int, processed: int, *, unit: str, reason: str) -> dict:
@@ -244,16 +363,31 @@ def build_material_from_parts(
     )
     block_section: dict[str, str] = {}
     section_full: dict[str, list[str]] = {}
+    #: 抜粋に使うブロック（表紙・後付けを除く。検査用の全文 ``section_full`` には残す）。
+    section_body: dict[str, list[str]] = {}
+    before_first_section = True
     for block in blocks:
         bid = str(block.get("block_id") or "")
         sid = str(block.get("section_id") or "")
+        if sid:
+            before_first_section = False
+        elif before_first_section and _is_preamble_block(block):
+            sid = PREAMBLE_SECTION_ID
         if bid and sid:
             block_section[bid] = sid
         text = _raw(block.get("text"))
         if sid and text.strip():
             section_full.setdefault(sid, []).append(text)
+            raw_meta = _mapping(block.get("raw"))
+            if not (raw_meta.get("front_matter") or raw_meta.get("back_matter")):
+                section_body.setdefault(sid, []).append(text)
 
     sections: dict[str, dict] = {}
+    if PREAMBLE_SECTION_ID in section_full:
+        sections[PREAMBLE_SECTION_ID] = {
+            "title": PREAMBLE_SECTION_TITLE,
+            "full_text": "\n".join(section_full[PREAMBLE_SECTION_ID]),
+        }
     for section in sections_raw:
         sid = str(section.get("section_id") or "")
         if not sid:
@@ -457,15 +591,18 @@ def build_material_from_parts(
     # --- 節（S）-----------------------------------------------------------
     section_ids = [sid for sid in sections if sections[sid]["full_text"].strip() or sections[sid]["title"]]
     section_handle: dict[str, str] = {}
-    for sid in section_ids[:MAX_SECTIONS]:
+    shown_sections = section_ids[:MAX_SECTIONS]
+    bodies = [section_body.get(sid) or section_full.get(sid, []) for sid in shown_sections]
+    budgets = _excerpt_budgets([sum(len(t) + 1 for t in body) for body in bodies])
+    for sid, body, budget in zip(shown_sections, bodies, budgets):
         section = sections[sid]
-        excerpt = _clean(section["full_text"], SECTION_EXCERPT_MAX_CHARS)
+        excerpt, excerpt_cut = _section_excerpt(body, budget)
         section_handle[sid] = _register(
             "S",
             {
                 "title": section["title"],
                 "excerpt": excerpt,
-                "excerpt_truncated": len(normalize_ws(section["full_text"])) > SECTION_EXCERPT_MAX_CHARS,
+                "excerpt_truncated": excerpt_cut,
                 "equations": [eq_handle[e] for e, eq in equations.items() if eq["section_id"] == sid and e in eq_handle],
             },
             section_ids=[sid],

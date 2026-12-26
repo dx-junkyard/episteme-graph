@@ -30,7 +30,10 @@ RULE_NO_WIDENING = "原文が一部について述べていることを、全体
 RULE_KEEP_REMAINDER = "消える・含まない・左右されないと書くときは、残るものを同じ図に書いてください。"
 RULE_ESTIMATE = "見積もりは見積もりと書いてください。素材の主張の種別（kind）が見積もりのものを、得られた結果として書かないでください。"
 RULE_CONDITIONS = "数値を載せるときは、その数値が成り立つ条件を条件の欄（conditions）に書いてください。"
-RULE_QUOTES = "かぎ括弧「」は原文の逐語引用にだけ使ってください。素材の要約（B・T）の語をかぎ括弧で引かないでください。"
+RULE_QUOTES = (
+    "かぎ括弧「」は原文の逐語引用にだけ使ってください。素材の要約（B・T）の語をかぎ括弧で引かないでください。"
+    "節の抜粋（excerpt）の「…」は文を省いた跡です。「…」をまたいで引用しないでください。"
+)
 RULE_NARRATION = (
     "読み上げ原稿（narration）は聞き手向けに書いてください。1 枚 4〜6 文で、1 文は短くしてください。"
     "記号は読みで書き、数式と記号列は言葉にしてください。LaTeX と markdown を書かないでください。"
@@ -42,7 +45,7 @@ RULE_PICTURE_TYPES = (
     "少なくとも {min_pictures} 枚は絵の型（下の「絵の型」の一覧）にしてください。"
     "文の箱の型（glance・premises・chain・lanes・comparison）は 1 本に {max_text_boxes} 枚までにしてください。"
     "限界（limits）とまとめ（summary）は絵と札（overlay）で描き、文の箱を使うのは、舞台の絵に札を付けられないときの限界の premises か、"
-    "札付きのまとめが作れないときの glance のどちらか 1 枚だけです。問い（question）は絵の型で描いてください。"
+    "札付きのまとめが作れないときの glance、ほかの絵の型でどうしても描けない流れの chain のうち、どれか 1 枚だけです。問い（question）は絵の型で描いてください。"
     "量の大小・増減・重なり・消える／残るは、文ではなく絵の型の欄（幅・高さ・位置・向き・消える／残るなど）で表してください。"
 )
 RULE_TERM_PLATES = (
@@ -64,7 +67,7 @@ RULE_MOTIVATION = (
     "舞台（stage）の図の原稿の最初の 1〜2 文では、この分野の人が知りたいことと、この論文がそれにどう効くかを言ってください。"
     "原稿と一般的な説明では、論文の技術的な困りごと（近似・補正・重み）で止めず、"
     "素材の導入・要旨の節に書かれている「より大きな問い」（〜の正体、〜という予言が正しいか、〜とのずれ、〜を観測できるようにする、など）を、"
-    "その節の語で名指ししてください。原稿は「何を測る話か → その先にある大きな問い → この論文が解く困りごと → 解けると何に近づくか」の順に"
+    "その節の語で名指ししてください。原稿は「何を測る話か → その先にある大きな問い（分かると何が決まるのか） → この論文が解く困りごと → 解けると何に近づくか」の順に"
     "4 文以内で言ってください。導入にそうした問いが書かれていないときだけ、技術的な困りごとで止めてかまいません。"
     "計算機の中のデータで試したなど、結果を見る前に知るべき前提は、結果の図より前に言ってください。"
     "論文に書かれていない動機は足さないでください。"
@@ -138,7 +141,9 @@ RULE_PICTURE_LIMITS_SUMMARY = (
     "まとめ（summary）の図は、結論が見える絵（結果（result）の図と同じ絵の型・同じ仕様（spec））を写し、札（overlay）の kind を pins にして、"
     "問い（question）・やり方（method）・分かったこと（finding）を 1 つずつ、絵の部品（target）に結び付けてください。"
     "舞台の絵を写すのは、結果の絵が無いときだけにしてください。札付きのまとめを作ったら glance は作らないでください。"
-    "限界（limits）の図は、扱った範囲と扱っていない範囲の両方が部品として描かれている絵（舞台かしくみの図と同じ絵の型・同じ仕様）を写し、"
+    "写した図も枚数に数える型（question_fork・model_knobs）は、写すと上限を超えるなら土台にしないでください"
+    "（結果で question_fork を再掲するときは、結果の図をもう 1 枚別の絵の型で作り、まとめはそちらを写す）。"
+    "限界（limits）の図は、扱った範囲と扱っていない範囲の両方が部品として描かれている絵にし（新しく選ぶのが第一候補。無いときだけ舞台かしくみの図を写す）、"
     "札の kind を scope にして、論文が扱った部品を covered の札で指し（target にその部品のキー）、扱っていない範囲を outside の札で書いてください。"
     "札を付けられないときだけ、限界は premises、まとめは glance にしてください（文の箱は 1 本に 1 枚まで）。"
 )
@@ -177,12 +182,13 @@ RULE_ANALOGY_TYPES = (
     "「この絵は〇〇そのものではありません」と断らなければならない型は選ばないでください。"
 )
 RULE_LABEL_COUNT = (
-    "対象の像の型では、原稿で触れない部品のラベルは空にし、ラベルを付ける部品は原稿で必ず名前を呼んでください。"
+    "対象の像の型では、原稿で触れない部品のラベルは空にし（空にできない欄なら、その部品を置かない）、ラベルを付ける部品は原稿で必ず名前を呼んでください。"
     "1 枚の図で名前を呼ぶ部品は 5 つまでにしてください。"
 )
 RULE_STAGE_RESULT_DISTINCT = (
     "舞台（stage）と結果（result）では、同じ図の中で他の図と同じ型を使わないでください。"
-    "結果の図の型は、ことば・問いで使った型と変えるか、同じ型なら比べる相手を足した形にしてください。"
+    "結果の図の型は、ことば・問いで使った型と変えるか、同じ型なら比べる相手を足した形にしてください"
+    "（結果で outcome を変えた question_fork の再掲は別です）。"
 )
 RULE_OVERLAY = (
     "札（overlay）は絵の型の図でだけ使ってください。札が要らない図では kind を none、items を空にしてください。"
@@ -267,6 +273,7 @@ RULE_ABBREVIATIONS = (
 RULE_TERM_BUDGET = (
     "原稿・ラベル・札に出す名詞は、結論の 1 文の鍵の用語（key_terms・最大 3 つ）と、中学生が知っている言葉だけにしてください。"
     "素材の専門語を使いたくなったら、「○○の大きさ」「○○の向きによる違い」のように、何であるかを言う言葉に置き換えてください。"
+    "ただし、図のラベルに書く固有の名前（粒子・天体・標本・装置など）は消さず、「名前（短い正体）」の形で残してください。"
     "限界の図の原稿と札でも同じです（限界で新しい専門語を出さない）。"
     "結論の 1 文にもう 1 つの量（結果の軸の量など）が要るなら、それも key_terms に入れて定義の図を持たせ、"
     "結論の文を鍵の用語（3 つまで）だけで言えるように書き直してください。"
@@ -297,6 +304,7 @@ RULE_MOTIVATION_STATEMENT = (
 RULE_OVERLAY_NARRATION = (
     "まとめと限界の原稿では、絵の説明をしないでください。「問いの札が指すのは〜」「ピンは〜を指します」「斜線の部分は〜」のように、"
     "札・ピン・霧そのものを主語にせず、内容（問いは何だったか・どうやったか・何が分かったか・どこまでが範囲か）を言ってください。"
+    "「部品を指しながら進める」「すべての部品に触れる」の決まりは、この 2 枚には当てはめません。"
 )
 RULE_OVERLAY_TEXT_LENGTH = (
     "札の label は 16 字まで、line は 28 字までにしてください（それより長いと画面で切れます）。同じ label の札を 2 枚作らないでください。"
@@ -334,7 +342,7 @@ RULE_PEAKS_REFERENCE_POSITION = (
     "「外れる・ずれる」と言うなら山の外に置いてください。"
 )
 RULE_NO_REUSE = (
-    "同じ絵の型で、ほぼ同じ仕様の図を 1 本の中で 2 回使わないでください（舞台と 2 枚目が同じ絵、にしない）。札の付いた再掲は別です。"
+    "同じ絵の型で、ほぼ同じ仕様の図を 1 本の中で 2 回使わないでください（舞台と 2 枚目が同じ絵、にしない）。札の付いた再掲と、結果で outcome を変えた question_fork の再掲は別です。"
     "scatter_pair と sky_shells は、札の付いていない図では 1 本に 1 枚までにしてください。"
 )
 RULE_TITLE_DRAWN = (
@@ -417,7 +425,7 @@ RULE_PLATE_LIMIT = (
     "しくみ（mechanism）は結論の 1 文に要るときだけ 1 枚にしてください。"
     "1 枚目（舞台・stage）は対象そのものの像にしてください（nested_zoom・structure_web・apparatus・curved_space など。"
     "scene の代わりに使います。scene はそれらで描けないときだけにしてください）。"
-    "限界は絵 + 札 scope、まとめは結論が見える絵（結果の図）+ 札 pins を第一候補にし、問い（question）には絵の型か chain を使ってください。"
+    "限界は絵 + 札 scope、まとめは結論が見える絵（結果の図）+ 札 pins を第一候補にし、問い（question）には絵の型を使ってください。"
     "各図の section に、その図の構成の中の役割を書いてください。"
 )
 RULE_NUMBERS = (
@@ -822,7 +830,7 @@ REVISE_PRECISION_NOTE = (
 )
 REVISE_WITH_FINDINGS_HEADER = (
     "前回の図に対して、別の読み手が素材と突き合わせて次の指摘を挙げました。"
-    "当てはまるものを直して、同じ JSON の形（plates の配列）で図をすべて作り直してください。"
+    "当てはまるものを直して、同じ JSON の形（core_message・key_terms・plates）で図をすべて作り直してください。"
 )
 #: 作り直しで指摘の付いた図を削らせない（しくみの核心の図が抜けるのを防ぐ）。
 REVISE_KEEP_FLAGGED = (
@@ -866,7 +874,7 @@ REPAIR_SUMMARY_WITHOUT_PINS = (
     "札の kind を pins にして、問い・やり方・分かったことを、一覧のキーで互いに違う絵の部品に結び付けてください。"
 )
 REPAIR_LIMITS_WITHOUT_SCOPE = (
-    "限界（limits）の絵に札 scope がありませんでした。舞台かしくみの図と同じ絵の型・同じ仕様を写し、札の kind を scope にして、"
+    "限界（limits）の絵に札 scope がありませんでした。扱った範囲と扱っていない範囲が 1 枚で見える絵（無いときだけ舞台かしくみの図の写し）に、札の kind を scope にして、"
     "扱った部品を covered、扱っていない範囲を outside の札で書いてください。"
 )
 REPAIR_POSITION_WORDS = (
@@ -912,7 +920,8 @@ REPAIR_STAGE_MOTIVATION = (
     "2 文目までに、この論文に固有のことを素材の語で 1 文で言い切ってください。"
 )
 REPAIR_QUESTION_FORK_OVER = (
-    "question_fork が札付きも含めて 1 本に {max_fork} 枚を超えていました。舞台か問いの 1 枚と、結果での再掲 1 枚だけにしてください。"
+    "question_fork が札付きも含めて 1 本に {max_fork} 枚を超えていました。舞台か問いの 1 枚と、結果での再掲 1 枚だけにしてください"
+    "（まとめ・限界が分かれ道の絵なら、別の絵を土台にする）。"
 )
 REPAIR_OVERLAY_NARRATION_META = (
     "札の付いた図の原稿が「札」「ピン」を何度も言っていました。札やピンを主語にせず、問い・やり方・分かったこと・範囲の中身を言ってください。"
@@ -935,6 +944,7 @@ REPAIR_RESULT_LACKS_KEY_TERMS = "結果（result）の図の原稿に鍵の用�
 REPAIR_RESULT_MEANING_MISSING = (
     "結果の図の原稿の最後の文が、結果の意味を言っていませんでした。最後の 1 文で「だから何が良くなったか／何がまだ決まらないか」を言い、"
     "効果なし・変わらないなら、それが安心なのか課題なのかを言ってください。"
+    "両方を 1 文に詰め込まず、どちらか一方を短い 1 文で言ってください。"
 )
 REPAIR_NEAR_DUPLICATE = "同じ絵の型で、ほぼ同じ仕様の図が 2 枚ありました。2 枚目は、その論文に固有の別の絵に置き換えてください。"
 REPAIR_SINGLE_PICTURE_OVER = "scatter_pair か sky_shells が、札の付いていない図で 1 本に 2 枚以上ありました。1 枚だけにしてください。"
@@ -1025,9 +1035,17 @@ def build_too_few_pictures_prompt(
     undefined_key_terms: Iterable[str] | None = None,
     missing_pins: Iterable[str] | None = None,
     relation_words: Iterable[str] | None = None,
+    previous: Iterable[Mapping[str, Any]] | None = None,
+    dropped: Iterable[Mapping[str, Any]] | None = None,
+    core_message: str = "",
+    key_terms: Iterable[str] | None = None,
 ) -> str:
     """絵の型が足りない／文の箱の型が多すぎる／構成の規則に違反するときの 1 回だけの作り直し指示
-    （理由は該当するものだけ。``composition`` は ``validator.composition_issues`` の語）。"""
+    （理由は該当するものだけ。``composition`` は ``validator.composition_issues`` の語）。
+
+    ``previous``（前回の出力の図）を渡すと、それを添えて「当てはまる図だけを直す」指示にする（IK-1466）。
+    ``dropped`` は、その中で機械検査に落ちた図と理由。``core_message`` / ``key_terms`` は前回の結論の 1 文と
+    鍵の用語（指摘が鍵の用語を名指しするのに、前回何を選んだかが見えないと別の結論に変わる — IK-1506）。"""
     reasons = []
     if too_few:
         reasons.append(REPAIR_TOO_FEW_PICTURES.format(min_pictures=int(min_pictures)))
@@ -1050,53 +1068,100 @@ def build_too_few_pictures_prompt(
         reasons.append(REPAIR_PINS_MISSING_TAG_NAME.format(name=str(name)[: schema.SHORT_TEXT_MAX_CHARS]))
     for word in undefined_key_terms or ():
         reasons.append(REPAIR_KEY_TERM_UNDEFINED_WORD.format(word=str(word)[: schema.SHORT_TEXT_MAX_CHARS]))
-    return "\n".join(reasons) + "\n\n規則を守って、同じ JSON の形（plates の配列）で図を作り直してください。"
+    lines = _dropped_lines(dropped or ())
+    if lines:
+        reasons.append("次の図は機械検査で落ちました。理由を直してください:\n" + "\n".join(lines))
+    tail = _previous_output_block(previous, core_message, key_terms)
+    return "\n".join(reasons) + "\n\n規則を守って、同じ JSON の形（core_message・key_terms・plates）で図を作り直してください。" + tail
 
 
-#: 作り直しで前回の図を渡すときに載せる図のキー（出所は持ち手ではなく解決済みの表示なので渡さない）。
+REPAIR_KEEP_THE_REST = (
+    "前回の出力を下に付けます。上の理由に当てはまる図だけを直し（足りない図は足し）、当てはまらない図は変えずにそのまま、"
+    "全部の図を返してください。結論の 1 文（core_message）と鍵の用語（key_terms）も、理由に当てはまらなければ前回のまま返してください。"
+)
+
+
+def _core_payload(core_message: Any, key_terms: Iterable[str] | None) -> dict[str, Any]:
+    return {
+        "core_message": str(core_message or "").strip(),
+        "key_terms": [str(t) for t in key_terms or () if str(t).strip()],
+    }
+
+
+def _previous_output_block(
+    previous: Iterable[Mapping[str, Any]] | None, core_message: str = "", key_terms: Iterable[str] | None = None
+) -> str:
+    """前回の出力（結論の 1 文・鍵の用語・素材の持ち手と逐語引用つきの図）。図が無ければ空。
+    AI の出力なので untrusted 区画に置く。"""
+    plates = [dict(p) for p in previous or () if isinstance(p, Mapping)]
+    if not plates:
+        return ""
+    return REPAIR_KEEP_THE_REST + "\n\n" + _data_block(
+        "前回の出力", {**_core_payload(core_message, key_terms), "plates": plates}
+    )
+
+
+def _dropped_lines(dropped: Iterable[Mapping[str, Any]]) -> list[str]:
+    return [
+        f"- 「{str(item.get('title') or '（題なし）')}」: {str(item.get('reason') or '')}"
+        for item in dropped
+        if isinstance(item, Mapping)
+    ]
+
+
+#: 作り直しで前回の図を渡すときに載せる図のキー（出所は持ち手ではなく解決済みの表示なので渡さない。
+#: ``order`` は出力の形に無いキーなので図の中に混ぜず、外側の ``plate_order`` で渡す — IK-1511）。
 _REVISION_PLATE_KEYS = (
-    "order", "plate_type", "section", "title", "spec", "caption", "narration", "general_note", "overlay", "notes",
+    "plate_type", "section", "title", "spec", "caption", "narration", "general_note", "overlay", "notes",
 )
 
 
 def build_revision_prompt(
-    plates: Iterable[Mapping[str, Any]], findings: Iterable[Mapping[str, Any]]
+    plates: Iterable[Mapping[str, Any]],
+    findings: Iterable[Mapping[str, Any]],
+    *,
+    core_message: str = "",
+    key_terms: Iterable[str] | None = None,
 ) -> str:
     """照合の指摘を添えた 1 回だけの作り直し指示。
 
-    前回の図（``order`` で指摘の ``plate_order`` と対応）と指摘を並べる。指摘は AI の出力で、
+    前回の結論の 1 文・鍵の用語・図（``plate_order`` で指摘と対応）と指摘を並べる。指摘は AI の出力で、
     素材の逐語を含むので untrusted 区画に隔離する。
     """
     keys = tuple(schema.ReviewFinding.model_fields)
     payload = [{k: f.get(k) for k in keys if k in f} for f in findings if isinstance(f, Mapping)]
     previous = [
-        {k: p.get(k) for k in _REVISION_PLATE_KEYS if k in p} for p in plates if isinstance(p, Mapping)
+        {"plate_order": p.get("order"), "plate": {k: p.get(k) for k in _REVISION_PLATE_KEYS if k in p}}
+        for p in plates
+        if isinstance(p, Mapping)
     ]
     return (
         REVISE_WITH_FINDINGS_HEADER
         + REVISE_KEEP_FLAGGED
         + REVISE_PRECISION_NOTE
         + "\n\n"
-        + _data_block("前回の図", previous)
+        + _data_block("前回の図", {**_core_payload(core_message, key_terms), "plates": previous})
         + "\n\n"
         + _data_block("照合の指摘", payload)
-        + "\n\n出所（source_handles）と逐語引用（evidence_quotes）も、最初の指示どおりに付け直してください。"
+        + "\n\nplate_order は指摘との対応を示す番号です。出力の図には書かないでください。"
+        "結論の 1 文（core_message）と鍵の用語（key_terms）は、指摘に当てはまらなければ前回のまま返してください。"
+        "出所（source_handles）と逐語引用（evidence_quotes）も、最初の指示どおりに付け直してください。"
     )
 
 
-def build_repair_prompt(dropped: Iterable[Mapping[str, Any]]) -> str:
-    """全部の図が検査で落ちたときの 1 回だけの作り直し指示（理由は事実文）。"""
-    lines = []
-    for item in dropped:
-        title = str(item.get("title") or "（題なし）")
-        reason = str(item.get("reason") or "")
-        lines.append(f"- 「{title}」: {reason}")
-    body = "\n".join(lines) or "- （理由は記録されていません）"
+def build_repair_prompt(
+    dropped: Iterable[Mapping[str, Any]],
+    previous: Iterable[Mapping[str, Any]] | None = None,
+    core_message: str = "",
+    key_terms: Iterable[str] | None = None,
+) -> str:
+    """全部の図が検査で落ちたときの 1 回だけの作り直し指示（理由は事実文。``previous`` は前回の出力の図）。"""
+    body = "\n".join(_dropped_lines(dropped)) or "- （理由は記録されていません）"
     return (
         "前回の図は、すべて機械検査で落ちました。落ちた理由:\n"
         f"{body}\n\n"
-        "規則を守って、同じ JSON の形（plates の配列）で図を作り直してください。"
-    )
+        "規則を守って、同じ JSON の形（core_message・key_terms・plates）で図を作り直してください。"
+    ) + _previous_output_block(previous, core_message, key_terms)
 
 
 def build_verification_prompt(plates: Iterable[Mapping[str, Any]], material: Mapping[str, Any]) -> str:

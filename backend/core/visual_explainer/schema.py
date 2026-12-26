@@ -87,6 +87,8 @@ ROLE = "visual_plate"
 # ---------------------------------------------------------------------------
 
 TITLE_MAX_CHARS = 40
+#: 特有の概念の図（自由描画）の題。題は論文の概念の名前で、原語と式を含むので主張文の題より長い（IK-1465）。
+CONCEPT_TITLE_MAX_CHARS = 80
 GLANCE_FIELD_MAX_CHARS = 120
 CAPTION_MAX_CHARS = 400
 NARRATION_MAX_CHARS = 600
@@ -704,7 +706,9 @@ class CurvedSpaceSpec(_Model):
     #: 面の形（v4）。wells = 物体ごとのくぼみ（既定・bodies 1〜2）/ bowl = 縁が立ち上がるお椀 /
     #: saddle = 鞍の形 / expanding_sheet = 遠くほど広がる面（wells 以外は面全体の形で、bodies は 0〜2）。
     shape: Literal["wells", "bowl", "saddle", "expanding_sheet"] = "wells"
-    bodies: list[CurvedBody] = Field(default_factory=list, max_length=2)
+    bodies: list[CurvedBody] = Field(
+        default_factory=list, max_length=2, description="省略できるのは shape が wells 以外のときだけ。wells では 1〜2 個を必ず入れる"
+    )
     #: mutual_orbit = 2 つの物体が互いのまわりを回る（bodies が 2 のとき。それ以外は :func:`normalize_spec` が orbit に直す）。
     path: Literal["none", "bent_ray", "orbit", "infall", "straight", "mutual_orbit"]
     path_label: str = Field(default="", max_length=SHORT_TEXT_MAX_CHARS)
@@ -1718,6 +1722,8 @@ class PlateDraft(_PlateDraftBase):
     """検査を通したあとの図 1 枚（保存の直前の形）。自由描画（freeform）もこの形で保存する。"""
 
     plate_type: str
+    #: 上限は型による（:meth:`_title_length`）。
+    title: str = Field(min_length=1, max_length=CONCEPT_TITLE_MAX_CHARS)
     sources: list[PlateSource] = Field(default_factory=list, max_length=SOURCES_MAX_PER_PLATE)
 
 
@@ -1727,6 +1733,12 @@ class PlateDraft(_PlateDraftBase):
         if value not in STORED_PLATE_TYPES:
             raise ValueError(f"unknown plate_type: {value!r}")
         return value
+
+    @model_validator(mode="after")
+    def _title_length(self) -> "PlateDraft":
+        if not is_freeform_type(self.plate_type) and len(self.title) > TITLE_MAX_CHARS:
+            raise ValueError(f"title is longer than {TITLE_MAX_CHARS} characters")
+        return self
 
 
 class PlateDraftLLM(_PlateDraftBase):
@@ -2040,6 +2052,7 @@ __all__ = [
     "SPEC_KEY",
     "SPEC_MODELS",
     "TITLE_MAX_CHARS",
+    "CONCEPT_TITLE_MAX_CHARS",
     "Tally",
     "TallyTerm",
     "iter_field_names",
