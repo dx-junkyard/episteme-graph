@@ -309,6 +309,19 @@ class EquationSemanticsValidator:
                     field=f"{eid}.semantics.defined_symbols",
                 ))
         for span in sem.linked_text_spans:
+            if not isinstance(span, dict):
+                # LLM が handle の文字列だけを並べて返すことがある（IK-1398）。落とさず、形の誤りとして
+                # 修復に回す（検証の中で例外を出すと、その 1 件で run 全体が失敗する）。
+                issues.append(ValidationIssue(
+                    rule_id="invalid_linked_text_span_shape",
+                    severity="error",
+                    message=(
+                        f"{eid} linked_text_spans items must be objects with "
+                        f"'handle' and 'relation', got {type(span).__name__}"
+                    ),
+                    field=f"{eid}.semantics.linked_text_spans",
+                ))
+                continue
             relation = span.get("relation")
             if relation not in LINKED_TEXT_RELATIONS:
                 issues.append(ValidationIssue(

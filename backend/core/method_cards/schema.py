@@ -20,6 +20,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from core import display_projection as _dp
+from core.method_cards import sketch_contract as _sketch_contract
 from core.method_cards import vocab
 
 # ---------------------------------------------------------------------------
@@ -40,9 +41,9 @@ NAME_MAX: dict[str, int] = {"family": 12, "kind": 16, "named": 30}
 GLOSSARY_MAX_ITEMS = 3
 GLOSSARY_TERM_MAX = 14
 GLOSSARY_GLOSS_MAX = 44
-#: 下絵の文字の欄（数式を含むときは長めを許す）。
-SKETCH_LABEL_MAX = 18
-SKETCH_LABEL_MATH_MAX = 40
+#: 下絵の文字の欄（数式を含むときは長めを許す）。正本は ``sketch_contract``。
+SKETCH_LABEL_MAX = _sketch_contract.SKETCH_LABEL_MAX
+SKETCH_LABEL_MATH_MAX = _sketch_contract.SKETCH_LABEL_MATH_MAX
 REQUIRES_MAX_ITEMS = 5
 REQUIRES_ITEM_MAX = 30
 
@@ -52,16 +53,9 @@ ORIGIN_TEACHER = "teacher"
 ORIGIN_AI_DRAFT = "ai_draft"
 ORIGINS: tuple[str, ...] = (ORIGIN_BUNDLED, ORIGIN_TEACHER, ORIGIN_AI_DRAFT)
 
-#: 下絵の閉じた型（見本の ``sketch_contract.json`` の型名と一致させる — テストで固定）。
-#: 欄と選択肢の契約・描画は第 2 波（``method-card-sketch.js``）。ここでは型名だけを閉じる。
-SKETCH_TYPES: frozenset[str] = frozenset({
-    "absorb_coeff", "approx_window", "area_integral", "cancel_pair", "combine_blocks",
-    "compare_bars", "curve_root", "fix_knob", "grid_march", "intersect_lines",
-    "interval_domain", "ladder_orders", "limit_arrow", "points_fit", "points_mean",
-    "principle_branch", "relabel_axes", "replace_shape", "ruler_rescale", "sieve_conditions",
-    "slot_insert", "split_parts", "steps_chain", "stretch_circle", "sum_two_curves",
-    "tangent_slope", "terms_drop", "transform_pair", "two_forms", "two_views",
-})
+#: 下絵の閉じた型（契約の正本 ``core/method_cards/sketch_contract.json`` から導く — SK1。
+#: 描画 ``method-card-sketch.js`` の型の一覧との一致はテストで固定）。
+SKETCH_TYPES: frozenset[str] = frozenset(_sketch_contract.sketch_type_names())
 
 _NUMERIC_ASSERTION_RE = re.compile(r"\d+(\.\d+)?\s*[%％]")
 
@@ -94,7 +88,11 @@ class GeneralForm(BaseModel):
 
 
 class Sketch(BaseModel):
-    """カード用の下絵（閉じた型 + 短い文字の欄 + 選択肢）。"""
+    """カード用の下絵（閉じた型 + 短い文字の欄 + 選択肢）。
+
+    保存の前に契約（``sketch_contract.sketch_problems``）で検査する（SK4）: 型に無い欄・欄の種類の違い・
+    選択肢の語彙外の値は ``ValueError``。読み時には検査しない（既存の行を読めなくしない）。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -122,6 +120,13 @@ class Sketch(BaseModel):
                 if _dp.INTERNAL_ID_TOKEN_RE.search(item):
                     raise ValueError(f"下絵に内部 ID の形の語があります（{slot}）")
         return value
+
+    @model_validator(mode="after")
+    def _follows_contract(self) -> "Sketch":
+        problems = _sketch_contract.sketch_problems(self.type, self.labels, self.options)
+        if problems:
+            raise ValueError("下絵が契約に合いません: " + " / ".join(problems))
+        return self
 
 
 class Picture(BaseModel):

@@ -6,7 +6,8 @@ DST=$REPO/docs/features/samples/method_cards
 $REPO/backend/.venv/bin/python build.py $REPO | tail -1
 mkdir -p $DST/cards_src
 cp cards_src/*.json $DST/cards_src/
-cp vocab.json sketch_contract.json mc-sketch.js $DST/
+cp vocab.json mc-sketch.js $DST/
+# 下絵の契約の正本は $REPO/backend/core/method_cards/sketch_contract.json（写しを置かない・§24 SK1）
 cp out/gallery_repo.html $DST/gallery.html
 python3 - <<'PY'
 import json

@@ -88,7 +88,9 @@ class TestApi:
 
     def test_no_polling(self):
         assert "setInterval" not in JS
-        assert "setTimeout" not in JS
+        # 1 回きりのタイマーは、声の無い間にマイクを切る 1 か所だけ（音声対話の設計書 KV10。ポーリングではない）。
+        assert JS.count("setTimeout(") == 1
+        assert re.search(r"setTimeout\(function \(\) \{\s*if \(s === st && voiceActive\(\)\) stopVoice\(T\.voiceOffIdle\);", JS)
 
     def test_talk_history_is_bounded_and_not_stored(self):
         assert "TALK_HISTORY_TURNS = 8" in JS

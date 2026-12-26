@@ -678,6 +678,21 @@ class TestPaperSpine:
         assert [t["table_id"] for t in sections[1]["tables"]] == ["table_1"]
         assert [c["agent_id"] for c in sections[1]["claims"]] == ["claim_a"]
 
+    def test_same_text_claims_fold_into_one_row(self):
+        """同じ文の主張（親と同文の子）は章の一覧で 1 行に畳む。DB の行に結ばれたものを代表にする（IK-1404）。"""
+        graph, artifacts, rows, explanations = _full_case()
+        claims = artifacts["claim_object_builder"]["claims"]
+        twin = copy.deepcopy(claims[0])
+        twin["claim_id"] = "claim_a_child"
+        twin["text"] = "The  linear regime holds."
+        claims.append(twin)
+        out = build_paper_layer(graph, artifacts, figure_rows=rows, explanation_rows=explanations)
+        section = out["paper"]["sections"][1]
+        assert [c["agent_id"] for c in section["claims"]] == ["claim_a"]
+        assert section["claims"][0]["claim_id"] == "11111111-1111-1111-1111-111111111111"
+        # 行（artifact）は消えない — 入力に残っている。
+        assert any(c["claim_id"] == "claim_a_child" for c in artifacts["claim_object_builder"]["claims"])
+
     def test_goal_and_central_question_prefer_their_own_artifacts(self):
         out = _build_full()
         assert out["paper"]["title"] == "A Paper"
@@ -1104,3 +1119,14 @@ class TestHeadingMisdetection:
         by_id = {s["section_id"]: s for s in out["paper"]["sections"]}
         assert by_id["s1"]["folded_section_ids"] == ["s1z"]
         assert by_id["s2"]["folded_section_ids"] == ["s2r"]
+
+
+def test_central_thesis_keeps_full_text_beyond_the_snippet_limit():
+    """中心命題は 200 字で切った text と、切らない full_text の両方を返す（IK-1445）。"""
+    from core.graph_paper_layer import schema
+
+    long_text = "量子ブラックホールの自由度は地平面上の表面状態として記述される。" * 12
+    assert len(long_text) > schema.TEXT_SNIPPET_MAX
+    assert schema.truncate_snippet(long_text, schema.CENTRAL_THESIS_FULL_MAX) == long_text
+    src = (__import__("pathlib").Path(schema.__file__).parent / "builder.py").read_text(encoding="utf-8")
+    assert '"full_text": truncate_snippet(central.get("text"), CENTRAL_THESIS_FULL_MAX)' in src

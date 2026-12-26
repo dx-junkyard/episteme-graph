@@ -96,3 +96,35 @@
   `GraphReview.openAt(..., {view:"paper", equationId, sectionId})` を呼ぶ。比較は隠すだけで、左下の「比較に戻る」で戻る。
 - 実機の通し（稼働中の frontend に作業ツリーの JS を page.route で差し替え）: ⋯ → 項目 → 相手の選択 → 本文 → 記号の行の
   「論文の順で開く」→ グラフレビューの論文の順、まで通った（4ab24c55 はグラフ未構築のため論文の順は事実文のみ）。
+
+## 9. 追補（語（概念）の重なり・添字の ℓ — LQG の若手 3 名の所見 B4・2026-12-11）
+
+**実測（開発 DB・読み取りのみ）**: 短い総説 610674b5 × Zakopane 講義 6d0ed934 は式 0・手続き 0・記号 4（汎用 6）。式は 51 / 96 本あるが、
+面積の固有値は総説では本文中の面積ギャップ `\underline{\Delta} := 4\sqrt{3}\pi\gamma\ell_{Pl}^2` だけで √(j(j+1)) の式が無い。
+スピンフォームの振幅は総説 `\prod_f A_f(j_f)\prod_v A^{(\gamma)}_v(j_f,i_e)`・講義 `\prod_f (2j_f+1)\prod_v A_v(j_f,v_e)` で
+面の振幅の書き方が実際に違う。面積の原典 a1a97e8a × A new look 3d29f9e0 の面積の式は `\sum_l \hbar \sqrt{j_l(j_l+1)}` と
+`\sum_{l\in\Sigma}\sqrt{j_l(j_l+1)}` で、係数 ℏ と和の範囲が違い、共通の核 `\sqrt{j(j+1)}` は記号 1 つの部分式（部分式の下限
+未満・角運動量一般の Casimir と区別できない）。講義 × A new look は同じ著者の重なる文で式 12・手続き 9 が結ばれており、
+**骨格の段は壊れていない**。拾えない組は書き方が実際に違うので、段を緩めない（誤って結ぶ方向 — 一般形の除外と部分式の下限は保つ）。
+
+**直したもの**: ①記号の照合で添字の `\ell` を `l` に畳む（`compare.compare_symbol_key` / `case_signature`。`h_{\ell}` と `h_l`・
+`j_{\ell}` と `j_l`。別の添字の字 `j_l` と `j_f` は別の量なので畳まない。基底の `\ell`（長さの記号）はキーで区別したまま。
+正本の `symbol_match_key` は理論モジュール・シミュレーションも使うので変えない）。②DTO に区画 `concepts`
+（`{label, both:[{label, region_label, domain_label, a:{perspective_labels, provenance_labels}, b:{…}}], facts}`）を足した:
+2 本が**分野の地図の同じ場所**（`landscape_placements` の live = confirmed / inferred / review_required を、
+`atlas_store.load_frozen_history` → `build_node_resolver` で現行版へ読み替えたノード）に置かれている組を、観点と出所
+（「教員確認済み」「AIによる推定（未確認）」）つきで並べる。式・記号の一致とは別の事実として区画を分け、その旨を事実文で言う。
+対応の付かないノード・ラベルの引けないノードは並べない（内部 ID を表示名にしない）。共通ライブラリの重なりは既存の区画のまま。
+実測で 610674b5 × 6d0ed934 に「量子幾何」、a1a97e8a × 3d29f9e0 に「背景独立性」「運動学的量子化」「量子幾何」が出る（いずれも AI の推定）。
+
+PC の条項との照合: PC1（SELECT のみ・LLM 0 回 — 既存の配置を読むだけ）/ PC3（閉世界・「同じ場所に置かれている」は記録の事実で
+同一性の主張ではない）/ PC4（数なし・上限 20 で切ったら事実文）/ PC8（書き込みなし）。画面は `admin-paper-compare.js` の
+`renderConcepts`（文言はサーバの素通し）。
+
+### 9.1 pre-mortem
+
+| 変更の性質 | 型 | 扱い |
+|---|---|---|
+| 照合キーの畳み方を比較だけで変える | `duplicate-canonical-sources` | 正本 `symbol_match_key` は変えず、比較側の 1 関数に閉じる（理由をコメントに書いた）。キーと署名の両方を同じ規則で畳む |
+| 既存の配置を新しい面に出す | `condition-not-propagated` / `rule-enforced-per-surface` | 学習者の面ではない（教員の比較・TeacherDisplayRoute）。可視性は呼び出し側が両方を `_ensure_document_viewable` 済み。rejected・superseded は読まない |
+| AI 推定の配置を並べる | `ai-decides-instead-of-human` | 行ごとに出所ラベル・区画の事実文で未確認を言う |

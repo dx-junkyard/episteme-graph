@@ -171,10 +171,10 @@ class _GraphHarness:
 
         if paper_layer is not None:
             if isinstance(paper_layer, Exception):
-                def _builder(_doc):
+                def _builder(_doc, **_kw):
                     raise paper_layer
             else:
-                def _builder(_doc):
+                def _builder(_doc, **_kw):
                     self.seen["paper_layer_doc"] = _doc
                     return paper_layer
             monkeypatch.setattr(tc, "build_paper_layer_for_document", _builder)
@@ -217,7 +217,9 @@ class TestGraphSessionScreenContext:
         harness = _GraphHarness(monkeypatch, paper_layer=_paper_layer_dto())
         harness.post(content="質問", screen_context=_screen_context(document_id=_OTHER_DOC))
         assert harness.seen["llm_user_content"] == plain
-        assert "paper_layer_doc" not in harness.seen  # 論文層すら引かない
+        # 論文層はセッションの document のものだけを引く（式の grounding・IK-1400）。
+        # 他文書の参照で別の document を引かない。
+        assert harness.seen["paper_layer_doc"] == _DOC
 
     def test_unknown_screen_is_ignored_without_422(self, monkeypatch):
         harness = _GraphHarness(monkeypatch, paper_layer=_paper_layer_dto())
@@ -250,7 +252,9 @@ class TestGraphSessionScreenContext:
         harness = _GraphHarness(monkeypatch, paper_layer=_paper_layer_dto())
         harness.post(content="質問")
         assert harness.seen["llm_user_content"] == "質問"
-        assert "paper_layer_doc" not in harness.seen
+        # 式の grounding（IK-1400）のため論文層はセッションの document で組むが、
+        # 発話（保存 content・LLM の user 入力）には混ぜない。
+        assert harness.seen["paper_layer_doc"] == _DOC
 
     def test_screen_context_is_not_resolved_before_the_cost_gate(self, monkeypatch):
         """CostGate 消費位置は不変（429 経路では論文層を引かない）。"""
@@ -320,10 +324,10 @@ class _ElementHarness:
 
         if paper_layer is not None:
             if isinstance(paper_layer, Exception):
-                def _builder(_doc):
+                def _builder(_doc, **_kw):
                     raise paper_layer
             else:
-                def _builder(_doc):
+                def _builder(_doc, **_kw):
                     self.seen["paper_layer_doc"] = _doc
                     return paper_layer
             monkeypatch.setattr(tc, "build_paper_layer_for_document", _builder)

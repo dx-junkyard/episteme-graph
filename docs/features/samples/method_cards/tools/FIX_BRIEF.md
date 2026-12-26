@@ -7,7 +7,7 @@
 - 編集するのは**指定されたカードのファイルだけ**（作業フォルダの `cards_src/`）。`build.py`・`mc-sketch.js`・ほかの作者のファイルに触れない。`build.py` を引数なし（全体モード）で実行しない。
 
 ## 資料（作業フォルダ）
-- `AUTHOR_BRIEF.md` — カードの形と書き方の規則。`SKETCH_ASSIGN_BRIEF.md` と `sketch_contract.json` — 下絵の型と欄。`picture_catalog.json` — 絵の部品。（先に読む）
+- `AUTHOR_BRIEF.md` — カードの形と書き方の規則。`SKETCH_ASSIGN_BRIEF.md` と `backend/core/method_cards/sketch_contract.json` — 下絵の型と欄。`picture_catalog.json` — 絵の部品。（先に読む）
 - 指定された審判の出力（`judge_out/…json`）— `verdicts[]` のうち、あなたの担当ファイルにあるカードで `verdict: "fix"` のもの。`fix_instruction`・`missed`・`misread`・`unclear_terms`・`accuracy`・`picture` を読む。`patterns`（共通する問題）も読む。
 - 学生役・教員役の出力（`persona_out/…json`）— 審判の指示だけで足りないとき、そのカードについての生の言い直しを確かめる（`file` は画像名。キーの `:` → `__`、`.` → `_`）。
 
@@ -18,14 +18,14 @@
 - **見出し・一般の形・絵・例で、記号と範囲をそろえる**（片方が $LL^T$ で他方が $LDL^T$、のような食い違いを残さない）。
 - **族のカードにも `breaks_when` を書く**（今回から必須）。
 - **絵**: 絵の部品 `elimination`（札に取り消し線・「打ち消し合う」と出る）は、実際に打ち消す手法にだけ使う。項や成分を「落とす」手法は下絵 `terms_drop`、分ける手法は `split_parts` にする。
-  絵の部品 `rescaled_ruler` は下の段が読みにくいと言われた。基準の量で割る・目盛りを取り直す絵は、新しい下絵 `ruler_rescale`（`sketch_contract.json` に追加済み）に替える。
+  絵の部品 `rescaled_ruler` は下の段が読みにくいと言われた。基準の量で割る・目盛りを取り直す絵は、新しい下絵 `ruler_rescale`（`backend/core/method_cards/sketch_contract.json` に追加済み）に替える。
 - 入力は `fix_in/r1_<担当ファイル名>`（担当ファイルの `fix` のカードごとに、審判の判定と、学生役・教員役の生の言い直しをまとめてある。`patterns` は全体の共通問題）。
 
 ## 第 2 周の直し（この周の決まり）
 - 入力は `fix_in/r2_<担当ファイル名>`。審判の `fix_instruction` は具体的なので、**指示された欄だけを、指示の方向に直す**。指示に無い欄・`pass` のカードは触らない（直したことで新しい誤りを入れない）。
 - 指示の内容（物理・数学）が正しいかは自分でも確かめる。正しくない・確信が持てない指示は採らず、その欄を短く安全な言い方にする（最後の返事に書く）。
 - 字数の上限は同じ。足すときは、ほかの言葉を削って入れる。記号の意味は「一般の形」の `step_label` か `one_line` に 1 語で添える（`step_label` は 60 字まで使ってよい）。
-- **下絵に足したもの**（`sketch_contract.json`）: `approx_window` の `shape: "chord"`（2 点を結ぶ補間）/ `ruler_rescale` の `ratio: "one_and_half"`（基準の 1 目盛り半）/
+- **下絵に足したもの**（`backend/core/method_cards/sketch_contract.json`）: `approx_window` の `shape: "chord"`（2 点を結ぶ補間）/ `ruler_rescale` の `ratio: "one_and_half"`（基準の 1 目盛り半）/
   新しい型 `stretch_circle`（円が方向ごとに別の比で伸びる）・`curve_root`（曲線と基準線の交点として量が決まる）・`sum_two_curves`（2 つの寄与の和）。
   分ける絵（1 つ → 成分）は下絵 `split_parts` を使う（絵の部品 `mix_separate` は左に複数の入力が並ぶので、分解の絵には使わない）。
   絵の部品 `scene` のアイコンが内容と合わないと言われたら、下絵 `steps_chain` に替える。許される範囲を領域で見せたいときは絵の部品 `plane_regions`。

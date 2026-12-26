@@ -23,7 +23,9 @@
      "form_b": "$f(a,\\,b)$",
      "same": "新しい記号を置く"
     },
-    "options": {}
+    "options": {
+     "relation": "define"
+    }
    }
   },
   "requires": [],
@@ -61,22 +63,6 @@
     "before": "x_1, \\dots, x_n",
     "after": "S = F(x_1, \\dots, x_n)",
     "step_label": "部品を組み合わせて 1 つの量 $S$ を作る（平均・和・比など）"
-   },
-   "sketch": {
-    "type": "combine_blocks",
-    "labels": {
-     "parts": [
-      "部品 1",
-      "部品 2",
-      "部品 3"
-     ],
-     "ops": [
-      "+",
-      "÷"
-     ],
-     "result": "1 つの量"
-    },
-    "options": {}
    }
   },
   "requires": [],
@@ -172,7 +158,8 @@
      "x": "ずれ"
     },
     "options": {
-     "shape": "line"
+     "shape": "line",
+     "anchor": "origin"
     }
    }
   },
@@ -423,22 +410,7 @@
    "keeps": "出発した式と、置いた仮定。",
    "loses": "計算が正しければ何も失われない。途中で足した仮定の外では成り立たない。",
    "use_when": "既にある式や原理から、まだ書かれていない関係や値を得たいとき。",
-   "breaks_when": "途中で置いた仮定が成り立たない所では、引き出した結果も成り立たない。",
-   "sketch": {
-    "type": "steps_chain",
-    "labels": {
-     "boxes": [
-      "出発の式",
-      "途中の式",
-      "新しい関係"
-     ],
-     "moves": [
-      "組み合わせる",
-      "計算を進める"
-     ]
-    },
-    "options": {}
-   }
+   "breaks_when": "途中で置いた仮定が成り立たない所では、引き出した結果も成り立たない。"
   },
   "requires": [],
   "examples": [
@@ -516,12 +488,14 @@
    "sketch": {
     "type": "compare_bars",
     "labels": {
-     "a": "調べた振る舞い",
-     "b": "目安",
-     "gap": "ずれ",
-     "verdict": "状態を見分ける"
+     "a": "調べた量の振る舞い",
+     "b": "比べる目安の値",
+     "gap": "目安からのずれ",
+     "verdict": "ずれから状態を判定"
     },
-    "options": {}
+    "options": {
+     "scale": "linear"
+    }
    }
   },
   "requires": [],
@@ -560,9 +534,13 @@
      "a": "結果 1",
      "b": "結果 2",
      "gap": "ずれ",
-     "verdict": "合うかを確かめる"
+     "verdict": "誤差の範囲で合うか",
+     "error": "誤差の幅"
     },
-    "options": {}
+    "options": {
+     "scale": "linear",
+     "errors": "bars"
+    }
    }
   },
   "requires": [],

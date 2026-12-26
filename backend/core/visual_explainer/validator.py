@@ -855,7 +855,7 @@ def _overlay_narration_meta(plate: Mapping[str, Any]) -> bool:
     if not schema.overlay_is_active(plate.get("overlay")):
         return False
     narration = str(plate.get("narration") or "")
-    return sum(narration.count(w) for w in OVERLAY_WORDS) >= 2
+    return overlay_word_count(narration) >= 2
 
 
 def _overlay_text_long(plate: Mapping[str, Any]) -> bool:
@@ -1050,6 +1050,14 @@ POSITION_WORDS: tuple[str, ...] = (
 )
 #: 札（overlay）を指す言い回し。札が無い図の原稿に残っていたら作り直しの理由にする。
 OVERLAY_WORDS: tuple[str, ...] = ("札", "ピン")
+# 「ピン」はカタカナの語の一部（スピン・スピンネットワーク・ピント・タイピング）には当てない。
+# 素の部分一致だと、スピンを扱う論文の原稿が毎回この検査に掛かった（LQG の周回・図解の作り直し）。
+_OVERLAY_WORD_RE = re.compile(r"札|(?<![\u30a1-\u30fa\u30fc])ピン(?![\u30a1-\u30fa\u30fc])")
+
+
+def overlay_word_count(text: Any) -> int:
+    """原稿が札（overlay）を指す語を言う回数（カタカナの語の中の「ピン」は数えない）。"""
+    return len(_OVERLAY_WORD_RE.findall(str(text or "")))
 
 #: 原稿・説明文・題で「重なる・両立する」を言う語（peaks の絵と原稿の一致の検査）。
 AGREEMENT_WORDS: tuple[str, ...] = ("両立", "整合", "一致", "矛盾しない")
@@ -1192,7 +1200,7 @@ def composition_issues(
     if any(any(w in str(p.get("narration") or "") for w in POSITION_WORDS) for p in items):
         issues.append(COMPOSITION_POSITION_WORDS)
     if any(
-        not schema.overlay_is_active(p.get("overlay")) and any(w in str(p.get("narration") or "") for w in OVERLAY_WORDS)
+        not schema.overlay_is_active(p.get("overlay")) and overlay_word_count(p.get("narration")) > 0
         for p in items
     ):
         issues.append(COMPOSITION_MISSING_OVERLAY_WORDS)

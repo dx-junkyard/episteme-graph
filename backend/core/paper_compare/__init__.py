@@ -59,6 +59,7 @@ def build_paper_comparison(
         ]
         link_rows = loaders.load_link_rows(session, [document_a, document_b])
         labels = loaders.element_labels(session, link_rows, sides)
+        placements, atlas = loaders.load_concept_placements(session, [document_a, document_b])
         attacks = _attack_section(
             session, document_a, document_b,
             title_a=str((documents.get(document_a) or {}).get("title") or ""),
@@ -66,7 +67,8 @@ def build_paper_comparison(
         )
     finally:
         session.close()
-    result = compare_sides(sides[0], sides[1], link_rows=link_rows, element_labels=labels, same_paper=same_paper)
+    result = compare_sides(sides[0], sides[1], link_rows=link_rows, element_labels=labels, same_paper=same_paper,
+                           placements=placements, atlas=atlas)
     if attacks is not None:
         result["attacks"] = attacks
     return result

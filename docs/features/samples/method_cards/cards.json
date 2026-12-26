@@ -24,7 +24,9 @@
       "form_b": "$f(a,\\,b)$",
       "same": "新しい記号を置く"
      },
-     "options": {}
+     "options": {
+      "relation": "define"
+     }
     },
     "origin": "bundled"
    },
@@ -77,22 +79,6 @@
      "before": "x_1, \\dots, x_n",
      "after": "S = F(x_1, \\dots, x_n)",
      "step_label": "部品を組み合わせて 1 つの量 $S$ を作る（平均・和・比など）"
-    },
-    "sketch": {
-     "type": "combine_blocks",
-     "labels": {
-      "parts": [
-       "部品 1",
-       "部品 2",
-       "部品 3"
-      ],
-      "ops": [
-       "+",
-       "÷"
-      ],
-      "result": "1 つの量"
-     },
-     "options": {}
     },
     "origin": "bundled"
    },
@@ -222,7 +208,8 @@
       "x": "ずれ"
      },
      "options": {
-      "shape": "line"
+      "shape": "line",
+      "anchor": "origin"
      }
     },
     "origin": "bundled"
@@ -561,21 +548,6 @@
     "loses": "計算が正しければ何も失われない。途中で足した仮定の外では成り立たない。",
     "use_when": "既にある式や原理から、まだ書かれていない関係や値を得たいとき。",
     "breaks_when": "途中で置いた仮定が成り立たない所では、引き出した結果も成り立たない。",
-    "sketch": {
-     "type": "steps_chain",
-     "labels": {
-      "boxes": [
-       "出発の式",
-       "途中の式",
-       "新しい関係"
-      ],
-      "moves": [
-       "組み合わせる",
-       "計算を進める"
-      ]
-     },
-     "options": {}
-    },
     "origin": "bundled"
    },
    "requires": [],
@@ -686,12 +658,14 @@
     "sketch": {
      "type": "compare_bars",
      "labels": {
-      "a": "調べた振る舞い",
-      "b": "目安",
-      "gap": "ずれ",
-      "verdict": "状態を見分ける"
+      "a": "調べた量の振る舞い",
+      "b": "比べる目安の値",
+      "gap": "目安からのずれ",
+      "verdict": "ずれから状態を判定"
      },
-     "options": {}
+     "options": {
+      "scale": "linear"
+     }
     },
     "origin": "bundled"
    },
@@ -747,9 +721,13 @@
       "a": "結果 1",
       "b": "結果 2",
       "gap": "ずれ",
-      "verdict": "合うかを確かめる"
+      "verdict": "誤差の範囲で合うか",
+      "error": "誤差の幅"
      },
-     "options": {}
+     "options": {
+      "scale": "linear",
+      "errors": "bars"
+     }
     },
     "origin": "bundled"
    },
@@ -930,10 +908,10 @@
     "sketch": {
      "type": "absorb_coeff",
      "labels": {
-      "coeff": "元の係数",
-      "extra": "都合の悪い部分",
-      "new_coeff": "測って決める係数",
-      "note": "係数に含める"
+      "coeff": "元の係数 $a$",
+      "extra": "都合の悪い部分 $\\Delta$",
+      "new_coeff": "測って決める $a_{\\rm new}$",
+      "note": "係数の中へ含める"
      },
      "options": {}
     },
@@ -1003,7 +981,7 @@
       ],
       "drop_from": 3,
       "keep": "1 次まで残す",
-      "drop": "高い次数を捨てる"
+      "drop": "$\\epsilon\\ll1$ で高い次数を捨てる"
      },
      "options": {}
     },
@@ -1139,7 +1117,7 @@
       ],
       "drop_from": 3,
       "keep": "主な項",
-      "drop": "小さい項（誤差）"
+      "drop": "落とす（$\\eta\\ll a$）"
      },
      "options": {}
     },
@@ -1271,9 +1249,9 @@
     "sketch": {
      "type": "slot_insert",
      "labels": {
-      "host": "$f(x,\\,y)$",
-      "piece": "$y = g(x)$",
-      "result": "$f(x,\\,g(x))$",
+      "host": "$E=\\tfrac12 m v^2$",
+      "piece": "$v=a\\,t$",
+      "result": "$E=\\tfrac12 m a^2t^2$",
       "note": "別に求めた式を入れる"
      },
      "options": {}
@@ -1331,7 +1309,18 @@
      "after": "\\frac{df}{dt} = \\frac{dx}{dt}\\,\\frac{df}{dx}",
      "step_label": "変数を $t$ から $x$ に取り替える"
     },
-    "origin": "bundled"
+    "origin": "bundled",
+    "sketch": {
+     "type": "relabel_axes",
+     "labels": {
+      "old_var": "元の変数 $t$",
+      "new_var": "新しい変数 $x(t)$",
+      "rule": "$\\frac{df}{dt}=\\dot x\\,\\frac{df}{dx}$",
+      "same": "一対一なら中身は同じ",
+      "y": "量 $f$"
+     },
+     "options": {}
+    }
    },
    "requires": [
     "微分の連鎖律"
@@ -1393,7 +1382,9 @@
       "form_b": "$\\tfrac{1}{2}(1 - \\cos 2x)$",
       "same": "いつでも等しい"
      },
-     "options": {}
+     "options": {
+      "relation": "equal"
+     }
     },
     "origin": "bundled"
    },
@@ -1524,9 +1515,11 @@
        "2 次の解",
        "3 次の解"
       ],
-      "carry": "下の解を使う"
+      "carry": "下の次数の解すべてを使う"
      },
-     "options": {}
+     "options": {
+      "feed": "all_lower"
+     }
     },
     "origin": "bundled"
    },
@@ -1652,7 +1645,7 @@
        "$z=\\frac{b}{a}y$"
       ],
       "moves": [
-       "一方を x で解く",
+       "$a\\neq0$ で x を解く",
        "もう一方へ入れる"
       ]
      },
@@ -1709,38 +1702,30 @@
     "use_when": "消したい量が複数の式に同じ形で入っているとき。比や差をとれば消えるとき。",
     "breaks_when": "消したい量が式ごとに違う形で入っていると、打ち消し切れない。",
     "general_form": {
-     "before": "y_1 = c\\, x_1,\\; y_2 = c\\, x_2",
-     "after": "\\frac{y_1}{y_2} = \\frac{x_1}{x_2}",
-     "step_label": "割って $c$ を打ち消す"
+     "before": "y = a\\,x + c,\\; -z = -b\\,x - c",
+     "after": "y - z = (a-b)\\,x",
+     "step_label": "2 つの式を足して $c$ を打ち消す"
     },
-    "picture": {
-     "plate_type": "elimination",
-     "spec": {
-      "tokens": [
-       {
-        "label": "共通の係数",
-        "role": "nuisance",
-        "fate": "eliminated"
-       },
-       {
-        "label": "量 1",
-        "role": "observable",
-        "fate": "kept"
-       },
-       {
-        "label": "量 2",
-        "role": "observable",
-        "fate": "kept"
-       }
+    "origin": "bundled",
+    "sketch": {
+     "type": "cancel_pair",
+     "labels": {
+      "row1": [
+       "$y$",
+       "$=a\\,x$",
+       "$+c$"
       ],
-      "steps": [
-       "2 つの式を割る",
-       "共通の係数が消える"
+      "row2": [
+       "$-z$",
+       "$=-b\\,x$",
+       "$-c$"
       ],
-      "result_label": "量 1 と量 2 の比の関係"
-     }
-    },
-    "origin": "bundled"
+      "cancel": 3,
+      "result": "$y-z=(a-b)\\,x$",
+      "note": "2 つの式を足すと $c$ が消える"
+     },
+     "options": {}
+    }
    },
    "requires": [],
    "examples": [
@@ -1802,8 +1787,7 @@
       "true_label": "2 変数の山の頂点",
       "shadow_label": "積分した後の山",
       "shift": "shifted",
-      "shift_label": "頂点の位置がずれる",
-      "shift_direction": "lower"
+      "shift_label": "頂点の位置がずれる"
      }
     },
     "origin": "bundled"
@@ -1872,7 +1856,7 @@
       "ops": [
        "−"
       ],
-      "result": "$c \\equiv a-b$"
+      "result": "新しい名前 $c$"
      },
      "options": {}
     },
@@ -1940,10 +1924,13 @@
     "sketch": {
      "type": "points_mean",
      "labels": {
-      "samples": "多数の値",
-      "mean": "平均"
+      "samples": "ばらつく多数の値",
+      "mean": "1 つにまとめた平均",
+      "x": "値の番号"
      },
-     "options": {}
+     "options": {
+      "weights": "equal"
+     }
     },
     "origin": "bundled"
    },
@@ -2014,7 +2001,9 @@
       "right": "別の変数の関数",
       "rule": "変換 ⇄ 逆変換"
      },
-     "options": {}
+     "options": {
+      "spectrum": "curve"
+     }
     },
     "origin": "bundled"
    },
@@ -2089,7 +2078,9 @@
       ],
       "rule": "基底で分ける"
      },
-     "options": {}
+     "options": {
+      "join": "sum"
+     }
     },
     "origin": "bundled"
    },
@@ -2158,7 +2149,7 @@
      "labels": {
       "curve": "元の量",
       "point": "その点",
-      "tangent": "変化率"
+      "tangent": "接線（傾き = 変化率）"
      },
      "options": {}
     },
@@ -2229,9 +2220,12 @@
      "labels": {
       "complex": "本当の関数（未知）",
       "simple": "仮定した形",
-      "diff": "形の外のずれ"
+      "diff": "形の外のずれ",
+      "params": "少数のパラメータで動かす"
      },
-     "options": {}
+     "options": {
+      "family": "adjustable"
+     }
     },
     "origin": "bundled"
    },
@@ -2300,7 +2294,7 @@
       "object": "取り方によらない量",
       "view_a": "取り方 A",
       "view_b": "取り方 B",
-      "same": "量の値は同じに残る"
+      "same": "成分は変わり、量そのものは同じ"
      },
      "options": {}
     },
@@ -2512,13 +2506,13 @@
      "type": "steps_chain",
      "labels": {
       "boxes": [
-       "原理（保存則）",
-       "どの領域でも成立",
-       "量の間の関係"
+       "保存則（積分の形）",
+       "1 つの体積の積分 = 0",
+       "局所の式（微分の形）"
       ],
       "moves": [
-       "前提にする",
-       "局所の式へ"
+       "面を通る流れを体積の積分にまとめる",
+       "どの領域でも成り立つので、中身が 0"
       ]
      },
      "options": {}
@@ -2660,8 +2654,8 @@
      "type": "fix_knob",
      "labels": {
       "fixed": "固定する値",
-      "free": "残る値",
-      "note": "固定した値以外は調べない"
+      "free": "動かして調べる値",
+      "note": "固定した値の場合だけが分かる"
      },
      "options": {}
     },
@@ -2859,7 +2853,9 @@
       "moved": "$a$ を変えた曲線",
       "x": "$x$"
      },
-     "options": {}
+     "options": {
+      "level": "zero"
+     }
     },
     "origin": "bundled"
    },
@@ -2931,7 +2927,9 @@
       "gap": "係数の分のずれ",
       "verdict": "桁は合う"
      },
-     "options": {}
+     "options": {
+      "scale": "orders"
+     }
     },
     "origin": "bundled"
    },
@@ -2995,9 +2993,11 @@
      "labels": {
       "form_a": "$y = a\\,x^3 + b$",
       "form_b": "$x = \\left(\\frac{y-b}{a}\\right)^{1/3}$",
-      "same": "同じ関係を書き直す"
+      "same": "同じ関係（$a\\neq0$）"
      },
-     "options": {}
+     "options": {
+      "relation": "equivalent"
+     }
     },
     "origin": "bundled"
    },
@@ -3061,7 +3061,21 @@
      "after": "q_\\parallel = \\frac{k_\\parallel}{\\alpha_\\parallel},\\ q_\\perp = \\frac{k_\\perp}{\\alpha_\\perp},\\ \\nu=\\frac{q_\\parallel}{q},\\ P \\to \\frac{P(q)}{\\alpha_\\parallel\\alpha_\\perp^{2}}",
      "step_label": "$k,\\mu$:仮定の宇宙、$q,\\nu$:真の宇宙。方向ごとの比で割り、体積の比で割る"
     },
-    "origin": "ai_draft"
+    "origin": "ai_draft",
+    "sketch": {
+     "type": "stretch_circle",
+     "labels": {
+      "before": "真の宇宙での丸い形",
+      "after": "仮定の宇宙で見た形",
+      "along": "視線方向の伸縮比 $\\alpha_\\parallel$",
+      "across": "横方向の伸縮比 $\\alpha_\\perp$",
+      "note": "向きで違う伸縮比"
+     },
+     "options": {
+      "eye": "along",
+      "stretch": "both_along"
+     }
+    }
    },
    "requires": [
     "赤方偏移と距離の関係",
@@ -3128,7 +3142,21 @@
      "after": "M = L\\,L^{T} = \\tilde L\\,D\\,\\tilde L^{T}",
      "step_label": "$D$ の平方根を $L$ に含めるかの違い（$\\tilde L$ は対角が 1）"
     },
-    "origin": "ai_draft"
+    "origin": "ai_draft",
+    "sketch": {
+     "type": "split_parts",
+     "labels": {
+      "whole": "正定値の行列 $M$",
+      "parts": [
+       "下三角 $L$",
+       "その転置 $L^T$"
+      ],
+      "rule": "三角行列の積に分ける"
+     },
+     "options": {
+      "join": "product"
+     }
+    }
    },
    "requires": [
     "行列の転置と三角行列",
@@ -3209,9 +3237,12 @@
        "運動方程式"
       ],
       "moves": [
-       "経路を少し変える",
+       "端を止めて経路を変える",
        "一次の変化をゼロに"
       ]
+     },
+     "options": {
+      "loop": "none"
      }
     },
     "origin": "ai_draft"
@@ -3292,8 +3323,12 @@
      "type": "transform_pair",
      "labels": {
       "left": "関数 $f(x)$",
-      "right": "波数ごとの成分",
-      "rule": "逆変換で戻せる"
+      "right": "波数 $k$ ごとの強さ",
+      "rule": "$e^{-ikx}$ を掛けて積分"
+     },
+     "options": {
+      "spectrum": "curve",
+      "direction": "forward"
      }
     },
     "origin": "ai_draft"
@@ -3465,6 +3500,9 @@
        "発散ゼロの部分 $\\mathbf w$"
       ],
       "rule": "回転なし・発散なしで分ける"
+     },
+     "options": {
+      "join": "sum"
      }
     },
     "origin": "ai_draft"
@@ -3533,7 +3571,10 @@
      "labels": {
       "form_a": "$\\int_a^b f g'dx$",
       "form_b": "$[fg]_a^b-\\int_a^b f'g\\,dx$",
-      "same": "等しい（右に境界の項 $[fg]_a^b$）"
+      "same": "微分が g から f へ移る"
+     },
+     "options": {
+      "relation": "equal"
      }
     },
     "origin": "ai_draft"
@@ -3587,9 +3628,12 @@
      "type": "area_integral",
      "labels": {
       "integrand": "$e^{-\\lambda s}p(s)$",
-      "area": "積分",
+      "area": "0 から ∞ まで積分",
       "result": "$\\tilde p(\\lambda)$",
       "x": "$s$"
+     },
+     "options": {
+      "range": "to_infinity"
      }
     },
     "origin": "ai_draft"
@@ -3724,8 +3768,11 @@
      "type": "two_forms",
      "labels": {
       "form_a": "$(A+B)^{-\\lambda}$",
-      "form_b": "$\\int\\Gamma\\Gamma B^zA^{-\\lambda-z}dz$",
+      "form_b": "$\\Gamma$ の重みで $B^zA^{-\\lambda-z}$ を z 積分",
       "same": "和が A と B のべきの積に"
+     },
+     "options": {
+      "relation": "equal"
      }
     },
     "origin": "ai_draft"
@@ -3794,11 +3841,14 @@
     "sketch": {
      "type": "principle_branch",
      "labels": {
-      "principle": "連続な対称性",
+      "principle": "作用の連続な対称性",
       "results": [
        "保存量"
       ],
       "note": "解の上で保存"
+     },
+     "options": {
+      "mark": "turn"
      }
     },
     "origin": "ai_draft"
@@ -3867,15 +3917,16 @@
      "type": "terms_drop",
      "labels": {
       "terms": [
-       "$1$",
-       "$\\epsilon$",
-       "$\\epsilon^2$",
+       "ニュートンの項",
+       "$\\epsilon\\times$ 1 次の補正",
+       "$\\epsilon^2\\times$ 2 次の補正",
        "$\\cdots$"
       ],
       "drop_from": 3,
-      "keep": "ニュートン＋1 次の補正",
+      "keep": "ニュートン＋1 次（$\\epsilon\\sim v^2/c^2$）",
       "drop": "高い次数の補正"
-     }
+     },
+     "options": {}
     },
     "origin": "ai_draft"
    },
@@ -3944,9 +3995,9 @@
      "type": "absorb_coeff",
      "labels": {
       "coeff": "自由な係数",
-      "extra": "切断に敏感な寄与",
-      "new_coeff": "くりこんだ係数",
-      "note": "差し引いて吸収する"
+      "extra": "$\\Lambda$ に依る寄与",
+      "new_coeff": "くりこんだ係数 $c_R$",
+      "note": "$\\Lambda$ 依存を係数へ含める"
      }
     },
     "origin": "ai_draft"
@@ -4238,7 +4289,7 @@
       ],
       "drop_from": 3,
       "keep": "残す",
-      "drop": "落とす多体の相関"
+      "drop": "落とす（相関が弱い）"
      }
     },
     "origin": "ai_draft"
@@ -4309,14 +4360,14 @@
     "sketch": {
      "type": "approx_window",
      "labels": {
-      "exact": "元の関数",
-      "approx": "複素べき乗の和",
+      "exact": "$k^{-\\nu}f(k)$",
+      "approx": "$\\sum_m c_m k^{i\\eta_m}$",
       "window": "標本化した範囲",
-      "outside": "範囲の外は再現しない",
+      "outside": "外では帯の中の形をくり返す",
       "x": "$\\log k$"
      },
      "options": {
-      "shape": "curve"
+      "shape": "periodic"
      }
     },
     "origin": "ai_draft"
@@ -4387,9 +4438,13 @@
     "sketch": {
      "type": "points_mean",
      "labels": {
-      "samples": "各回の最良解",
+      "samples": "各回の最良解（大きさ＝重み）",
       "mean": "重み付き平均",
-      "x": "回"
+      "unweighted": "重みなしの平均",
+      "x": "走らせた回"
+     },
+     "options": {
+      "weights": "varied"
      }
     },
     "origin": "ai_draft"
@@ -4445,7 +4500,7 @@
    ],
    "card": {
     "one_line": "ベクトルの組を順に取り、前のものと重なる成分を引いて直交する組を作る。",
-    "contrast_line": "張る範囲は変えずに、互いに直交するように基底の取り方を選び直す。",
+    "contrast_line": "張る範囲は変えずに、互いに直交するように基底の取り方を選び直す。長さは 1 にそろえない。",
     "keeps": "組が張る範囲（部分空間）は変わらない。",
     "loses": "何も失われない（同じ範囲の基底の取り替え）。ただし結果は並べる順に依存する。",
     "use_when": "互いに相関する説明変数や演算子を当てはめに使うとき。直交させると係数が 1 つずつ決まる。",
@@ -4460,12 +4515,12 @@
      "labels": {
       "parts": [
        "$v_2$",
-       "$u_1$ と重なる成分"
+       "$u_1$ 方向の成分"
       ],
       "ops": [
        "−"
       ],
-      "result": "$u_2$"
+      "result": "$u_2$（$u_1$ と直交）"
      }
     },
     "origin": "ai_draft"
@@ -4536,13 +4591,15 @@
      "type": "steps_chain",
      "labels": {
       "boxes": [
-       "始めの状態",
-       "入れ子の交換子",
+       "始めの状態だけ",
+       "相互作用 $H_I$ で展開",
+       "$[H_I,[H_I,Q]]$ の形",
        "$\\langle Q(t)\\rangle$"
       ],
       "moves": [
-       "相互作用で展開",
-       "時間積分する"
+       "時間発展を書く",
+       "交換子が入れ子に",
+       "時刻で積分する"
       ]
      }
     },
@@ -4692,16 +4749,18 @@
      "type": "steps_chain",
      "labels": {
       "boxes": [
-       "$x_n$",
+       "$x_n,\\ v_{n-1/2}$",
        "$v_{n+1/2}$",
-       "$x_{n+1}$",
-       "$v_{n+3/2}$"
+       "$x_{n+1}$"
       ],
       "moves": [
-       "力で速度を更新",
-       "速度で位置を更新",
-       "力で速度を更新"
-      ]
+       "$x_n$ の力で速度を更新",
+       "新しい速度で位置を更新"
+      ],
+      "loop_label": "半刻みずつ交互にくり返す"
+     },
+     "options": {
+      "loop": "back"
      }
     },
     "origin": "ai_draft"
@@ -4920,9 +4979,13 @@
       ],
       "moves": [
        "格子に割り当てる",
-       "波数空間で解く",
+       "波数空間で重力を解く",
        "力を粒子へ戻す"
-      ]
+      ],
+      "loop_label": "時間を 1 歩進めてくり返す"
+     },
+     "options": {
+      "loop": "back"
      }
     },
     "origin": "ai_draft"
@@ -5080,6 +5143,9 @@
        "$\\frac{db}{d\\Lambda}=\\beta(b,\\Lambda)$"
       ],
       "note": "係数が切断に連動"
+     },
+     "options": {
+      "mark": "none"
      }
     },
     "origin": "ai_draft"
@@ -5227,11 +5293,14 @@
      "labels": {
       "whole": "4 点の期待値",
       "parts": [
-       "対 (12)(34)",
-       "対 (13)(24)",
-       "対 (14)(23)"
+       "$\\langle 12\\rangle\\langle 34\\rangle$",
+       "$\\langle 13\\rangle\\langle 24\\rangle$",
+       "$\\langle 14\\rangle\\langle 23\\rangle$"
       ],
-      "rule": "対の積に分ける"
+      "rule": "平均ゼロのガウスなら対の積の和"
+     },
+     "options": {
+      "join": "sum"
      }
     },
     "origin": "ai_draft"
@@ -5453,8 +5522,7 @@
         "tilt": "up",
         "place": "center",
         "size": "medium",
-        "style": "solid",
-        "relation": "unrelated"
+        "style": "solid"
        }
       ],
       "marker_label": "楕円の中心＝基準の点"
@@ -5765,13 +5833,15 @@
      "type": "ladder_orders",
      "labels": {
       "steps": [
-       "一次の変位",
-       "二次の変位",
-       "三次の変位"
+       "1 次の変位 $\\Psi^{(1)}$",
+       "2 次の変位 $\\Psi^{(2)}$",
+       "3 次の変位 $\\Psi^{(3)}$"
       ],
-      "carry": "下の次数の答えを使う"
+      "carry": "下の次数すべての変位を源に使う"
      },
-     "options": {}
+     "options": {
+      "feed": "all_lower"
+     }
     },
     "origin": "ai_draft"
    },
@@ -5840,11 +5910,14 @@
      "type": "points_fit",
      "labels": {
       "data": "データ",
-      "model": "二乗和が最小の模型",
-      "others": "ほかの係数の模型",
+      "model": "二乗和が最小の線",
+      "others": "二乗和が大きい候補",
+      "residual": "縦のずれ（二乗して足す）",
       "x": "変数"
      },
-     "options": {}
+     "options": {
+      "residuals": "vertical"
+     }
     },
     "origin": "ai_draft"
    },
@@ -5912,17 +5985,20 @@
      "labels": {
       "boxes": [
        "いまの点",
-       "次の候補の点",
+       "候補の点",
        "比で採るか決める",
-       "事後分布の標本"
+       "標本に加える"
       ],
       "moves": [
-       "点を動かす",
+       "少し動かす",
        "事後確率の比",
-       "集める"
-      ]
+       "採るか、いまの点に残る"
+      ],
+      "loop_label": "くり返して標本を集める"
      },
-     "options": {}
+     "options": {
+      "loop": "back"
+     }
     },
     "general_form": {
      "before": "\\theta_n",
@@ -6060,11 +6136,13 @@
      "type": "tangent_slope",
      "labels": {
       "curve": "数密度の対数 $\\ln n$",
-      "point": "背景の密度",
-      "tangent": "バイアス（傾き）",
-      "x": "長波長の密度ゆらぎ"
+      "point": "背景（$\\delta_L=0$）",
+      "tangent": "傾き = ラグランジュのバイアス $b^L$",
+      "x": "長い波の密度 $\\delta_L$"
      },
-     "options": {}
+     "options": {
+      "anchor": "origin"
+     }
     },
     "origin": "ai_draft"
    },
@@ -6132,8 +6210,9 @@
        "$3H\\dot\\varphi$"
       ],
       "drop_from": 2,
-      "keep": "空間微分の項",
-      "drop": "小さい時間微分の項"
+      "rhs": "源 $S$",
+      "keep": "空間微分の項が源とつり合う",
+      "drop": "短い波長で小さい時間微分"
      },
      "options": {}
     },
@@ -6209,15 +6288,15 @@
      "type": "steps_chain",
      "labels": {
       "boxes": [
-       "三つの場",
-       "重みを掛け殻ごとの場",
-       "殻の積の積分",
-       "バイスペクトル多重極"
+       "密度の場 $\\delta(\\mathbf x)$",
+       "波数の幅ごとの場",
+       "3 つを同じ点で掛ける",
+       "波数の空間の 3 点の量 $B_\\ell$"
       ],
       "moves": [
-       "FFT で殻に分ける",
-       "掛け合わせる",
-       "推定する"
+       "FFT で幅ごとに戻す",
+       "1 つに角度の重み $L_\\ell$",
+       "空間で積分"
       ]
      },
      "options": {}
@@ -6250,6 +6329,10 @@
     {
      "term": "多重極",
      "gloss": "視線との角度による違いを、角度の多項式 $L_\\ell$ で分けた成分"
+    },
+    {
+     "term": "波数の空間の 3 点の量",
+     "gloss": "バイスペクトル。三角形をなす 3 つの波数の相関（3 点相関関数のフーリエ変換）"
     },
     {
      "term": "波数の殻",
@@ -6312,7 +6395,9 @@
       ],
       "rule": "回転での振る舞いで分ける"
      },
-     "options": {}
+     "options": {
+      "join": "sum"
+     }
     },
     "origin": "ai_draft"
    },
@@ -6378,13 +6463,16 @@
      "labels": {
       "whole": "パワースペクトル",
       "parts": [
-       "単極",
-       "四重極",
-       "十六重極"
+       "$\\ell=0$ 単極",
+       "$\\ell=2$ 四重極",
+       "$\\ell=4$ 十六重極"
       ],
-      "rule": "一方の点の視線の角度"
+      "rule": "波数 $\\vec k$ と片方の銀河への視線の角度"
      },
-     "options": {}
+     "options": {
+      "join": "sum",
+      "rest": "open"
+     }
     },
     "general_form": {
      "before": "\\langle\\delta(\\mathbf{x}_1)\\,\\delta(\\mathbf{x}_2)\\rangle",
@@ -6456,7 +6544,18 @@
      "after": "-\\tfrac12 (\\partial\\chi)^2 - U(\\chi)",
      "step_label": "$\\phi(\\chi)$ は $d\\chi=\\sqrt{K}d\\phi$ を積分し逆に解く。$U(\\chi)=V(\\phi(\\chi))$"
     },
-    "origin": "ai_draft"
+    "origin": "ai_draft",
+    "sketch": {
+     "type": "relabel_axes",
+     "labels": {
+      "old_var": "元の場 $\\phi$",
+      "new_var": "新しい場 $\\chi$",
+      "rule": "$d\\chi=\\sqrt{K}\\,d\\phi$",
+      "same": "同じ物理・運動項は標準の形に",
+      "y": "ポテンシャル $V$"
+     },
+     "options": {}
+    }
    },
    "requires": [
     "作用と運動項",
@@ -6533,13 +6632,13 @@
      "type": "combine_blocks",
      "labels": {
       "parts": [
-       "$D^n(a)$：実際の宇宙",
-       "$F_n$：EdS の形"
+       "時間: 実際の $D(a)^n$",
+       "形: 物質だけの宇宙の $F_n$"
       ],
       "ops": [
        "×"
       ],
-      "result": "$\\delta^{(n)}$ の近似"
+      "result": "$n$ 次の密度の近似"
      },
      "options": {}
     },
@@ -6602,14 +6701,15 @@
     "sketch": {
      "type": "approx_window",
      "labels": {
-      "exact": "天球",
-      "approx": "平面",
-      "window": "狭い範囲",
-      "outside": "曲がりの補正が効く",
-      "x": "角度"
+      "exact": "球面の断面（弧）",
+      "approx": "接する平面",
+      "window": "接点の近くの狭い範囲",
+      "outside": "離れると曲がりが効く",
+      "x": "接平面に沿った位置"
      },
      "options": {
-      "shape": "line"
+      "shape": "flat",
+      "anchor": "peak"
      }
     },
     "origin": "ai_draft"
@@ -6768,7 +6868,7 @@
      "labels": {
       "parts": [
        "推定した逆共分散（大きめ）",
-       "補正の因子（1 より小）"
+       "$(N-p-2)/(N-1)$"
       ],
       "ops": [
        "×"
@@ -6916,7 +7016,21 @@
      "after": "e^{f(x_0)}\\frac{(2\\pi)^{d/2}}{\\sqrt{\\det(-\\partial\\partial f(x_0))}}",
      "step_label": "$f$ を最大点 $x_0$ で二次まで展開。$d$: 変数の数、$\\partial\\partial f$: 2 階微分の行列"
     },
-    "origin": "ai_draft"
+    "origin": "ai_draft",
+    "sketch": {
+     "type": "approx_window",
+     "labels": {
+      "exact": "被積分関数 $e^{f(x)}$",
+      "approx": "ガウスの山",
+      "window": "最大点のまわり",
+      "outside": "両側の裾では合わない",
+      "x": "変数 $x$"
+     },
+     "options": {
+      "shape": "curve",
+      "anchor": "peak"
+     }
+    }
    },
    "requires": [
     "テイラー展開",
@@ -6997,11 +7111,14 @@
      "labels": {
       "whole": "角度に依存する量",
       "parts": [
-       "$\\ell=0$（等方）",
-       "$\\ell=2$（四重極）",
-       "$\\ell\\ge4$（高い成分）"
+       "$\\ell=0$ の成分",
+       "$\\ell=1$ の成分",
+       "$\\ell=2,3,\\ldots$ の成分"
       ],
-      "rule": "ルジャンドル多項式で射影"
+      "rule": "$\\mathcal L_\\ell(\\mu)$ に射影して分ける"
+     },
+     "options": {
+      "join": "sum"
      }
     },
     "origin": "ai_draft"
@@ -7070,11 +7187,13 @@
     "sketch": {
      "type": "points_mean",
      "labels": {
-      "samples": "場所ごとの値",
-      "mean": "平均の値",
+      "samples": "場所ごとに違う $W(x)$",
+      "mean": "平均 $\\bar W$ で置く",
       "x": "場所"
      },
-     "options": {}
+     "options": {
+      "samples": "curve"
+     }
     },
     "origin": "ai_draft"
    },
@@ -7132,18 +7251,21 @@
      "type": "steps_chain",
      "labels": {
       "boxes": [
-       "単体（変数+1 個の点）",
-       "最悪の点を裏返す",
-       "伸ばす・縮める",
-       "極小の近くで縮む"
+       "点の組（変数＋1 個）",
+       "値が最悪の点",
+       "反対側へ移した点",
+       "伸ばすか縮める"
       ],
       "moves": [
        "値を比べる",
-       "結果で選ぶ",
-       "くり返す"
-      ]
+       "重心の反対側へ",
+       "結果で選ぶ"
+      ],
+      "loop_label": "収まるまでくり返す"
      },
-     "options": {}
+     "options": {
+      "loop": "back"
+     }
     },
     "origin": "ai_draft"
    },
@@ -7361,7 +7483,9 @@
       ],
       "rule": "積の形と仮定する"
      },
-     "options": {}
+     "options": {
+      "join": "product"
+     }
     },
     "origin": "ai_draft"
    },
@@ -7526,12 +7650,12 @@
      "labels": {
       "terms": [
        "$q$",
-       "$D\\Psi^{(1)}$",
-       "$D^2\\Psi^{(2)}$",
+       "$D\\,\\Psi^{(1)}$",
+       "$D_2\\,\\Psi^{(2)}$",
        "$\\cdots$"
       ],
       "drop_from": 3,
-      "keep": "一次まで残す",
+      "keep": "初期位置 $q$ ＋ 1 次の変位",
       "drop": "二次以上を落とす"
      },
      "options": {}

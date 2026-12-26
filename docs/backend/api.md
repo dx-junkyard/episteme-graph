@@ -73,7 +73,7 @@ purge も同スイーパに相乗り、migration 068/069）→ ⑧論文ディ�
   （/cartridges 配下）/ `atlas_vectors`（/cartridges 配下）/ `atlas_edges`（/cartridges 配下）/
   `doubt.admin_router`（/doubt）/ `admin_assistant.admin_router`（/assistant）/
   `reconstruction.admin_router` / `seminar_brief.admin_router`（/documents 配下）/
-  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `theory_part_names.router`（自前の `/api/admin` プレフィックス）/ `method_cards.router`（自前の `/api/admin` プレフィックス）/ `method_cards_learning.learning_router`（自前の `/api/learning` プレフィックス・`LearnerDisplayRoute`・`routes/method_cards_learning.py`）/ `attack_patterns_learning.learning_router`（自前の `/api/learning` プレフィックス・`LearnerDisplayRoute`・`routes/attack_patterns_learning.py`）/ `paper_compare.router`（自前の `/api/admin` プレフィックス）/ `knowledge_space.router`（自前の `/api/admin` プレフィックス・`routes/knowledge_space.py`）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
+  `discuss_observation.admin_router` / `simulation_bridge.admin_router`（/simulation）/ `theory_part_names.router`（自前の `/api/admin` プレフィックス）/ `method_cards.router`（自前の `/api/admin` プレフィックス）/ `method_cards_learning.learning_router`（自前の `/api/learning` プレフィックス・`LearnerDisplayRoute`・`routes/method_cards_learning.py`）/ `attack_patterns_learning.learning_router`（自前の `/api/learning` プレフィックス・`LearnerDisplayRoute`・`routes/attack_patterns_learning.py`）/ `paper_compare.router`（自前の `/api/admin` プレフィックス）/ `knowledge_space.router`（自前の `/api/admin` プレフィックス・`routes/knowledge_space.py`）/ `knowledge_space_voice.router`（自前の `/api/admin` プレフィックス・`routes/knowledge_space_voice.py`・表示投影なし）/ `visual_explainer.router` と `visual_explainer_audio.admin_router` と `visual_explainer_video.admin_router`（自前の `/api/admin` プレフィックス・include 側では付けない）/ `course_prerequisites`（/course-builder/prerequisite-check）/
   `cartridge_shape`（/cartridges/{id}/fit。cartridge の形の宣言に対する適合事実の読み取り専用1本）/ `reference_health`（/documents/{id}/reference-health。DB live 行の参照整合の読み取り専用1本）/ `versioning` / `status`
   （/status）/ `notifications`（/notifications）/ `deliberation`（/deliberation）/ `teaching_figures` /
   `landscape.router`（/landscape）/ `admin_assistant.help_kb_router`（/help-kb）
@@ -382,6 +382,27 @@ intention / 軽量アンカーは行削除せず状態遷移のみで保持す�
 | PATCH | `/api/me/profile` | 本人のみ | body `{profile_name}`（制御文字除去・空白を畳む・200 字超は 422・空文字で消す）。監査 `AUDIT_ENTITY_USER_ACCOUNT`（名前の本文は載せず登録の有無だけ） |
 
 > `{user_id}` パスパラメータは作らない。ログイン ID・パスワード・トークン世代には触れない。
+
+### 紹介の枠（`routes/reading_paths.py`、書き手 = research.work・読み手 = 全ロール・migration 112）
+
+指導者が若手に「読む順・見る所・問い・探す方向」を渡す層。正本は `docs/features/reading_path_design.md`（RP1〜RP8）。
+実体は `backend/core/reading_paths/`（schema / store / projection / look_choices。FastAPI 非 import）。書き手のルートは
+`_require_teacher` + `core/route_capabilities.py` の `research.work` 宣言で、本人の行だけ（他人は 404）。読み手のルートは
+`LearnerDisplayRoute`・`_get_current_user`（全ロール）で、本人が書いたもの・所属グループ宛て・公開の読む順を読み取り専用で返す。
+閲覧できない論文の項目は題・本文を出さず「この論文は閲覧できません。」だけ（可視性は `list_research_visible_document_ids`）。
+DELETE メソッドは無い。監査 `AUDIT_ENTITY_READING_PATH`（作成・宛先の変更・退役・復帰）。
+
+| メソッド | パス | 説明 |
+|---|---|---|
+| GET | `/api/admin/reading-paths` | 本人が書いた読む順（題・宛先・状態。項目の中身は含めない） |
+| POST | `/api/admin/reading-paths` | 作成（201）。body `{title, intro, visibility, group_id, items}`。閲覧できない論文・論文層に無い見る所・グループ外・研究者の `public` は 422 |
+| GET | `/api/admin/reading-paths/{id}` | 編集用の詳細（項目に論文の題と状態の事実文） |
+| PUT | `/api/admin/reading-paths/{id}` | 全置換（`revision` 必須・不一致は 409） |
+| POST | `/api/admin/reading-paths/{id}/retire` / `/restore` | 状態遷移 |
+| GET | `/api/admin/reading-paths/documents?q=` | 項目に選べる論文（書き手が閲覧できる論文・解析中を含む） |
+| GET | `/api/admin/reading-paths/documents/{document_id}/look-choices` | 見る所の選択肢（論文層の章と式・閲覧できない論文は 404） |
+| GET | `/api/learning/reading-paths` | 本人に宛てられた読む順の一覧（退役は出さない・数は出さない） |
+| GET | `/api/learning/reading-paths/{id}` | 読み取り用の詳細（項目ごとに `available` / `open_state` / `can_open` / 事実文） |
 
 ### 作業台（`routes/workbench.py`、全ロール・本人のみ・migration 102 / 104）
 
@@ -1074,7 +1095,9 @@ SL層 `support_paths` + claim つまづきサマリー（k-匿名集約の再利
 |---|---|---|---|
 | GET | `/api/admin/knowledge-space/neighborhood?node={ref}` | `research.read` | `ref` = `paper:{document_id}` / `entry:{library_entry_id}` / `field:{domain_key}:{node_id}`。応答 `{center, groups[{key, rel, label, truncated, items[{node, sure, status_label, note, note_kind, note_kind_label, notes[{role_label, text, kind, kind_label}], context_facts[], folded, preview[{…, sure}], open?}]}], legend}`。`note_kind` = `paper_text`（論文の文）/ `analysis_summary`（解析の要約）/ `none`。`open` は中心が論文で手法・攻略の型のカードを開くときだけ（`document_id`・手法なら `step_ref`）。`context_facts` は観点（位置づけ）・この論文で手放すもの（攻略の型）。読める論文は論文単位で開ける論文だけ（`list_research_visible_document_ids`・コース経由を含めない）。同じ論文の別の取り込みは題に形式と取り込み日を添え、濃さでは 1 本と数える。点は `{ref, type, sub, type_label, name, label, level, fill, solid, provenance, provenance_label, line, extra, has_children}`（中心だけ `facts` と `open`）。まとまりは placed → appears → serves → family → contains の順・各 40 件まで（超えたら `truncated`）・予告は 3 件まで。濃さ `fill` は 4 段（数は返さない）。名前のある手法は中心が親でないとき親の型へ畳む（`folded`）。参照の形が違う・点が無い・論文が読めない はどれも同じ 404・`node` 省略は 422・読み込み失敗は 503 |
 | GET | `/api/admin/knowledge-space/search?q={text}` | `research.read` | 名前・別名・1 行の説明・読める論文の題に対する決定論の照合（正規化の完全一致 → 部分一致 → 2 文字の重なり・非LLM）。応答 `{results[node…], fact?}`（8 件まで・`fact` は 0 件のときだけ）。`q` が空・200 字超は 422 |
-| POST | `/api/admin/knowledge-space/talk` | `research.read` | 行き先を持ち手で選ぶ対話（§4.3・KS8）。要求 `{node, message, history[{role, content}], trail?[ref]}`。候補はサーバが決定論で作る（発話を語に割った検索の結果 → 通ってきた場所 `trail`（新しい方から 8 個・索引に無いものは捨てる）→ いまの場所の 1 つ先（線の文を出所の種別つきで材料に入れる）・重複なし・16 個まで・持ち手 `K1…`）、AI は持ち手で選ぶだけで候補に無い持ち手は捨てる。応答 `{reply, stance_label, destinations[{node, reason}], move_to(node or null), degraded}`（`destinations` は 4 件まで・`stance_label` は「AIの読み（未確認）」、縮退時は null）。`message` が空・600 字超は 422 / `node` の解決は neighborhood と同じ 404 / その後に日次の上限（`KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY` 既定 60・本人キー）を消費し、超過は 429（数の無い事実文）。履歴は `window_history`（8 往復・各 500 字）を通すだけで保存しない。LLM の失敗は `degraded: true` + 固定文 + 検索の上位を行き先にして 200。feature `admin:knowledge_space_talk`・scene `knowledge_space`（`KNOWLEDGE_SPACE_LLM_MODEL`・空は fast） |
+| POST | `/api/admin/knowledge-space/talk` | `research.read` | 行き先を持ち手で選ぶ対話（§4.3・KS8）。要求 `{node, message, history[{role, content}], trail?[ref]}`。候補はサーバが決定論で作る（発話を語に割った検索の結果 → 通ってきた場所 `trail`（新しい方から 8 個・索引に無いものは捨てる）→ いまの場所の 1 つ先（線の文を出所の種別つきで材料に入れる）・重複なし・16 個まで・持ち手 `K1…`）、AI は持ち手で選ぶだけで候補に無い持ち手は捨てる。応答 `{reply, stance_label, destinations[{node, reason}], move_to(node or null), degraded}`（`destinations` は 4 件まで・`stance_label` は「AIの読み（未確認）」、縮退時は null）。`message` が空・600 字超は 422 / `node` の解決は neighborhood と同じ 404 / その後に日次の上限（`KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY` 既定 120・本人キー）を消費し、超過は 429（数の無い事実文）。履歴は `window_history`（8 往復・各 500 字）を通すだけで保存しない。LLM の失敗は `degraded: true` + 固定文 + 検索の上位を行き先にして 200。feature `admin:knowledge_space_talk`・scene `knowledge_space`（`KNOWLEDGE_SPACE_LLM_MODEL`・空は fast） |
+| POST | `/api/admin/knowledge-space/voice/transcribe` | `research.read` | 声の文字起こし（`routes/knowledge_space_voice.py`・`knowledge_space_voice_design.md` §6.2）。multipart `audio`（1 発話）・`node`（Form か Query・任意）・`language`（Query・既定 `ja`）。`node` が解決できれば、本人の索引（読める論文だけ）からいまの場所・1 つ先・2 つ先の予告の名前と別名を手がかりとして文字起こしに渡す（読めない・無い `node` は手がかりなしで続ける）。応答 `{text}`（手がかりの写り込みは空文字）。空 400 / 10MB 超 413 / 声の日次上限（`KNOWLEDGE_SPACE_VOICE_MAX_CALLS_PER_DAY` 既定 200・文字起こしと読み上げで共通）429（数の無い事実文・消費は 400/413 の後）/ 未対応の提供元 503 / 失敗 500。保存しない。feature `admin:knowledge_space_voice_stt` |
+| POST | `/api/admin/knowledge-space/voice/speak` | `research.read` | 読み上げ。`{text}` → `{audio_base64, format: "mp3"}`。`strip_text_for_speech` の後に空なら 400 / 上限 429 / 提供元なし 503 / 失敗 500。feature `admin:knowledge_space_voice_tts`。本体は `api/voice_io.py`（グラフレビューの音声と共通） |
 
 ### 検証シミュレーション（`routes/simulation_bridge.py` admin_router）
 
@@ -1154,7 +1177,7 @@ DTO は射影が記号キーを落とさないよう `[{symbol, value}]` / `[{sy
 | GET | `/api/admin/documents/{id}/visual-explainer` | 教員・閲覧 | 図の行（候補・承認済み・見送り）、鮮度、音声の有無、照合の指摘 |
 | POST | `/api/admin/documents/{id}/visual-explainer/propose` | 教員・編集 | 生成 + 照合（AI 2 回）。body `{use_findings?}`。上限超過は 429、素材なしは 422 |
 | PATCH | `/api/admin/visual-plates/{plate_id}` | 教員・編集 | 説明文・読み上げ原稿の編集（新しい行を作って旧行を倒す） |
-| GET | `/api/admin/visual-plates/catalog` | 教員 | 絵の部品ライブラリの目録（§20。`core/visual_explainer/catalog.py::build_catalog`。型ごとの名前・グループ・描かれるもの・使いどころ・1 本の上限・仕様の JSON schema・部品キー・舞台の横長の配置の有無・見本の仕様、札の語彙と見本。LLM 0 回・DB 非アクセス。見本の正本は `core/visual_explainer/catalog_samples.json`） |
+| GET | `/api/admin/visual-plates/catalog` | 教員 | 絵の部品ライブラリの目録（§20。`core/visual_explainer/catalog.py::build_catalog`。型ごとの名前・グループ・描かれるもの・使いどころ・1 本の上限・仕様の JSON schema・部品キー・舞台の横長の配置の有無・見本の仕様、札の語彙と見本。LLM 0 回・DB 非アクセス。見本の正本は `core/visual_explainer/catalog_samples.json`）。応答の `sketches` は手法のカードの下絵 30 型（`core/method_cards/sketch_catalog.py::build_sketch_catalog`・型ごとの名前・描かれるもの・いつ使うか・欄と種類・選択肢と値ごとの見本 `variants`・使っているカードの名前・描画の口 `MCSketch`。手法のカードの設計書 §24）で、`groups` に `sketch`（手法の下絵）が加わる。図解の絵の型 `types` には混ぜない |
 | POST / GET | `/api/admin/visual-plates/{plate_id}/audio` | 教員・編集 / 閲覧 | 1 枚ぶんの音声の生成（承認済みのみ）/ 試聴 |
 | GET | `/api/learning/courses/{course_id}/visual-plates/{plate_id}/audio` / `/api/learning/documents/{ref}/visual-plates/{plate_id}/audio` | 学習者 | キャッシュの配信だけ（範囲・承認・原稿のハッシュの不一致はすべて同じ 404） |
 

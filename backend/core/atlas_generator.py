@@ -45,6 +45,13 @@ class GeneratedConcept(BaseModel):
         default=None,
         description="初期状態ヒント。verified / contested / assumed のいずれか。不明なら null",
     )
+    search_terms: list[str] = Field(
+        default_factory=list,
+        description=(
+            "この概念を英語の論文（arXiv）で探すときの、分野で定着した英語の名前 (1〜2 件)。"
+            "定着した英語名が無ければ空配列"
+        ),
+    )
 
 
 class GeneratedRegion(BaseModel):
@@ -119,6 +126,9 @@ def build_generation_prompt_from_meta(
         # （SL1: 台帳はコーパスの射影で、実験による検証の記帳は D層台帳が別軸で持つ）。
         "- seed_status は確信がある場合のみ: verified (原文に裏付けが取れる確立した内容) / "
         "contested (解釈が分かれる) / assumed (暗黙の前提)。不明なら null\n"
+        "- 概念の search_terms には、その概念を英語の論文で探すときに分野で定着した英語の名前を"
+        "1〜2 件入れる。英字・数字・空白・ハイフンだけの句にし、"
+        "定着した英語名が無い・確信が無いときは空配列にする。label に英語を足さない\n"
         "- edges は領域間の隣接・依存関係。from_id / to_id には領域IDを使う\n"
         "- 推薦文言・評価語は含めない。地図は事実の投影であり誘導ではない\n"
     )
@@ -194,6 +204,15 @@ def normalize_generated(
                         x=_clamp(concept.x, 0.0, 1.0), y=_clamp(concept.y, 0.0, 1.0)
                     ),
                     seed_status=seed,
+                    # AI の候補（教員が draft で直し、凍結で確定する）。英語の句として
+                    # 使えない語は書かない（日本語・括弧入りを draft に持ち込まない・paper_radar_design.md §27）。
+                    search_terms=tuple(
+                        dict.fromkeys(
+                            " ".join(str(t).split())
+                            for t in (concept.search_terms or [])
+                            if atlas.is_english_search_term(t)
+                        )
+                    )[: atlas.MAX_SEARCH_TERMS_PER_CONCEPT],
                 )
             )
         x = _clamp(region.x, 0.0, 1.0)

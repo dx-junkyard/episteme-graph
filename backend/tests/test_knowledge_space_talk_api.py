@@ -158,7 +158,10 @@ def test_handles_validated_and_one_call(env):
     assert body["move_to"]["ref"] == body["destinations"][0]["node"]["ref"]
     assert len(body["destinations"]) == 1
     assert "K1" not in body["reply"]
-    assert set(body) == {"reply", "stance_label", "destinations", "move_to", "degraded"}
+    # 既存の 5 キーに、音声対話の設計書 §6.1 の追加（response_mode の無い要求では spoken を返さない）。
+    assert set(body) == {"reply", "stance_label", "destinations", "move_to", "degraded",
+                         "turn_kind", "turn_kind_label", "action", "mirror"}
+    assert body["turn_kind"] == "guide" and body["turn_kind_label"] == "" and body["action"] is None
 
 
 def test_llm_failure_is_degraded_200(env):

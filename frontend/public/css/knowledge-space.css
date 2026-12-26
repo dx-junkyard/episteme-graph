@@ -144,6 +144,35 @@ body.ks-open .admin-inspect-tooltip, body.ks-open .admin-inspect-banner { z-inde
 .ks-bot-send { width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%; border: 1px solid rgba(127, 183, 255, .6); background: rgba(127, 183, 255, .14); color: var(--ks-accent); display: grid; place-items: center; padding: 0; }
 .ks-bot-send:disabled { opacity: .5; cursor: default; }
 
+
+/* 声（knowledge_space_voice_design.md §8）: 状態の行は窓の上の 1 行、🎤 は入力欄の横。図の上には何も重ねない。 */
+.ks-bot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ks-talk-copy { flex: 0 0 auto; background: transparent; border: 1px solid rgba(127, 183, 255, .35); color: var(--ks-sub);
+  border-radius: 999px; padding: 1px 10px; font-size: 11.5px; }
+.ks-talk-copy:hover { color: var(--ks-text); border-color: var(--ks-accent); }
+.ks-voice-status { display: block; width: 100%; text-align: left; margin: 0; padding: 5px 14px; font-size: 12px;
+  color: var(--ks-sub); background: rgba(127, 183, 255, .06); border: 0; border-bottom: 1px solid rgba(127, 183, 255, .12); }
+.ks-voice-status.is-listening { color: #9fe3c8; }
+.ks-voice-status.is-thinking { color: #cfe2ff; }
+.ks-voice-status.is-speaking { color: #ffcf7a; }
+.ks-voice-status.is-error { color: #ffb3a8; }
+.ks-voice-btn { flex: 0 0 auto; height: 36px; border-radius: 999px; padding: 0 12px; font-size: 12.5px; white-space: nowrap;
+  border: 1px solid rgba(127, 183, 255, .45); background: rgba(127, 183, 255, .08); color: #cfe2ff; }
+.ks-voice-btn.is-active { background: rgba(111, 224, 192, .18); border-color: #6fe0c0; color: #d8fff2;
+  box-shadow: 0 0 0 3px rgba(111, 224, 192, .15); }
+.ks-voice-btn.is-speaking { border-color: #ffcf7a; }
+.ks-voice-btn:disabled { opacity: .45; cursor: not-allowed; }
+.ks-turn-kind { display: inline-block; margin-right: 6px; font-size: 11px; border-radius: 4px; padding: 0 6px;
+  background: #13324a; color: #a9d4ff; border: 1px solid rgba(127, 183, 255, .45); }
+.ks-turn-kind:hover { border-color: var(--ks-accent); }
+.ks-mirror { margin: 4px 0 6px; padding: 4px 10px; border-left: 2px solid #6fe0c0; background: rgba(111, 224, 192, .06); color: #d8eee6; }
+.ks-mirror-head { display: block; font-size: 11px; color: var(--ks-sub); }
+.ks-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; }
+.ks-confirm-yes, .ks-confirm-no { border-radius: 999px; padding: 2px 14px; font-size: 12.5px; }
+.ks-confirm-yes { background: rgba(127, 183, 255, .18); border: 1px solid var(--ks-accent); color: var(--ks-text); }
+.ks-confirm-no { background: transparent; border: 1px solid var(--ks-line); color: var(--ks-sub); }
+.ks-confirm-done { font-size: 11.5px; color: var(--ks-sub); }
+
 .ks-overlay .katex { color: inherit; }
 
 /* 広い画面（1200px 以上）では、対話の窓を一覧の隣の 3 つ目の列にする（図・一覧・対話。何も重ならず、

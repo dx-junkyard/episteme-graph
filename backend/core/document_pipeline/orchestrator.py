@@ -24,6 +24,7 @@ import logging
 import os
 import tempfile
 from dataclasses import asdict, dataclass, field, is_dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from core.llm_policy import (
@@ -52,6 +53,7 @@ from .persistence import (
     _claim_legacy_keys,
     get_active_analysis_run_id,
     get_latest_analysis_run,
+    get_run_artifact_times,
     set_active_analysis_run,
     load_source_chunk_index,
     delete_component_graph,
@@ -218,6 +220,37 @@ def _attach_coverage(
 #: resume で artifact を再利用したステージの coverage に必ず添える印。
 #: 「今回の入力から数え直した母集合」ではなく「前回 run の記録から導いた事実」。
 _COVERAGE_SOURCE_ARTIFACT = {"source": "artifact"}
+
+
+#: 作り直し（start_stage 指定）の開始点と時刻を run の stage_outputs に残すキー（IK-1446）。
+RESTART_KEY = "restart"
+
+
+def stale_stages_after_restart(marker: Any, artifact_times: Any, stage_order: dict[str, int]) -> list[str]:
+    """作り直しの開始点以降で、作り直しの開始より前に作られた成果の stage を、パイプラインの順で返す。
+
+    ``marker`` = ``{"start_stage", "started_at"}``（:data:`RESTART_KEY`）。印が無い・読めない・
+    時刻が取れないときは空（従来どおり全部再利用）。純関数。
+    """
+    if not isinstance(marker, dict) or not isinstance(artifact_times, dict):
+        return []
+    start = marker.get("start_stage")
+    if start not in stage_order:
+        return []
+    try:
+        started_at = datetime.fromisoformat(str(marker.get("started_at") or ""))
+    except ValueError:
+        return []
+    if started_at.tzinfo is None:
+        started_at = started_at.replace(tzinfo=timezone.utc)
+    stale: list[str] = []
+    for stage, when in artifact_times.items():
+        if stage_order.get(stage, -1) < stage_order[start] or not isinstance(when, datetime):
+            continue
+        moment = when if when.tzinfo is not None else when.replace(tzinfo=timezone.utc)
+        if moment < started_at:
+            stale.append(stage)
+    return sorted(stale, key=lambda name: stage_order[name])
 
 
 def _coverage_details(base: dict[str, Any] | None, *, resumed: bool) -> dict[str, Any]:
@@ -660,11 +693,25 @@ def run_document_pipeline(
             for stage, value in previous_artifacts.items()
             if stage_order.get(stage, 10_000) < start_index
         }
+    # IK-1446: 作り直し（start_stage 指定）の途中で止まった run を再開するとき、作り直しより前に
+    # 作られた後段の成果は再利用しない。再利用すると、直した前段と古い後段が 1 つの run に混ざり、
+    # 完了と表示される（節の無い論文で、骨格は本文由来・中心の問いは「タイトルからの推定」のまま）。
+    stale_after_restart: list[str] = []
+    if start_index is None and target_stage is None and previous_run:
+        stale_after_restart = stale_stages_after_restart(
+            previous_outputs.get(RESTART_KEY),
+            get_run_artifact_times((previous_run or {}).get("id")),
+            stage_order,
+        )
+        for stage in stale_after_restart:
+            previous_artifacts.pop(stage, None)
     # M7: 前回 run の使用モデル記録を引き継ぐ（resume で artifact 再利用したステージは
     # 前回のモデル記録をそのまま保持し、実際に再実行したステージだけを後段のループが
     # 上書きする。start_index より後ろのステージは今回作り直されるので、artifact と
     # 同じ規則で古い記録を落とす — 捏造しない）。
     stage_models: dict[str, str] = dict(previous_outputs.get(STAGE_MODELS_KEY) or {})
+    for stage in stale_after_restart:
+        stage_models.pop(stage, None)
     if start_index is not None:
         stage_models = {
             stage: value
@@ -680,7 +727,21 @@ def run_document_pipeline(
             cartridge_id=cartridge_id,
             status="running",
             current_stage=(previous_run or {}).get("current_stage") or "save_pdf",
-            stage_outputs={"resume": {"resumed": True}},
+            stage_outputs={
+                "resume": {
+                    "resumed": True,
+                    **({"stale_stages_recomputed": stale_after_restart} if stale_after_restart else {}),
+                },
+                # 作り直しの開始点と時刻を run に残す（再開のとき、これより前の後段の成果を見分ける）。
+                **(
+                    {RESTART_KEY: {
+                        "start_stage": start_stage,
+                        "started_at": datetime.now(timezone.utc).isoformat(),
+                    }}
+                    if start_stage and target_stage is None
+                    else {}
+                ),
+            },
             options=effective_options,
         )
     else:
@@ -909,7 +970,9 @@ def run_document_pipeline(
     if start_index is None:
         ctx.resume_stage_checkpoints = dict(previous_outputs.get(STAGE_CHECKPOINTS_KEY) or {})
 
-    def _record_stage_model_if_used(stage_name: str, had_artifact_before: bool) -> None:
+    def _record_stage_model_if_used(
+        stage_name: str, had_artifact_before: bool, *, run_finished: bool = False
+    ) -> None:
         # M7: 実際に実行した（artifact 再利用ではない）LLM ステージのみ、使用モデルを
         # stage_outputs["_stage_models"] に記録する。resume で artifact を再利用した
         # ステージはここに到達しない前提（had_artifact_before が真）ため、前回の記録が
@@ -932,7 +995,10 @@ def run_document_pipeline(
             document_id=document_id,
             material_id=material_id,
             cartridge_id=cartridge_id,
-            status="running",
+            # IK-1447: 単一ステージの実行（start_stage と target_stage が同じ LLM ステージ）では、
+            # この記録は finish_target_stage が run を completed にした**後**に来る。ここで running と
+            # 書くと、終わった run が解析中のまま残る（次の起動で取り残しとして failed に倒される）。
+            status="completed" if run_finished else "running",
             current_stage=stage_name,
             stage_outputs={STAGE_MODELS_KEY: dict(stage_models)},
         )
@@ -949,7 +1015,9 @@ def run_document_pipeline(
             def _run_step(_stage_name=stage_name, _had_artifact_before=had_artifact_before) -> bool:
                 stopped_inner = step.execute(ctx)
                 if _stage_name is not None:
-                    _record_stage_model_if_used(_stage_name, _had_artifact_before)
+                    _record_stage_model_if_used(
+                        _stage_name, _had_artifact_before, run_finished=bool(stopped_inner)
+                    )
                 return stopped_inner
 
             if override_model:

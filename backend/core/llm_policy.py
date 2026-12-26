@@ -151,7 +151,12 @@ def scene_for_feature(feature: str) -> str | None:
         "learning:lecture_interrupt",
     ):
         return SCENE_LEARNING_CHAT
-    if feature.startswith("learning:voice_") or feature.startswith("deliberation:voice_"):
+    if (
+        feature.startswith("learning:voice_")
+        or feature.startswith("deliberation:voice_")
+        # 知識の空間の声（knowledge_space_voice_design.md §6.4）
+        or feature.startswith("admin:knowledge_space_voice_")
+    ):
         # 音声（STT/TTS）は呼び出し元が学習側か管理画面（グラフレビューの音声対話）かに
         # 関わらず policy の解決経路を通らない（STT は ``settings.llm_transcribe_model``
         # 直参照、TTS は provider 固定）。設定できるのに何も起きない場面を増やさない

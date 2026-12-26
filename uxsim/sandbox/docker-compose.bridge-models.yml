@@ -1,0 +1,11 @@
+# bridge overlay に重ねて、api-server が要求に載せるモデル名（tier の既定）を差し替える overlay。
+# proxy（claude_proxy.py）は要求の model を mailbox にそのまま書くので、頭脳は model で担当を分けられる
+# （uxsim/runs/radar_batch/take.py の第 4 引数 m-fable / m-opus）。
+# 2026-12-11 オーナー指示: LLM_STANDARD_MODEL = Opus 5.5、LLM_ANALYSIS_MODEL = Fable 5.2（fast は .env のまま）。
+# 使い方: bridge overlay の後ろに -f uxsim/sandbox/docker-compose.bridge-models.yml を足して up -d --no-build --no-deps api-server。
+services:
+  api-server:
+    environment:
+      LLM_STANDARD_MODEL: ${BRIDGE_LLM_STANDARD_MODEL:-claude-opus-5-5}
+      LLM_ANALYSIS_MODEL: ${BRIDGE_LLM_ANALYSIS_MODEL:-claude-fable-5-2}
+      LLM_DEEP_MODEL: ${BRIDGE_LLM_DEEP_MODEL:-claude-opus-5-5}

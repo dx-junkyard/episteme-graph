@@ -40,7 +40,11 @@ import logging
 import re
 
 from episteme_graph.agents.llm_step import MAX_REPAIR_ATTEMPTS, run_repair_loop
-from episteme_graph.agents.sentence_split import math_regions, position_in_math
+from episteme_graph.agents.sentence_split import (
+    NON_TERMINAL_ABBREVIATIONS,
+    math_regions,
+    position_in_math,
+)
 
 from .llm_client import RhetoricalRoleLLMClient
 from .prompt import RhetoricalRolePromptFactory
@@ -478,6 +482,7 @@ def _parse_block_annotation(raw: dict, llm_input: RoleLLMInput) -> BlockRoleAnno
             offset_correction=correction,
         ))
 
+    spans = merge_abbreviation_splits(spans, block_text)
     # block_id / section_id も入力の正本を使う（LLM の写しは読まない — IK-1178）。
     annotation = BlockRoleAnnotation(
         block_id=llm_input.block_id,
@@ -487,6 +492,64 @@ def _parse_block_annotation(raw: dict, llm_input: RoleLLMInput) -> BlockRoleAnno
     )
     assign_span_ids([annotation])
     return annotation
+
+
+def _ends_with_non_terminal_abbreviation(text: str) -> bool:
+    stripped = (text or "").rstrip()
+    if not stripped.endswith("."):
+        return False
+    parts = stripped.split()
+    if not parts:
+        return False
+    token = parts[-1].lstrip("([{\"'“‘«").lower().rstrip(".")
+    if len(parts) >= 2 and token == "al" and parts[-2].lower() == "et":
+        token = "et al"
+    return token in NON_TERMINAL_ABBREVIATIONS
+
+
+def merge_abbreviation_splits(spans: list[SpanAnnotation], block_text: str) -> list[SpanAnnotation]:
+    """略語の点（``i.e.`` / ``e.g.`` / ``cf.`` / ``et al.`` / ``Fig.``）で切られた隣どうしの span を 1 つに戻す。
+
+    LLM が略語の点を文の終わりと読んで ``…unless $x_0 = x_1$, i.e.`` と ``if $\\gamma$ is a loop.`` に
+    割ると、後の span は主語の無い断片になる（IK-1422）。文分割の正本
+    （``sentence_split.NON_TERMINAL_ABBREVIATIONS``）と同じ略語の表で判定し、本文で隣接する
+    （間が空白だけの）逐語の span だけを結ぶ。役割は両方を残し、主張の候補はどちらかが候補なら候補。
+    """
+    if len(spans) < 2 or not block_text:
+        return spans
+    out: list[SpanAnnotation] = []
+    for span in spans:
+        prev = out[-1] if out else None
+        if (
+            prev is not None
+            and block_text[prev.char_start:prev.char_end] == prev.text
+            and block_text[span.char_start:span.char_end] == span.text
+            and prev.char_end <= span.char_start
+            and not block_text[prev.char_end:span.char_start].strip()
+            and _ends_with_non_terminal_abbreviation(prev.text)
+        ):
+            labels = list(prev.role_labels)
+            for label in span.role_labels:
+                if label not in labels:
+                    labels.append(label)
+            if len(labels) > 1 and "unknown" in labels:
+                labels.remove("unknown")
+            reasons = [r for r in (prev.reason, span.reason) if r]
+            out[-1] = SpanAnnotation(
+                span_id="",
+                text=block_text[prev.char_start:span.char_end],
+                char_start=prev.char_start,
+                char_end=span.char_end,
+                role_labels=labels,
+                is_claim_candidate=prev.is_claim_candidate or span.is_claim_candidate,
+                is_reject_candidate=prev.is_reject_candidate and span.is_reject_candidate,
+                confidence=min(prev.confidence, span.confidence),
+                reason="; ".join(reasons),
+                offset_correction=prev.offset_correction or span.offset_correction,
+            )
+            continue
+        out.append(span)
+    return out
 
 
 def _fallback_annotation(llm_input: RoleLLMInput, reason: str) -> BlockRoleAnnotation:

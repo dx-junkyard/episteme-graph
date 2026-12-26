@@ -78,6 +78,9 @@ KNOWN_UI_ANCHOR_IDS: frozenset[str] = frozenset(
         # コーパス回遊層（docs/features/corpus_roaming_design.md §4.2）:
         # サイドバー最上部の常設入口「🌊 論文の海」（コース未選択でも押せる）。
         "sidebar.corpus-sea",
+        # 紹介の枠（docs/features/reading_path_design.md §6）: 「論文の海」の直下の
+        # 「📚 紹介された読む順」（押したときだけ開く読み取り専用のモーダル）。
+        "sidebar.reading-paths",
         # 推定の糸（docs/features/atlas_relation_edges_design.md §6）:
         # 分野の地図オーバーレイ（コースレベル）の「推定の糸」トグル。既定オフ。
         "atlas.relation-threads",
@@ -200,6 +203,8 @@ UI_ANCHORS: dict[str, str] = {
     "check.skip": "student/02-student.md#check-options",
     # サイドバー最上部の「🌊 論文の海」＝コースの外から論文を見わたす入口。
     "sidebar.corpus-sea": "student/02-student.md#corpus-sea",
+    # 「📚 紹介された読む順」＝指導者が宛てた読む順の読み口（reading_path_design.md §6）。
+    "sidebar.reading-paths": "student/02-student.md#reading-paths",
     # 分野の地図（コースレベル）の「推定の糸」トグル＝確定前の関係の点線表示。
     "atlas.relation-threads": "student/02-student.md#relation-threads",
     # レクチャー再生バーの「短く聴く」トグル＝前に触れた箇所を畳む（消さずに畳む）。

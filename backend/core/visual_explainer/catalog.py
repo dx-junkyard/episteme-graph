@@ -8,6 +8,9 @@
 しない）。見本の仕様の正本は同じディレクトリの ``catalog_samples.json``（全見本が validator を通ることをテストが
 固定する）。
 
+手法のカードの下絵（30 型・``core/method_cards/sketch_catalog.py``）は ``sketches`` に合流する。仕様の形が違うので
+``types`` には混ぜない（``method_cards_design.md`` §24 SK2）。``groups`` に ``sketch`` を足す。
+
 FastAPI / sqlalchemy / LLM を import しない純関数（読み取りのみ・DB 非アクセス）。
 """
 
@@ -28,6 +31,7 @@ from core.label_vocab import (
     PLATE_SECTION_LABELS,
     PLATE_TYPE_LABELS,
 )
+from core.method_cards import sketch_catalog
 from core.visual_explainer import schema
 from core.visual_explainer.targets import PICTURE_KEY_SHAPES
 
@@ -154,7 +158,7 @@ def picture_sample_plates() -> list[dict]:
 
 
 def catalog_version() -> str:
-    """schema の語彙（型・役割・区画・札・各型の欄名）から作る短い版文字列。"""
+    """schema の語彙（型・役割・区画・札・各型の欄名）と下絵の契約から作る短い版文字列。"""
     parts = [
         ",".join(schema.PLATE_TYPES),
         ",".join(schema.PLATE_ROLES),
@@ -163,6 +167,8 @@ def catalog_version() -> str:
     ]
     for plate_type in schema.PLATE_TYPES:
         parts.append(plate_type + ":" + ",".join(sorted(schema.iter_field_names(schema.SPEC_MODELS[plate_type]))))
+    # 手法のカードの下絵（§24 SK3）。契約が変われば版も変わる。
+    parts.append("sketch:" + sketch_catalog.contract_fingerprint_material())
     return "pv-" + hashlib.sha1("\n".join(parts).encode("utf-8")).hexdigest()[:10]
 
 
@@ -216,7 +222,8 @@ def build_catalog(language: str = "ja") -> dict:
         "language": "ja" if language != "en" else "en",
         "roles": [{"role": r, "label": PLATE_ROLE_LABELS.get(r, "")} for r in schema.PLATE_ROLES],
         "sections": [{"section": s, "label": PLATE_SECTION_LABELS.get(s, "")} for s in schema.PLATE_SECTIONS],
-        "groups": [{"group": g, "label": GROUP_LABELS[g]} for g in GROUPS],
+        "groups": [{"group": g, "label": GROUP_LABELS[g]} for g in GROUPS]
+        + [{"group": sketch_catalog.GROUP_SKETCH, "label": sketch_catalog.GROUP_SKETCH_LABEL}],
         "overlay": {
             "kinds": list(schema.OVERLAY_KINDS),
             "tags": [{"tag": t, "label": PLATE_OVERLAY_TAG_LABELS.get(t, "")} for t in schema.OVERLAY_TAGS],
@@ -224,6 +231,8 @@ def build_catalog(language: str = "ja") -> dict:
             "samples": overlay_samples,
         },
         "types": types,
+        # 手法のカードの下絵（30 型）。図解の絵の型とは仕様の形が違うので types に混ぜない（§24 SK2）。
+        "sketches": sketch_catalog.build_sketch_catalog(),
     }
 
 

@@ -21,6 +21,20 @@
     "before": "k_\\parallel,\\ k_\\perp,\\ \\mu,\\ P(k)",
     "after": "q_\\parallel = \\frac{k_\\parallel}{\\alpha_\\parallel},\\ q_\\perp = \\frac{k_\\perp}{\\alpha_\\perp},\\ \\nu=\\frac{q_\\parallel}{q},\\ P \\to \\frac{P(q)}{\\alpha_\\parallel\\alpha_\\perp^{2}}",
     "step_label": "$k,\\mu$:仮定の宇宙、$q,\\nu$:真の宇宙。方向ごとの比で割り、体積の比で割る"
+   },
+   "sketch": {
+    "type": "stretch_circle",
+    "labels": {
+     "before": "真の宇宙での丸い形",
+     "after": "仮定の宇宙で見た形",
+     "along": "視線方向の伸縮比 $\\alpha_\\parallel$",
+     "across": "横方向の伸縮比 $\\alpha_\\perp$",
+     "note": "向きで違う伸縮比"
+    },
+    "options": {
+     "eye": "along",
+     "stretch": "both_along"
+    }
    }
   },
   "requires": [
@@ -75,6 +89,20 @@
     "before": "M",
     "after": "M = L\\,L^{T} = \\tilde L\\,D\\,\\tilde L^{T}",
     "step_label": "$D$ の平方根を $L$ に含めるかの違い（$\\tilde L$ は対角が 1）"
+   },
+   "sketch": {
+    "type": "split_parts",
+    "labels": {
+     "whole": "正定値の行列 $M$",
+     "parts": [
+      "下三角 $L$",
+      "その転置 $L^T$"
+     ],
+     "rule": "三角行列の積に分ける"
+    },
+    "options": {
+     "join": "product"
+    }
    }
   },
   "requires": [
@@ -142,9 +170,12 @@
       "運動方程式"
      ],
      "moves": [
-      "経路を少し変える",
+      "端を止めて経路を変える",
       "一次の変化をゼロに"
      ]
+    },
+    "options": {
+     "loop": "none"
     }
    }
   },
@@ -210,8 +241,12 @@
     "type": "transform_pair",
     "labels": {
      "left": "関数 $f(x)$",
-     "right": "波数ごとの成分",
-     "rule": "逆変換で戻せる"
+     "right": "波数 $k$ ごとの強さ",
+     "rule": "$e^{-ikx}$ を掛けて積分"
+    },
+    "options": {
+     "spectrum": "curve",
+     "direction": "forward"
     }
    }
   },
@@ -354,6 +389,9 @@
       "発散ゼロの部分 $\\mathbf w$"
      ],
      "rule": "回転なし・発散なしで分ける"
+    },
+    "options": {
+     "join": "sum"
     }
    }
   },
@@ -406,7 +444,10 @@
     "labels": {
      "form_a": "$\\int_a^b f g'dx$",
      "form_b": "$[fg]_a^b-\\int_a^b f'g\\,dx$",
-     "same": "等しい（右に境界の項 $[fg]_a^b$）"
+     "same": "微分が g から f へ移る"
+    },
+    "options": {
+     "relation": "equal"
     }
    }
   },
@@ -449,9 +490,12 @@
     "type": "area_integral",
     "labels": {
      "integrand": "$e^{-\\lambda s}p(s)$",
-     "area": "積分",
+     "area": "0 から ∞ まで積分",
      "result": "$\\tilde p(\\lambda)$",
      "x": "$s$"
+    },
+    "options": {
+     "range": "to_infinity"
     }
    }
   },
@@ -553,8 +597,11 @@
     "type": "two_forms",
     "labels": {
      "form_a": "$(A+B)^{-\\lambda}$",
-     "form_b": "$\\int\\Gamma\\Gamma B^zA^{-\\lambda-z}dz$",
+     "form_b": "$\\Gamma$ の重みで $B^zA^{-\\lambda-z}$ を z 積分",
      "same": "和が A と B のべきの積に"
+    },
+    "options": {
+     "relation": "equal"
     }
    }
   },
@@ -607,11 +654,14 @@
    "sketch": {
     "type": "principle_branch",
     "labels": {
-     "principle": "連続な対称性",
+     "principle": "作用の連続な対称性",
      "results": [
       "保存量"
      ],
      "note": "解の上で保存"
+    },
+    "options": {
+     "mark": "turn"
     }
    }
   },
@@ -665,15 +715,16 @@
     "type": "terms_drop",
     "labels": {
      "terms": [
-      "$1$",
-      "$\\epsilon$",
-      "$\\epsilon^2$",
+      "ニュートンの項",
+      "$\\epsilon\\times$ 1 次の補正",
+      "$\\epsilon^2\\times$ 2 次の補正",
       "$\\cdots$"
      ],
      "drop_from": 3,
-     "keep": "ニュートン＋1 次の補正",
+     "keep": "ニュートン＋1 次（$\\epsilon\\sim v^2/c^2$）",
      "drop": "高い次数の補正"
-    }
+    },
+    "options": {}
    }
   },
   "requires": [
@@ -726,9 +777,9 @@
     "type": "absorb_coeff",
     "labels": {
      "coeff": "自由な係数",
-     "extra": "切断に敏感な寄与",
-     "new_coeff": "くりこんだ係数",
-     "note": "差し引いて吸収する"
+     "extra": "$\\Lambda$ に依る寄与",
+     "new_coeff": "くりこんだ係数 $c_R$",
+     "note": "$\\Lambda$ 依存を係数へ含める"
     }
    }
   },

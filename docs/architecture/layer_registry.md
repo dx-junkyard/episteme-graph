@@ -227,8 +227,9 @@ CLAUDE.md・`docs/features/*_design.md`・実装コードを横断して積層�
 | 109 | `109_relation_kind_requires` | **手法のカード Phase 4: 関係の語 `requires`** — 語彙表 `knowledge_relation_kinds` に `requires`（前提・有向）をシードするだけ（新しい表・列なし・DELETE なし）。カードの「先に知っておくこと」は確定済みの `requires` の 1 段だけ。学習者向けの経路（凍結版のカード・「まだ分からない」の痕跡 kind `card_unclear`・k-匿名の集約・G層 `method_card.unclear_pending`）は migration なし。正本は `docs/features/method_cards_design.md` §9.2 / §9.1 |
 | 110 | `110_workbench_attack_reading_part` | **攻略の型のライブラリ Phase 3: 作業台の部品「攻略の読み」** — `workbench_parts.layer` の CHECK に `attack_reading` を足し（冪等な張り替え・既存の値は残す）、`workbench_parts.attack_reading JSONB` を追加（新しい表なし・本人のみ・読める論文の中だけ・共有の対象外・シードなし・DELETE なし）。学習者向けの筋・凍結版のカード・開幕の印・予想の選択肢は migration なし（予想は保存しない）。正本は `docs/features/attack_pattern_library_design.md` §11 |
 | 111 | `111_researcher_role` | **研究者ロール** — `users.role` の CHECK に `researcher` を足す（冪等な張り替え・既存の行は動かさない・新しい表と列なし・シードなし・DELETE なし）。ロール → 権能の対応はコード（`backend/core/role_policy.py`）が正本で、DB には持たない。正本は `docs/features/researcher_role_design.md` §7 |
+| 112 | `112_reading_paths` | **紹介の枠** — 指導者（`research.work`）が読む順・見る所・問いを若手に渡す `reading_paths`（宛先は既存の開示範囲の語彙・読み手は読み取り専用・閲覧できない論文の項目は事実文だけ・退役は状態遷移・DELETE なし・シードなし）。正本は `docs/features/reading_path_design.md` §4 |
 
-次の空き番号は **112**（E層など新規レイヤーはここから採番する）。
+次の空き番号は **113**（E層など新規レイヤーはここから採番する）。
 番号の手書き案内は陳腐化しやすいため、採番前に必ず `ls backend/db/` で確認すること
 （機械固定の提案は [機能整備提案](feature_consolidation_proposals_2026-08-13.md) §3）。
 

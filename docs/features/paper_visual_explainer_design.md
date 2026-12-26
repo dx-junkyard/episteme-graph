@@ -961,3 +961,25 @@ API を通した。
 
 - 絵だけが要るなら `renderPicture`。出所・照合・承認の表示が要る（AI が作った図を学習者に見せる）なら、図解の経路（`render`）を使う。
 - AI に仕様を作らせる機能を足すなら、目録の `fields` を出力の型に使い、`validator` と独立照合を通してから見せる（PV1〜PV3 は部品を借りる側にも掛かる）。
+
+### 20.7 手法の下絵のまとまりと、部品の一覧が実機で空白だった欠陥（2026-12-05）
+
+- **目録に「手法の下絵」が加わった**: 手法のカードの下絵（30 型）を、目録の応答の `sketches` として返し、`groups` に `sketch`（「手法の下絵」）を
+  足した。下絵は「欄 + 選択肢」の小さな固定の枠で、図解の絵の型（`plate_type` + `spec`）とは仕様の形が違うので `types` には混ぜない。
+  描くのは `window.MCSketch.render`（`PaperPlates` に別名の口は足さない）。契約・見本・目録の正本は手法のカードの側
+  （[手法のカード](method_cards_design.md) §24・`backend/core/method_cards/sketch_contract.json` / `sketch_samples.json` / `sketch_catalog.py`）で、
+  本書の §20.5 の足し方は図解の絵の型にだけ掛かる。目録の版文字列は下絵の契約を材料に含む。
+- **部品の一覧が実機で空白だった**: `admin-plates-gallery.js` が `apiFetch` に `/api/admin/visual-plates/catalog` を渡し、`apiFetch` が `/api` を
+  前に付けて `/api/api/...` を要求していた。返ってくる SPA の HTML を読めないと空の目録として飲み込み、失敗の表示も出なかった（2026-11-20 の
+  実装から）。§20.3 の画像の突き合わせとギャラリーの確認は、目録を差し替えたハーネスで行っていたので見えなかった。静的テストは誤った文字列を
+  固定していた。是正: パスを `/admin/visual-plates/catalog` にし、応答が JSON でない・目録の形でないときは「部品の一覧を読み込めませんでした」の
+  事実文を出す。`test_admin_api_fetch_path_guardrails.py` が、定数に置いた `/api/…` を `apiFetch` に渡す形も検出する。応答を差し替えない
+  開発スタックの画面で、目録の要求が 200・JSON で届き、一覧が並び、手法の下絵 30 型が描かれることを確かめた（手法のカードの設計書 §24.7）。
+
+### 20.8 追補 — 札の語の検査がカタカナの語の中の「ピン」に当たっていた（2026-12-11・IK-1405）
+
+読み上げ原稿の「札を指す語」（`OVERLAY_WORDS` = 札・ピン）の検査が素の部分一致で、「スピン」「スピンネットワーク」の中の「ピン」に当たり、
+スピンを扱う論文（LQG）の図解が毎回作り直しの理由（`COMPOSITION_MISSING_OVERLAY_WORDS` ほか）に掛かっていた。`validator.overlay_word_count`
+が数える 1 箇所にし、「ピン」は前後がカタカナのときは数えない（`_overlay_narration_meta` と `composition_issues` の両方がこれを通る）。
+確かめていない範囲: カタカナ以外の語の中の誤検出（「ピンク」は前後判定で除外されるが、漢字・ひらがなに挟まれた語は対象外）・実機での作り直し回数。
+テストは `test_visual_explainer_validator.py`（スピンネットワークの原稿で 0）。

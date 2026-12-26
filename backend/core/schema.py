@@ -562,6 +562,8 @@ AUDIT_ENTITY_IMPORT = "import"
 AUDIT_ENTITY_SIMULATION = "simulation"
 #: 作業台（workbench_design.md）。本人の枠・部品を共通ライブラリの候補に出した操作の記帳。
 AUDIT_ENTITY_WORKBENCH = "workbench"
+#: 紹介の枠（docs/features/reading_path_design.md RP8）: 作成・宛先の変更・退役・復帰。本文は載せない。
+AUDIT_ENTITY_READING_PATH = "reading_path"
 #: 理論モジュールの部品の短い名前（theory_architecture_diagram_design.md §12）。生成・確定・見送り・直し・手で付けた操作の記帳。
 AUDIT_ENTITY_THEORY_PART_NAME = "theory_part_name"
 #: 手法のカード: 式の手順の型の読み取り（method_cards_design.md §21.4）。読み取りの操作・確定・見送り・手での付与の記帳。
@@ -621,6 +623,7 @@ AUDIT_ENTITY_TYPES = (
     AUDIT_ENTITY_IMPORT,
     AUDIT_ENTITY_SIMULATION,
     AUDIT_ENTITY_WORKBENCH,
+    AUDIT_ENTITY_READING_PATH,
     AUDIT_ENTITY_THEORY_PART_NAME,
     AUDIT_ENTITY_METHOD_STEP_KIND,
     AUDIT_ENTITY_ATTACK_READING,

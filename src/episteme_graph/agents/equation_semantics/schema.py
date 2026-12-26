@@ -157,6 +157,14 @@ LINK_PROVENANCE_KINDS = [
 # and no justification (a defect the gate flags).
 LINK_STATUSES = ["derived", "axiomatic", "external_reference", "unresolved"]
 
+# 2026-12-05: why a candidate input link was withheld by EquationLinkNormalizer.
+#   shared_foundation — the definition feeds many equations (common basis /
+#                       notation), so it is not treated as a derivation input.
+#   declared_cycle    — two upstream-declared links point at each other; the one
+#                       against the symbol-definition direction (or the document
+#                       order) is withheld.
+WITHHELD_LINK_REASONS = ["shared_foundation", "declared_cycle"]
+
 # result / relation equations with no input_equation_ids are only acceptable
 # when explicitly justified by one of these statuses (issue #432).
 ALLOWED_NO_INPUT_LINK_STATUSES = {"axiomatic", "external_reference"}
@@ -592,6 +600,11 @@ class EquationSemantics:
     link_provenance: dict[str, list[str]] = field(default_factory=dict)
     # Issue #432: why this equation may carry no input links (LINK_STATUSES).
     link_status: str = ""
+    # 2026-12-05: candidate input links the normalizer deliberately did NOT make
+    # inputs (shared foundation definitions / one side of a declared 2-cycle).
+    # Maps an equation_id → sorted list of reasons (WITHHELD_LINK_REASONS). Kept
+    # so the dropped fact is not lost (P4); never consumed as an input link.
+    withheld_input_links: dict[str, list[str]] = field(default_factory=dict)
     # Issue #439: the equation's role in the argument (ROLE_IN_ARGUMENT_VOCAB).
     # Derived deterministically from equation_type + derivation links when the
     # upstream stage leaves it empty.
@@ -949,6 +962,10 @@ class EquationSemanticsResult:
                     k: list(v) for k, v in (sem.link_provenance or {}).items()
                 },
                 "link_status": sem.link_status or "",
+                "withheld_input_links": {
+                    k: list(v)
+                    for k, v in (getattr(sem, "withheld_input_links", None) or {}).items()
+                },
                 "linked_claim_ids": sorted(set(sem.linked_claim_ids) | set(claim_index.get(r.equation_id, []))),
                 "inferred_claim_ids": sorted(set(sem.inferred_claim_ids)),
                 "source_evidence_ids": equation_evidence_ids,
@@ -1145,6 +1162,10 @@ def _record_from_dict(d: dict) -> EquationRecord:
             for k, vals in (sem_raw.get("link_provenance", {}) or {}).items()
         },
         link_status=str(sem_raw.get("link_status", "")),
+        withheld_input_links={
+            str(k): [str(v) for v in (vals or [])]
+            for k, vals in (sem_raw.get("withheld_input_links", {}) or {}).items()
+        },
         role_in_argument=str(sem_raw.get("role_in_argument", "")),
     )
     cp_raw = d.get("confidence_policy", {})

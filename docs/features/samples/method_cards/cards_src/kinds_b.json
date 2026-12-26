@@ -26,7 +26,7 @@
      "ops": [
       "−"
      ],
-     "result": "$c \\equiv a-b$"
+     "result": "新しい名前 $c$"
     },
     "options": {}
    }
@@ -72,10 +72,13 @@
    "sketch": {
     "type": "points_mean",
     "labels": {
-     "samples": "多数の値",
-     "mean": "平均"
+     "samples": "ばらつく多数の値",
+     "mean": "1 つにまとめた平均",
+     "x": "値の番号"
     },
-    "options": {}
+    "options": {
+     "weights": "equal"
+    }
    }
   },
   "requires": [
@@ -123,7 +126,9 @@
      "right": "別の変数の関数",
      "rule": "変換 ⇄ 逆変換"
     },
-    "options": {}
+    "options": {
+     "spectrum": "curve"
+    }
    }
   },
   "requires": [
@@ -175,7 +180,9 @@
      ],
      "rule": "基底で分ける"
     },
-    "options": {}
+    "options": {
+     "join": "sum"
+    }
    }
   },
   "requires": [
@@ -221,7 +228,7 @@
     "labels": {
      "curve": "元の量",
      "point": "その点",
-     "tangent": "変化率"
+     "tangent": "接線（傾き = 変化率）"
     },
     "options": {}
    }
@@ -269,9 +276,12 @@
     "labels": {
      "complex": "本当の関数（未知）",
      "simple": "仮定した形",
-     "diff": "形の外のずれ"
+     "diff": "形の外のずれ",
+     "params": "少数のパラメータで動かす"
     },
-    "options": {}
+    "options": {
+     "family": "adjustable"
+    }
    }
   },
   "requires": [
@@ -318,7 +328,7 @@
      "object": "取り方によらない量",
      "view_a": "取り方 A",
      "view_b": "取り方 B",
-     "same": "量の値は同じに残る"
+     "same": "成分は変わり、量そのものは同じ"
     },
     "options": {}
    }
@@ -466,13 +476,13 @@
     "type": "steps_chain",
     "labels": {
      "boxes": [
-      "原理（保存則）",
-      "どの領域でも成立",
-      "量の間の関係"
+      "保存則（積分の形）",
+      "1 つの体積の積分 = 0",
+      "局所の式（微分の形）"
      ],
      "moves": [
-      "前提にする",
-      "局所の式へ"
+      "面を通る流れを体積の積分にまとめる",
+      "どの領域でも成り立つので、中身が 0"
      ]
     },
     "options": {}
@@ -579,8 +589,8 @@
     "type": "fix_knob",
     "labels": {
      "fixed": "固定する値",
-     "free": "残る値",
-     "note": "固定した値以外は調べない"
+     "free": "動かして調べる値",
+     "note": "固定した値の場合だけが分かる"
     },
     "options": {}
    }

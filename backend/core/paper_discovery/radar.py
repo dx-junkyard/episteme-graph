@@ -43,14 +43,18 @@ from sqlalchemy import text as sa_text
 
 from core import document_refs as _document_refs
 from core.label_vocab import (
+    DOCUMENT_GENRE_BASIS_LABELS,
+    DOCUMENT_GENRE_LABELS,
     RADAR_DISTANCE_LABEL_FAR,
     RADAR_DISTANCE_LABEL_MID,
     RADAR_DISTANCE_LABEL_NEAR,
+    RADAR_FETCH_ORDER_LABELS,
 )
 from core.paper_discovery import arxiv_client, corpus, metadata_cache, search, store
 from core.paper_discovery import ranking as pd_ranking
 from core.paper_discovery.schema import (
     RADAR_DISTANCES,
+    RADAR_FETCH_ORDERS,
     abs_url_for,
     arxiv_id_from_filename,
     normalize_arxiv_id,
@@ -233,6 +237,47 @@ _TITLE_STOPWORDS = frozenset(
 # 数詞（``two independent`` のような「数詞 + 形容詞」の切れ端を句にしない — §26・IK-1226）。
 # ハイフン語（``Two-loop`` / ``three-point``）は 1 語のまま残る。
 
+#: 文書の種類を言う語（§27・IK-1370）。題名の ``A Short Review of …`` /
+#: ``Zakopane lectures on …`` の ``Review`` / ``lectures`` は論文の主題ではなく体裁なので、
+#: 名詞句の区切りとして扱い、句に含めない（``Short Review`` → 句にしない・
+#: ``Zakopane lectures`` → ``Zakopane`` だけが残り、1 語の規則で判定される）。
+#: 分野の語は入れない（domain-independent）。``survey``（銀河サーベイ）・``summary``
+#: （summary statistics）・``primer``（分子生物学の PCR primer）・``perspective``
+#: （透視投影）はある分野の主題語になるので入れない。``note`` / ``notes`` は
+#: :data:`_TITLE_STOPWORDS` にある。
+_DOCUMENT_GENRE_WORDS = frozenset(
+    """
+    review reviews lecture lectures introduction introductions overview overviews
+    tutorial tutorials report reports essay essays
+    """.split()
+)
+#: 文書の種類の語に添う形容詞（``Short Review`` / ``Brief Overview`` / ``Status Report``）。
+#: 句がこれと :data:`_DOCUMENT_GENRE_WORDS` だけでできているときは検索語にしない
+#: （:func:`is_quality_keyphrase`）。単独では区切りにしない（``status`` などを壊さない）。
+_DOCUMENT_GENRE_MODIFIERS = frozenset(
+    """
+    short brief concise comprehensive pedagogical introductory elementary gentle
+    status progress invited selected personal historical
+    """.split()
+)
+
+
+def _is_phrase_separator(token: str) -> bool:
+    """名詞句の区切りになる語か（機能語・文書の種類の語）。"""
+    word = str(token or "").casefold()
+    return word in _TITLE_STOPWORDS or word in _DOCUMENT_GENRE_WORDS
+
+
+def is_document_genre_phrase(value: Any) -> bool:
+    """句が文書の種類だけを言う語でできているか（``Short Review``・``Lecture Notes``・純関数）。"""
+    words = [w.casefold() for w in re.split(r"[\s\-]+", _clean(value)) if w]
+    if not words or not any(w in _DOCUMENT_GENRE_WORDS for w in words):
+        return False
+    return all(
+        w in _DOCUMENT_GENRE_WORDS or w in _DOCUMENT_GENRE_MODIFIERS or w in _TITLE_STOPWORDS
+        for w in words
+    )
+
 #: 否定・除外の文脈を作る語（§26・IK-1225）。直後の名詞句は論文の主題ではなく対比の相手
 #: （``… gravity without dark matter`` の ``dark matter``）なので、キーフレーズの材料から外す。
 #: 正本はこの 2 つ（英語の機能語の一般表 — domain-independent。分野の語は入れない）。
@@ -329,11 +374,18 @@ def strip_tex_for_phrases(text: Any) -> str:
     """題名・中心命題・要旨から TeX の数式区画・制御綴り・波括弧を落とす（純関数・§25）。
 
     数式の中身とそれに隣接する英字の断片は句の材料にしない（落とすのは検索語の材料だけで、
-    表示や保存の本文は変えない）。
+    表示や保存の本文は変えない）。英字に挟まれた en ダッシュ類（``Press–Schechter``）は
+    ASCII のハイフンにそろえ、複合名を 1 語のまま保つ（ダッシュで割れた ``Press`` /
+    ``Schechter`` を 1 語の検索語にしない — §27・IK-1371）。
     """
-    stripped = _GLUED_NAME_FRAGMENT_RE.sub(" ", str(text or ""))
+    stripped = _NAME_JOINING_DASH_RE.sub("-", str(text or ""))
+    stripped = _GLUED_NAME_FRAGMENT_RE.sub(" ", stripped)
     return re.sub(r"\s+", " ", _TEX_FRAGMENT_RE.sub(" ", stripped)).strip()
 
+
+#: 英字に挟まれた en ダッシュ類（ハイフン・ノンブレーキングハイフン・数字ダッシュ・en ダッシュ）。
+#: em ダッシュは英文の挿入句の区切りに使われる（``structure—the``）ので含めない。
+_NAME_JOINING_DASH_RE = re.compile(r"(?<=[A-Za-z])[\u2010\u2011\u2012\u2013](?=[A-Za-z])")
 
 #: ギリシャ文字に続けて書かれた名前の断片（``ΛCDM`` の ``CDM`` / ``ΛCDM`` 由来・IK-1297）。
 #: 1 語の検索語にすると別の主題（冷たい暗黒物質一般）に網が広がる。日本語の文字に続く英字は
@@ -408,6 +460,24 @@ NOTE_KEYPHRASE_SUPPLY_EMPTY = (
 NOTE_KEYPHRASE_SUPPLY_WITHOUT_APPROVED = (
     "この教材にはまだ承認済みの理論部品が無いため、"
     "解析結果から取り出した語でキーフレーズを補いました（各語の出所はチップに表示しています）。"
+)
+
+#: 既定で検索に使う語の出所（§28・IK-1390）。題名は起点の論文の主題を言い、承認済みの部品と
+#: 確認済みの地図上の位置は人が確かめた語である。中心命題・主張から取った語（``thesis`` /
+#: ``concept``）は論文の一節の言い回し（``short-wavelength spectrum unchanged``）や上位の
+#: 一般語（``general relativity``）を含み、``OR`` の網を分野の外へ広げた（2104.04394 で
+#: 既定の網が gr-qc のほぼ全体になった）。チップとしては並べるが、既定では外しておく。
+KEYPHRASE_DEFAULT_ENABLED_SOURCES = (
+    KEYPHRASE_SOURCE_COMPONENT,
+    KEYPHRASE_SOURCE_SKELETON,
+    KEYPHRASE_SOURCE_TITLE,
+)
+#: 上の出所の語が 1 つも無いときに既定で有効にする出所（先に見つかった 1 つの出所だけ）。
+#: 何も有効にしないと near がカテゴリの新着に縮退するので、主題に近い順に 1 段だけ使う。
+KEYPHRASE_FALLBACK_ENABLED_SOURCES = (KEYPHRASE_SOURCE_THESIS, KEYPHRASE_SOURCE_CONCEPT)
+NOTE_KEYPHRASE_DEFAULT_SCOPE = (
+    "既定で検索に使うのは、題名・承認済みの理論部品・確認済みの地図上の位置から取った語です。"
+    "中心命題・主張から取った語は外した状態で並べています（クリックで検索に足せます）。"
 )
 
 #: 検索がキーフレーズ無しで走ったときの事実文（``result["keyphrase_note"]``・距離 near のみ）。
@@ -487,6 +557,11 @@ NOTE_BAND_POPULATION = (
     "帯は起点の論文の本文と各候補の要旨の近さで分けています。並べているのは arXiv から"
     "取得した新着の候補だけで、取得していない論文はこの帯に入りません。"
 )
+#: 取り出す順が「検索語との一致の強い順」のときの同じ事実文（§28・IK-1393）。
+NOTE_BAND_POPULATION_RELEVANCE = (
+    "帯は起点の論文の本文と各候補の要旨の近さで分けています。並べているのは arXiv から"
+    "検索語との一致の強い順に取得した候補だけで、取得していない論文はこの帯に入りません。"
+)
 
 #: 帯と関係の種類の読み方の事実文（``result["reading_note"]``・設計書 §20 D）。
 #: 帯（要旨の埋め込みの相対比較）・一致チップ（語の一致）・関係の種類（AI の読み）の
@@ -498,6 +573,7 @@ READING_NOTE_BANDS_AND_RELATIONS = (
 )
 READING_NOTE_NEAR_ORDER = "近い帯の候補は要旨の近さの順に並んでいます。"
 READING_NOTE_NEWEST_ORDER = "候補は arXiv の新着順に並んでいます。"
+READING_NOTE_RELEVANCE_ORDER = "候補は arXiv の検索語との一致の強い順に並んでいます。"
 
 #: 起点の題名がファイル名のときの事実文（``seed["title_note"]``・設計書 §19 E）。
 #: arXiv の題名を主表示にしたことを言う（教材名は書き換えない — PR1）。
@@ -637,10 +713,10 @@ def _approved_component_phrases(session, refs: list[str]) -> list[str]:
 
 
 def _confirmed_placement_phrases(session, document_id: str) -> list[str]:
-    """段②: seed の**確認済み**の配置（``landscape_placements.status='confirmed'``）の骨格ノードラベル。
+    """段②: seed の**確認済み**の配置（``landscape_placements.status='confirmed'``）の骨格ノードの英語の検索語。
 
     AI 推定（``inferred``）は使わない（教員が確認した位置づけだけ — LS2 / PD3）。
-    ラベルは配置が属する分野の現行凍結骨格から引く。現行版に無い node（版改訂で消えた
+    検索語は配置が属する分野の現行凍結骨格から引く（日本語のラベルそのものは使わない — §27）。現行版に無い node（版改訂で消えた
     もの）は使わない（ラベルを捏造しない）。concept を region より先に置く
     （region ラベルは検索語として広い — vocab の骨格供給と同じ判断）。
     """
@@ -662,8 +738,13 @@ def _confirmed_placement_phrases(session, document_id: str) -> list[str]:
         return []
 
     from core import atlas_store  # 遅延 import（テスト時の依存を最小にする）
+    from core.atlas import concept_search_terms
 
-    labels_by_domain: dict[str, dict[str, str]] = {}
+    # ノードの**英語の検索語**（§27・IK-1372）。地図のラベルは学習者向けの日本語で、
+    # そのままでは arXiv の検索語にならない。正本 ``core.atlas.concept_search_terms``
+    # （概念の ``search_terms`` → 英語のラベル → ラベルの括弧内の英語）だけを使い、
+    # 英語の検索語を持たないノードは供給しない（後段の題名・中心命題に任せる）。
+    terms_by_domain: dict[str, dict[str, list[str]]] = {}
     concepts: list[str] = []
     regions: list[str] = []
     for row in rows:
@@ -672,22 +753,22 @@ def _confirmed_placement_phrases(session, document_id: str) -> list[str]:
         node_kind = _clean(row[2])
         if not domain_key or not node_id:
             continue
-        if domain_key not in labels_by_domain:
-            labels: dict[str, str] = {}
+        if domain_key not in terms_by_domain:
+            terms: dict[str, list[str]] = {}
             skeleton = atlas_store.load_learner_skeleton(domain_key, session)
             for region in getattr(skeleton, "regions", ()) or ():
                 region_id = _clean(getattr(region, "id", ""))
                 if region_id:
-                    labels[region_id] = _clean(getattr(region, "label", ""))
+                    terms[region_id] = concept_search_terms(region)
                 for concept in getattr(region, "concepts", ()) or ():
                     concept_id = _clean(getattr(concept, "id", ""))
                     if concept_id:
-                        labels[concept_id] = _clean(getattr(concept, "label", ""))
-            labels_by_domain[domain_key] = labels
-        label = labels_by_domain[domain_key].get(node_id, "")
-        if not label:
+                        terms[concept_id] = concept_search_terms(concept)
+            terms_by_domain[domain_key] = terms
+        node_terms = terms_by_domain[domain_key].get(node_id) or []
+        if not node_terms:
             continue
-        (regions if node_kind == "region" else concepts).append(label)
+        (regions if node_kind == "region" else concepts).extend(node_terms)
     return concepts + regions
 
 
@@ -715,6 +796,7 @@ def is_quality_keyphrase(value: Any, *, require_uppercase_single: bool = False) 
       一般動詞の動名詞（:data:`_GENERIC_GERUNDS`）でない
     - ``require_uppercase_single`` のとき 1 語は大文字を含む（中心命題・要旨から取った
       固有名の 1 語。``FoG`` は可・``averaging`` は不可）
+    - 文書の種類の語だけの句（``Short Review`` / ``Lecture Notes``・:func:`is_document_genre_phrase`・§27）
 
     教員が承認した部品・確認した配置ノード（``component`` / ``skeleton``）には掛けない
     （確定は人間 — PD3）。
@@ -724,6 +806,8 @@ def is_quality_keyphrase(value: Any, *, require_uppercase_single: bool = False) 
         return False
     if _NUMBER_UNIT_RE.match(text):
         return False
+    if is_document_genre_phrase(text):
+        return False  # 文書の種類の語だけの句（``Short Review``・§27）
     words = text.split()
     if len(words) == 1:
         word = words[0]
@@ -741,6 +825,38 @@ def is_quality_keyphrase(value: Any, *, require_uppercase_single: bool = False) 
         if require_uppercase_single and not any(c.isupper() for c in word):
             return False
     return True
+
+
+#: 主張の断片を作る前置詞（§28・IK-1391）。名詞句の内側に残すのは ``of`` と ``and`` だけで
+#: （``Fingers of God`` / ``holonomies and fluxes``）、ほかの前置詞を含む句は主張の一部を
+#: 切り出したもの（``gamma-simplicity constraint on B``）。英語の機能語の一般表で、分野の語は入れない。
+_CLAIM_FRAGMENT_PREPOSITIONS = frozenset(
+    """
+    on in at for to with by from under over into onto via near against within between
+    across through per upon versus vs toward towards about
+    """.split()
+)
+
+
+def is_claim_fragment_phrase(value: Any) -> bool:
+    """主張の概念名が名詞句ではなく主張の断片か（§28・IK-1391・純関数）。
+
+    - 1 字の語を含む（記号の ``B`` — ``gamma-simplicity constraint on B``）
+    - ``of`` / ``and`` 以外の前置詞を含む（``… constraint on B``）
+    - 最後の語が過去分詞・述語の形（``short-wavelength spectrum unchanged`` の ``unchanged``）
+
+    2 語以上の句だけを見る（1 語は :func:`filter_concept_phrases` の規則で判定する）。
+    """
+    words = [w for w in _clean(value).split() if w]
+    if len(words) < 2:
+        return False
+    for word in words:
+        bare = word.strip(".,;:()[]")
+        if len(bare) == 1 and bare.isalpha():
+            return True
+        if bare.casefold() in _CLAIM_FRAGMENT_PREPOSITIONS:
+            return True
+    return _looks_like_participle(words[-1].strip(".,;:()[]"))
 
 
 def _claim_concept_phrases(session, refs: list[str]) -> list[str]:
@@ -787,6 +903,8 @@ def _claim_concept_phrases(session, refs: list[str]) -> list[str]:
                 continue
             if not is_quality_keyphrase(text):
                 continue  # 単位・動名詞・2 字以下の 1 語（§21 A）
+            if is_claim_fragment_phrase(text):
+                continue  # 主張の断片（記号・前置詞・述語の形 — §28・IK-1391）
             key = text.casefold()
             if key in seen_in_claim:
                 continue  # 1 主張の中の重複は 1 回に数える
@@ -821,7 +939,7 @@ def _phrase_runs(text: Any) -> list[list[str]]:
     for segment in _PHRASE_SEGMENT_SPLIT_RE.split(str(text or "")):
         current: list[str] = []
         for token in _TITLE_WORD_RE.findall(segment):
-            if token.casefold() in _TITLE_STOPWORDS or not re.search(r"[A-Za-z]", token):
+            if _is_phrase_separator(token) or not re.search(r"[A-Za-z]", token):
                 if current:
                     runs.append(current)
                 current = []
@@ -887,7 +1005,7 @@ def _of_compounds(text: Any) -> list[tuple[str, bool]]:
         tokens = _TITLE_WORD_RE.findall(segment)
 
         def _content(tok: str) -> bool:
-            return tok.casefold() not in _TITLE_STOPWORDS and bool(re.search(r"[A-Za-z]", tok))
+            return not _is_phrase_separator(tok) and bool(re.search(r"[A-Za-z]", tok))
 
         for i, token in enumerate(tokens):
             if token.casefold() != _PHRASE_INNER_CONNECTOR or i == 0 or i + 1 >= len(tokens):
@@ -920,6 +1038,22 @@ def _count_phrase(haystack_norm: str, needle_norm: str) -> int:
     if not needle_norm:
         return 0
     return f" {haystack_norm} ".count(f" {needle_norm} ")
+
+
+#: 所有格の ``'s``（ASCII と活字・全角のアポストロフィ）。
+_POSSESSIVE_RE = re.compile(r"['\u2019\uff07]s\b")
+
+
+def _is_possessive_occurrence(body: str, end: int) -> bool:
+    """名前の出現が所有格（``Einstein's smooth continuum``）か（純関数・§27）。
+
+    所有格の名前は後ろの名詞を修飾しているだけで、1 語では主題を言わない
+    （``Doppler shifts`` を 1 語にしない §23 と同じ理由）。品詞解析はせず、直後の文字だけを
+    見る（domain-independent — 人名の表は作らない）。日本語の名詞が続く出現
+    （``Einstein フレーム``）は数える — ``Euclid 型`` の ``型`` のような接尾辞と名詞を
+    文字だけでは見分けられず、落とすと主題の名前（Euclid）まで失うため。
+    """
+    return bool(_POSSESSIVE_RE.match(body, end))
 
 
 def proper_noun_keyphrases(
@@ -979,6 +1113,10 @@ def proper_noun_keyphrases(
                 if follow_cap and follow_cap.group(1).casefold() not in _TITLE_STOPWORDS:
                     # 大文字の語が続く複数語の固有名の修飾語（``Cubic Galileon`` の
                     # ``Cubic``・§26）も 1 語だけでは普通語に当たるので採らない。
+                    continue
+                if _is_possessive_occurrence(body, match.end()):
+                    # 所有格（``Einstein's smooth continuum``）は名前が別の語を修飾している
+                    # だけで、1 語では主題を言わない（§27・IK-1371）。その出現だけを数えない。
                     continue
             key = token.casefold()
             counts[key] = counts.get(key, 0) + 1
@@ -1557,8 +1695,10 @@ def seed_keyphrase_candidates(
             KEYPHRASE_SOURCE_SKELETON,
             lambda: [(p, KEYPHRASE_SOURCE_SKELETON) for p in _confirmed_placement_phrases(session, document_id)],
         ),
-        (KEYPHRASE_SOURCE_CONCEPT, _concepts),
+        # 題名・中心命題を主張の概念より先に採る（§28 — 既定で検索に使う題名の語が、
+        # 主張の概念で上限まで埋まって押し出されないように）。
         (KEYPHRASE_SOURCE_TITLE, _title_thesis),
+        (KEYPHRASE_SOURCE_CONCEPT, _concepts),
     )
 
     out: list[dict] = []
@@ -1580,9 +1720,37 @@ def seed_keyphrase_candidates(
             key = text.casefold()
             if not text or key in seen:
                 continue
+            if not re.search(r"[A-Za-z]", text):
+                # 英字を含まない語（日本語の部品名・地図のラベル）は arXiv の検索語に
+                # ならない。どの段の語でも供給しない（§27・IK-1372）。
+                continue
             seen.add(key)
             out.append({"text": text, "source": source, "enabled": True})
-    return out
+    return apply_default_enabled(out)
+
+
+def apply_default_enabled(candidates: list[dict]) -> list[dict]:
+    """供給したチップのうち既定で検索に使うものを決める（§28・IK-1390・純関数）。
+
+    :data:`KEYPHRASE_DEFAULT_ENABLED_SOURCES` の語だけを有効にし、中心命題・主張から取った語は
+    外した状態で残す（情報は落とさない — 教員のクリックで足せる）。既定の出所の語が 1 つも
+    無ければ :data:`KEYPHRASE_FALLBACK_ENABLED_SOURCES` の先に見つかった出所の語を有効にする。
+    手動の語（``manual``）は触らない。
+    """
+    items = [c for c in candidates or () if isinstance(c, dict)]
+    present = {str(c.get("source") or "") for c in items}
+    enabled_sources = set(KEYPHRASE_DEFAULT_ENABLED_SOURCES) & present
+    if not enabled_sources:
+        for source in KEYPHRASE_FALLBACK_ENABLED_SOURCES:
+            if source in present:
+                enabled_sources = {source}
+                break
+    for item in items:
+        source = str(item.get("source") or "")
+        if source == "manual":
+            continue
+        item["enabled"] = source in enabled_sources
+    return items
 
 
 def keyphrase_supply(candidates: Any) -> dict:
@@ -1604,7 +1772,18 @@ def keyphrase_supply(candidates: Any) -> dict:
         note = NOTE_KEYPHRASE_SUPPLY_WITHOUT_APPROVED
     else:
         note = None
-    return {"sources": sources, "note": note}
+    out: dict[str, Any] = {"sources": sources, "note": note}
+    # 機械供給の語を既定で外したときだけ、外した理由を言う（§28 — 外れたチップを
+    # 「使われていない語」と黙って並べない）。キーは該当するときだけ足す。
+    if any(
+        isinstance(item, dict)
+        and item.get("enabled") is False
+        and str(item.get("source") or "")
+        in (KEYPHRASE_SOURCE_THESIS, KEYPHRASE_SOURCE_CONCEPT)
+        for item in candidates or ()
+    ):
+        out["default_note"] = NOTE_KEYPHRASE_DEFAULT_SCOPE
+    return out
 
 
 def arxiv_blocked() -> bool:
@@ -2468,6 +2647,188 @@ def _merge_distance_labels(originals: list[dict], banded_items: list[dict]) -> l
     return out
 
 
+#: 取り出す順 → arXiv API の ``sortBy``（§28・IK-1393）。
+_FETCH_ORDER_SORT_BY = {"match": arxiv_client.ARXIV_SORT_BY_MATCH, "newest": "submittedDate"}
+
+
+def resolve_fetch_order(fetch_order: Any, distance: str, keyphrases: Any) -> str:
+    """取り出す順を決める（§28・IK-1393・純関数）。
+
+    明示があればそれ（語彙外は ``ValueError`` — 黙って既定に倒さない）。無ければ、近い
+    （キーフレーズで絞る）検索で有効な語があるときは ``match``（検索語との一致の強い順 —
+    原典・定番の総説も届く）、それ以外（カテゴリだけの網）は ``newest``（カテゴリだけでは
+    一致の強さに差が無いため）。
+    """
+    if fetch_order is not None and str(fetch_order).strip():
+        value = str(fetch_order).strip()
+        if value not in RADAR_FETCH_ORDERS:
+            raise ValueError(f"unknown radar fetch order: {value!r}")
+        return value
+    if distance == "near" and any(
+        isinstance(p, dict) and p.get("enabled", True) and str(p.get("text") or "").strip()
+        for p in keyphrases or ()
+    ):
+        return "match"
+    return "newest"
+
+
+def fetch_order_fields(order: str) -> dict:
+    """応答に載せる取り出す順の事実（キーとラベル）。"""
+    return {"fetch_order": order, "fetch_order_label": RADAR_FETCH_ORDER_LABELS[order]}
+
+
+# ---------------------------------------------------------------------------
+# 候補の文書の種類（総説・講義）— §28・IK-1395
+# ---------------------------------------------------------------------------
+
+#: 欄ごとの種類の手がかり（英語の一般語だけ・分野の語は入れない）。題・コメント・掲載情報では
+#: 文書の種類の語そのもの、要旨では「この総説」「この講義」のように文書が自分を名指す言い方
+#: だけを見る（要旨の ``we review the setup`` は研究論文にも普通に出るので数えない）。
+_GENRE_CUES: tuple[tuple[str, str, "re.Pattern[str]"], ...] = (
+    ("title", "lecture", re.compile(r"\b(lectures?|lecture notes|tutorials?|introduction to|an introduction)\b", re.I)),
+    ("title", "review", re.compile(r"\b(reviews?|overview|status report)\b", re.I)),
+    ("comment", "lecture", re.compile(r"\b(lectures?|lecture notes|tutorials?|school)\b", re.I)),
+    # コメントの ``Physical Review`` / ``under review`` は投稿先・査読の状況で、種類ではない。
+    ("comment", "review", re.compile(r"\b(review article|invited review|a review|review (?:of|for|on|paper|chapter)|overview)\b", re.I)),
+    ("journal_ref", "lecture", re.compile(r"\blecture notes\b", re.I)),
+    ("journal_ref", "review", re.compile(r"(?<!physical )\breviews (?:of|in)\b", re.I)),
+    ("summary", "lecture", re.compile(r"\b(these lectures|these lecture notes|this tutorial|pedagogical)\b", re.I)),
+    ("summary", "review", re.compile(r"\b(this review|in this review|review article|this overview|non-experts?|non-specialists?)\b", re.I)),
+)
+
+
+def document_genre(entry: Any) -> Optional[dict]:
+    """候補の文書の種類の印（総説・講義。判定できなければ ``None`` — 純関数）。
+
+    材料は同じ 1 回の arXiv 呼び出しで返る題・著者のコメント・掲載情報・要旨だけ。最初に
+    当たった欄（題 → コメント → 掲載情報 → 要旨）と、その欄の逐語の語（``cue``）を返す
+    （なぜ印が付いたかを画面で読めるように）。``None`` のとき「研究論文」とは言わない。
+    """
+    def field(name: str) -> str:
+        if isinstance(entry, dict):
+            return str(entry.get(name) or "")
+        return str(getattr(entry, name, "") or "")
+
+    for basis, kind, pattern in _GENRE_CUES:
+        match = pattern.search(field(basis))
+        if match:
+            return {
+                "kind": kind,
+                "label": DOCUMENT_GENRE_LABELS[kind],
+                "basis": basis,
+                "basis_label": DOCUMENT_GENRE_BASIS_LABELS[basis],
+                "cue": match.group(0),
+            }
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 候補の間で区別にならない注釈を候補ごとには出さない — §28・IK-1394
+# ---------------------------------------------------------------------------
+
+#: 「候補の多く」の下限（注釈の付いた候補のうち この割合以上・かつ :data:`COMMON_ANNOTATION_MIN_COUNT`
+#: 件以上に同じ値が付いたら、その値は候補を見分ける手がかりにならない）。整数の分子 / 分母で持つ
+#: （env にしない・値を変えるときは設計書 §28 に実測を足す）。
+COMMON_ANNOTATION_SHARE_NUMERATOR = 1
+COMMON_ANNOTATION_SHARE_DENOMINATOR = 3
+COMMON_ANNOTATION_MIN_COUNT = 3
+FACT_COMMON_LANDING_TEMPLATE = (
+    "分野の地図の「{labels}」は、取得した候補の多くに着地または「新しい面」として付きました。"
+    "候補を見分ける手がかりにならないため、候補ごとには書いていません。"
+)
+FACT_COMMON_FACETS_TEMPLATE = (
+    "「新しい面」の「{labels}」は取得した候補の多くに付いたため、候補ごとには出していません。"
+)
+FACT_UNIFORM_NEARNESS_TEMPLATE = (
+    "着地の近さはどの候補も同じ段階（{label}）だったため、候補ごとには書いていません。"
+)
+
+
+def _common_values(values: list[str], population: int) -> list[str]:
+    counts: dict[str, int] = {}
+    for value in values:
+        if value:
+            counts[value] = counts.get(value, 0) + 1
+    return [
+        value
+        for value, count in counts.items()
+        if count >= COMMON_ANNOTATION_MIN_COUNT
+        and count * COMMON_ANNOTATION_SHARE_DENOMINATOR
+        >= population * COMMON_ANNOTATION_SHARE_NUMERATOR
+    ]
+
+
+def thin_common_annotations(candidates: Any) -> tuple[list[dict], list[str]]:
+    """候補の多くに同じ値が付く着地・新しい面・近さを候補ごとには出さない（純関数）。
+
+    返すのは ``(新しい候補の列, 事実文の列)``。入力は変えない。
+
+    - 地図のノード（着地か「新しい面」のどちらかとして）が候補の多くに現れるなら、そのノードは
+      候補を見分ける手がかりにならない（どの候補にも近い「ハブ」のアンカー）。着地には
+      ``common: true`` を付け（画面は候補ごとに描かない。着地を測れなかったとは言わない）、
+      「新しい面」の列からは外し、ノード名を事実文で 1 回言う
+    - 着地の近さ（``nearness_label``）がどの候補も同じなら、キーを外して事実文 1 行にする
+
+    「候補の多く」は着地か面の付いた候補のうち :data:`COMMON_ANNOTATION_SHARE_NUMERATOR` /
+    ``_DENOMINATOR`` 以上・かつ :data:`COMMON_ANNOTATION_MIN_COUNT` 件以上。数（件数・割合）は
+    事実文に書かない（PR2）。
+    """
+    items = [dict(c) for c in candidates or () if isinstance(c, dict)]
+    facts: list[str] = []
+
+    def landing_label(c: dict) -> str:
+        landing = c.get("landing")
+        if isinstance(landing, dict):
+            return str(landing.get("node_label") or "")
+        return ""
+
+    measured = [c for c in items if landing_label(c) or c.get("new_facets")]
+    labels_per_candidate = [
+        list(dict.fromkeys([landing_label(c)] + [str(f) for f in c.get("new_facets") or ()]))
+        for c in measured
+    ]
+    common = set()
+    if len(measured) >= COMMON_ANNOTATION_MIN_COUNT:
+        common = set(
+            _common_values([x for labels in labels_per_candidate for x in labels], len(measured))
+        )
+    landed = [c for c in items if landing_label(c)]
+    nearness = {str(c["landing"].get("nearness_label") or "") for c in landed}
+    uniform = (
+        len(landed) >= COMMON_ANNOTATION_MIN_COUNT and len(nearness) == 1 and "" not in nearness
+    )
+    common_landing: list[str] = []
+    common_facet_only: list[str] = []
+    for c in items:
+        label = landing_label(c)
+        if label:
+            landing = dict(c["landing"])
+            if uniform:
+                landing.pop("nearness_label", None)
+            if label in common:
+                landing["common"] = True
+                if label not in common_landing:
+                    common_landing.append(label)
+            c["landing"] = landing
+        if c.get("new_facets"):
+            kept = [f for f in c["new_facets"] if str(f) not in common]
+            for f in c["new_facets"]:
+                if str(f) in common and str(f) not in common_facet_only:
+                    common_facet_only.append(str(f))
+            if kept:
+                c["new_facets"] = kept
+            else:
+                c.pop("new_facets", None)
+    common_facet_only = [f for f in common_facet_only if f not in common_landing]
+    if common_landing:
+        facts.append(FACT_COMMON_LANDING_TEMPLATE.format(labels="」「".join(common_landing)))
+    if common_facet_only:
+        facts.append(FACT_COMMON_FACETS_TEMPLATE.format(labels="」「".join(common_facet_only)))
+    if uniform:
+        facts.append(FACT_UNIFORM_NEARNESS_TEMPLATE.format(label=next(iter(nearness))))
+    return items, facts
+
+
 def run_radar_search(
     session,
     document_id: str,
@@ -2479,6 +2840,7 @@ def run_radar_search(
     max_results: int = search.DEFAULT_MAX_RESULTS,
     anchor_context_resolver: Any = None,
     visible_document_ids: Any = None,
+    fetch_order: Any = None,
 ) -> dict:
     """seed 教材の周辺を arXiv から探し、距離帯つきの候補一覧を返す。
 
@@ -2532,6 +2894,7 @@ def run_radar_search(
     )
 
     query = build_radar_query(distance, effective_categories, effective_keyphrases)
+    order = resolve_fetch_order(fetch_order, distance, effective_keyphrases)
 
     anchor_context = _resolve_anchor_context(session, seed, anchor_context_resolver)
 
@@ -2550,6 +2913,7 @@ def run_radar_search(
         # 直後の :func:`arxiv_client.search` はクールダウンで例外になる（呼び出し側が
         # 502 の事実文にする）。
         "arxiv_blocked": bool(seed.get("arxiv_blocked")),
+        **fetch_order_fields(order),
     }
     if not query:
         # 条件ゼロで arXiv を呼ばない（無関係な全件が返るため — PD6）。
@@ -2562,7 +2926,10 @@ def run_radar_search(
         result["keyphrase_note"] = NOTE_SEARCH_WITHOUT_KEYPHRASES
 
     total, entries = arxiv_client.search(
-        query, start=result["start"], max_results=max_results
+        query,
+        start=result["start"],
+        max_results=max_results,
+        sort_by=_FETCH_ORDER_SORT_BY[order],
     )
     # 返ってきたメタデータ（外部事実）を写しとして残す。比較分析（compare）が同じ
     # 論文の要旨を取り直さずに済む（設計書 §14 — 一連の操作で arXiv は最大2回）。
@@ -2584,6 +2951,10 @@ def run_radar_search(
         # 見送り（dismissal）は分野購読の概念なので、レーダーでは注釈しない。
         ingested_doc = ingested.get(arxiv_id)
         payload["status"] = "ingested" if ingested_doc else "new"
+        genre = document_genre(entry)
+        if genre:
+            # 総説・講義の印（同じ 1 回の呼び出しで返るメタデータから — §28・IK-1395）。
+            payload["document_genre"] = genre
         if ingested_doc:
             # 見える教材だけ（§19 C）。教材の行・グラフレビュー・位置づけ・連鎖の入口に使う。
             payload["document_id"] = ingested_doc["document_id"]
@@ -2622,7 +2993,13 @@ def run_radar_search(
         result["candidates"] = _merge_distance_labels(candidates, ordered)
     result["banding"] = _banding_info(banded, distance)
     result["total"] = int(total or 0)
-    facts = relation_facts(seed, anchor_context, anchor_context_resolver)
+    # 生の件数は画面に出さず、網の広さを段階の事実文で言う（§28・IK-1392）。
+    total_note = search.total_scope_note(result["total"], len(result["candidates"]))
+    if total_note:
+        result["total_note"] = total_note
+    # 候補の多くに同じ値が付く着地・新しい面・近さは候補ごとには出さない（§28・IK-1394）。
+    result["candidates"], common_facts = thin_common_annotations(result["candidates"])
+    facts = relation_facts(seed, anchor_context, anchor_context_resolver) + common_facts
     if facts:
         result["facts"] = facts
     if distance == "near":
@@ -2630,10 +3007,10 @@ def run_radar_search(
         if hits:
             result["keyphrase_hits"] = hits
             result.update(keyphrase_hit_notes(hits))
-    note = reading_note(result["candidates"], distance)
+    note = reading_note(result["candidates"], distance, fetch_order=order)
     if note:
         result["reading_note"] = note
-    population = band_population_note(result["candidates"])
+    population = band_population_note(result["candidates"], fetch_order=order)
     if population:
         result["band_population_note"] = population
     return result
@@ -2732,7 +3109,7 @@ def keyphrase_hit_notes(hits: Any) -> dict:
     return out
 
 
-def reading_note(candidates: Any, distance: str) -> str:
+def reading_note(candidates: Any, distance: str, *, fetch_order: str = "newest") -> str:
     """帯と関係の種類の読み方の事実文（§20 D）。帯ラベルの付いた候補が無ければ空。
 
     関係の種類は比較（compare）の結果で検索時点には無いので、画面は比較結果が描かれた
@@ -2741,18 +3118,23 @@ def reading_note(candidates: Any, distance: str) -> str:
     """
     if not any(isinstance(c, dict) and c.get("distance_label") for c in candidates or ()):
         return ""
-    order = READING_NOTE_NEAR_ORDER if distance == "near" else READING_NOTE_NEWEST_ORDER
+    if distance == "near":
+        order = READING_NOTE_NEAR_ORDER
+    elif fetch_order == "match":
+        order = READING_NOTE_RELEVANCE_ORDER
+    else:
+        order = READING_NOTE_NEWEST_ORDER
     return READING_NOTE_BANDS_AND_RELATIONS + order
 
 
-def band_population_note(candidates: Any) -> str:
+def band_population_note(candidates: Any, *, fetch_order: str = "newest") -> str:
     """帯の母集団の事実文（§24 B・IK-0706）。帯ラベルの付いた候補が無ければ空。
 
     ``reading_note`` と違い、関係の種類（比較結果）の有無に関わらず帯が出るときは常に返す。
     """
     if not any(isinstance(c, dict) and c.get("distance_label") for c in candidates or ()):
         return ""
-    return NOTE_BAND_POPULATION
+    return NOTE_BAND_POPULATION_RELEVANCE if fetch_order == "match" else NOTE_BAND_POPULATION
 
 
 def relation_facts(seed: dict, anchor_context: Optional[dict], resolver: Any) -> list[str]:
@@ -2787,6 +3169,7 @@ def blocked_radar_result(
     categories: Any = None,
     keyphrases: Any = None,
     start: int = 0,
+    fetch_order: Any = None,
 ) -> dict:
     """arXiv からアクセスを制限されている間の「探していない」結果（§14.7）。
 
@@ -2819,6 +3202,7 @@ def blocked_radar_result(
     effective_keyphrases = normalize_keyphrases(
         keyphrases if keyphrases is not None else seed.get("keyphrase_candidates")
     )
+    order = resolve_fetch_order(fetch_order, distance, effective_keyphrases)
     return {
         "seed": seed,
         "query": build_radar_query(distance, effective_categories, effective_keyphrases),
@@ -2832,6 +3216,7 @@ def blocked_radar_result(
         "closed_world_note": search.CLOSED_WORLD_NOTE,
         "arxiv_blocked": True,
         "note": NOTE_ARXIV_BLOCKED,
+        **fetch_order_fields(order),
     }
 
 

@@ -1,0 +1,1912 @@
+{
+ "_source": "uxsim/runs/lqg_loop/r1/radar_*.json（2026-12-10 の LQG 周回で保存した実物の応答から、判定に使う欄だけを抜いたもの）",
+ "review_default": {
+  "query": "(cat:gr-qc) AND (all:\"holonomies and fluxes\" OR (all:\"large-angle CMB anomalies\" OR (all:\"large-angle\" AND all:\"CMB\" AND all:\"anomalies\")) OR (all:\"short-wavelength spectrum unchanged\" OR (all:\"short-wavelength\" AND all:\"spectrum\" AND all:\"unchanged\")) OR (all:\"gamma-simplicity constraint on B\" OR (all:\"gamma-simplicity\" AND all:\"constraint\" AND all:\"B\")) OR (all:\"Loop Quantum Gravity\" OR (all:\"Loop\" AND all:\"Quantum\" AND all:\"Gravity\")) OR all:\"general relativity\" OR all:\"cosmic microwave background\")",
+  "total": 127408,
+  "candidates": [
+   {
+    "arxiv_id": "2612.15116",
+    "title": "Quantum geometry as its own coarse graining: a reduced LQG cosmological model",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "ループ量子宇宙論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2612.14761",
+    "title": "Caldeira--Leggett formulation of linearized gravity",
+    "landing": {
+     "node_label": "Ashtekar-Lewandowski 測度",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2612.15375",
+    "title": "On the Null-Cone Description of Gravity with Matter in Higher Dimensions",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2612.13608",
+    "title": "Towards the Metric-Affine Lovelock's Gravity",
+    "landing": {
+     "node_label": "古典的な変数と拘束",
+     "region_label": "古典的な変数と拘束",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "スピンフォーム模型"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2612.14766",
+    "title": "Effective Field Theory for Gravitational Theories with Curvature and/or Torsion",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンフォーム模型",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2612.13961",
+    "title": "Nonsingular gravitational shock waves and the identification of regular theories of gravity: from four to $D$ dimensions and toward black holes",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2612.14217",
+    "title": "How anisotropy alters the phase portraits of scalar-non-metricity gravity?",
+    "landing": {
+     "node_label": "古典的な変数と拘束",
+     "region_label": "古典的な変数と拘束",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2612.15440",
+    "title": "Horizon Branches, Geometry, and Thermodynamics of GEVAG-Kerr Black Holes",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2612.13853",
+    "title": "Nonlinear dynamics of black-hole microstates",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2612.14152",
+    "title": "Infrared Renormalization-Group Flow and Galactic Rotation Curves in Effective Field Theory of Gravity",
+    "landing": {
+     "node_label": "有効ダイナミクス（修正フリードマン方程式）",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "有効ダイナミクス（修正フリードマン方程式）"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2612.14502",
+    "title": "Black Hole Optical Expansion Induced by Nonmetricity in Mimetic Eddington-Inspired Born-Infeld Gravity",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2612.13985",
+    "title": "New class of type II solutions to general relativity with non-aligned and non-null Maxwell field",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンフォーム模型",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2612.14297",
+    "title": "Closed-Upper-Half-Plane Mode Stability for the Linearized Einstein--Maxwell Equations on Subextremal Kerr--Newman Black Holes",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2612.14859",
+    "title": "Gravitational collapse into a general static spherically symmetric black hole",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2612.13978",
+    "title": "A string-theoretic origin of ModMax",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "スピンフォーム模型"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13819",
+    "title": "A Hopf-Rinow-type theorem for globally hyperbolic spacetimes",
+    "landing": {
+     "node_label": "Ashtekar-Lewandowski 測度",
+     "region_label": "運動学的量子化",
+     "nearness_label": "近い可能性",
+     "skeleton_version": "2026.1"
+    },
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13696",
+    "title": "Linear Perturbation Theory for Cosmological First-Order Phase Transitions",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13826",
+    "title": "Bootstrapping the leading scalar bispectrum from flat-space amplitudes in Horndeski power-law inflation",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "近い可能性",
+     "skeleton_version": "2026.1"
+    },
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.15149",
+    "title": "A static black hole in a five-dimensional magnetic Bertotti--Robinson background",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.14737",
+    "title": "Phase Transitions and Joule-Thomson Expansion of a Charged Black Hole in Conformal Killing Gravity",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13982",
+    "title": "Self-gravitating photon shells with a non-vanishing cosmological constant",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13617",
+    "title": "The Gravitational Engine: Generating Steady Thrust from Asymmetric Gravitational Wave Emission",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "近い可能性",
+     "skeleton_version": "2026.1"
+    },
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.14637",
+    "title": "Particle creation in self-similar charged Vaidya spacetime",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.15082",
+    "title": "Transition to plunge in eccentric mass-asymmetric binary coalescence: I. Composite model from self-force theory",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンフォーム模型",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13691",
+    "title": "Static systems with many black holes and positive cosmological constant",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.15361",
+    "title": "Automatic Differentiation for Black Hole Spectroscopy",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.15317",
+    "title": "The impact of detector design on inspiral tests of general relativity with Cosmic Explorer and Einstein Telescope",
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.14715",
+    "title": "First-order self-force scalar-body interaction in the Kerr extreme mass ratio inspiral system",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.14969",
+    "title": "Monodromy matrices from rod data of five-dimensional vacuum black holes",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "スピンフォーム模型"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13626",
+    "title": "Nonlinear Quasinormal Modes of Kerr Black Holes",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.14965",
+    "title": "Spinning metamaterial branes",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンフォーム模型",
+     "スピンフォーム"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13646",
+    "title": "Dynamical BTZ black holes surrounded by an anisotropic null fluid",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13827",
+    "title": "Waveform Modeling of Generic Inspiral-Transition-to-Plunge into Kerr Black Holes",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "スピンフォーム模型"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13695",
+    "title": "Bubble Walls Revive Primordial Black Holes from Supercooled Phase Transitions",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13890",
+    "title": "Complex-reflectivity measurement, mode mismatch, and back-reflection in serial optical cavities for gravitational-wave detectors",
+    "landing": {
+     "node_label": "Ashtekar-Lewandowski 測度",
+     "region_label": "運動学的量子化",
+     "nearness_label": "近い可能性",
+     "skeleton_version": "2026.1"
+    },
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.14157",
+    "title": "Constraining the Transition from Neutron Star to Black Hole Formation",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "近い可能性",
+     "skeleton_version": "2026.1"
+    },
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.15276",
+    "title": "Dark-Matter-Admixed Neutron Stars in Eccentric Binaries: Fisher Forecasts with 3G and IndIGO-D",
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.13688",
+    "title": "Assessing waveform errors for aligned-spin massive black hole binaries observed with LISA",
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.15168",
+    "title": "Cosmological-Model-Independent $H_0$ from GWTC-5.0 Standard Sirens, Unanchored Type Ia Supernovae, and TDCOSMO Time-Delay Lenses",
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2612.15292",
+    "title": "Parameter Estimation of Compact Binary Coalescence Triggers with Sub-solar Mass Components in the Second Part of LIGO-Virgo-KAGRA's Fourth Observing Run",
+    "distance_label": "遠い"
+   }
+  ],
+  "seed_title": "A Short Review of Loop Quantum Gravity",
+  "seed_keyphrase_candidates": [
+   {
+    "text": "holonomies and fluxes",
+    "source": "concept",
+    "enabled": true
+   },
+   {
+    "text": "large-angle CMB anomalies",
+    "source": "concept",
+    "enabled": true
+   },
+   {
+    "text": "short-wavelength spectrum unchanged",
+    "source": "concept",
+    "enabled": true
+   },
+   {
+    "text": "gamma-simplicity constraint on B",
+    "source": "concept",
+    "enabled": true
+   },
+   {
+    "text": "Loop Quantum Gravity",
+    "source": "title",
+    "enabled": true
+   },
+   {
+    "text": "general relativity",
+    "source": "thesis",
+    "enabled": true
+   },
+   {
+    "text": "cosmic microwave background",
+    "source": "thesis",
+    "enabled": true
+   }
+  ]
+ },
+ "s1_lqc": {
+  "query": "(cat:gr-qc) AND (all:\"loop quantum cosmology\")",
+  "total": 949,
+  "candidates": [
+   {
+    "arxiv_id": "2610.24027",
+    "title": "Group averaging and the geometry of physical quantum states: from normalizable solutions to solvable loop quantum cosmology",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "ループ量子宇宙論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2605.13921",
+    "title": "A No-Go Theorem for Quantum Cosmologies with Non-natural Hamiltonians",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "正準形式の力学"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2612.10143",
+    "title": "Loop Quantum Cosmology: A Review of the Current Status",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "ループ量子宇宙論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2605.20814",
+    "title": "Effective spherical symmetry in Loop Quantum Gravity: A path integral approach",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2607.26318",
+    "title": "Fermionic Backreaction on Quantum Spacetimes: Cosmological Implications",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2611.21093",
+    "title": "On Chen's Extended Action for $κ(R,T)$ Gravity: Gravity in a Polarizable Medium, Material Folds and a No-Bounce Theorem",
+    "landing": {
+     "node_label": "古典的な変数と拘束",
+     "region_label": "古典的な変数と拘束",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2606.01930",
+    "title": "Effective dynamics of a homogeneous and isotropic universe with quantum curvature",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "有効ダイナミクス（修正フリードマン方程式）",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2609.20703",
+    "title": "Spin-network states for the Bianchi I and IX cosmological models from quantum constrained symmetries",
+    "landing": {
+     "node_label": "古典的な変数と拘束",
+     "region_label": "古典的な変数と拘束",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "スピンフォーム模型"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2609.35222",
+    "title": "A Cuscuton Representation of the Loop Quantum Cosmology Bounce",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2611.25180",
+    "title": "Strong Coupling of Cosmological Perturbations in mLQC-I: The Hybrid Approach",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2605.16592",
+    "title": "Quantum corrections to cosmic perturbations for a bouncing background",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.28850",
+    "title": "Stationary Rotating Geometries Associated with Nonsingular Pulsating Collapse",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.05818",
+    "title": "Asymmetric Quantum Oppenheimer-Snyder Collapse",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2604.08912",
+    "title": "Genericness of quantum damping of cosmological shear in modified loop quantum cosmology",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2610.37790",
+    "title": "Primordial Gravitational Waves in Loop Quantum Cosmology: Regularization Ambiguities and Initial State Dependence",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "ビッグバウンス"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2610.02266",
+    "title": "Simpson-Visser regularization of the quantum Oppenheimer-Snyder-Datt black hole",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2610.03177",
+    "title": "Semiclassical multi-mode squeezed states in harmonic cosmology",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス",
+     "正準形式の力学"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2607.27344",
+    "title": "Inflation in unimodular loop quantum cosmology",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.19146",
+    "title": "On entropic cosmology, late time acceleration and the quantum bounce",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2607.01724",
+    "title": "Classical and Loop Quantum Cosmology of Interacting Dark Energy: A Dynamical System Analysis with Superfluid Dark Matter and Dust Matter",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "有効ダイナミクス（修正フリードマン方程式）"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2611.18899",
+    "title": "Primordial Non-Gaussianity and Correlation-Function Perturbativity in mLQC-I: The Hybrid Approach",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2605.14657",
+    "title": "Parametrization of the primordial power spectrum in loop quantum cosmology",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2610.12639",
+    "title": "Dynamics of Reheating in Modified Loop Quantum Cosmologies: mLQCI-I",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2609.13447",
+    "title": "Effects of the Ekpyrotic Mechanism on Inflationary Phase in mLQC-II",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2609.13865",
+    "title": "Canonical-Ensemble Stability of the Quantum Oppenheimer-Snyder Black-Hole Exterior",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "ブラックホールのエントロピー"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2605.19791",
+    "title": "Non-singular Inflation-Dark Energy Unification Model Based on Loop Quantum Cosmology and Mass-Varying Neutrinos",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.29556",
+    "title": "How much averaged null energy must an anisotropic bounce violate?",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.12181",
+    "title": "Robustness of the primordial power spectrum in hybrid loop quantum cosmology to approximations near the bounce",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2607.22037",
+    "title": "Fractional power law inflationary potentials in loop quantum cosmology with inverse volume corrections in light of ACT observations",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.01581",
+    "title": "Effects of the inflaton mass on the pre-inflationary dynamics and primordial power spectra in loop quantum cosmology",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "distance_label": "遠い"
+   }
+  ]
+ },
+ "s2_spinfoam": {
+  "query": "(cat:gr-qc) AND (all:\"spin foam\")",
+  "total": 435,
+  "candidates": [
+   {
+    "arxiv_id": "2403.09364",
+    "title": "Spinfoam Models for Quantum Gravity: Overview",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンネットワーク",
+     "スピンフォーム"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2603.16999",
+    "title": "The Structure of the Continuum Limit of Spin Foams",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2402.05993",
+    "title": "A new 2+1 coherent spin-foam vertex for quantum gravity",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2506.20340",
+    "title": "Emergent Lorentzian Geometries from Spin-Foams and Group Field Theories",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2501.10115",
+    "title": "A state sum for four-dimensional Lorentzian quantum geometry in terms of edge vectors",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2607.22412",
+    "title": "Les Houches lectures on Spinfoam Path Integrals",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "スピンネットワーク"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2411.08109",
+    "title": "(2+1) Lorentzian quantum cosmology from spin-foams: opportunities and obstacles for semi-classicality",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "ループ量子宇宙論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2306.06012",
+    "title": "Lorentzian quantum cosmology from effective spin foams",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "ループ量子宇宙論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2406.19169",
+    "title": "Spikes and spines in 3D Lorentzian simplicial quantum gravity",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "ビッグバウンス"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2306.01964",
+    "title": "Quasicrystalline Spin Foam with Matter: Definitions and Examples",
+    "landing": {
+     "node_label": "量子幾何",
+     "region_label": "量子幾何",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンネットワーク",
+     "スピンフォーム"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2508.18324",
+    "title": "ER = EPR in Loop Quantum Gravity: the Immirzi Parameter and the Continuum Limit",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "古典的な変数と拘束"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2405.01360",
+    "title": "Investigations on Lorentzian Spin-foams and Semiclassical Space-times",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2407.19036",
+    "title": "Generative Flow Networks in Covariant Loop Quantum Gravity",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "スピンネットワーク"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2310.02189",
+    "title": "Algebras and Hilbert spaces from gravitational path integrals: Understanding Ryu-Takayanagi/HRT as entropy without AdS/CFT",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2407.13601",
+    "title": "Spikes and spines in 4D Lorentzian simplicial quantum gravity",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンネットワーク",
+     "運動学的量子化"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2404.02796",
+    "title": "Spin foam amplitude of the black-to-white hole transition",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "運動学的量子化"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2404.16943",
+    "title": "Partial absence of cosine problem in 3d Lorentzian spin foams",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "古典的な変数と拘束"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2312.13935",
+    "title": "Area-metric gravity revisited",
+    "landing": {
+     "node_label": "Ashtekar-Lewandowski 測度",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "運動学的量子化"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2401.10324",
+    "title": "Biquaternions, Majorana spinors and time-like spin-foams",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "BF 理論と Plebanski 作用"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2608.18216",
+    "title": "Causal structure and light-conical singularities in Lorentzian simplicial quantum gravity",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2402.17080",
+    "title": "Solving the area-length systems in discrete gravity using homotopy continuation",
+    "landing": {
+     "node_label": "古典的な変数と拘束",
+     "region_label": "古典的な変数と拘束",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "古典的な変数と拘束",
+     "運動学的量子化"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2406.08501",
+    "title": "Foundational Issues in Group Field Theory",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ループ量子宇宙論",
+     "ポリマー量子化"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2403.04836",
+    "title": "A Monte Carlo algorithm for spin foam intertwiners",
+    "landing": {
+     "node_label": "量子幾何",
+     "region_label": "量子幾何",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンネットワーク",
+     "インタートワイナー（節点の SU(2) 不変テンソル）"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2507.02034",
+    "title": "Renormalization group flows in area-metric gravity",
+    "landing": {
+     "node_label": "Ashtekar-Lewandowski 測度",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "運動学的量子化"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2611.36633",
+    "title": "What the flatness constraint of EPRL really constrains",
+    "landing": {
+     "node_label": "古典的な変数と拘束",
+     "region_label": "古典的な変数と拘束",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "古典的な変数と拘束",
+     "Barbero-Immirzi パラメータ"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2312.11639",
+    "title": "Cosmology in Lorentzian Regge calculus: causality violations, massless scalar field and discrete dynamics",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "ループ量子宇宙論"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2406.19676",
+    "title": "Efficient Tensor Network Algorithms for Spin Foam Models",
+    "landing": {
+     "node_label": "量子幾何",
+     "region_label": "量子幾何",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンネットワーク",
+     "BF 理論と Plebanski 作用"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2605.17935",
+    "title": "The problem of time: a path integral view",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "運動学的量子化",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2412.20478",
+    "title": "Properties of black hole exterior fermions in spinfoam",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.16046",
+    "title": "Gravitational wave signatures from area metric gravity",
+    "landing": {
+     "node_label": "Ashtekar-Lewandowski 測度",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "運動学的量子化"
+    ],
+    "distance_label": "中間"
+   }
+  ]
+ },
+ "s3_area": {
+  "query": "(cat:gr-qc) AND (all:\"loop quantum gravity\" OR all:\"spin network\")",
+  "total": 2024,
+  "candidates": [
+   {
+    "arxiv_id": "2612.15116",
+    "title": "Quantum geometry as its own coarse graining: a reduced LQG cosmological model",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "ループ量子宇宙論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2610.15838",
+    "title": "Area metric gravity à la Plebanski: connection, curvature and dynamics",
+    "landing": {
+     "node_label": "Ashtekar-Lewandowski 測度",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "BF 理論と Plebanski 作用"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2609.31123",
+    "title": "Global variables and dynamics of emergent cosmology in loop gravity",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス",
+     "有効ダイナミクス（修正フリードマン方程式）"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2612.10143",
+    "title": "Loop Quantum Cosmology: A Review of the Current Status",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "ループ量子宇宙論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2608.02798",
+    "title": "Integral Hilbert spaces and the dynamics of loop quantum cosmos",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "ポリマー量子化"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2609.20703",
+    "title": "Spin-network states for the Bianchi I and IX cosmological models from quantum constrained symmetries",
+    "landing": {
+     "node_label": "古典的な変数と拘束",
+     "region_label": "古典的な変数と拘束",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "スピンフォーム模型"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2611.39722",
+    "title": "Lecture Notes in Loop Quantum Gravity. LN5: Holonomies and discrete connections",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "Ashtekar-Barbero 接続"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2609.35222",
+    "title": "A Cuscuton Representation of the Loop Quantum Cosmology Bounce",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ビッグバウンス",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2608.16369",
+    "title": "Quantum-Corrected Black Holes in Higher Dimensions: From Gravitational Collapse to Remnants, WGC-Like Behavior and Accretion Signatures",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2608.31152",
+    "title": "Coarse-grained models for loop quantum gravity and their renormalization",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "有効ダイナミクス（修正フリードマン方程式）",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "近い"
+   },
+   {
+    "arxiv_id": "2611.14001",
+    "title": "Non-singular cosmology from effective LQG-inspired black holes",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ビッグバウンス"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.27721",
+    "title": "Thermodynamic Criticality in FLRW Cosmology with Non-extensive Loop Quantum Gravity Entropy",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2607.22412",
+    "title": "Les Houches lectures on Spinfoam Path Integrals",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンフォーム模型",
+     "スピンネットワーク"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.11088",
+    "title": "Quasinormal modes in effective loop quantum gravity and consequences for isospectrality",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2607.25513",
+    "title": "Gravitational wave constraints on corrections to Bekenstein-Hawking Area Formula in classical F(R) gravity and quantum GR : implications for theory parameters",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "Bekenstein-Hawking の面積則"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2607.17520",
+    "title": "Hawking evaporation and the possibility of remnant formation for covariant quantum black holes",
+    "landing": {
+     "node_label": "運動学的量子化",
+     "region_label": "運動学的量子化",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2607.27344",
+    "title": "Inflation in unimodular loop quantum cosmology",
+    "landing": {
+     "node_label": "ループ量子宇宙論",
+     "region_label": "ループ量子宇宙論",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Ashtekar-Lewandowski 測度"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2611.31399",
+    "title": "Quantum black hole evaporation from thin shell collapse: a complete effective picture",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2609.03278",
+    "title": "Tidal forces in the quantum Oppenheimer--Snyder black hole",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ビッグバウンス"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2610.18064",
+    "title": "Pseudo-spectral methods in gravitational lensing: Spin precession in loop quantum black hole spacetimes",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンフォーム模型",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2609.16018",
+    "title": "Joint Constraints on Quantum Oppenheimer--Snyder Black Holes from High-Frequency Quasi-Periodic Oscillations in X-ray Binary Systems and the S2 Star Orbit",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2609.39186",
+    "title": "Asymptotic Throat as a Minimal Geometric Alternative to the Singularity in Schwarzschild Black Hole",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2611.38304",
+    "title": "Probing the semiclassical regime of spinfoams: a numerical study of SU(2) BF theory",
+    "landing": {
+     "node_label": "スピンフォーム模型",
+     "region_label": "スピンフォーム模型",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "スピンフォーム模型",
+     "BF 理論と Plebanski 作用"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.17670",
+    "title": "Vacuum Polarization in Quantum-Corrected and Effective Black Hole Geometries: a High Performance Approach",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ポリマー量子化"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2612.10768",
+    "title": "Massive-particle probes and dark-matter spikes around the conformal regular black holes",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2612.10433",
+    "title": "Parameterized Kerr Hypothesis Testing across Alternative Spacetime Metrics using GW230627 and GW250114",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2608.05292",
+    "title": "Absorption spectrum and greybody factors of charged black holes in loop quantum gravity",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "中間"
+   },
+   {
+    "arxiv_id": "2607.20945",
+    "title": "Using horizon shadows to distinguish a black hole and a white hole",
+    "landing": {
+     "node_label": "ブラックホール",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "ブラックホール",
+     "Chern-Simons 理論"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2609.30020",
+    "title": "Hawking radiation and graybody factor of slightly deformed Schwarzschild black holes",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "Bekenstein-Hawking の面積則"
+    ],
+    "distance_label": "遠い"
+   },
+   {
+    "arxiv_id": "2608.15479",
+    "title": "Extremal non-rotating black holes have no fermionic Love",
+    "landing": {
+     "node_label": "Chern-Simons 理論",
+     "region_label": "ブラックホール",
+     "nearness_label": "かなり近い",
+     "skeleton_version": "2026.1"
+    },
+    "new_facets": [
+     "Chern-Simons 理論",
+     "ブラックホール"
+    ],
+    "distance_label": "遠い"
+   }
+  ]
+ }
+}

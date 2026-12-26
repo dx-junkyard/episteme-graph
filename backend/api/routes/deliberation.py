@@ -75,7 +75,6 @@ core 側（`core.deliberation`）は FastAPI を import しない。
 
 from __future__ import annotations
 
-import base64
 import logging
 import re
 from datetime import datetime, timezone
@@ -86,11 +85,11 @@ from pydantic import BaseModel, Field
 
 from core.role_policy import CAP_TEACH, denied_text
 from dependencies import ROLE_SYSTEM_ADMIN, _has_capability, _require_teacher
+import voice_io
 from core.config import get_settings
 from core.label_vocab import AI_READING_LABEL
 from core.llm import transcribe_audio
-from core.llm_usage import usage_context
-from core.tts import generate_tts_audio, strip_text_for_speech
+from core.tts import generate_tts_audio
 from core.deliberation import (
     annotations as delib_annotations,
     context_lens,
@@ -1281,7 +1280,7 @@ def _screen_method_card_for_teacher(ctx: Any) -> dict[str, Any]:
     return dto if dto.get("available") else {}
 
 
-def _screen_context_block(body: Any, document_id: str) -> str:
+def _screen_context_block(body: Any, document_id: str, *, paper_layer: dict | None = None) -> str:
     """``body.screen_context`` を事実文ブロックへ解決する（§4.4・両対話経路の共通経路）。
 
     - セッションの document と ``selection.document_id`` が一致するときだけ解決する
@@ -1310,7 +1309,8 @@ def _screen_context_block(body: Any, document_id: str) -> str:
     try:
         from routes.theory_components import build_paper_layer_for_document
 
-        sources = {"paper_layer": build_paper_layer_for_document(doc_id)}
+        # グラフ全体対話はこのターンで組んだ論文層を渡す（二度組まない・IK-1400）。
+        sources = {"paper_layer": paper_layer if paper_layer is not None else build_paper_layer_for_document(doc_id)}
     except Exception:
         logger.debug("screen_context: paper layer unavailable for %s", doc_id, exc_info=True)
         sources = {}
@@ -1325,6 +1325,36 @@ def _screen_context_block(body: Any, document_id: str) -> str:
     except Exception:  # pragma: no cover - 防御的（resolve/render は例外を出さない契約）
         logger.debug("screen_context: resolution failed for %s", doc_id, exc_info=True)
         return ""
+
+
+def _graph_paper_layer_for_turn(document_id: str) -> tuple[dict | None, dict]:
+    """グラフ全体対話の1ターンで使う論文層と、その組み立てで読んだ artifact（閲覧ゲートは
+    呼び出し側で通過済み）。失敗は ``(None, {})``。artifact は理論モジュールに渡し、読み直さない。"""
+    try:
+        from routes.theory_components import build_paper_layer_for_document
+
+        sink: dict[str, Any] = {}
+        dto = build_paper_layer_for_document(document_id, artifacts_sink=sink)
+    except Exception:
+        logger.debug("graph dialogue: paper layer unavailable for %s", document_id, exc_info=True)
+        return None, {}
+    if not isinstance(dto, dict):
+        return None, {}
+    return dto, (sink.get("artifacts") or {})
+
+
+def _graph_theory_modules_for_turn(document_id: str, artifacts: dict) -> dict | None:
+    """理論モジュール DTO（外へ出す式・結果の式の優先に使う）。artifact が無ければ組まない。失敗は None。"""
+    if not artifacts:
+        return None
+    try:
+        from routes.theory_components import build_theory_modules_for_document
+
+        dto = build_theory_modules_for_document(document_id, artifacts=artifacts)
+    except Exception:
+        logger.debug("graph dialogue: theory modules unavailable for %s", document_id, exc_info=True)
+        return None
+    return dto if isinstance(dto, dict) and dto.get("available", True) else None
 
 
 def _session_response(session: dict[str, Any]) -> dict[str, Any]:
@@ -1680,7 +1710,6 @@ def post_graph_dialogue_message(
         grounding = graph_dialogue.build_graph_grounding(graph)
     except graph_dialogue.GraphNotAvailableError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    grounding_text = graph_dialogue.graph_grounding_to_text(grounding)
 
     # CostGate の消費は全 422 経路（モデル検証・グラフ不在）の**後**に置く —
     # 失敗するリクエストで上限を焼かない（2026-08-29 レビュー是正）。
@@ -1698,10 +1727,19 @@ def post_graph_dialogue_message(
     # 要素対話と同じウィンドウ規約（16/4000/head_keep=1 — 先頭 user に grounding が乗る）。
     prior_messages = window_history(prior_messages, max_messages=16, max_chars=4000, head_keep=1)
 
+    # この論文の式（graph_dialogue_review_design.md §19・IK-1400）: 構成図・論文の順に出ている
+    # 式を grounding に載せる。論文層はこのターンで1回だけ組み、画面文脈の解決と共有する。
+    paper_layer, turn_artifacts = _graph_paper_layer_for_turn(doc_id)
+    if isinstance(grounding, dict):
+        grounding["equations"] = graph_dialogue.build_equation_digest(
+            paper_layer, _graph_theory_modules_for_turn(doc_id, turn_artifacts), query=user_content
+        )
+    grounding_text = graph_dialogue.graph_grounding_to_text(grounding)
+
     # 画面文脈（§4.4）: 当該ターンの LLM 入力にだけ足す。保存する content は
     # 生の user_content のまま（SA6）。
     llm_user_content = user_content
-    screen_block = _screen_context_block(body, doc_id)
+    screen_block = _screen_context_block(body, doc_id, paper_layer=paper_layer)
     if screen_block:
         llm_user_content = screen_block + "\n\n" + llm_user_content
 
@@ -1968,8 +2006,8 @@ def get_document_element_inventory(
 # `core.deliberation.dialogue.check_and_count_voice_call`）。上限到達は 429 +
 # 数値を含まない日本語事実文。
 
-# アップロード音声の上限（無音区切りの1発話分。学習側の `_VOICE_MAX_AUDIO_BYTES` と同値）
-_VOICE_MAX_AUDIO_BYTES = 10 * 1024 * 1024
+# アップロード音声の上限（無音区切りの1発話分。正本は `api/voice_io.py`）
+_VOICE_MAX_AUDIO_BYTES = voice_io.VOICE_MAX_AUDIO_BYTES
 
 _VOICE_LIMIT_DETAIL = "本日の音声対話の利用上限に達しました。しばらくしてから再度お試しください。"
 
@@ -1986,24 +2024,22 @@ async def deliberation_voice_transcribe_route(
 ) -> dict[str, Any]:
     """音声（1発話分）を文字起こしする（管理画面の音声対話用）。
 
-    フロントの無音検知が区切った短い音声チャンクを受ける。openai プロバイダ以外では
-    ``transcribe_audio`` が RuntimeError を投げるため 503（未対応を正直に返す）。
+    フロントの無音検知が区切った短い音声チャンクを受ける。本体は `api/voice_io.py`
+    （空 400 / 大きすぎ 413 / 上限 429 / 未対応 503 / 失敗 500）。
     """
     data = await audio.read()
-    if not data:
-        raise HTTPException(status_code=400, detail="音声データが空です。")
-    if len(data) > _VOICE_MAX_AUDIO_BYTES:
-        raise HTTPException(status_code=413, detail="音声データが大きすぎます。")
-    if not dialogue.check_and_count_voice_call(current_user.get("id")):
-        raise HTTPException(status_code=429, detail=_VOICE_LIMIT_DETAIL)
-    try:
-        with usage_context("deliberation:voice_stt", user_id=current_user.get("id")):
-            text = transcribe_audio(data, audio.filename or "audio.webm", language=language)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("deliberation voice transcribe failed")
-        raise HTTPException(status_code=500, detail="音声の文字起こしに失敗しました。") from exc
+    user_id = current_user.get("id")
+    text = voice_io.transcribe_voice(
+        data,
+        audio.filename,
+        language=language,
+        user_id=user_id,
+        feature="deliberation:voice_stt",
+        consume=lambda: dialogue.check_and_count_voice_call(user_id),
+        limit_detail=_VOICE_LIMIT_DETAIL,
+        transcribe_fn=transcribe_audio,
+        max_bytes=_VOICE_MAX_AUDIO_BYTES,
+    )
     return {"text": text}
 
 
@@ -2015,19 +2051,15 @@ def deliberation_voice_speak_route(
     """応答テキストを TTS で MP3(base64) に変換する（読み上げ用）。
 
     読み上げ前に LaTeX・markdown 記号・出典マーカーを除去する
-    （`core.tts.strip_text_for_speech`）。除去後に読み上げる文が残らなければ 400。
+    （`core.tts.strip_text_for_speech`。本体は `api/voice_io.py`）。
+    除去後に読み上げる文が残らなければ 400。
     """
-    spoken = strip_text_for_speech(body.text)
-    if not spoken:
-        raise HTTPException(status_code=400, detail="読み上げるテキストがありません。")
-    if not dialogue.check_and_count_voice_call(current_user.get("id")):
-        raise HTTPException(status_code=429, detail=_VOICE_LIMIT_DETAIL)
-    try:
-        with usage_context("deliberation:voice_tts", user_id=current_user.get("id")):
-            audio_bytes = generate_tts_audio(spoken)
-    except Exception as exc:  # noqa: BLE001
-        logger.exception("deliberation voice speak failed")
-        raise HTTPException(status_code=500, detail="音声の生成に失敗しました。") from exc
-    if audio_bytes is None:
-        raise HTTPException(status_code=503, detail="読み上げ用の音声プロバイダを利用できません。")
-    return {"audio_base64": base64.b64encode(audio_bytes).decode("ascii"), "format": "mp3"}
+    user_id = current_user.get("id")
+    return voice_io.speak_voice(
+        body.text,
+        user_id=user_id,
+        feature="deliberation:voice_tts",
+        consume=lambda: dialogue.check_and_count_voice_call(user_id),
+        limit_detail=_VOICE_LIMIT_DETAIL,
+        tts_fn=generate_tts_audio,
+    )

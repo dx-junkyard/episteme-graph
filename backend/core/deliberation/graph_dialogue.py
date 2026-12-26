@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+import re
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -59,6 +60,24 @@ _MAX_MAIN_NODE_LINES = 40
 _MAX_EDGE_LINES = 60
 _MAX_UNREVIEWED_LINES = 30
 _MAX_VALIDATION_LINES = 10
+
+# この論文の式（2026-12-11・§19・IK-1400）。主グラフの段の箱だけを渡していたため、同じ画面の
+# 構成図・「論文の順」に出ている式を AI が「グラフには現れていません」と答えた。式の層を
+# 論文の事実の区画に載せる。予算はコード定数（env で緩めない）。
+_MAX_EQUATION_LINES = 30
+# 12-11 追記（実機の応答で確認）: 式を 90 字で切ると、修正フリードマン方程式や Z_C の右辺が材料に載らず、
+# AI が「一覧では式の先頭しか示されておらず、右辺の全体は読めません」と答えた。式 1 本を 240 字まで載せ、
+# 区画の上限をそのぶん広げる（行数の上限は変えない）。
+_MAX_EQUATION_BLOCK_CHARS = 8000
+_MAX_QUERY_EQUATION_LINES = 12
+_EQUATION_LATEX_CHARS = 240
+_EQUATION_MEANING_CHARS = 90
+_EQUATION_SECTION_CHARS = 40
+_EQUATIONS_HEADER = "[この論文の式（論文の本文にある式。章・式・何を定める式か）]"
+#: 予算で載せきれなかった式があるときの 1 行（数は書かない・「論文に無い」と言わせない）。
+EQUATIONS_OMITTED_LINE = (
+    "- ほかにも式があります（この一覧には載せていません。ここに無い式も論文に無いとは限りません）。"
+)
 
 # 数式の表記（2026-09-10・§15）: 画面と読み上げの両方が `$…$` 前提のため
 # `\(…\)` を使わせない（生 LaTeX が画面・音声に漏れる事故の再発防止）。読み上げ契約
@@ -97,6 +116,10 @@ _INSTRUCTION_HEADER = (
     "承認・却下の判断は教員が行います。「承認すべき」「却下すべき」のような指示・推奨はせず、"
     "裏付けの状態と考えられる論点を事実として示すに留めてください。"
     "数値の確信度・スコアを述べないでください。"
+    # 式の層（§19・IK-1400）: 構成図・論文の順に出ている式を「グラフに無い」と言わせない。
+    "「この論文の式」も論文についての事実で、式について尋ねられたらこの区画を使ってください。"
+    "材料に無い式について尋ねられたら「渡された材料には見当たりません」と述べ、"
+    "論文に無いとは言わないでください。"
     # 信頼境界（正本: docs/architecture/trust_boundary_pdf_input.md）: grounding の
     # ノード label / claim 本文 / 逐語引用は PDF 由来の untrusted 入力。
     + UNTRUSTED_SOURCE_NOTICE
@@ -319,6 +342,231 @@ def build_graph_grounding(graph: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _first_sentence(text: Any, limit: int) -> str:
+    value = _mask_internal_ids(strip_control_sequences(str(text or ""))).strip()
+    if not value:
+        return ""
+    head, sep, _rest = value.partition("。")
+    sentence = head + sep if sep else value
+    if len(sentence) > limit:
+        sentence = sentence[: limit - 1].rstrip()
+        # 数式の途中で切ったときは開いた ``$`` から後ろを落とす（生の TeX を残さない）。
+        if sentence.count("$") % 2:
+            sentence = sentence[: sentence.rfind("$")].rstrip()
+        sentence += "…"
+    return sentence
+
+
+def _cut(text: Any, limit: int) -> str:
+    value = _mask_internal_ids(strip_control_sequences(str(text or ""))).strip()
+    return value if len(value) <= limit else value[: limit - 1].rstrip() + "…"
+
+
+def _equation_head(display_label: str, latex: str) -> str:
+    """式の見出し（印字番号があれば ``式 (12)`` + 本文、無ければ本文だけ）。内部 ID は使わない。"""
+    from core.graph_paper_layer.schema import equation_latex_snippet
+
+    # 式の読み手はネスト形（source_extraction.latex）を読む。平たい {"latex": …} を渡すと空が返り、
+    # 表示ラベルの短い頭出し（40 字ほど）に落ちて、AI が「式の先頭しか示されていません」と答えた（12-11 実機）。
+    snippet = (
+        equation_latex_snippet({"source_extraction": {"latex": latex}}, _EQUATION_LATEX_CHARS) if latex else ""
+    )
+    label = str(display_label or "").strip()
+    if label.startswith("式 ("):
+        return f"{label} {snippet}".strip()
+    if snippet:
+        return snippet
+    # 本文の無い行（論文層の被覆の行）は表示ラベル（``番号なし: $…$…``）の本文部分を使う。
+    _, sep, rest = label.partition("番号なし: ")
+    return (rest if sep else label).strip()
+
+
+def build_equation_digest(
+    paper_layer: dict[str, Any] | None,
+    theory_modules: dict[str, Any] | None = None,
+    *,
+    query: str = "",
+) -> dict[str, Any]:
+    """この論文の式を grounding 用に選ぶ（純関数・非LLM・決定論。§19・IK-1400）。
+
+    ``query``（そのターンの教員の問い）を渡すと、問いの語（英数字の語・漢字やカタカナの連なり）が
+    式の説明・章名・式の本文に現れる式を先に選ぶ（§19.6・IK-1401。式の多い論文で、問われた式が
+    予算の外に落ちて「材料に見当たりません」と答えた — 面積の固有値の式）。語の一致だけで決め、
+    埋め込みも LLM も使わない。問いに当たる式に使う枠は ``_MAX_QUERY_EQUATION_LINES`` まで。
+
+    式の読み手は新しく書かない — 論文層 DTO（``equations`` 表と ``coverage.unbound_equations``。
+    表示ラベルは ``equation_display_label`` 済み）と理論モジュール DTO（外へ出す式・結果の式）を
+    読むだけ。予算に入りきらないときは優先度で選ぶ: ①理論モジュールの外へ出す式・結果の式
+    ②印字番号のある式 ③章の代表（章ごとの最初の式）④説明のある式 ⑤そのほか。
+    表示は論文の章の順。戻り値は ``{"items": [...], "omitted": bool}``（数は持たない）。
+    """
+    layer = paper_layer if isinstance(paper_layer, dict) else {}
+    paper = layer.get("paper") if isinstance(layer.get("paper"), dict) else {}
+    section_order: dict[str, int] = {}
+    section_title: dict[str, str] = {}
+    for position, section in enumerate(paper.get("sections") or []):
+        if isinstance(section, dict) and section.get("section_id"):
+            sid = str(section["section_id"])
+            section_order.setdefault(sid, position)
+            section_title.setdefault(sid, str(section.get("title") or ""))
+
+    # 理論モジュール: 外へ出す式・結果の式と、式ごとの説明（説明由来の要約だけ）。
+    priority_ids: set[str] = set()
+    module_summaries: dict[str, str] = {}
+    modules_dto = theory_modules if isinstance(theory_modules, dict) else {}
+    for module in modules_dto.get("modules") or []:
+        if not isinstance(module, dict):
+            continue
+        for key in ("outputs", "to_sink"):
+            for ref in module.get(key) or []:
+                if isinstance(ref, dict) and ref.get("equation_id"):
+                    priority_ids.add(str(ref["equation_id"]))
+        for member in module.get("member_equations") or []:
+            if (
+                isinstance(member, dict) and member.get("equation_id")
+                and member.get("summary_source") == "explanation" and member.get("summary")
+            ):
+                module_summaries.setdefault(str(member["equation_id"]), str(member["summary"]))
+    for sink in modules_dto.get("sinks") or []:
+        if isinstance(sink, dict):
+            for ref in sink.get("output_equations") or []:
+                if isinstance(ref, dict) and ref.get("equation_id"):
+                    priority_ids.add(str(ref["equation_id"]))
+
+    query_terms = _query_terms(query)
+    query_text = str(query or "").casefold()
+    candidates: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    table = layer.get("equations") if isinstance(layer.get("equations"), dict) else {}
+    unbound = ((layer.get("coverage") or {}).get("unbound_equations") or []) if isinstance(
+        layer.get("coverage"), dict
+    ) else []
+    for raw in list(table.values()) + list(unbound):
+        if not isinstance(raw, dict):
+            continue
+        equation_id = str(raw.get("equation_id") or "")
+        if not equation_id or equation_id in seen:
+            continue
+        seen.add(equation_id)
+        head = _equation_head(str(raw.get("display_label") or ""), str(raw.get("latex") or ""))
+        if not head:
+            continue
+        explanation = raw.get("explanation") if isinstance(raw.get("explanation"), dict) else {}
+        meaning = _first_sentence(explanation.get("body"), _EQUATION_MEANING_CHARS)
+        meaning_source = "approved" if str(explanation.get("status") or "") == "approved" else "ai"
+        if not meaning and equation_id in module_summaries:
+            meaning = _first_sentence(module_summaries[equation_id], _EQUATION_MEANING_CHARS)
+            meaning_source = "ai"
+        section_id = str(raw.get("section_id") or "")
+        source_label = str(raw.get("source_label") or "").strip()
+        haystack = " ".join((
+            str(raw.get("latex") or ""), str(explanation.get("body") or ""),
+            module_summaries.get(equation_id, ""), section_title.get(section_id, ""),
+        )).casefold()
+        # IK-1442: 原稿のラベル名で問われた式（「式 (simp) は…」）。ラベルが問いの語と一致したら
+        # 最優先で材料に入れ、どのラベルの式かを行に添える（ラベルは部分一致でなく語の完全一致）。
+        label_hit = _label_named_in_query(source_label, query_text)
+        candidates.append({
+            "_match": sum(1 for term in query_terms if term in haystack) + (100 if label_hit else 0),
+            "equation_id": equation_id,  # 選択の内部キー。テキストには出さない。
+            "source_label": source_label if label_hit else "",
+            "head": head,
+            "meaning": meaning,
+            "meaning_source": meaning_source if meaning else "",
+            "section": _cut(section_title.get(section_id, ""), _EQUATION_SECTION_CHARS),
+            "needs_math_review": bool(raw.get("needs_math_review")),
+            "numbered": str(raw.get("display_label") or "").startswith("式 ("),
+            "_order": (section_order.get(section_id, len(section_order)), len(candidates)),
+        })
+
+    first_of_section: set[str] = set()
+    taken_sections: set[Any] = set()
+    for item in sorted(candidates, key=lambda c: c["_order"]):
+        key = item["_order"][0]
+        if key not in taken_sections:
+            taken_sections.add(key)
+            first_of_section.add(item["equation_id"])
+
+    def _tier(item: dict[str, Any]) -> int:
+        if item["equation_id"] in priority_ids:
+            return 0
+        if item["numbered"]:
+            return 1
+        if item["equation_id"] in first_of_section:
+            return 2
+        if item["meaning"]:
+            return 3
+        return 4
+
+    ranked = sorted(candidates, key=lambda c: (_tier(c), c["_order"]))
+    if query_terms:
+        matched = sorted(
+            (c for c in candidates if c["_match"]), key=lambda c: (-c["_match"], _tier(c), c["_order"])
+        )[:_MAX_QUERY_EQUATION_LINES]
+        matched_ids = {c["equation_id"] for c in matched}
+        ranked = matched + [c for c in ranked if c["equation_id"] not in matched_ids]
+    chosen: list[dict[str, Any]] = []
+    used = 0
+    for item in ranked:
+        if len(chosen) >= _MAX_EQUATION_LINES:
+            break
+        cost = len(_equation_line(item)) + 1
+        if used + cost > _MAX_EQUATION_BLOCK_CHARS:
+            continue
+        chosen.append(item)
+        used += cost
+    chosen.sort(key=lambda c: c["_order"])
+    return {"items": chosen, "omitted": len(chosen) < len(candidates)}
+
+
+_QUERY_TERM_RE = re.compile(r"[A-Za-z][A-Za-z0-9]+|[\u4e00-\u9fff\u30a0-\u30ff]{2,}")
+#: 問いの語として数えない語（どの式にも当たる・式を選ぶ手がかりにならない）。
+_QUERY_STOP_TERMS = frozenset({"この", "論文", "グラフ", "どこ", "ここ", "説明", "the", "of", "in", "is", "and"})
+
+
+def _label_named_in_query(source_label: str, query_text: str) -> bool:
+    """原稿のラベル（``4dZBF``・``eq:simp``）が問いの中に語として現れるか（IK-1442）。
+
+    問いの語の切り出し（英字で始まる語）に頼ると、数字で始まるラベル ``4dZBF`` が ``dZBF`` に
+    なって一致しなかった。ラベルそのもの（と ``eq:`` などの接頭辞を外した形）を、前後が英数字で
+    ない位置で探す。1 文字のラベルは当てない。
+    """
+    label = str(source_label or "").strip().casefold()
+    if not label or not query_text:
+        return False
+    for form in {label, label.rsplit(":", 1)[-1]}:
+        if len(form) < 2:
+            continue
+        if re.search(r"(?<![a-z0-9_])" + re.escape(form) + r"(?![a-z0-9_])", query_text):
+            return True
+    return False
+
+
+def _query_terms(query: str) -> list[str]:
+    """問いから照合に使う語を取り出す（英数字の語・漢字やカタカナの 2 字以上の連なり。重複なし）。"""
+    terms: list[str] = []
+    for raw in _QUERY_TERM_RE.findall(str(query or "")):
+        term = raw.casefold()
+        if term in _QUERY_STOP_TERMS or term in terms:
+            continue
+        terms.append(term)
+    return terms[:24]
+
+
+def _equation_line(item: dict[str, Any]) -> str:
+    line = f"- {item['head']}"
+    if item.get("source_label"):
+        line += f"（原稿でのラベル: {item['source_label']}）"
+    if item.get("section"):
+        line += f"（章: {item['section']}）"
+    if item.get("meaning"):
+        prefix = "説明" if item.get("meaning_source") == "approved" else "説明（AI・未確認）"
+        line += f"：{prefix}: {item['meaning']}"
+    if item.get("needs_math_review"):
+        line += "（式の読み取りは要確認）"
+    return line
+
+
 def graph_grounding_to_text(grounding: dict[str, Any]) -> str:
     """grounding dict を LLM prompt 用のテキストへ整形する（純粋関数・テスト容易）。
 
@@ -416,6 +664,15 @@ def graph_grounding_to_text(grounding: dict[str, Any]) -> str:
             )
         if len(main_edges) > _MAX_EDGE_LINES:
             process_lines.append("- 関係の一部は、この一覧では省略しています。")
+
+    # この論文の式（§19・IK-1400）: 論文の事実の区画。数は書かない。
+    digest = grounding.get("equations") if isinstance(grounding.get("equations"), dict) else {}
+    equation_items = [i for i in (digest.get("items") or []) if isinstance(i, dict)]
+    if equation_items:
+        lines.append(_EQUATIONS_HEADER)
+        lines.extend(_equation_line(item) for item in equation_items)
+        if digest.get("omitted"):
+            lines.append(EQUATIONS_OMITTED_LINE)
 
     narrative = grounding.get("narrative") or {}
     # NarrativeAnnotator の永続キーは graph_summary（persistence.py の _narrative_payload）。
@@ -683,6 +940,8 @@ __all__ = [
     "ELEMENT_DOCUMENT_GRAPH",
     "GraphNotAvailableError",
     "GraphTurnResult",
+    "EQUATIONS_OMITTED_LINE",
+    "build_equation_digest",
     "build_graph_grounding",
     "build_llm_messages",
     "create_graph_session",

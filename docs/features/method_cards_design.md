@@ -3,6 +3,8 @@
 > **状態: Phase 1 第 1 波 実装済み**（2026-11-30。backend のみ・画面は第 2 波。記録は §20.6）／設計は 2026-11-29 起票（migration は次の空き番号を実装時に採番する。
 > オーナー判断 MC-O1 / MC-O2 は §15。型の語彙（§5）は Phase 0 の実測（2026-11-30・取り込み済み 32 本・§19）で確定した。
 > カードの原案 105 枚と見本ページ・読み合わせの道具は `docs/features/samples/method_cards/`。教師役・学生役の読み合わせは 7 周で全カード合格）
+> 2026-12-05 改訂: 下絵（30 型）を絵の部品ライブラリに登録し、契約の正本を backend へ移し、同梱の絵の直しが既存の DB に届くようにした。
+> 下絵の改善の周回を 6 周行った（§24。実装記録 §24.5・周回の結果 §24.6・実機の確認 §24.7・確かめていないこと §24.8）。migration なし。
 
 **正本**: 本ドキュメント。
 **関連**: [理論の構成図](theory_architecture_diagram_design.md)（AD1〜AD9・工程の型のアイコン — 本書が細分する対象）/
@@ -202,6 +204,8 @@ TeX 経路の取り込み済み論文（分野の違うものを含める）の�
   そこで、カード専用の小さな下絵を**閉じた型**で足す（`card.sketch = {type, labels, options}`）。AI は型を選び、短い文字の欄を
   埋めるだけで、描くのは決まった部品（MC2 のまま）。カード 1 枚に絵の手段は 1 つ（下絵か、絵の部品か）。型の契約と描画の見本は
   `docs/features/samples/method_cards/`。実装では、下絵を絵の部品集の型として足す（図解の設計書 §20.5 の順）か、カード部品の中に置くかを決める。
+  （2026-12-05 決定: 図解の絵の型にはせず、契約の正本を `backend/core/method_cards/sketch_contract.json` に置き、目録の独立の
+  まとまり `sketches` として部品の一覧に載せる — §24）
 
 ### 6.4 この論文での使われ方（読み時に組む・保存しない）
 
@@ -460,7 +464,7 @@ TeX 経路の取り込み済み論文（分野の違うものを含める）の�
 
 - 原案の 1 周目では、作者が絵を付けられたのは 102 枚中 30 枚ほどだった。絵の部品集（論文の図解用）には、近似と元の式が重なる範囲・
   項を落とす・式をはめる・変数を取り替える、といった手法の要点を描ける型が少ない。
-- カード用の下絵を閉じた型で足した（30 型。契約は見本フォルダの `sketch_contract.json`、描画は `mc-sketch.js`）。
+- カード用の下絵を閉じた型で足した（30 型。契約は当時は見本フォルダの `sketch_contract.json`（2026-12-05 に `backend/core/method_cards/sketch_contract.json` へ移した — §24）、描画は `mc-sketch.js`）。
 - 名前のある手法では、一般的な下絵を当てると別の手法と同じ絵になり、評価役が「どちらの手法の絵か分からない」「本文と逆に見える」と
   答えた。**名前のある手法の絵は、その手法に固有の要点を描けるときだけ付ける**ことにした。
 
@@ -1045,3 +1049,202 @@ Phase 4 は「学習者がカードを読む・『まだ分からない』を残
 
 - 凍結版のカードを持つ実データでの学習者の通し（実データを変えないため、凍結版ありの描画は応答を差し替えて確かめた）。
 - 人の専門家はカードを見ていない。document 直付けの discuss（コースなし）ではカードを開けない（API がコース配下だけ）。
+
+## 24. 下絵を絵の部品ライブラリに登録し、直しが届くようにする（2026-12-05・migration なし）
+
+### 24.1 きっかけ
+
+依頼者:「カードの絵として使用したパーツをライブラリに登録し、改善しているか」。調べると、同梱のカード 105 枚のうち 76 枚の絵は
+カード専用の下絵（30 型）で、絵の部品ライブラリ（目録・部品の一覧）に載っていなかった。契約の正本は見本フォルダ
+（`sketch_contract.json`。§24 で backend へ移して消した）にあり、サーバのイメージには入らない。型名だけが `schema.SKETCH_TYPES` に
+写してあり、欄と選択肢の検査は同梱を組み立てるスクリプトだけが行っていた。さらに、同梱の取り込みは既存の行を上書きしないので、
+下絵を直しても既存の DB のカードには届かない。
+
+### 24.2 不変条項（SK1〜SK7）
+
+- **SK1 契約の正本は 1 つ**: `backend/core/method_cards/sketch_contract.json`（型ごとの 名前・描かれるもの・いつ使うか・欄・選択肢）。
+  見本フォルダの写しは置かない。`schema.SKETCH_TYPES` はここから導く。描画（`method-card-sketch.js` の型の一覧）との一致はテストで固定。
+- **SK2 下絵は図解の絵の型にしない**: 下絵は小さな固定の枠・「欄 + 選択肢」の仕様で、図解の絵（`plate_type` + `spec`・部品キー・札・舞台）とは
+  仕様の形が違う。`PLATE_TYPES` に足すと図解の生成の語彙と構成の検査に入ってしまう。目録では独立のまとまり `sketches` として並べる。
+- **SK3 目録は導出**: `core/method_cards/sketch_catalog.py::build_sketch_catalog()` が契約・見本（`sketch_samples.json`）・同梱のカードから
+  導き、`visual_explainer.catalog.build_catalog()` の `sketches` に合流する。手書きの二重管理をしない。どのカードが使っているかは名前の列挙
+  （数を出さない）。使われていない型はそのことを事実として示す。
+- **SK4 仕様は保存の前に契約で検査する**: `schema.Sketch` が、型に無い欄・選択肢の語彙外の値を落とす（同梱の組み立てと、教員の編集・AI の原案の
+  保存が同じ検査を通る）。読み時には検査しない（既存の行を読めなくしない）。配列の欄の個数（`slot_counts`）と整数の欄の範囲
+  （`slot_ranges`）も契約に書き、同じ検査で見る。
+- **SK5 呼び出し口は 1 つ**: 描くのは `window.MCSketch.render(container, {type, labels, options}, {color, tex})`。目録が `renderer` で示す。
+  `PaperPlates` に別名の口を足さない。
+- **SK6 直しが届く**: 同梱由来・候補のまま・人が本文を編集していない・凍結版の無いカードは、読み時に同梱 JSON の絵（`sketch` / `picture`）を使う
+  （DB には書かない。`bundled_defaults` の 1 箇所）。人が編集したか凍結したカードは本文が勝つ。
+- **SK7 型の一覧・日本語名・見本を別の場所に書き写さない**（JS は目録の値を描く）。
+
+### 24.3 設計時の検査（pre-mortem）
+
+| 変更の性質 | 型 | 本書での扱い |
+|---|---|---|
+| 契約が見本フォルダとサーバの 2 か所になる | `duplicate-canonical-sources` | 正本を backend に移し、見本フォルダの写しを消す。型名は契約から導出（SK1） |
+| 欄・選択肢の検査が組み立てスクリプトにだけある | `rule-enforced-per-surface` | 検査を `schema.Sketch` の 1 箇所に置き、スクリプトはそれを呼ぶ（SK4） |
+| 同梱を直しても既存の DB に届かない | `contract-changed-one-side` / `stale-derivative-served` | 読み時の補いを絵にも広げる（SK6）。人の編集を上書きしないことをテストで固定 |
+| 目録に載せたが一覧に出ない・カードの描画と別の描画になる | `available-but-unwired` / `last-mile-missing` | 一覧は同じ `MCSketch.render` で描き、実機で一覧とカードを撮って確かめる |
+| 検査を足して既存のカードが保存できなくなる | `contract-changed-one-side` | 同梱の全カードと開発用 DB の全カードが検査を通ることを確かめてから入れる |
+
+当たらない族: 再実行と削除（行を書かない）・確定の担当（確定の経路を変えない）・順序と予算（LLM も外部 API も呼ばない）。
+
+### 24.4 改善の周回
+
+1. 全 30 型の見本（選択肢の全部の値）と、同梱のカードの下絵を実物で撮る。
+2. 学生役・教員役に画像だけを見せ、何を描いた絵かを言わせる。審判が、契約の「描かれるもの」とカードの要点が伝わったかを判定する。
+3. 描画・契約・カードの欄を直し、撮り直して見比べる。絵の無いカードと使われていない型は、固有の要点を描けるときだけ結ぶ（§17 のまま）。
+4. 実機の確認は、応答を差し替えない状態（開発スタックの実際の URL・実際の `apiFetch`）で 1 回行う。
+
+実装記録と周回の結果は §24.5 以降に足す。
+
+### 24.5 実装記録（2026-12-05）
+
+- **契約の正本**: `backend/core/method_cards/sketch_contract.json`（30 型。型ごとに `label` / `use_when` / `draws` / `options` / `option_note` /
+  `slots`、欄の種類 `slot_kinds`（`list` / `integer`。書かれない欄は文字）・配列の要素の語 `slot_values`・配列の個数 `slot_counts`・
+  整数の範囲 `slot_ranges`）。選択肢の値の並びは先頭が既定。見本フォルダの `sketch_contract.json` は削除した（SK1）。
+- **読み口と検査**: `backend/core/method_cards/sketch_contract.py`（`load_contract` / `contract_types` / `sketch_type_names` /
+  `sketch_problems`。下絵の文字の欄の字数の上限もここが正本）。`schema.SKETCH_TYPES` は `sketch_type_names()` から導く。
+  `schema.Sketch` の `model_validator` が `sketch_problems` を呼び、型に無い欄・欄の種類の違い・選択肢の語彙外の値・配列の個数の範囲外・
+  整数の範囲外を `ValueError` で拒む。同梱の組み立て（`backend/scripts/build_method_card_seed.py`）も同じ検査を通る（SK4）。
+- **見本と目録**: 見本の正本 `backend/core/method_cards/sketch_samples.json`（30 型・選択肢の値ごとの見本 `variants`）。目録は
+  `backend/core/method_cards/sketch_catalog.py::build_sketch_catalog()` が契約・見本・同梱のカードから導く（どのカードが使っているかは名前の列挙）。
+  `core/visual_explainer/catalog.py::build_catalog()` の応答に `sketches` を足し、`groups` に `sketch`（「手法の下絵」）を足した。目録の版文字列
+  （`catalog_version`）に契約の材料を含めた（SK2・SK3）。
+- **読み時の補い（SK6）**: `bundled_defaults.pictures_follow_bundle(entry)` が真の行 — 同梱由来（`candidate_key` が `mc|…` で同梱にある）・
+  `review_status = candidate`・凍結版なし（`latest_version_no = 0`）・`created_by = bundled_import`・`revision = 1`・`updated_by` が空か
+  `bundled_import` — に限り、本文の `card.sketch` / `card.picture` を同梱 JSON のものに置き換えた写しを返す（DB には書かない）。列が欠ける行は
+  補わない。凍結版の読み口は補わない。`store.py` のカードの SQL が判定に要る列（`revision` / `created_by` / `updated_by`）を読む。
+- **部品の一覧**（`frontend/public/js/admin-plates-gallery.js`）: グループの切替に「手法の下絵」を足し、型ごとに見本の下絵（`MCSketch.render`）・
+  名前・描かれるもの・いつ使うか・欄（種類つき）・選択肢・使っているカードの名前を目録の値のまま並べる。選択肢の値を押すと、選んでいる値の
+  組み合わせで描き直す（各値の見本 `variants` の欄を重ねる）。「仕様をコピー」はいま表示している下絵の仕様をカードに保存する形で写す。
+  使われていない型には事実文 1 行。描けない型は枠に事実文を出して他を描く。アンカー `visual-explainer.parts-gallery-sketch-option`
+  （マニュアル `docs/manual/teacher/28-admin-visual-explainer.md#visual-explainer-parts-gallery-sketch-option`）。
+- **描画**（`frontend/public/js/method-card-sketch.js`）: 寸法を測る処理（数式を枠に収める・同じ役の文字を揃える）を、要素が DOM に付いて
+  寸法が出たときに行い（`ResizeObserver`、無い環境は数フレームの再試行）、付いた後に呼べる口 `MCSketch.refit(container)` を足した。
+  `method-card.js` はカードを付けた後に `refit` を呼ぶ。
+- **ガードレール**: `test_method_card_sketch_contract.py` / `test_method_card_sketch_catalog.py` / `test_method_card_sketch_defaults.py`、
+  既存の `test_method_cards_vocab.py` / `test_method_cards_ui_static.py` / `test_plates_gallery_ui_static.py` /
+  `test_admin_api_fetch_path_guardrails.py` / `test_admin_help_ui_anchors.py` の追随。
+
+### 24.6 周回の結果（2026-12-05・6 周）
+
+周ごとに、どのカードの絵かを伏せた画像だけを別の評価役（学生役・教員役）に見せた。記録は `uxsim/runs/sketch_loop/`（git 管理外。
+`round{1..6}/`（`teacher.json` / `student.json` / `joined.json`。突き合わせは `tools/round.py join N`）・第 1 周の直しの一覧 = `round1/` の FIX_LIST・撮影の道具 `tools/`）。
+
+| 周 | 評価した下絵 | 教員役（このまま使える / 直せば使える / 外したほうがよい） | 事実の誤りの指摘 | 学生役（言える / だいたい言える / 言えない） |
+|---|---|---|---|---|
+| 1 | 76 | 41 / 31 / 4 | なし | 48 / 23 / 5 |
+| 2 | 80 | 68 / 12 / 0 | 3 枚 | 50 / 30 / 0 |
+| 3 | 80 | 71 / 9 / 0 | なし | 54 / 26 / 0 |
+| 4 | 80 | 77 / 3 / 0 | なし | 55 / 25 / 0 |
+| 5 | 80 | 77 / 3 / 0 | なし | 55 / 25 / 0 |
+| 6 | 80 | 79 / 1 / 0 | なし | 56 / 24 / 0 |
+
+6 周目の所見を直した後（3 件・下の「4〜6 周目の直し」）は、評価役による読み直しをしていない。撮り直しの前後の画素の差分で変わった絵と
+新しい見本を目で確かめただけ。学生役の「だいたい言える」の多くは、絵の中で説明しない専門の記号と語を理由にしている（本文と用語の欄で
+説明する方針で、絵には足していない）。
+
+同梱 105 枚の絵の手段（HEAD → 周回の後）: 下絵 76 → 80・絵の部品 7 → 6・絵なし 22 → 19。下絵を外したのは族「構成」「導出」の 2 枚
+（教員役が「外したほうがよい」とした絵）。下絵を新しく付けたのは 6 枚（`kind:substitutes.change_variables` / `kind:eliminates.combine_to_cancel`
+（絵の部品から替えた）/ `named:alcock-paczynski` / `named:cholesky-factorization` / `named:canonical-normalization` /
+`named:laplace-approximation`）。30 型のうち同梱のカードで使われていない型は `sum_two_curves` だけ。
+
+2 周目の事実の誤り 3 枚は、どれも 1 周目の直しで絵を新しく当てたか選択肢を新しく使ったカード（`named:laplace-approximation` = 新しく付けた
+`approx_window` の帯と接点が山の頂点に無い / `kind:derives.by_estimate` = `compare_bars` の桁の目盛りでずれが 1 桁を超えて見える /
+`named:laplace-transform` = `area_integral` の塗りが 0 から始まらない）。3 周目で 3 枚とも直り、教員役の判定は 2 枚が「このまま使える」、
+`named:laplace-approximation` が「直せば使える」（帯の中でも左側で 2 本が離れて見える。4 周目は「このまま使える」）。
+
+事実の誤りの指摘が出たのは 2 周目だけ（直しが新しい誤りを入れた実例はこの周だけ）。3〜5 周目に教員役が「直せば使える」とした下絵は、
+直した次の周では 1 枚を除いて「このまま使える」になった。除いた 1 枚は `named:yamamoto-estimator` で、3 周目（何と視線の角度か）と
+4 周目（注記の「視／線」の折れ）に別の指摘を受けた。また `kind:defines.assume_form` は 3 周目と 5 周目に同じ「札の位置」を指摘された
+（4 周目は「このまま使える」）。
+
+主な直し:
+
+- 絵として誤っていたもの: `approx_window` の `line` が割線になっていた → 帯の中の 1 点で接する線にし、2 点で交わる線は `chord` に分けた。
+  `curve_root` の条件の線が常に正の高さ → `level: zero`。`ruler_rescale` の基準の印と括弧の食い違い、`sieve_conditions` の点の対応、
+  `ladder_orders` の線のずれ。
+- 別の意味に読めたもの: `split_parts` の枝分かれが「どれか 1 つを選ぶ」に見えた → 部品の間に結び方の記号（`join`）。`two_forms` の記号が
+  定義にも等式にも ≡ だった → `relation`（define = ≡ / equal = = / equivalent = ⇔）。`steps_chain` のくり返す手続に戻りの矢印が無かった →
+  `loop` と欄 `loop_label`。`principle_branch` の印が鏡映だけ → `mark`（none / mirror / turn）。
+- カードの欄: 式の誤り・欠け（Mellin–Barnes 表示・準静的近似ほか）を直し、各カードに上の選択肢を当てた。同じ型・同じ欄で区別がつかない組は
+  固有の語・選択肢で描き分けるか、下絵を外した（§17 のまま）。
+
+4〜6 周目の直し（各周の所見から）:
+
+- 4 周目: 接線を「変化率」と呼んでいた凡例（`kind:defines.by_derivative`）/ 保存則の手続の段の抜け（`kind:derives.from_principle`）/
+  注記の「視／線」の折れ（`named:yamamoto-estimator`。数式を含む塊の地の文が文字の欄の折り返しの規則を通らず、ブラウザの折り返しに任されて
+  いた → 規則上よい切れ目でだけ折れるようにした）/ 箱の中の数式と文字の見た目の大きさの不ぞろい（`named:hartlap-correction`）/
+  `relabel_axes` の点線と目盛りのずれ / `approx_window` の凡例の「開いていく線」の記号。
+- 5 周目: `named:alcock-paczynski` の伸縮比の付け方（全長でなく元の円との対比に）/ `named:scoccimarro-estimator` の出力の呼び名
+  （「3 点相関」→ バイスペクトル）/ `kind:defines.assume_form` の札の位置 / `named:quasi-static-approximation` に源の項が描かれていない →
+  `terms_drop` に欄 `rhs`（右辺）と、項の個数の上限を `5-rhs`（右辺があれば 1 つ減る）にする規則を足した。
+- 6 周目（直した後の読み直しなし）: `named:lagrangian-perturbation-theory` で上の次数の源が 1 つ下の次数だけに読める → `ladder_orders.feed`
+  （previous / all_lower）/ `named:mellin-barnes-representation` の Γ がかぎ括弧に見える → Γ を数式で書いた / `named:alcock-paczynski` の
+  横の伸縮が見えない → `stretch_circle.stretch` に `both_along`（縦を大きく伸ばす）。
+
+足した選択肢と欄（HEAD の見本フォルダの契約との差。現物の `sketch_contract.json` で確かめた）:
+
+| 型 | 足したもの |
+|---|---|
+| `approx_window` | `shape` に `periodic`、`anchor`（inside / peak / origin） |
+| `tangent_slope` | `anchor`（inside / origin） |
+| `points_mean` | `weights`（equal / varied）・`samples`（points / curve）・欄 `unweighted` |
+| `points_fit` | `residuals`（none / vertical）・欄 `residual` |
+| `area_integral` | `range`（finite / to_infinity / tail / whole） |
+| `relabel_axes` | 欄 `y` |
+| `two_forms` | `relation`（define / equal / equivalent） |
+| `split_parts` | `join`（list / sum / product）・`rest`（closed / open）・`slot_counts`（parts） |
+| `transform_pair` | `spectrum`（bars / curve）・`direction`（both / forward） |
+| `steps_chain` | `loop`（none / back）・欄 `loop_label`・`slot_counts`（boxes / moves） |
+| `principle_branch` | `mark`（mirror / none / turn）・`slot_counts`（results） |
+| `replace_shape` | `family`（fixed / adjustable）・欄 `params` |
+| `compare_bars` | `scale`（linear / orders）・`errors`（none / bars）・欄 `error` |
+| `stretch_circle` | `eye`（none / along）・`stretch`（both / both_along / along / across） |
+| `curve_root` | `level`（value / zero） |
+| `terms_drop` | 欄 `rhs`・`slot_counts`（terms: 2〜`5-rhs`）・`slot_ranges`（drop_from） |
+| `ladder_orders` | `feed`（previous / all_lower）・`slot_counts`（steps） |
+| `cancel_pair` / `combine_blocks` | `slot_counts`（と `cancel_pair` は `slot_ranges`） |
+
+### 24.7 実機の確認と見つかった欠陥（2026-12-05）
+
+開発スタックの管理画面を描画用コンテナのブラウザで歩いた（記録は `uxsim/runs/sketch_loop/live_check/`）。最初の歩き（`walk_log.json`）は
+目録の取得先を書き換えて行った。そのあと応答を差し替えずに歩き直し（`live2_log.json`）、目録の要求が
+`/api/admin/visual-plates/catalog` に 200・`application/json` で届き、30 型の下絵がすべて描かれ、コンソールのエラーが無いことを見た。
+
+見つかった欠陥と是正:
+
+1. **「部品の一覧」が実機で空白だった**（2026-11-20 の実装から）。`admin-plates-gallery.js` の `CATALOG_PATH` が `/api/admin/...` で、
+   `admin.js` の `apiFetch` が `/api` を前に付けるため `/api/api/...` を要求していた。返ってくる SPA の HTML を JSON として読めないと
+   空の目録 `{}` として飲み込み、失敗の表示も出なかった。静的テストはこの誤った文字列を固定しており、偽の応答を返すハーネスでの確認では
+   見えなかった。是正: パスを `/admin/visual-plates/catalog` にし、応答が JSON でない・目録の形でないときは事実文を出す。
+   `test_admin_api_fetch_path_guardrails.py` に、定数に `/api/…` を置いて `apiFetch` に渡す形の検査と、全 JS で `/api` 付きの文字列を
+   直接渡さない検査を足した（IK-1270 と同じ二重の接頭辞）。
+2. **選択肢のボタンの強調が別の行に掛かった**（最初の歩きで `approx_window` の `shape=periodic`・`split_parts` の `join=product` を押すと
+   その行のボタンが強調されなかった）。ES5 のループ変数をクロージャが共有していた。是正: 選択肢 1 つの行を関数（`optionRow`）に切り出し、
+   強調の切り替えをその行の中に閉じた。歩き直しで、押した値だけがその行で強調されることを見た。
+3. **カードの下絵で式が枠から切れた**。カードは DOM に付く前の要素に下絵を描くので、寸法を測る処理が空振りしていた。是正: §24.5 の
+   描画の項。歩き直しで、`named:hartlap-correction` の数式が幅 1440 と 760 の両方で枠に収まったこと（`fitted`）を見た。
+
+6 周目の直しの後、開発スタックを作り直して応答を差し替えずに歩き直した（`live3_log.json`・`compare_result.json`）: 目録の下絵 30 型、
+同梱 105 枚と API の応答の絵の一致（食い違い 0）、「部品の一覧」の手法の下絵 30 型がすべて描かれること、`ladder_orders.feed` と
+`stretch_circle` の選択肢の組み合わせで絵が描き替わり強調がその行に掛かること、絵のあるカード 86 枚を幅 1440 と 760 で開いて
+描けない 0・数式のはみ出し 0・コンソールのエラー 0。学習画面と管理画面が同じ版の `method-card-sketch.js` を読み、`all_lower` と
+`both_along` を含むことも見た。
+
+### 24.8 確かめていないこと・残った限界
+
+- 6 周目の直し 3 件（`ladder_orders.feed` / Mellin–Barnes の Γ / `stretch_circle` の `both_along`）の後の、評価役による読み直し。
+- 学習者のアカウントでカードを開く確認（同梱のカードは凍結されていないので学習者には出ない。学習画面が同じ版の描画を読むことだけを見た）。
+- グラフレビュー・知識の空間からカードへ辿る経路での下絵の表示。
+- ダーク表示と「仕様をコピー」の実機での動作。
+- `ResizeObserver` の無い環境での測り直し。
+- 人の専門家による確認（式と物理の説明は一般的な理解で書いた）。
+- 描画の限界:
+  - `sum_two_curves` は和の形が U 字に固定で、同梱のカードで使われていない。
+  - `ladder_orders` の `all_lower` は 4 段にすると弧が交差して混む（同梱で使うのは 3 段だけ）。
+  - `named:alcock-paczynski` の絵は視線方向を大きく伸ばす例で、2 つの比のどちらが大きいかは手法として決まっていない。
+  - 打ち消しの斜線（`cancel_pair` ほか）が取り消しと読めるかは、評価役に問うていない。
+- 学生役の「だいたい言える」の理由の多くは絵の中で説明しない専門の記号と語で、絵の側では扱っていない（本文と用語の欄で説明する方針）。

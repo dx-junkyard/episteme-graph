@@ -141,7 +141,7 @@
   `move_to` は、利用者の文が行き先を尋ねているときだけ埋めさせる。画面は `move_to` があればそこへ移り、`destinations` を行き先の候補として出す。
 - プロンプトの材料（候補の名前・説明・逐語）は untrusted 区画に入れ、`UNTRUSTED_SOURCE_NOTICE` を添える。履歴は `window_history`（8 往復・各 500 字）を通す。履歴は保存しない。
 - 失敗・上限: LLM の失敗は `degraded: true` + 固定文 + 検索の上位を `destinations` に入れて 200。日次の上限超えは 429 + 数の無い事実文。
-- 登録: scene `knowledge_space`・feature `admin:knowledge_space_talk`・env `KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY`（既定 60）/
+- 登録: scene `knowledge_space`・feature `admin:knowledge_space_talk`・env `KNOWLEDGE_SPACE_TALK_MAX_CALLS_PER_DAY`（既定 120 — 2026-12-05 に声の往復に合わせて 60 から引き上げ）/
   `KNOWLEDGE_SPACE_LLM_MODEL`（空 = fast）。`KNOWN_FEATURES`・`llm_policy.scene_for_feature`・`_FEATURE_ENV_SETTINGS`・可視性 6 軸の AI 通過点を同時に足す。
 
 ## 5. core の構成
@@ -192,7 +192,7 @@ backend/core/knowledge_space/
 - 自分の見立てを置く（作業台の部品への書き込み）・「この部品を扱う論文を探す」（取り込みの入口）。見本には在るが v1 では出さない。
 - 論文の中の部品（理論モジュール・主グラフのノード）を空間の点にすること。v1 の起点は論文の点で、論文の中はグラフレビューで見る。
 - 学習者向けの表示。モデルが分野ごとの「あるはず」を新しく作る経路（PG-O4）。全体を一望するモード（PG-O3）。
-- 対話の履歴の保存・音声。
+- 対話の履歴の保存。音声は [知識の空間の音声対話](knowledge_space_voice_design.md) で設計した（2026-12-05・未実装）。
 
 ## 9. 既存の層との関係
 

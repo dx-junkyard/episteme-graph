@@ -223,7 +223,7 @@ PDF アップロード（ファイル / URL 指定 / arXiv ディスカバリー
   ／[グラフの論文層（フレームに論文を肉付けする層）](features/graph_paper_layer_design.md)
   ／[理論モジュール層（式の操作に「接点の狭さ」で境目を入れる中間層）と claim チェーンの位置づけ（**設計中**・オーナー判断待ち）](features/theory_module_layer_design.md)
   ／[理論の構成図（理論モジュールをアイコンと構成図の文法で見せ、押すと詳細と論文での該当箇所へ移る）](features/theory_architecture_diagram_design.md)
-  ／[手法のカード（アイコンの中の違いを型で分け、説明の行き先を 1 枚にする。**設計中**・オーナー判断待ち）](features/method_cards_design.md)
+  ／[手法のカード（アイコンの中の違いを型で分け、説明の行き先を 1 枚にする。**Phase 1〜4 実装済み**・§24 = カードの下絵を絵の部品ライブラリの目録に「手法の下絵」として登録し、同梱の絵の直しを既存の DB に届ける（2026-12-05）・MC-O1 / MC-O2 は裁定待ち）](features/method_cards_design.md)
   ／[攻略の型のライブラリ（論文が何に阻まれ、何を手放して進んだかを型で並べる。**設計中**・実装未着手）](features/attack_pattern_library_design.md)
   ／[2 本の論文の部品を並べて比べる（式の形・記号・手続きを「両方にある / 片方だけ」に分ける読み時導出）](features/paper_pair_compare_design.md)
   ／[知識オブジェクト層（構造化成果を stable_key 付きの一級の行にし、再解析を supersede 遷移にする層。知識構造の見直し Phase 1）](features/knowledge_objects_design.md)
@@ -231,6 +231,7 @@ PDF アップロード（ファイル / URL 指定 / arXiv ディスカバリー
   ／[概念レジストリ（`library_entries` を軸に、概念を SKOS 語彙でリンクする層。同一性候補・別名・関係・地図との対応。知識構造の見直し Phase 3）](features/concept_registry_design.md)
   ／[共通ライブラリの全体構想（論文をまたいで「同じ形」を同じものとして扱う場所。語・式・手続き・前提・確かめ方の 5 層、育ち方、論文との接続。**設計中**・オーナー判断待ち）](features/shared_library_vision_design.md)
   ／[作業台（利用者が自分の部品と枠を立て、コーパスと AI にぶつけて鍛える場。当てはまりの計算・反例役・対立する枠。**設計中**）](features/workbench_design.md)
+  ／[紹介の枠（指導者が読む順・見る所・問いを若手に渡す面。宛先は既存の開示範囲・読み手は読み取り専用・閲覧できない論文は事実文だけ。**実装済み（v1）**）](features/reading_path_design.md)
   ／[主張の概念接地（主張の `concepts` 欄に分野の言葉を供給する。Phase 3 の追補 K-2。記号は概念マップに出さない）](features/claim_concept_grounding_design.md)
   ／[知識の転用層（束の往復 export JSON-LD + import・RAG への構造 1 hop・参照の健全性・版の語彙・D/C層の表現語彙。知識構造の見直し Phase 4）](features/knowledge_transfer_design.md)
   ／[画面文脈アダプター（AI 対話に「いま見ている画面」を渡す層）](features/assistant_screen_adapter_design.md)
@@ -250,6 +251,7 @@ PDF アップロード（ファイル / URL 指定 / arXiv ディスカバリー
   ／[研究者ロール（研究の面を使えて、教える面と学習者の集約には届かないロール。ロールは「できること」の束として 1 か所に宣言。**実装済み**・RC-O1〜O3 は裁定待ち）](features/researcher_role_design.md)
   ／[画面の全体構成（道具のタブをやめ、対象（論文・コース・部品）のページに面として置く。上の帯を 3 ページで共通にし、出し分けは権能の応答から。**設計中**・PG-O1 / PG-O2 は裁定待ち）](features/screen_structure_design.md)
   ／[知識の空間（いま立っている部品の周りを、種類をまたいでたどる画面。グラフレビューから切り替える。読み取り専用・視点起点・対話で行き先を探す。**実装済み（v1）**）](features/knowledge_space_design.md)
+  ／[知識の空間の音声対話（対話の窓に声の入出力を足す。声で動かす・声で探す・声で考える（壁打ち）。操作は閉じた語彙から持ち手で選ぶ。**実装済み（v1）**）](features/knowledge_space_voice_design.md)
   ／[オブジェクトスコープ権限是正（Security Phase 3）指示書](features/security_and_context_phase3_implementation_directive.md)
   ・[完了報告](features/security_and_context_phase3_completion_report.md)
 - [URL指定による教材取得（取得先ドメイン許可リスト + SSRF ガード）](features/url_material_upload_design.md)
@@ -283,7 +285,7 @@ PDF アップロード（ファイル / URL 指定 / arXiv ディスカバリー
 - [研究調査による再審 2026-09-04（討論の結論を関連研究と照合し、支持 / 条件付き支持 / 要修正 / 未証明を区別。中心比喩を「答責の階段」から「検証可能な判断の循環を学ぶ、保護された共有地」へ置き換え、14原則の改訂案と 12か月 pilot を提示）](architecture/vision-research-evaluation-and-reframed-direction-2026-09-04.md)
 - [ビジョン草案「問いが公の知へ育つ共有地」（復元版, 2026-09-04）](architecture/vision-draft-2026-09-04.md) — 原本消失のため討論記録から §骨格を復元したもの。**正本ではない**（正本は [vision.md](vision.md)）。各節の「→ 再審後の扱い」が採用/不採用の対応表を兼ねる
 - [段階的翻訳レイヤー（E層・**未実装**）](features/exposition_layer_design.md)
-- [論文の図解（Paper Visual Explainer・PV層）](features/paper_visual_explainer_design.md) — 取り込み済みの論文を 4〜6 枚の図と図ごとの音声解説で一望する。図は閉じた語彙の仕様で保存し、教員が原文と並べて確かめた図だけを学習者に出す（PV1〜PV10・見本と原本照合の記録つき）。§17 = 承認済みの図に読み上げと文ごとの強調を重ねた音声解説つきの動画（migration 100・描画コンテナ `video-renderer`）
+- [論文の図解（Paper Visual Explainer・PV層）](features/paper_visual_explainer_design.md) — 取り込み済みの論文を 4〜6 枚の図と図ごとの音声解説で一望する。図は閉じた語彙の仕様で保存し、教員が原文と並べて確かめた図だけを学習者に出す（PV1〜PV10・見本と原本照合の記録つき）。§17 = 承認済みの図に読み上げと文ごとの強調を重ねた音声解説つきの動画（migration 100・描画コンテナ `video-renderer`）。§20 = 絵の部品ライブラリ（目録・呼び出し口・「部品の一覧」。§20.7 = 目録の `sketches` に手法の下絵が加わり、「部品の一覧」が実機で空白だった欠陥を是正）
 
 ### 調査・レビュー記録（完了済みのスナップショット）
 

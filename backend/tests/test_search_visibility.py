@@ -47,9 +47,15 @@ class _CapturingSession:
         self.executed_params: dict | None = None
 
     def execute(self, sql, params=None):
+        # 名指しの章・ラベルの補助の問い合わせ（IK-1448）は全体の検索とは別物。記録せず空を返す。
+        if ":named_" in str(sql):
+            return _Rows(())
         self.executed_sql = str(sql)
         self.executed_params = params or {}
         return _Rows(self._rows)
+
+    def rollback(self):
+        pass
 
     def close(self):
         pass

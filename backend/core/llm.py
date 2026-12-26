@@ -1202,6 +1202,7 @@ def transcribe_audio(
     *,
     language: str = "ja",
     model: str | None = None,
+    prompt: str | None = None,
 ) -> str:
     """音声データをテキストに文字起こしする（ハンズフリー会話用）。
 
@@ -1217,6 +1218,9 @@ def transcribe_audio(
         フォーマット判定用のファイル名。
     language : str
         ISO-639-1 言語コード（言語指定のハードコード禁止ルールに従い引数で受ける）。
+    prompt : str | None
+        聞き取りの手がかり（固有名・専門語の綴り）。None のときは API に渡さない
+        （従来の呼び出しと同じ）。
 
     Returns
     -------
@@ -1237,11 +1241,14 @@ def transcribe_audio(
 
     started = time.monotonic()
     try:
-        resp = client.audio.transcriptions.create(
-            model=model_name,
-            file=buf,
-            language=language,
-        )
+        create_kwargs: dict[str, Any] = {
+            "model": model_name,
+            "file": buf,
+            "language": language,
+        }
+        if prompt:
+            create_kwargs["prompt"] = prompt
+        resp = client.audio.transcriptions.create(**create_kwargs)
     except Exception as exc:
         observe_transcribe(
             provider="openai",

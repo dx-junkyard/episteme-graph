@@ -213,6 +213,11 @@ def env(monkeypatch):
         routes.pd_vocab, "keyphrase_candidates",
         lambda session, domain_key, **kw: list(state["candidates"]),
     )
+    state.setdefault("missing_english", [])
+    monkeypatch.setattr(
+        routes.pd_vocab, "skeleton_concepts_missing_english",
+        lambda session, domain_key: list(state["missing_english"]),
+    )
 
     def _run_search(session, domain_key, **kwargs):
         state["search_calls"].append((domain_key, kwargs))
@@ -474,6 +479,16 @@ class TestKeyphraseCandidates:
         res = env["client"].get(self.PATH, headers=_auth(env, "teacher"))
         assert res.status_code == 200
         assert res.json() == {"candidates": env["candidates"]}
+
+    def test_missing_english_labels_are_stated_not_supplied(self, env):
+        # §30: 英語の検索語を持たない地図の概念は候補に出さず、事実文で言う（件数なし）。
+        env["candidates"] = [{"text": "holonomy", "source": "alias"}]
+        env["missing_english"] = ["スピンネットワーク", "面積演算子"]
+        body = env["client"].get(self.PATH, headers=_auth(env, "teacher")).json()
+        assert body["candidates"] == env["candidates"]
+        assert body["missing_english_labels"] == ["スピンネットワーク", "面積演算子"]
+        assert "スピンネットワーク、面積演算子" in body["missing_english_note"]
+        assert "登録済みの別名" in body["missing_english_note"]
 
     def test_does_not_write_the_subscription(self, env):
         env["client"].get(self.PATH, headers=_auth(env, "teacher"))

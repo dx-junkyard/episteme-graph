@@ -1,7 +1,7 @@
 """手法のカード — 語彙のテスト（MC1・§5 / §20.2 / §20.5）。
 
 語彙（``core/method_cards/vocab.py``）⇄ 見本の ``vocab.json`` ⇄ 同梱 JSON のキー一致・字数の上限が見本の
-``tools/build.py`` と同じであること・下絵の型名が見本の ``sketch_contract.json`` と同じであることを固定する。
+``tools/build.py`` と同じであること・下絵の型名が契約の正本 ``backend/core/method_cards/sketch_contract.json`` と同じであることを固定する。
 印の表（JS の ``KIND_MARKS``）との一致は第 2 波（画面）で ``test_method_cards_ui_static.py`` に足す。
 """
 
@@ -128,8 +128,10 @@ def test_text_limits_match_sample_build_script():
     assert (schema.SKETCH_LABEL_MATH_MAX, schema.SKETCH_LABEL_MAX) == (40, 18)
 
 
-def test_sketch_types_match_sample_contract():
-    contract = json.loads((SAMPLES / "sketch_contract.json").read_text(encoding="utf-8"))
+def test_sketch_types_match_contract():
+    contract = json.loads(
+        (Path(__file__).resolve().parents[1] / "core" / "method_cards" / "sketch_contract.json").read_text(encoding="utf-8")
+    )
     assert schema.SKETCH_TYPES == {t["type"] for t in contract["types"]}
 
 

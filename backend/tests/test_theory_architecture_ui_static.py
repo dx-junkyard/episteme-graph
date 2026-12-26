@@ -133,12 +133,14 @@ class TestPaperLocation:
         assert '"この部品の式は、論文の章との対応が取れていません。"' in GRAPH_SRC
 
     def test_no_page_scroll_in_location_path(self):
-        for name in ("openPaperLocation", "moduleLocationBlock", "moduleLocationRows"):
+        for name in ("openPaperLocation", "showPaperSection", "moduleLocationBlock", "moduleLocationRows"):
             assert "scrollIntoView" not in _function_block(GRAPH_SRC, name), name
-        assert "container.scrollTop" in _function_block(GRAPH_SRC, "openPaperLocation")
+        # 章への送りは章 ID で引く共通の 1 関数（IK-1413）。
+        assert "showPaperSection(" in _function_block(GRAPH_SRC, "openPaperLocation")
+        assert "container.scrollTop" in _function_block(GRAPH_SRC, "showPaperSection")
 
     def test_switches_to_paper_view_and_marks_section(self):
-        block = _function_block(GRAPH_SRC, "openPaperLocation")
+        block = _function_block(GRAPH_SRC, "showPaperSection")
         assert 'setView("paper")' in block
         assert "state.paperHighlight" in block
         section = _function_block(GRAPH_SRC, "paperSectionHtml")
@@ -539,8 +541,8 @@ class TestImprovementLoop6:
     def test_empty_chapters_fold_in_paper_order(self):
         block = _function_block(GRAPH_SRC, "paperSectionHtml")
         assert "<details" in block and "is-empty-section" in block and "PAPER_SECTION_EMPTY_TEXT" in block
-        assert 'tagName === "DETAILS"' in _function_block(GRAPH_SRC, "openPaperLocation")
-        assert ".open = true" in _function_block(GRAPH_SRC, "openPaperLocation")
+        assert 'tagName === "DETAILS"' in _function_block(GRAPH_SRC, "showPaperSection")
+        assert ".open = true" in _function_block(GRAPH_SRC, "showPaperSection")
 
 
 ROUTER_SRC = (JS_DIR / "theory-architecture-router.js").read_text(encoding="utf-8")

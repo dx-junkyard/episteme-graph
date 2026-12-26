@@ -743,7 +743,8 @@ def test_tex_archive_replaces_refs_inside_equations_for_rendering():
     assert r"\Cref" not in equation.raw["latex"]
 
 
-def test_tex_archive_does_not_expand_multi_arg_macros():
+def test_tex_archive_expands_multi_arg_macros():
+    # IK-1382: 引数 2 つ以上の論文マクロも展開する（旧実装は残して KaTeX の未知の命令になっていた）。
     from core.document_pipeline.tex_archive import build_structure_from_tex_archive
 
     archive = _make_tex_archive({
@@ -765,7 +766,7 @@ def test_tex_archive_does_not_expand_multi_arg_macros():
     )
 
     equation = next(b for b in structure.blocks if b.block_type == "equation_block")
-    assert equation.raw["latex"] == r"\pair{x}{y} = z"
+    assert equation.raw["latex"] == r"\left(x,y\right) = z"
 
 
 def test_orchestrator_accepts_tex_archive_source_kind():

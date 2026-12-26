@@ -583,6 +583,11 @@
       '<button type="button" class="corpus-sea-entry-btn" id="corpus-sea-btn"' +
       ' data-ui-anchor="sidebar.corpus-sea"' +
       ' title="コースに関係なく、閲覧できる論文を分野の地図の上で見わたします">🌊 論文の海</button>' +
+      // 紹介の枠（reading_path_design.md §6）: 指導者が宛てた読む順の読み口。押したときだけ開く
+      // （自動で開かない・バッジや未読の印を付けない = RP5）。
+      '<button type="button" class="corpus-sea-entry-btn rp-entry-btn" id="reading-paths-btn"' +
+      ' data-ui-anchor="sidebar.reading-paths"' +
+      ' title="指導者があなたに宛てた、読む順と見る所と問いを開きます">📚 紹介された読む順</button>' +
       "</div>";
   }
 
@@ -591,6 +596,12 @@
     if (btn) {
       btn.addEventListener("click", function () {
         if (window.CorpusSea) window.CorpusSea.open();
+      });
+    }
+    var rpBtn = document.getElementById("reading-paths-btn");
+    if (rpBtn) {
+      rpBtn.addEventListener("click", function () {
+        if (window.ReadingPaths) window.ReadingPaths.open();
       });
     }
   }

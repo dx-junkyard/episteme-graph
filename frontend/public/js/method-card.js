@@ -190,7 +190,14 @@
   }
 
   function scheduleFit(root) {
-    var run = function () { fitMath(root); if (root) root.setAttribute("data-mc-ready", "1"); };
+    var run = function () {
+      fitMath(root);
+      // 下絵の中の数式も、カードが DOM に付いて寸法が出た後に測り直す（render は付く前に呼ばれる）。
+      if (window.MCSketch && typeof window.MCSketch.refit === "function") {
+        try { window.MCSketch.refit(root); } catch (e) { /* 測り直せなければ描いたときの大きさのまま */ }
+      }
+      if (root) root.setAttribute("data-mc-ready", "1");
+    };
     if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
       document.fonts.ready.then(function () { setTimeout(run, 30); });
     } else {

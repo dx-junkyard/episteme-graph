@@ -390,13 +390,15 @@
     "type": "ladder_orders",
     "labels": {
      "steps": [
-      "一次の変位",
-      "二次の変位",
-      "三次の変位"
+      "1 次の変位 $\\Psi^{(1)}$",
+      "2 次の変位 $\\Psi^{(2)}$",
+      "3 次の変位 $\\Psi^{(3)}$"
      ],
-     "carry": "下の次数の答えを使う"
+     "carry": "下の次数すべての変位を源に使う"
     },
-    "options": {}
+    "options": {
+     "feed": "all_lower"
+    }
    }
   },
   "requires": [
@@ -449,11 +451,14 @@
     "type": "points_fit",
     "labels": {
      "data": "データ",
-     "model": "二乗和が最小の模型",
-     "others": "ほかの係数の模型",
+     "model": "二乗和が最小の線",
+     "others": "二乗和が大きい候補",
+     "residual": "縦のずれ（二乗して足す）",
      "x": "変数"
     },
-    "options": {}
+    "options": {
+     "residuals": "vertical"
+    }
    }
   },
   "requires": [
@@ -504,17 +509,20 @@
     "labels": {
      "boxes": [
       "いまの点",
-      "次の候補の点",
+      "候補の点",
       "比で採るか決める",
-      "事後分布の標本"
+      "標本に加える"
      ],
      "moves": [
-      "点を動かす",
+      "少し動かす",
       "事後確率の比",
-      "集める"
-     ]
+      "採るか、いまの点に残る"
+     ],
+     "loop_label": "くり返して標本を集める"
     },
-    "options": {}
+    "options": {
+     "loop": "back"
+    }
    },
    "general_form": {
     "before": "\\theta_n",
@@ -619,11 +627,13 @@
     "type": "tangent_slope",
     "labels": {
      "curve": "数密度の対数 $\\ln n$",
-     "point": "背景の密度",
-     "tangent": "バイアス（傾き）",
-     "x": "長波長の密度ゆらぎ"
+     "point": "背景（$\\delta_L=0$）",
+     "tangent": "傾き = ラグランジュのバイアス $b^L$",
+     "x": "長い波の密度 $\\delta_L$"
     },
-    "options": {}
+    "options": {
+     "anchor": "origin"
+    }
    }
   },
   "requires": [
@@ -678,8 +688,9 @@
       "$3H\\dot\\varphi$"
      ],
      "drop_from": 2,
-     "keep": "空間微分の項",
-     "drop": "小さい時間微分の項"
+     "rhs": "源 $S$",
+     "keep": "空間微分の項が源とつり合う",
+     "drop": "短い波長で小さい時間微分"
     },
     "options": {}
    }
@@ -739,15 +750,15 @@
     "type": "steps_chain",
     "labels": {
      "boxes": [
-      "三つの場",
-      "重みを掛け殻ごとの場",
-      "殻の積の積分",
-      "バイスペクトル多重極"
+      "密度の場 $\\delta(\\mathbf x)$",
+      "波数の幅ごとの場",
+      "3 つを同じ点で掛ける",
+      "波数の空間の 3 点の量 $B_\\ell$"
      ],
      "moves": [
-      "FFT で殻に分ける",
-      "掛け合わせる",
-      "推定する"
+      "FFT で幅ごとに戻す",
+      "1 つに角度の重み $L_\\ell$",
+      "空間で積分"
      ]
     },
     "options": {}
@@ -789,6 +800,10 @@
     "gloss": "視線との角度による違いを、角度の多項式 $L_\\ell$ で分けた成分"
    },
    {
+    "term": "波数の空間の 3 点の量",
+    "gloss": "バイスペクトル。三角形をなす 3 つの波数の相関（3 点相関関数のフーリエ変換）"
+   },
+   {
     "term": "波数の殻",
     "gloss": "長さがほぼ同じ波数の集まり"
    }
@@ -827,7 +842,9 @@
      ],
      "rule": "回転での振る舞いで分ける"
     },
-    "options": {}
+    "options": {
+     "join": "sum"
+    }
    }
   },
   "requires": [
@@ -876,13 +893,16 @@
     "labels": {
      "whole": "パワースペクトル",
      "parts": [
-      "単極",
-      "四重極",
-      "十六重極"
+      "$\\ell=0$ 単極",
+      "$\\ell=2$ 四重極",
+      "$\\ell=4$ 十六重極"
      ],
-     "rule": "一方の点の視線の角度"
+     "rule": "波数 $\\vec k$ と片方の銀河への視線の角度"
     },
-    "options": {}
+    "options": {
+     "join": "sum",
+     "rest": "open"
+    }
    },
    "general_form": {
     "before": "\\langle\\delta(\\mathbf{x}_1)\\,\\delta(\\mathbf{x}_2)\\rangle",

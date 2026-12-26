@@ -59,6 +59,20 @@ class Side:
 # ---------------------------------------------------------------------------
 
 
+#: 添字の位置の ``\\ell`` は ``l`` と同じ字（``h_{\\ell}`` と ``h_l``・``j_{\\ell}`` と ``j_l`` — IK-1420）。
+#: 照合キーの正本 ``symbol_match_key`` は ``ell`` を残す（基底の ``\\ell`` = 長さの記号と区別する所もあるため）
+#: ので、比較では添字の中（``_`` の後）だけを畳む。別の添字の字（``j_l`` と ``j_f``）は別の量なので畳まない。
+_INDEX_ELL_RE = re.compile(r"(?<=[_,])ell(?![a-z])")
+
+
+def compare_symbol_key(name: Any) -> str:
+    """比較で使う記号の照合キー（``symbol_match_key`` + 添字の ``\\ell`` を ``l`` に畳む）。"""
+    key = symbol_match_key(name)
+    if not key or "ell" not in key:
+        return key
+    return _INDEX_ELL_RE.sub("l", key)
+
+
 def is_generic_symbol_key(key: str) -> bool:
     return 0 < len(key or "") <= schema.GENERIC_SYMBOL_KEY_MAX_LEN
 
@@ -290,7 +304,9 @@ def case_signature(name: str) -> str:
     照合キーの正本 ``symbol_match_key`` は大文字小文字を畳む（``T`` と ``t``・``\\mathcal{S}`` と ``s`` が
     同じキーになる）。2 本の論文で同じ記号と言うには、キーに加えてこの署名も一致させる（§5.3 の実測）。
     """
-    text = _COMMAND_WORD_RE.sub(lambda m: "" if m.group(1) in _FONT_WORDS else m.group(1), str(name or ""))
+    # ``\\ell`` は ``l`` の字形（照合キー側の添字の畳み方と揃える — IK-1420。基底の区別はキーが持つ）。
+    text = re.sub(r"\\ell(?![A-Za-z])", "l", str(name or ""))
+    text = _COMMAND_WORD_RE.sub(lambda m: "" if m.group(1) in _FONT_WORDS else m.group(1), text)
     return "".join(ch for ch in text if ch.isalpha())
 
 
@@ -361,7 +377,7 @@ def symbol_entry(raw_symbol: Any, variants: Iterable[Any] = (), definitions: Ite
         return None
     keys = []
     for value in [name, *list(variants or [])]:
-        key = symbol_match_key(clean_symbol_name(value) if isinstance(value, str) else "")
+        key = compare_symbol_key(clean_symbol_name(value) if isinstance(value, str) else "")
         if key and key not in keys:
             keys.append(key)
     if not keys:
@@ -400,7 +416,7 @@ def _definition_inputs(sym: dict, eqs_by_id: dict[str, dict]) -> set[str]:
     out: set[str] = set()
     for eq_id in sym.get("defining_equation_ids") or []:
         for raw in (eqs_by_id.get(eq_id) or {}).get("used_all") or []:
-            key = symbol_match_key(clean_symbol_name(raw))
+            key = compare_symbol_key(clean_symbol_name(raw))
             if key and key not in own and is_specific_symbol_key(key):
                 out.add(key)
     return out
@@ -559,7 +575,7 @@ def _module_defined_symbols(module: dict, eqs_by_id: dict[str, dict]) -> dict[st
         if not isinstance(raw, str) or raw.strip() == _ELLIPSIS:
             return
         name = clean_symbol_name(raw)
-        key = symbol_match_key(name)
+        key = compare_symbol_key(name)
         if key and not is_generic_symbol_key(key):
             out.setdefault(key, name)
 
@@ -748,12 +764,101 @@ def compare_library(side_a: Side, side_b: Side, link_rows: list[dict], *, elemen
 
 
 # ---------------------------------------------------------------------------
+# 語（概念）の重なり（§9・IK-1420）
+# ---------------------------------------------------------------------------
+
+
+def _domain_label(name: str, domain_key: str) -> str:
+    try:
+        from core.atlas_state import learner_domain_label
+
+        return learner_domain_label(name, domain_key)
+    except Exception:  # noqa: BLE001
+        return name if name and name != domain_key else ""
+
+
+def _placement_side(rows: list[dict]) -> dict:
+    from core.landscape import schema as ls_schema
+
+    perspectives: list[str] = []
+    provenance: list[str] = []
+    for row in rows:
+        label = ls_schema.perspective_label(row.get("perspective") or "")
+        if label and label not in perspectives:
+            perspectives.append(label)
+        prov = ls_schema.provenance_label(row.get("status") or "")
+        if prov not in provenance:
+            provenance.append(prov)
+    return {"perspective_labels": perspectives, "provenance_labels": provenance}
+
+
+def compare_concepts(side_a: Side, side_b: Side, placements: list[dict] | None, atlas: dict | None) -> dict:
+    """両方の論文が分野の地図の同じ場所（現行版へ読み替えたノード）に置かれている組（読み時導出・数なし）。
+
+    既存の配置の記録を並べるだけで、新しい判定はしない（PC1・LLM 0 回）。出所（教員確認済み / AI の推定）を
+    行ごとに添える。式・記号の一致とは別の事実として区画を分ける。
+    """
+    placements = placements or []
+    atlas = atlas or {}
+    facts: list[str] = [schema.FACT_CONCEPTS_ABOUT]
+    by_side: dict[str, dict[tuple[str, str], list[dict]]] = {side_a.document_id: {}, side_b.document_id: {}}
+    placed = {side_a.document_id: False, side_b.document_id: False}
+    unmapped = False
+    for row in placements:
+        doc = row.get("document_id")
+        if doc not in by_side:
+            continue
+        placed[doc] = True
+        node = row.get("current_node_id")
+        if not node:
+            unmapped = True
+            continue
+        by_side[doc].setdefault((row.get("domain_key") or "", node), []).append(row)
+    items: list[dict] = []
+    inferred = False
+    for key in sorted(set(by_side[side_a.document_id]) & set(by_side[side_b.document_id])):
+        domain_key, node = key
+        domain = atlas.get(domain_key) or {}
+        label, region_label = (domain.get("nodes") or {}).get(node, ("", ""))
+        if not label:
+            continue  # 現行版のラベルが引けない（内部 ID を表示名にしない）
+        rows_a = by_side[side_a.document_id][key]
+        rows_b = by_side[side_b.document_id][key]
+        if any(r.get("status") != "confirmed" for r in rows_a + rows_b):
+            inferred = True
+        items.append({
+            "label": label,
+            "region_label": region_label,
+            "domain_label": _domain_label(domain.get("name") or "", domain_key),
+            "a": _placement_side(rows_a),
+            "b": _placement_side(rows_b),
+        })
+    # 概念（領域の中）を先に、領域だけの一致を後に。並びは分野 → 領域 → 名前。
+    items.sort(key=lambda x: (not x["region_label"], x["domain_label"], x["region_label"], x["label"]))
+    truncated = len(items) > schema.CONCEPTS_MAX_ITEMS
+    items = items[: schema.CONCEPTS_MAX_ITEMS]
+    for doc, side in ((side_a.document_id, side_a), (side_b.document_id, side_b)):
+        if not placed[doc]:
+            facts.append(schema.FACT_CONCEPTS_NOT_PLACED_TEMPLATE.format(title=side.title or "この論文"))
+    if not items and all(placed.values()):
+        facts.append(schema.FACT_CONCEPTS_NONE)
+    if inferred:
+        facts.append(schema.FACT_CONCEPTS_INFERRED)
+    if unmapped:
+        facts.append(schema.FACT_CONCEPTS_UNMAPPED)
+    if truncated:
+        facts.append(schema.FACT_TRUNCATED)
+    return {"label": schema.CONCEPTS_LABEL, "both": items, "facts": facts}
+
+
+# ---------------------------------------------------------------------------
 # 全体
 # ---------------------------------------------------------------------------
 
 
 def compare_sides(side_a: Side, side_b: Side, *, link_rows: list[dict] | None = None,
-                  element_labels: dict | None = None, same_paper: bool = False) -> dict:
+                  element_labels: dict | None = None, same_paper: bool = False,
+                  placements: list[dict] | None = None, atlas: dict | None = None) -> dict:
     """2 つの片側から比較の DTO を組み立てる（§4 の契約）。"""
     link_rows = link_rows or []
     linked = linked_entries_index(link_rows)
@@ -788,6 +893,7 @@ def compare_sides(side_a: Side, side_b: Side, *, link_rows: list[dict] | None = 
         },
         "facts": facts,
         "library": compare_library(side_a, side_b, link_rows, element_labels=element_labels or {}),
+        "concepts": compare_concepts(side_a, side_b, placements, atlas),
         "equations": equations,
         "symbols": symbols,
         "procedures": procedures,

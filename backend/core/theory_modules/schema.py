@@ -27,6 +27,7 @@ builder に渡す（builder は DB も persistence も import しない）。写
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 from core import display_projection as _dp
@@ -76,11 +77,30 @@ _PLAIN_GREEK = {
     "sin": " sin ", "cos": " cos ", "tan": " tan ", "ln": " ln ", "log": " log ", "exp": " exp ",
     # 添字の印（``\\mathcal{L}_\\star`` → 「L_⋆」 — 印は落とさず字にする。IK-0835）。
     "star": "⋆", "ast": "∗",
+    # ``\\l`` は LaTeX では地の文の字（ł）で、数式の中では定義されない。物理の論文は ``\\l_P``（プランク長）の
+    # ように ℓ の意味で書く（IK-1410。KaTeX 側の受け皿は frontend の math-macros.js の MACROS）。
+    "l": "ℓ",
 }
 
 
 _PLAIN_FRAC_HEAD_RE = re.compile(r"\\[dt]?frac(?![A-Za-z])\s*")
 _PLAIN_FRAC_COMPOUND_RE = re.compile(r"[\s+\-=/]")
+
+
+_PLAIN_SIZING_RE = re.compile(r"\\(?:big|Big|bigg|Bigg)[lrm]?(?![A-Za-z])\s*")
+_PLAIN_DOT_ACCENT_RE = re.compile(
+    r"\\(?P<cmd>ddot|dot)(?![A-Za-z])\s*(?:\{\s*(?P<braced>\\[A-Za-z]+|[A-Za-z0-9])\s*\}|(?P<bare>\\[A-Za-z]+|[A-Za-z0-9]))"
+)
+_DOT_COMBINING = {"dot": "\u0307", "ddot": "\u0308"}
+
+
+def _dot_accent(match: "re.Match[str]") -> str:
+    base = match.group("braced") or match.group("bare") or ""
+    if base.startswith("\\"):
+        base = _PLAIN_GREEK.get(base[1:], base)
+        if base.startswith("\\"):
+            return match.group(0)
+    return unicodedata.normalize("NFC", base + _DOT_COMBINING[match.group("cmd")])
 
 
 def _balanced_group(text: str, start: int) -> tuple[str, int] | None:
@@ -99,6 +119,28 @@ def _balanced_group(text: str, start: int) -> tuple[str, int] | None:
     return None
 
 
+def _frac_argument(text: str, start: int) -> tuple[str, int] | None:
+    """``\\frac`` の引数 1 つ（``{…}`` か、波括弧なしの 1 字・1 命令語 — ``\\frac12`` / ``\\frac{S}\\hbar``）。
+
+    IK-1410: 波括弧なしの分数が「fracS_Nℏ=frac12」と字の連なりで出ていた。
+    """
+    position = start
+    while position < len(text) and text[position].isspace():
+        position += 1
+    if position >= len(text):
+        return None
+    if text[position] == "{":
+        return _balanced_group(text, position)
+    if text[position] == "\\":
+        word = re.match(r"\\[A-Za-z]+", text[position:])
+        if word is None:
+            return None
+        return word.group(0), position + len(word.group(0))
+    if text[position] in "}^_$&":
+        return None
+    return text[position], position + 1
+
+
 def _expand_fractions(text: str, depth: int = 0) -> str:
     """``\\frac{分子}{分母}`` を「分子/分母」に開く（波括弧の入れ子を数える）。
 
@@ -114,13 +156,10 @@ def _expand_fractions(text: str, depth: int = 0) -> str:
         if match is None:
             out.append(text[position:])
             break
-        numerator = _balanced_group(text, match.end())
+        numerator = _frac_argument(text, match.end())
         denominator = None
         if numerator is not None:
-            gap = numerator[1]
-            while gap < len(text) and text[gap].isspace():
-                gap += 1
-            denominator = _balanced_group(text, gap)
+            denominator = _frac_argument(text, numerator[1])
         if numerator is None or denominator is None:
             out.append(text[position:match.end()])
             position = match.end()
@@ -165,6 +204,11 @@ def plain_math(text: str) -> str:
     # （第 17 周: 波括弧だけ消えて「\Θ^2_GW\」が残った）。
     out = re.sub(r"\\[{}]", "", out)
     out = re.sub(r"\\([_%&#])", r"\1", out)
+    # 区切りの大きさの命令（``\\Big(`` / ``\\bigl[``）は字を残さない（IK-1410: 「Big(a/a Big)²」）。
+    out = _PLAIN_SIZING_RE.sub("", out)
+    # 時間微分の点（``\\dot{a}`` → 「ȧ」）は量そのものを変えるので、落とさず結合文字で残す（IK-1410:
+    # 修正フリードマン方程式の ȧ が a になっていた）。ほかの飾り（hat / tilde / bar / vec）は従来どおり落とす。
+    out = _PLAIN_DOT_ACCENT_RE.sub(_dot_accent, out)
     # 分数は中身を「分子/分母」に開く（``\\frac{Z_2}{2!b_1}`` が「fracZ_22!b_1」になっていた）。
     out = _expand_fractions(out)
     # 記号名の置換は装飾コマンドを剥がす前に行う（剥がした後だと ``\\cdot\\vec{k}`` が

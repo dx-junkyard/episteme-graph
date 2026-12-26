@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 _CARD_SQL = """
     SELECT id::text AS id, name, aliases, summary, body, review_status, status,
-           latest_version_no, candidate_key, updated_at
+           latest_version_no, candidate_key, updated_at, revision, created_by, updated_by
       FROM library_entries
      WHERE candidate_key LIKE :prefix
        AND status = 'active'
@@ -100,7 +100,8 @@ def card_row(raw: Any) -> dict | None:
     body = _as_dict(data.get("body"))
     method_card = body.get("method_card") if isinstance(body.get("method_card"), dict) else {}
     # Phase 1 より前に取り込まれた同梱カードは concession / serves の欄を持たない（読み時に同梱から補う）。
-    method_card = with_bundled_defaults(data.get("candidate_key"), method_card)
+    # 人が編集していない・凍結版の無い同梱の候補は、絵（下絵・絵の部品）も同梱にそろえる（§24 SK6）。
+    method_card = with_bundled_defaults(data.get("candidate_key"), method_card, entry=data)
     return {
         "card_key": card_key,
         "entry_id": str(data.get("id") or ""),

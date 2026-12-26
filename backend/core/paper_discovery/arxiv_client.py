@@ -24,6 +24,10 @@
   逆で、**抑制**である — 待ち直しも再送もせず、呼ぶこと自体をやめる。窓が明ければ
   次の呼び出しは普通に出る（人の操作を起点に、というPD1/PR5の規律は変わらない）。
   秒数の正本は env ``ARXIV_RATE_LIMIT_COOLDOWN_SECONDS``（既定 600・0 で抑制なし）。
+- **接続の失敗のあとも短く呼ばない（2026-12-10・§27）**。タイムアウト・接続拒否の直後に
+  同じ操作の流れで次の呼び出しを出すと 429 を招いた（実測）。:data:`CONNECT_FAILURE_BACKOFF_SECONDS`
+  （混雑クールダウンの秒数を超えない）のあいだは HTTP を出さずに :class:`ArxivApiError` を
+  投げる（429 ではないので「アクセス制限中」の目印は立てない）。
 - FastAPI 非 import・``core.llm`` 非 import（発見層は LLM 0回）。
 - Atom のパースは stdlib の ``xml.etree`` のみ（外部依存を足さない）。
 
@@ -76,9 +80,26 @@ RATE_LIMIT_COOLDOWN_MESSAGE = (
     "arXiv 側の混雑を受けて、しばらく arXiv への問い合わせを止めています"
 )
 
+#: 接続の失敗（タイムアウト・接続拒否・名前解決の失敗）の直後に arXiv を呼ばない短い窓（秒）。
+#: 実測（2026-12-10・LQG の周回）: 検索で「接続に失敗」した直後に、同じ操作の流れで seed の
+#: メタデータを取りに行き 429 を受け、10 分の抑制に入った。接続の失敗は混雑の前触れである
+#: ことが多いので、次の呼び出しを短く控える（リトライではなく抑制 — PD7 と衝突しない）。
+#: 窓の長さは混雑クールダウン（``ARXIV_RATE_LIMIT_COOLDOWN_SECONDS``）を超えない
+#: （0 = 抑制なし の運用では、この窓も作らない）。
+CONNECT_FAILURE_BACKOFF_SECONDS = 60.0
+
+#: 接続失敗の窓の中で投げる事実文（数値を書かない）。混雑（429）とは別の事実で、
+#: :class:`ArxivRateLimitedError` にはしない（「アクセス制限中」のバナーを出さない）。
+CONNECT_BACKOFF_MESSAGE = (
+    "arXiv への接続に失敗した直後のため、しばらく arXiv への問い合わせを控えています"
+)
+
 #: 並び順の語彙（arXiv API の ``sortBy`` / ``sortOrder``）。
-#: v1 は日付順のみ（並び順は新着順 = 機械の点数を持ち込まない、PD4）。
-SORT_BY_VALUES = ("submittedDate", "lastUpdatedDate")
+#: 分野購読は日付順のみ（並び順は新着順 = 機械の点数を持ち込まない、PD4）。論文レーダーは
+#: 取り出す順として arXiv の検索語との一致の強い順も使う（§28・IK-1393 — 点数は受け取らず、
+#: 表示もしない。並べるのは帯の中の要旨の近さのまま）。値は arXiv API の語。
+ARXIV_SORT_BY_MATCH = "relevance"
+SORT_BY_VALUES = ("submittedDate", "lastUpdatedDate", ARXIV_SORT_BY_MATCH)
 SORT_ORDER_VALUES = ("descending", "ascending")
 
 _ATOM_NS = "http://www.w3.org/2005/Atom"
@@ -94,6 +115,9 @@ _last_request_at: Optional[float] = None
 #: 混雑クールダウンの期限（``time.monotonic()`` 基準。None = クールダウンなし）。
 #: スロットルと同じ ``_throttle_lock`` で守る（状態が2つに割れないように）。
 _cooldown_until: Optional[float] = None
+
+#: 接続失敗の窓の期限（``time.monotonic()`` 基準。None = 窓なし）。同じロックで守る。
+_connect_backoff_until: Optional[float] = None
 
 
 class ArxivApiError(Exception):
@@ -130,10 +154,11 @@ def _throttle() -> None:
 
 def reset_throttle() -> None:
     """スロットル状態と混雑クールダウンを初期化する（テスト用。本番コードから呼ばない）。"""
-    global _last_request_at, _cooldown_until
+    global _last_request_at, _cooldown_until, _connect_backoff_until
     with _throttle_lock:
         _last_request_at = None
         _cooldown_until = None
+        _connect_backoff_until = None
 
 
 # ---------------------------------------------------------------------------
@@ -186,8 +211,29 @@ def cooldown_remaining_seconds() -> float:
 
 
 def cooldown_active() -> bool:
-    """いま arXiv への問い合わせを止めている最中か。"""
+    """いま arXiv への問い合わせを止めている最中か（429 による抑制だけ）。"""
     return cooldown_remaining_seconds() > 0
+
+
+def _begin_connect_backoff() -> None:
+    """接続の失敗を記録し、:data:`CONNECT_FAILURE_BACKOFF_SECONDS` だけ arXiv を呼ばない。"""
+    global _connect_backoff_until
+    seconds = min(CONNECT_FAILURE_BACKOFF_SECONDS, _cooldown_seconds())
+    if seconds <= 0:
+        return
+    with _throttle_lock:
+        _connect_backoff_until = time.monotonic() + seconds
+
+
+def connect_backoff_active() -> bool:
+    """接続の失敗の直後で、arXiv への問い合わせを控えている最中か。
+
+    429 の抑制（:func:`cooldown_active`）とは別の事実。「アクセス制限中」の目印
+    （``arxiv_blocked``）には使わない。
+    """
+    with _throttle_lock:
+        until = _connect_backoff_until
+    return until is not None and until - time.monotonic() > 0
 
 
 # ---------------------------------------------------------------------------
@@ -208,11 +254,15 @@ def _http_get(params: dict, timeout: float) -> str:
     """
     if cooldown_active():
         raise ArxivRateLimitedError(RATE_LIMIT_COOLDOWN_MESSAGE)
+    if connect_backoff_active():
+        # 接続の失敗の直後（同じ操作の流れの 2 回目の呼び出し）は HTTP を出さない（§27）。
+        raise ArxivApiError(CONNECT_BACKOFF_MESSAGE)
 
     _throttle()
     try:
         response = requests.get(_api_url(), params=params, timeout=timeout)
     except requests.RequestException as exc:
+        _begin_connect_backoff()
         raise ArxivApiError("arXiv への接続に失敗しました") from exc
 
     if response.status_code == RATE_LIMITED_STATUS:
@@ -283,6 +333,8 @@ def _entry_from_element(element) -> Optional[ArxivEntry]:
         updated=_text_of(element.find("atom:updated", _NS)),
         pdf_url=pdf_url or pdf_url_for(arxiv_id),
         abs_url=abs_url or abs_url_for(arxiv_id),
+        comment=_text_of(element.find("arxiv:comment", _NS)),
+        journal_ref=_text_of(element.find("arxiv:journal_ref", _NS)),
     )
 
 

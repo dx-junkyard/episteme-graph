@@ -183,6 +183,7 @@ _DETAIL_CITATION_UNAVAILABLE = (
 #: 不可視と不在を区別しない（存在を知れる 403 を使わない — PR8 / landscape.py と同文）。
 _DETAIL_DOCUMENT_NOT_FOUND = "Document not found"
 _DETAIL_INVALID_DISTANCE = "距離の指定が正しくありません。"
+_DETAIL_INVALID_FETCH_ORDER = "取り出す順の指定が正しくありません。"
 _DETAIL_COMPARE_EMPTY = "比較する候補が選択されていません。"
 _DETAIL_COMPARE_TOO_MANY = (
     f"一度に比較できるのは{pd_compare.RADAR_COMPARE_MAX_CANDIDATES}件までです。"
@@ -361,6 +362,11 @@ class RadarSearchRequest(BaseModel):
     keyphrases: Optional[list] = None
     start: int = 0
     max_results: int = DEFAULT_SEARCH_RESULTS
+    #: arXiv から取り出す順（``match`` / ``newest``・語彙の正本は
+    #: ``schema.RADAR_FETCH_ORDERS``・語彙外は 422）。省略は「近い + キーフレーズあり」なら
+    #: ``match``、それ以外は ``newest``（paper_radar_design.md §28）。分野購読の
+    #: ``order``（取得後の並べ替え）とは別物。
+    fetch_order: Optional[str] = None
 
 
 class RadarProvenanceRequest(BaseModel):
@@ -513,9 +519,17 @@ def list_keyphrase_candidates(
     session = _pg_session()
     try:
         candidates = pd_vocab.keyphrase_candidates(session, domain_key)
+        # 英語の検索語を持たない地図の概念は候補に出さず、そのことを事実で言う（§27）。
+        # キーは足すだけ（既存の ``candidates`` の形は不変・件数は出さない）。
+        missing = pd_vocab.skeleton_concepts_missing_english(session, domain_key)
     finally:
         session.close()
-    return {"candidates": candidates}
+    out: dict = {"candidates": candidates}
+    note = pd_vocab.missing_english_note(missing)
+    if note:
+        out["missing_english_labels"] = missing
+        out["missing_english_note"] = note
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1403,6 +1417,9 @@ def radar_search(
     distance = str(body.distance or "").strip()
     if distance not in pd_schema.RADAR_DISTANCES:
         raise HTTPException(status_code=422, detail=_DETAIL_INVALID_DISTANCE)
+    fetch_order = str(body.fetch_order or "").strip() or None
+    if fetch_order is not None and fetch_order not in pd_schema.RADAR_FETCH_ORDERS:
+        raise HTTPException(status_code=422, detail=_DETAIL_INVALID_FETCH_ORDER)
 
     requested = body.max_results if body.max_results is not None else DEFAULT_SEARCH_RESULTS
     max_results = max(1, min(MAX_SEARCH_RESULTS, int(requested)))
@@ -1422,6 +1439,7 @@ def radar_search(
                     categories=body.categories,
                     keyphrases=body.keyphrases,
                     start=start,
+                    fetch_order=fetch_order,
                 )
                 if isinstance(result.get("seed"), dict):
                     result["seed"] = _with_can_register(
@@ -1446,6 +1464,7 @@ def radar_search(
                 visible_document_ids=services.list_visible_document_ids(
                     str(current_user.get("id") or "")
                 ),
+                fetch_order=fetch_order,
             )
         except LookupError as exc:
             raise HTTPException(

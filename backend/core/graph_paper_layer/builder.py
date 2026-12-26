@@ -42,6 +42,7 @@ from core.graph_paper_layer.schema import (
     NODE_MEMBER_ID_KEYS,
     SYMBOL_ROLE_NODE_KEYS,
     TEXT_SNIPPET_MAX,
+    CENTRAL_THESIS_FULL_MAX,
     UNBOUND_CLAIM_SUPPORT_STATUS,
     FACT_NO_GRAPH,
     equation_body,
@@ -523,6 +524,9 @@ def _equation_items(index: _PaperIndex, refs: dict) -> list[dict]:
         items.append({
             "equation_id": equation_id,
             "display_label": equation_display_label(record) if record else "番号なし",
+            # 原稿での式のラベル（印字番号か TeX の \\label キー）。表示ラベルには使わない（IK-0858）。
+            # 教員が「式 (simp)」のようにラベル名で問うたとき、対話の材料から式を引くために持つ（IK-1442）。
+            "source_label": str((record or {}).get("label") or "").strip().strip("()").strip(),
             "latex": body["latex"],
             "plain_text": body["plain_text"],
             "role": role if role in {r for r, _ in EQUATION_ROLE_NODE_KEYS} else EQUATION_ROLE_LINKED,
@@ -1190,6 +1194,9 @@ def _build_paper(
         )
         central_thesis = {
             "text": truncate_snippet(central.get("text")),
+            # 中心命題は論文でいちばん大事な 1〜2 文なので、要点の帯と詳細には切らずに出す（IK-1445。
+            # 200 字の丸めでは「…Bekenstein」のように結論の手前で切れた）。衛生と裸の TeX の囲みは同じ関数。
+            "full_text": truncate_snippet(central.get("text"), CENTRAL_THESIS_FULL_MAX),
             "claim_ids": [uuid for uuid in claim_uuids if uuid],
             "node_ids": node_ids,
         }
@@ -1277,8 +1284,27 @@ def _build_paper(
                 if any(item["agent_id"] == agent_id for item in dto["claims"])
             ),
         })
-    for items in claims_by_section.values():
+    for section_id, items in claims_by_section.items():
         items.sort(key=lambda item: item["agent_id"])
+        # 同じ文の主張（親の主張と、同文のまま残った子・言い直しの無い atomic）は章の一覧で 1 行に畳む。
+        # 行は消さない — 表示の一覧だけ。DB の行に結ばれたものを代表にし、吊られるノードは合わせる
+        # （LQG 周回 S3: 同じ主張が 4 回並んだ）。
+        merged: dict[str, dict] = {}
+        for item in items:
+            key = " ".join(str(item["text"]).split()).casefold()
+            if not key:
+                merged[f"\0{item['agent_id']}"] = item
+                continue
+            kept = merged.get(key)
+            if kept is None:
+                merged[key] = item
+                continue
+            if not kept["claim_id"] and item["claim_id"]:
+                item["node_ids"] = sorted(set(item["node_ids"]) | set(kept["node_ids"]))
+                merged[key] = item
+            else:
+                kept["node_ids"] = sorted(set(kept["node_ids"]) | set(item["node_ids"]))
+        claims_by_section[section_id] = list(merged.values())
 
     sections: list[dict] = []
     for section in index.sections:

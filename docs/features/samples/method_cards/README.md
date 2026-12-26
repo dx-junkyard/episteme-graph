@@ -10,8 +10,7 @@
 | `cards.json` | 組み立て済みの全カード（兄弟・比較の相手・論文での例・`intent` つき） |
 | `cards_src/*.json` | カードの原稿（族 `family.json`・型 `kinds_*.json`・名前のある手法 `named_*.json`） |
 | `vocab.json` | 族・系統・型の語彙と印 |
-| `sketch_contract.json` | カード用の下絵の型の契約（描かれるもの・欄・選択肢） |
-| `mc-sketch.js` | 下絵の描画（ES5・`window.MCSketch.render / types`） |
+| `mc-sketch.js` | 下絵の描画（ES5・`window.MCSketch.render / types`）。下絵の型の契約（描かれるもの・いつ使うか・欄・選択肢）の正本は `backend/core/method_cards/sketch_contract.json`（設計書 §24。このフォルダに写しを置かない） |
 
 | `shots/` | 撮影したカードの例（族・型・名前のある手法） |
 | `tools/` | 作り方と読み合わせの道具。`export.sh`（開発用 DB から材料を書き出す・読み取りだけ）/ `build.py`（検査と組み立て）/ `shoot.py`（1 枚ずつ撮影。描画用コンテナの中で動かす）/ `batches.py`（評価役の束分け）/ `gallery_template.html` / 指示書（読み取り・作者・下絵・学生役・教員役・審判・直し） |

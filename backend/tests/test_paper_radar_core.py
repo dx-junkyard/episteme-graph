@@ -785,9 +785,11 @@ class TestSeedKeyphraseSupply:
         assert concepts == ["modified gravity", "kurtosis"]
         # 承認前の部品は使わない（PD3 / KR2）。
         assert "Kurtosis estimator" not in [item["text"] for item in out]
-        # 段③の後に題名の段が続く（同じ語は先の段が勝つ）。
-        assert [item["source"] for item in out[:2]] == ["concept", "concept"]
-        assert all(item["source"] == "title" for item in out[2:])
+        # 題名の段が主張の概念より先（§28 — 既定で使う題名の語を概念で押し出さない）。
+        # 題名の語は既定で有効・主張の概念は外した状態で並ぶ（§28・IK-1390）。
+        assert [item["source"] for item in out[-2:]] == ["concept", "concept"]
+        assert all(item["source"] == "title" for item in out[:-2])
+        assert all(item["enabled"] is (item["source"] == "title") for item in out)
 
     def test_confirmed_placements_come_before_concepts(self, monkeypatch):
         skeleton = _FakeSkeleton(
@@ -809,12 +811,16 @@ class TestSeedKeyphraseSupply:
             claims=[{"document_id": "doc-1", "concepts": ["galaxy clustering", "kurtosis"]}],
         )
         out = radar.seed_keyphrase_candidates(session, self._row())
-        assert [(item["text"], item["source"]) for item in out[:3]] == [
+        assert [(item["text"], item["source"]) for item in out[:2]] == [
             ("Galaxy clustering", "skeleton"),
             ("Large-scale structure", "skeleton"),
-            # 同じ語は先の段が勝つ（出所を後の段で上書きしない）。
-            ("kurtosis", "concept"),
         ]
+        # 同じ語は先の段が勝つ（出所を後の段で上書きしない）。主張の概念は最後の段。
+        assert out[-1] == {"text": "kurtosis", "source": "concept", "enabled": False}
+        assert not any(
+            item["source"] == "concept" and item["text"].casefold() == "galaxy clustering"
+            for item in out
+        )
         # 題名の「large-scale structure」は skeleton の同じ語に負ける。
         assert [item["text"].casefold() for item in out].count("large-scale structure") == 1
 
@@ -840,7 +846,7 @@ class TestSeedKeyphraseSupply:
         ]
 
     def test_supply_is_capped(self):
-        concepts = [f"concept phrase {chr(97 + i)}" for i in range(20)]
+        concepts = [f"concept phrase {chr(97 + i) * 3}" for i in range(20)]
         session = _unapproved_session(claims=[{"document_id": "doc-1", "concepts": concepts}])
         out = radar.seed_keyphrase_candidates(session, self._row())
         assert len(out) == radar.MAX_SEED_KEYPHRASES
@@ -857,7 +863,7 @@ class TestSeedKeyphraseSupply:
             claims=[{"document_id": "doc-1", "concepts": ["kurtosis"]}],
         )
         out = radar.seed_keyphrase_candidates(session, self._row())
-        assert out[0] == {"text": "kurtosis", "source": "concept", "enabled": True}
+        assert {"text": "kurtosis", "source": "concept", "enabled": False} in out
         # 中心命題が読めなくても題名の段は続く。
         assert any(item["source"] == "title" for item in out)
 
@@ -915,8 +921,9 @@ class TestSeedKeyphraseSupply:
         )
         seed = radar.resolve_seed(session, "doc-1", fetch_arxiv=False)
         assert seed["keyphrase_supply"] == {
-            "sources": ["concept", "title"],
+            "sources": ["title", "concept"],
             "note": radar.NOTE_KEYPHRASE_SUPPLY_WITHOUT_APPROVED,
+            "default_note": radar.NOTE_KEYPHRASE_DEFAULT_SCOPE,
         }
 
     def test_seed_with_approved_components_has_no_note(self, no_arxiv):
@@ -4023,7 +4030,7 @@ class TestBandPopulationNote:
         src = (BACKEND / "core" / "paper_discovery" / "radar.py").read_text(encoding="utf-8")
         body = src[src.index("def run_radar_search"):src.index("def keyphrase_hits")]
         assert 'result["band_population_note"] = population' in body
-        assert "band_population_note(result[\"candidates\"])" in body
+        assert "band_population_note(result[\"candidates\"], fetch_order=order)" in body
 
 
 # ---------------------------------------------------------------------------

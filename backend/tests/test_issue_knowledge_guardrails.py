@@ -551,8 +551,6 @@ _PREMORTEM_LEGACY_ALLOWLIST = frozenset(
         "exposition_layer_design.md",
         "figure_concept_linking_design.md",
         "generation_language_design.md",
-        "graph_dialogue_review_design.md",
-        "graph_paper_layer_design.md",
         "guidance_layer_design.md",
         "guided_figure_reanalysis_design.md",
         "hierarchical_context_explanation_design.md",
