@@ -47,8 +47,8 @@ resolution:
     methods: [guardrail]
     unverified:
       - "既存の教材の題（再取り込みまで脚注つきのまま）"
-      - "\\thanks など脚注以外の題の注記"
-related: []
+      - "独自の命令で書かれた題の注記（2026-12-26 の追補で外すのは thanks・thanksref・tnoteref・altaffiliation・email）"
+related: [IK-1453]
 view_of: []
 history: []
 ---
@@ -68,3 +68,10 @@ LQG 周回 第 4 周の症状報告。
 ## 一般化
 
 本文向けの変換を見出し向けの欄にも通し、見出しに注記が混ざる。
+
+## 2026-12-26 の追補（`\thanks`）
+
+未確認としていた `\thanks` を合成の TeX で確かめると、注の本文が題に直結して残っていた（「A title」+「Work supported by X」）。`\footnote` と
+`\footnotemark` は題から外れていた。`\thanks` は平文にする段で中身だけが残り、脚注のような印が付かないので、後からは見分けられない。
+題を平文にする前に、注の命令を引数ごと外すようにした（著者欄で使っている括弧の対応読みを共用。注を外すと題が空になるときは元の文を使う）。
+実物の原稿の取り込み直しはしていない。
