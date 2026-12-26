@@ -64,3 +64,21 @@ def test_map_draft_has_six_viewpoints_and_no_scores(tmp_path):
     for v in ("目的への寄与", "利用状況での必要性", "放置時に起きること", "負担", "前提関係", "まだ分かっていないこと"):
         assert v in text
     assert "点" not in text.replace("観点", "")
+
+
+def test_proxy_writes_the_output_schema_once_and_reuses_old_answers():
+    """要求ファイルのスキーマは note の 1 回だけ（IK-1471）。旧い形で書かれた要求も再利用の鍵が一致する。"""
+    from uxsim.sandbox import claude_proxy as proxy
+
+    full = {"type": "json_schema", "json_schema": {"name": "x", "strict": True, "schema": {"type": "object"}}}
+    slim = proxy._slim_response_format(full)
+    assert "schema" not in slim["json_schema"] and slim["json_schema"]["name"] == "x"
+    assert '{"type": "object"}' in proxy._schema_note(full)
+    assert "schema" in full["json_schema"]
+    assert proxy._slim_response_format(slim) == slim
+    messages = [{"role": "user", "content": "q"}]
+    assert proxy._cache_key(messages, full) == proxy._cache_key(messages, slim)
+    other = {"type": "json_schema", "json_schema": {"name": "x", "strict": True, "schema": {"type": "array"}}}
+    assert proxy._cache_key(messages, other) != proxy._cache_key(messages, full)
+    assert proxy._slim_response_format({"type": "json_object"}) == {"type": "json_object"}
+    assert proxy._slim_response_format(None) is None

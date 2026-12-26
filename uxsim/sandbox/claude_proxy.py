@@ -57,6 +57,21 @@ def _schema_note(response_format) -> str:
     return ""
 
 
+def _slim_response_format(response_format):
+    """要求ファイルに書く response_format。スキーマ本体は note に 1 回だけ置き、ここは指紋に替える（冪等）。
+
+    頭脳は ``brain show`` で note を読む（response_format は先頭しか出ない）。両方に書くと 1 件が倍近くになる（IK-1471）。
+    """
+    import hashlib
+    js = response_format.get("json_schema") if isinstance(response_format, dict) else None
+    if not isinstance(js, dict) or "schema" not in js:
+        return response_format
+    slim = {k: v for k, v in js.items() if k != "schema"}
+    raw = json.dumps(js["schema"], ensure_ascii=False, sort_keys=True)
+    slim["schema_in_note_sha256"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return {**response_format, "json_schema": slim}
+
+
 # 応答の再利用（2026-11-27）: api-server が落ちて解析を再開すると、段の頭から同じ要求が出直す。同じ messages +
 # response_format の要求には、以前の頭脳の応答をそのまま返す（頭脳の使用量を二重に使わない）。環境変数
 # UXSIM_PROXY_CACHE_AFTER=<seq>（その seq より後の req/res だけを材料にする。未設定なら無効）。
@@ -65,7 +80,7 @@ _CACHE: dict = {}
 
 def _cache_key(messages, response_format) -> str:
     import hashlib
-    return hashlib.sha256(json.dumps([messages, response_format], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+    return hashlib.sha256(json.dumps([messages, _slim_response_format(response_format)], ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def _cache_load() -> None:
@@ -152,7 +167,7 @@ async def chat_completions(request: Request):
         # （製品側の打ち切りは延ばしてもフォールバックに落ちた根）。mailbox の待ちを非同期のポーリングにして
         # スレッドを使わず、呼び出し元が切断したら res に error を置いて頭脳の無駄を止める。
         data = await _ask_async(request, "product", {"model": body.get("model"), "messages": messages,
-                                                      "response_format": body.get("response_format"), "note": note})
+                                                      "response_format": _slim_response_format(body.get("response_format")), "note": note})
         if data is None:
             STATS["client_disconnected"] = STATS.get("client_disconnected", 0) + 1
             return JSONResponse(status_code=499, content={"error": {"message": "client disconnected", "type": "server_error"}})
