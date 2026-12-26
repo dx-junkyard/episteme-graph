@@ -40,10 +40,9 @@ from episteme_graph.agents.stratified_sampling import (
 )
 
 from .schema import (
-    DETERMINISTIC_REJECT_REASON,
     CartridgeContext,
     QualificationLLMInput,
-    is_deterministic_reject,
+    deterministic_reject_reason,
 )
 
 # 0 = 上限なし（既定）。かつての 96 打ち切りは廃止した。
@@ -156,7 +155,7 @@ class ClaimQualificationInputBuilder:
 
         slots: list[_SpanSlot] = []
         target_indices: list[int] = []
-        skipped_positions: list[int] = []
+        skipped_reasons: dict[int, str] = {}
         excluded_table_block_ids: list[str] = []
         for annotation in roles.role_annotations:
             if annotation.block_id in table_block_ids:
@@ -170,12 +169,9 @@ class ClaimQualificationInputBuilder:
                 slots.append(slot)
                 if not self._should_include(slot.span, include_reject_candidates):
                     continue
-                if skip_deterministic and is_deterministic_reject(
-                    slot.span.role_labels,
-                    slot.span.is_claim_candidate,
-                    slot.span.is_reject_candidate,
-                ):
-                    skipped_positions.append(position)
+                reason = deterministic_reject_reason(slot.span) if skip_deterministic else None
+                if reason:
+                    skipped_reasons[position] = reason
                     continue
                 target_indices.append(position)
 
@@ -224,7 +220,11 @@ class ClaimQualificationInputBuilder:
             )
 
         inputs = [_make_input(slots[position]) for position in selected]
-        skipped = [_make_input(slots[position]) for position in skipped_positions]
+        skipped = []
+        for position, reason in skipped_reasons.items():
+            item = _make_input(slots[position])
+            item.deterministic_reject_reason = reason
+            skipped.append(item)
 
         coverage = self._build_coverage(
             slots=slots,
@@ -244,7 +244,7 @@ class ClaimQualificationInputBuilder:
                     "span_id": item.span_id,
                     "block_id": item.block_id,
                     "role_labels": list(item.role_labels),
-                    "reason": DETERMINISTIC_REJECT_REASON,
+                    "reason": item.deterministic_reject_reason,
                 }
                 for item in skipped
             ]

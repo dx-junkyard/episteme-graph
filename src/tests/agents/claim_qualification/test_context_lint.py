@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from episteme_graph.agents.claim_qualification.agent import ClaimQualificationAgent
 from episteme_graph.agents.claim_qualification.context_lint import (
     apply_context_lint,
@@ -342,3 +344,43 @@ def test_agent_rejects_retry_that_drops_atomic_claims():
     assert claim["status"] == "review_required"
     assert "unresolved_reference" in claim["qualification_reason"]
     assert len(result.qualified_spans[0].atomic_claims) == 1
+
+
+# ---------------------------------------------------------------------------
+# expletive "it" and the wording quoted by the retry (IK-1485)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text", [
+    "It can be argued that the strategy cannot be mimicked non-perturbatively.",
+    "It has been speculated for a long time that the structure is discrete.",
+    "It was recently suggested that the anomaly has a common origin.",
+    "It is not a priori clear that the smeared operator is well defined.",
+    "It is not clear whether the construction extends to higher dimensions.",
+    "It has not been possible to embody the idea in standard models.",
+    "It is convenient to study the group by choosing a subgroup.",
+    "It follows from the sum rule that the rate vanishes.",
+])
+def test_expletive_it_is_not_an_unresolved_reference(text):
+    assert find_unresolved_reference(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "It is suppressed by the mass ratio.",
+    "It is expected to vanish at leading order.",
+    "It was shown to be finite.",
+    "It is the well known bound that excludes the model.",
+    "It is easy to compute.",
+    "It follows the geodesic.",
+    "It implies that the sum rule holds.",
+])
+def test_anaphoric_it_is_still_flagged(text):
+    assert find_unresolved_reference(text)
+
+
+def test_retry_quotes_the_wording_that_was_judged():
+    claims = [{
+        "text": "One can show the bound.", "normalized_text": "It implies the bound.",
+        "atomicity": "atomic", "status": "accepted",
+    }]
+    assert apply_context_lint(claims)
+    assert unresolved_fragments(claims) == ["It implies the bound."]

@@ -155,7 +155,8 @@ class ClaimQualificationPromptFactory:
             + json.dumps(previous_output, ensure_ascii=False, indent=2)
             + "\n\n## Unresolved References\n"
             + "The following atomic claims still begin with an unresolved "
-            + "pronoun / demonstrative and cannot stand alone:\n"
+            + "pronoun / demonstrative and cannot stand alone "
+            + "(quoted from normalized_text, or from text when that is empty):\n"
             + fragments
             + "\n\nRewrite each flagged atomic claim so its subject names the "
             + "concrete referent from the span or source block (e.g. replace "

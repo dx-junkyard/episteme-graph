@@ -64,6 +64,7 @@ Important constraints:
 - Use only atomic claims as primary support. Do not use claims with
   atomicity=composite, split_required, non_atomic, split_pending, or is_atomic=false
   in evidence_refs.claim_ids, linked_claim_ids, or supports_claim_ids.
+  thesis_nodes[].non_atomic_claim_ids are such claims: context only, never cite them.
 - Do not let prior work or meta discourse dominate component cores.
 - Set concepts (>= 2), prerequisite_concepts, introduced_concepts, and reused_concepts
   per component. Derivation components must include a mathematical/procedural concept,
@@ -80,9 +81,10 @@ Important constraints:
   for validation. Do not include long explanatory prose.
 
 ID constraints (CRITICAL):
-- For evidence_refs.claim_ids: use ONLY IDs from available_claims list.
+- For evidence_refs.claim_ids: use ONLY IDs from the accepted_claims or available_claims lists.
 - For evidence_refs.evidence_ids: use ONLY IDs from available_evidence list.
 - For evidence_refs.equation_ids: use ONLY IDs from available_equations list.
+  An equation missing from the detailed equations list is described there in brief.
 - For evidence_refs.dsl_refs.node_ids: use ONLY IDs from available_dsl_nodes list.
 - For evidence_refs.dsl_refs.edge_ids: use ONLY IDs from available_dsl_edges list.
 - Do NOT generate, invent, or guess IDs not present in the available_* lists.
@@ -295,13 +297,25 @@ class ComponentAssemblyPromptFactory:
             "available_dsl_edges": llm_input.available_dsl_edges,
             "available_derivation_ids": llm_input.available_derivation_ids,
         }
+        if llm_input.available_derivations:
+            available["available_derivations"] = llm_input.available_derivations
         if llm_input.prompt_available_claims is not None:
             # Input budget (component_assembly input_builder): the claim list
             # below is a subset. accepted_claims IDs are always valid too.
-            available["available_claims_note"] = (
-                "available_claims lists a subset of the paper's claims to fit the "
-                "input size; every claim_id in accepted_claims is also available."
-            )
+            if llm_input.prompt_available_claims:
+                note = (
+                    "available_claims lists a subset of the paper's claims to fit the "
+                    "input size; every claim_id in accepted_claims is also available."
+                )
+            else:
+                # An empty list next to "use ONLY these IDs" reads as "no claim may be
+                # cited" (IK-1498). Leave the list out and say where the IDs are.
+                del available["available_claims"]
+                note = (
+                    "The citable claims are the rows of accepted_claims above: use their "
+                    "claim_id. No other claim is listed, to fit the input size."
+                )
+            available["available_claims_note"] = note
         parts = [
             "## Task",
             "Assemble reusable knowledge components. Return ONLY JSON.",
@@ -334,8 +348,10 @@ class ComponentAssemblyPromptFactory:
             "into one component when they play distinct roles\n"
             "- Keep summaries/reasons concise; avoid long explanatory prose\n"
             "- Each strong component should include evidence_refs\n"
-            "- Use ONLY IDs from the available_* lists above in evidence_refs\n"
+            "- Use ONLY IDs from the available_* lists above (and claim_id from accepted_claims) in evidence_refs\n"
             "- Do NOT invent or guess IDs not present in available_* lists\n"
+            "- available_derivations shows what each derivation does (inputs -> outputs (operation) per step); "
+            "put only its derivation_id in linked_derivation_ids\n"
             "- Derivation-like components need outputs and usually preconditions\n"
             "- Derivation-like components with equations must classify equations into input/intermediate/output/constraint/definition roles\n"
             "- Solve/eliminate (nuisance-parameter handling) components must name eliminated_symbols and retained_symbols\n"

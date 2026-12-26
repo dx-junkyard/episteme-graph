@@ -51,6 +51,12 @@ _DERIVATIONS = {
                 {
                     "operation": "transform",
                     "reason": "generic move",
+                    "input_equation_ids": ["eq_2"],
+                    "output_equation_ids": ["eq_1"],
+                },
+                {
+                    "operation": "infer_intermediate_claim",
+                    "reason": "Prior-work tier only. Text carries PDF ligature loss.",
                     "input_equation_ids": [],
                     "output_equation_ids": [],
                 },
@@ -58,6 +64,7 @@ _DERIVATIONS = {
         }
     ]
 }
+_EQS = {"input_equation_ids": ["eq_1"], "output_equation_ids": ["eq_2"]}
 _EQUATIONS = {
     "equations": [
         {"equation_id": "eq_1", "source_extraction": {"plain_text": "x'' + sin(x) = 0"}},
@@ -189,7 +196,7 @@ class TestMaterialResolution:
         assert payload is not None
         assert [a["statement"] for a in payload["untested_assumptions"]] == [_STATEMENT]
         operations = [c["operation"] for c in payload["author_choices"]]
-        # 具体的な手が先、汎用 operation は後ろ（捨てない）
+        # 具体的な手が先、汎用 operation は後ろ（捨てない）。前後の式が無い step は手ではない（IK-1482）
         assert operations == ["linearize", "transform"]
         # 式 id ではなく式ラベルに解決されている
         assert payload["author_choices"][0]["from_label"] == "x'' + sin(x) = 0"
@@ -343,8 +350,8 @@ class TestAuthoringHelpers:
             "chains": [
                 {
                     "steps": [
-                        {"operation": "linearize", "reason": "same", "operation_subtype": ""},
-                        {"operation": "linearize", "reason": "same", "operation_subtype": ""},
+                        {"operation": "linearize", "reason": "same", "operation_subtype": "", **_EQS},
+                        {"operation": "linearize", "reason": "same", "operation_subtype": "", **_EQS},
                     ]
                 }
             ]
@@ -357,13 +364,30 @@ class TestAuthoringHelpers:
             "chains": [
                 {
                     "steps": [
-                        {"operation": "solve", "reason": f"reason {i}"} for i in range(30)
+                        {"operation": "solve", "reason": f"reason {i}", **_EQS} for i in range(30)
                     ]
                 }
             ]
         }
         choices = authoring.collect_author_choices(derivations, _EQUATIONS, limit=3)
         assert len(choices) == 3
+
+    def test_internal_memos_are_not_author_choices(self):
+        """IK-1482: 主張採否のメモと、前後の式がそろわない操作を素材に渡さない。"""
+        derivations = {"chains": [
+            {"chain_type": "claim_chain", "steps": [
+                {"operation": "flag_limitation", "reason": "accepted at prior_work tier and split."},
+            ]},
+            {"chain_type": "system_level", "steps": [
+                {"operation": "solve", "reason": "System-level solve over 2 equations sharing c",
+                 "input_equation_ids": ["eq_1"], "output_equation_ids": []},
+                {"operation": "eliminate", "reason": "System-level eliminate over 2 equations sharing c",
+                 **_EQS},
+            ]},
+        ]}
+        choices = authoring.collect_author_choices(derivations, _EQUATIONS)
+        assert [(c["operation"], c["reason"]) for c in choices] == [("eliminate", "")]
+        assert choices[0]["from_label"] and choices[0]["to_label"]
 
 
 # ---------------------------------------------------------------------------

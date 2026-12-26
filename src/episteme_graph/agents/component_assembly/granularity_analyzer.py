@@ -266,8 +266,8 @@ def _suggested_split(component: ComponentRecord, responsibilities: set[str]) -> 
     does not map to any of the suggested responsibilities is left out of every
     suggested child (recorded as ``unassigned_equation_ids``) so a definition
     equation can never be forced into a constraint child. Each equation is
-    assigned to a single responsibility (the first, in sorted order, whose roles
-    claim it) so suggested children never share equations. The ComponentRefiner —
+    assigned to a single responsibility (the first, in sorted order with
+    ``application`` last, whose roles claim it) so suggested children never share equations. The ComponentRefiner —
     which holds the full equation index — performs the authoritative reassignment
     and keeps anything it still cannot place confidently in ``unassigned_links``.
     """
@@ -280,7 +280,10 @@ def _suggested_split(component: ComponentRecord, responsibilities: set[str]) -> 
     }
     assigned: set[str] = set()
     candidate_map: dict[str, list[str]] = {resp: [] for resp in ordered}
-    for resp in ordered:
+    # An application child also accepts output / constraint equations, but only as the
+    # last resort: in plain sorted order it came first and took every equation the
+    # constraint or derivation child owns (IK-1500).
+    for resp in sorted(ordered, key=lambda r: r == "application"):
         for field_name in _RESPONSIBILITY_EQUATION_ROLE_FIELDS.get(resp, ()):
             for eid in role_equations.get(field_name, []):
                 if eid in assigned:

@@ -406,6 +406,16 @@ def test_thesis_reconstruction_reports_context_coverage(stage_payloads):
     assert "total" in payload and "processed" in payload
 
 
+@pytest.mark.parametrize("stage", ["dsl_linking", "component_assembly"])
+def test_claim_consumers_report_claim_coverage(stage_payloads, stage):
+    """主張を入力に載せる後段は、渡さなかった主張を coverage で報告する（IK-1460）。"""
+    payload = stage_payloads.get(stage)
+    assert payload is not None
+    report = payload["coverage"]
+    assert report["unit"] == "claims"
+    assert report["processed"] + report["truncated"] == report["population"]
+
+
 def test_contextual_explanation_reports_element_coverage(stage_payloads):
     payload = stage_payloads.get("contextual_explanation")
     assert payload is not None

@@ -355,3 +355,22 @@ def test_thesis_reconstruction_reports_context_coverage():
     assert report["processed"] == 32     # _MAX_CLAIMS
     assert report["reasons"] == ["max_claims"]
     assert report["details"]["source"] == "artifact"
+
+
+def test_downstream_input_limits_are_declared_with_the_builder_defaults(monkeypatch):
+    """env の宣言（core.config）と、env を直接読む input builder の既定値が一致する（IK-1469）。"""
+    from core.config import Settings
+    from episteme_graph.agents.claim_object_builder.downstream_claims import DEFAULT_MAX_CLAIMS
+    from episteme_graph.agents.component_assembly import input_builder as ca
+    from episteme_graph.agents.dsl_linking import input_builder as dsl
+
+    declared = {
+        dsl.MAX_CLAIMS_ENV: DEFAULT_MAX_CLAIMS,
+        ca.MAX_CLAIMS_ENV: DEFAULT_MAX_CLAIMS,
+        ca.MAX_EQUATIONS_ENV: ca.DEFAULT_MAX_EQUATIONS,
+        ca.MAX_DSL_NODES_ENV: ca.DEFAULT_MAX_DSL_NODES,
+        ca.MAX_DSL_EDGES_ENV: ca.DEFAULT_MAX_DSL_EDGES,
+    }
+    for env, default in declared.items():
+        assert Settings.model_fields[env.lower()].default == default
+        assert env in Settings.model_fields[env.lower()].validation_alias.choices

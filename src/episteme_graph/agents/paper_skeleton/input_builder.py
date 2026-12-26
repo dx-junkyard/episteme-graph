@@ -33,6 +33,10 @@ _APPENDIX_TITLES = re.compile(r"appendix|supplementary|付録", re.IGNORECASE)
 
 _MAX_ABSTRACT_BLOCKS = 8
 _MAX_REP_BLOCKS_PER_SECTION = 2
+#: 代表ブロックがこの数に満たない論文（節が少ない）は、本文全体から等間隔に足す（IK-1455）。
+_MIN_REP_BLOCKS = 8
+#: 代表を足した論文で 1 ブロックに渡す本文の長さ（通常は 500 字）。
+_SPARSE_BLOCK_TEXT_CHARS = 1200
 # 0 = 上限なし（既定）。かつての 12 打ち切りは廃止した。
 _DEFAULT_MAX_SECTIONS = 0
 _MAX_SECTIONS_ENV = "PAPER_SKELETON_MAX_SECTIONS"
@@ -315,7 +319,40 @@ class SkeletonInputBuilder:
             for b in selected[:_MAX_REP_BLOCKS_PER_SECTION]:
                 result.append({**self._block_to_dict(b), "section_title": section.title})
 
-        return result
+        return self._fill_sparse_representatives(result, blocks, all_sections or selected_sections)
+
+    def _fill_sparse_representatives(
+        self, result: list[dict], blocks: list[TypedBlock], sections: list
+    ) -> list[dict]:
+        """節が少ない論文で代表ブロックが足りないとき、本文全体から等間隔に足す（IK-1455）。
+
+        「節ごとに先頭と末尾」だけだと、見出しの無い短報（節が 1 つ）では代表が 2 つ — 表紙の
+        レポート番号と謝辞 — になり、骨格が題名からの推定に落ちた。代表が
+        :data:`_MIN_REP_BLOCKS` に満たないときは、本文の段落を文書の順で等間隔に選んで足し、
+        足りない論文ではブロックの本文も長めに渡す（:data:`_SPARSE_BLOCK_TEXT_CHARS`）。
+        """
+        if len(result) >= _MIN_REP_BLOCKS:
+            return result
+        prose = [b for b in blocks if self._is_prose_block(b) and (b.text or "").strip()]
+        if not prose:
+            return result
+        titles = {getattr(s, "section_id", None): getattr(s, "title", "") for s in sections}
+        chosen = {item["block_id"] for item in result}
+        want = min(_MIN_REP_BLOCKS, len(prose))
+        if want == len(prose):
+            picks = list(range(len(prose)))
+        else:
+            # 両端（表紙・謝辞になりやすい）を避けて区間の中央を取る。
+            picks = sorted({int((i + 0.5) * len(prose) / want) for i in range(want)})
+        chosen.update(prose[i].block_id for i in picks)
+        filled: list[dict] = []
+        for b in prose:
+            if b.block_id not in chosen:
+                continue
+            item = self._block_to_dict(b)
+            item["text"] = (b.text or "")[:_SPARSE_BLOCK_TEXT_CHARS]
+            filled.append({**item, "section_title": titles.get(b.section_id) or ""})
+        return filled
 
     def _extract_conclusion_blocks(
         self, blocks: list[TypedBlock], sections: list

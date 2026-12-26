@@ -4,11 +4,17 @@ from __future__ import annotations
 from episteme_graph.agents.claim_qualification.schema import ClaimQualificationResult
 from episteme_graph.agents.equation_semantics.schema import EquationSemanticsResult
 from episteme_graph.agents.thesis_reconstruction.schema import ThesisReconstructionResult
-from episteme_graph.agents.claim_selection import (
-    headline_text_for_selection,
-    select_claim_rows,
-    thesis_claim_id_set,
+from episteme_graph.agents.claim_object_builder.downstream_claims import (
+    DEFAULT_MAX_CLAIMS,
+    claim_input_coverage,
+    claim_is_non_atomic,
+    expand_parent_refs,
+    match_span_record,
+    parent_to_atomic_children,
+    select_rows_keeping_thesis_refs,
+    thesis_refs_in_rows,
 )
+from episteme_graph.agents.claim_selection import headline_text_for_selection
 from episteme_graph.agents.equation_selection import (
     linked_equation_ids_from_claims,
     select_equation_indices,
@@ -19,9 +25,12 @@ from episteme_graph.agents.id_canonicalization import (
     legacy_claim_id_for_span,
 )
 
+from episteme_graph.agents.stratified_sampling import resolve_limit
+
 from .schema import DSLLLMInput
 
-_MAX_CLAIMS = 48
+#: thesis が参照しない主張の入力上限（0 = 上限なし・既定 ``DEFAULT_MAX_CLAIMS``）。
+MAX_CLAIMS_ENV = "DSL_LINKING_MAX_CLAIMS"
 _MAX_EQUATIONS = 24
 _MAX_THESIS_NODES = 24
 
@@ -36,12 +45,12 @@ class DSLLinkingInputBuilder:
         claim_objects=None,
     ) -> DSLLLMInput:
         cfg = config or {}
-        parent_children = _parent_to_atomic_children(
+        parent_children = parent_to_atomic_children(
             list(getattr(claim_objects, "claims", []) or [])
         )
         claim_selection = self._accepted_claims(
             qualified_claims,
-            int(cfg.get("max_claims", _MAX_CLAIMS)),
+            _max_claims(cfg),
             claim_objects=claim_objects,
             thesis=thesis,
         )
@@ -72,6 +81,18 @@ class DSLLinkingInputBuilder:
             excluded_from_pipeline_input=claim_selection.excluded,
         )
 
+    def compute_input_coverage(
+        self,
+        qualified_claims: ClaimQualificationResult,
+        thesis: ThesisReconstructionResult | None = None,
+        config: dict | None = None,
+        claim_objects=None,
+    ) -> dict:
+        """入力に載せた主張の母集合・処理数（stage payload の ``coverage`` 用）。"""
+        return claim_input_coverage(self._accepted_claims(
+            qualified_claims, _max_claims(config), claim_objects=claim_objects, thesis=thesis,
+        ))
+
     @staticmethod
     def _accepted_claims(
         qualified_claims: ClaimQualificationResult,
@@ -93,13 +114,11 @@ class DSLLinkingInputBuilder:
             rows = _rows_from_claim_objects(qualified_claims, claims)
         else:
             rows = [_span_row(record) for record in qualified_claims.qualified_spans]
-        return select_claim_rows(
+        return select_rows_keeping_thesis_refs(
             rows,
             limit,
             stage="dsl_linking",
-            thesis_claim_ids=_expand_parent_refs(
-                thesis_claim_id_set(thesis), _parent_to_atomic_children(claims)
-            ),
+            thesis_claim_ids=thesis_refs_in_rows(thesis, rows, claim_objects),
             headline_text=headline_text_for_selection(thesis=thesis),
         )
 
@@ -159,7 +178,7 @@ class DSLLinkingInputBuilder:
             canonical = canonicalize_claim_refs(
                 {"claim_ids": list(ids or [])}, claim_objects, claim_aliases
             ).get("claim_ids", [])
-            return _expand_parent_refs(canonical, parent_children or {}, ordered=True)
+            return expand_parent_refs(canonical, parent_children or {}, ordered=True)
 
         nodes = [{
             "thesis_ref": "central_thesis",
@@ -188,6 +207,10 @@ class DSLLinkingInputBuilder:
         return nodes[:limit]
 
 
+def _max_claims(config: dict | None) -> int:
+    return resolve_limit(config, "max_claims", MAX_CLAIMS_ENV, default=DEFAULT_MAX_CLAIMS)
+
+
 def _dsl_linked_equation_ids(accepted_claims, claim_objects, thesis) -> set[str]:
     """thesis（中心命題・支持構造）と入力に載る主張が参照する式 ID。"""
     linked = linked_equation_ids_from_claims(
@@ -206,18 +229,6 @@ def _dsl_linked_equation_ids(accepted_claims, claim_objects, thesis) -> set[str]
                         if eid:
                             linked.add(str(eid))
     return linked
-
-
-def _claim_is_non_atomic(claim: object) -> bool:
-    atomicity = str(getattr(claim, "atomicity", "atomic") or "atomic").lower()
-    is_atomic = bool(getattr(claim, "is_atomic", atomicity == "atomic"))
-    return atomicity in {
-        "composite",
-        "split_required",
-        "compound",
-        "non_atomic",
-        "split_pending",
-    } or not is_atomic
 
 
 def _attach_claim_object_metadata(row: dict, claim: object) -> None:
@@ -274,129 +285,10 @@ def _claim_object_row(claim: object, record=None) -> dict:
 # accepted_claims の母集合（IK-0807）
 # ---------------------------------------------------------------------------
 
-_NON_ATOMIC_VALUES = {
-    "composite",
-    "split_required",
-    "compound",
-    "non_atomic",
-    "split_pending",
-}
-
-
-def _is_atomic_obj(claim: object) -> bool:
-    return not _claim_is_non_atomic(claim)
-
-
-def _parent_to_atomic_children(claims: list) -> dict[str, list[str]]:
-    """親 claim_id → atomic な子 claim_id の列（claim object の順）。
-
-    子の ``parent_claim_id`` と親の ``subclaim_ids`` の両方から張る。atomic で
-    ない子（split_required / split_pending）は置き換え先に数えない。
-    """
-    by_id = {
-        str(getattr(c, "claim_id", "") or ""): c
-        for c in claims
-        if getattr(c, "claim_id", None)
-    }
-    children: dict[str, list[str]] = {}
-
-    def _add(parent_id: str, child_id: str) -> None:
-        child = by_id.get(child_id)
-        if not parent_id or child is None or not _is_atomic_obj(child):
-            return
-        bucket = children.setdefault(parent_id, [])
-        if child_id not in bucket:
-            bucket.append(child_id)
-
-    for claim in claims:
-        cid = str(getattr(claim, "claim_id", "") or "")
-        parent = str(getattr(claim, "parent_claim_id", "") or "")
-        if parent:
-            _add(parent, cid)
-        for sub in getattr(claim, "subclaim_ids", None) or []:
-            _add(cid, str(sub))
-    # 階層リンクの無い旧 artifact: 親の split_suggestions が同じ節の atomic な
-    # claim object と ID か本文で一致するときだけ、それを子とみなす。
-    for claim in claims:
-        cid = str(getattr(claim, "claim_id", "") or "")
-        if not cid or cid in children or _is_atomic_obj(claim):
-            continue
-        section = str(getattr(claim, "section_id", "") or "")
-        for sug in getattr(claim, "split_suggestions", None) or []:
-            if not isinstance(sug, dict):
-                continue
-            sug_id = str(sug.get("claim_id") or "")
-            sug_text = " ".join(str(sug.get("text") or "").split())
-            for other in claims:
-                oid = str(getattr(other, "claim_id", "") or "")
-                if oid == cid or not _is_atomic_obj(other):
-                    continue
-                if str(getattr(other, "section_id", "") or "") != section:
-                    continue
-                other_text = " ".join(str(getattr(other, "text", "") or "").split())
-                if (sug_id and sug_id == oid) or (sug_text and sug_text == other_text):
-                    _add(cid, oid)
-    return children
-
-
-def _expand_parent_refs(ids, parent_children: dict[str, list[str]], ordered: bool = False):
-    """原子化された親の参照を atomic な子の参照に置き換える。"""
-    out: list[str] = []
-    for ref in ids or []:
-        value = str(ref)
-        for target in parent_children.get(value) or [value]:
-            if target not in out:
-                out.append(target)
-    return out if ordered else set(out)
-
-
-def _norm_text(value) -> str:
-    return " ".join(str(value or "").split())
-
-
-def _span_texts(record) -> set[str]:
-    texts = {_norm_text(getattr(record, "text", ""))}
-    for cand in getattr(record, "atomic_claims", None) or []:
-        if isinstance(cand, dict):
-            for key in ("normalized_text", "text"):
-                if cand.get(key):
-                    texts.add(_norm_text(cand.get(key)))
-    texts.discard("")
-    return texts
-
-
-def _match_span_record(claim: object, records: list, parent_record=None):
-    """claim object を qualified span に突合する（block_id を補うため）。
-
-    span_id はブロックごとに振り直されるので、同じ節に同じ span_id が複数ある。
-    節 + span_id で 1 つに絞れなければ本文（span 本文 / atomic 候補の本文）で、
-    それでも決まらなければ親の突合先を継ぐ。決まらなければ None（推測しない）。
-    """
-    span_ids = [str(v) for v in getattr(claim, "source_span_ids", None) or [] if v]
-    if not span_ids:
-        return parent_record
-    section = str(getattr(claim, "section_id", "") or "")
-    candidates = [
-        r for r in records
-        if str(getattr(r, "span_id", "") or "") in span_ids
-        and (not section or str(getattr(r, "section_id", "") or "") == section)
-    ]
-    if len(candidates) == 1:
-        return candidates[0]
-    if not candidates:
-        return parent_record
-    text = _norm_text(getattr(claim, "text", ""))
-    by_text = [r for r in candidates if text and text in _span_texts(r)]
-    if len(by_text) == 1:
-        return by_text[0]
-    if parent_record is not None and parent_record in candidates:
-        return parent_record
-    return None
-
 
 def _rows_from_claim_objects(qualified_claims: ClaimQualificationResult, claims: list) -> list[dict]:
     records = list(qualified_claims.qualified_spans or [])
-    parent_children = _parent_to_atomic_children(claims)
+    parent_children = parent_to_atomic_children(claims)
     by_id = {str(getattr(c, "claim_id", "") or ""): c for c in claims}
     matched: dict[str, object] = {}
 
@@ -407,8 +299,8 @@ def _rows_from_claim_objects(qualified_claims: ClaimQualificationResult, claims:
         parent_id = str(getattr(claim, "parent_claim_id", "") or "")
         parent_record = None
         if parent_id and parent_id in by_id and parent_id != cid:
-            parent_record = _match_span_record(by_id[parent_id], records)
-        record = _match_span_record(claim, records, parent_record)
+            parent_record = match_span_record(by_id[parent_id], records)
+        record = match_span_record(claim, records, parent_record)
         matched[cid] = record
         return record
 
@@ -423,6 +315,16 @@ def _rows_from_claim_objects(qualified_claims: ClaimQualificationResult, claims:
             used_records.add(id(record))
         # 原子化された親は子に置き換える（子が無いときだけ親を明示付きで渡す）。
         if parent_children.get(cid):
+            continue
+        # atomic な子を持たない親は親だけを渡す。非 atomic な子（機械分割の断片を含む
+        # review suggestion）は親と同じ文の重複で、親の split_suggestions に残っている。
+        parent_id = str(getattr(claim, "parent_claim_id", "") or "")
+        if (
+            parent_id in by_id
+            and parent_id != cid
+            and claim_is_non_atomic(claim)
+            and not parent_children.get(parent_id)
+        ):
             continue
         rows.append(_claim_object_row(claim, record))
     # claim object に対応の無い採択 span（旧 artifact など）は落とさず、

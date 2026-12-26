@@ -93,6 +93,32 @@ def test_symbol_relations_stay_candidates(expr):
     assert classify_inline_relation(expr) is None
 
 
+@pytest.mark.parametrize(
+    "expr",
+    [
+        r"z\sim\,1", r"E_P\sim\,10^{19}", r"A_L\!=\!1", r"k\!\!=\!\!0", r"z=0.835\pm0.001",
+        r"\xi=\pm 1", r"\theta>60^\circ", "c = 1/2", r"c\not= 1/2", r"n=\{1,2\}", "i=1,2,3",
+        "k=1,...,N", r"k=1,\dots,N", r"s_\pm=\pm", "s=+", r"\phi=\phi_o", r"\phi\!=\!\phi_o",
+    ],
+)
+def test_values_written_with_spacing_errors_ranges_or_signs_are_not_candidates(expr):
+    """IK-1496: 字間の命令・誤差・分数・範囲・符号だけの値が式候補として LLM に流れていた。"""
+    assert classify_inline_relation(expr) == "value_specification"
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "P^2=P", r"A=A^\dagger", r"\mu=\mu^\star", r"\mu\gg\mu_o", r"\kappa=8\pi G",
+        r"A=GA_{\rm old}", r"E^a_i=\det(e)e^a_i", r"\gamma\geq\gamma'", r"a=1/N",
+        r"\Lambda=\pm x", "x=0, x^2", r"E_{QG}>10^7 M_{Planck}",
+    ],
+)
+def test_contentful_relations_near_the_value_rules_stay_candidates(expr):
+    """IK-1496: べき等・共役・注の中の定義は内容のある関係なので残す（情報を落とさない）。"""
+    assert classify_inline_relation(expr) is None
+
+
 def test_mentions_without_relation_are_not_candidates():
     assert classify_inline_relation("R_D") == "no_relation"
 

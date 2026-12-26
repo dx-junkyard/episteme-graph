@@ -36,7 +36,7 @@ class _FakeSession:
         if "RETURNING target_type, target_id" in sql:
             return _Result(rows=self._claim_rows)
         if "SELECT EXISTS" in sql:
-            return _Result(one=(self._skipped,))
+            return _Result(one=(self._skipped and "excluded_origins" in (params or {}),))
         return _Result()
 
     def commit(self):
@@ -91,3 +91,51 @@ def test_input_builder_ignores_synthesized_claims_for_claim_and_equation():
         assert "origin IS DISTINCT FROM :synth" in sql
         assert params["synth"] == CLAIM_ORIGIN_EQUATION_SYNTHESIS
         assert not ctx.has_sources()
+
+
+def test_claim_sql_excludes_unconfirmed_split_fragments():
+    """IK-1483: 機械分割のままの断片を外し、親が live に無い行と教員が承認した行は残す。"""
+    session = _FakeSession()
+    worker._claim_pending_targets(session, "doc-1")
+    sql, params = session.calls[0]
+    assert sql.count("NOT (\n    target_type = 'claim'") == 2
+    assert "JOIN theory_claims_live p ON p.id = c.parent_claim_id" in sql
+    assert "c.support_status = 'review_required'" in sql
+    assert "teacher_approved" in params["approved_statuses"]
+
+
+def test_worker_records_split_fragment_reason():
+    session = _FakeSession()
+    with patch.object(worker, "get_session", return_value=session), \
+         patch.object(worker, "ScopeCandidateAgent"), \
+         patch.object(worker, "_has_skipped_targets",
+                      side_effect=lambda _s, reason, *_a: reason == worker.SKIP_REASON_SPLIT_FRAGMENTS):
+        result = worker.run_scope_candidate_mining(document_id="doc-1")
+    assert result["skipped_reasons"] == [worker.SKIP_REASON_SPLIT_FRAGMENTS]
+
+
+def test_builder_marks_unconfirmed_split_children_as_review_required():
+    """述語の前提: 確定していない子は review_required、確定した子はそうならない。"""
+    from types import SimpleNamespace
+
+    from episteme_graph.agents.claim_object_builder.builder import ClaimObjectBuilder
+
+    def span(span_id, text, atomic_claims):
+        return SimpleNamespace(
+            span_id=span_id, block_id="b1", section_id="s1", text=text, role_labels=[], confidence=0.8,
+            qualification={"status": "accepted", "claim_type_candidate": "method"},
+            atomic_claims=atomic_claims, edit_suggestions={}, reason="",
+        )
+
+    fragment = "By expanding (1) at different orders in powers of $s$."
+    result = ClaimObjectBuilder().build("doc", [
+        span("sp1", "By expanding (1) and using (4), one can determine all contributions.", [
+            {"text": fragment, "atomicity": "split_required"},
+        ]),
+        span("sp2", "A holds and B holds.", [
+            {"text": "A holds.", "atomicity": "atomic"}, {"text": "B holds.", "atomicity": "atomic"},
+        ]),
+    ])
+    children = {c.text: c for c in result.claims if c.parent_claim_id}
+    assert children[fragment].support_status == "review_required"
+    assert children["A holds."].support_status != "review_required"

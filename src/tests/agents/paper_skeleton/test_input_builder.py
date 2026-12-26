@@ -101,19 +101,19 @@ def test_appendix_excluded_from_section_headers():
 # ── representative blocks ─────────────────────────────────────────────────────
 
 def test_representative_blocks_first_and_last():
-    sec = _section("sec_1", "Methods", level=1)
-    blocks = [
-        _typed("b0", "Methods", "section_heading", order=0, section_id="sec_1"),
-        _typed("b1", "First body.", "body_paragraph", order=1, section_id="sec_1"),
-        _typed("b2", "Middle body.", "body_paragraph", order=2, section_id="sec_1"),
-        _typed("b3", "Last body.", "body_paragraph", order=3, section_id="sec_1"),
-    ]
-    result = _result(blocks, [sec])
-    llm_input = BUILDER.build(result)
+    # 節が十分にある論文（代表が 8 以上）では、節ごとに先頭と末尾だけを取る。
+    sections, blocks = [], []
+    for s in range(4):
+        sid = f"sec_{s}"
+        sections.append(_section(sid, f"Section {s}", level=1))
+        blocks.append(_typed(f"h{s}", f"Section {s}", "section_heading", order=s * 10, section_id=sid))
+        for k, name in enumerate(("first", "middle", "last")):
+            blocks.append(_typed(f"{name}{s}", f"{name} body.", "body_paragraph", order=s * 10 + k + 1, section_id=sid))
+    llm_input = BUILDER.build(_result(blocks, sections))
     rep_ids = [b["block_id"] for b in llm_input.representative_blocks]
-    assert "b1" in rep_ids
-    assert "b3" in rep_ids
-    assert "b2" not in rep_ids  # middle excluded
+    assert "first1" in rep_ids
+    assert "last1" in rep_ids
+    assert "middle1" not in rep_ids  # middle excluded
 
 
 def test_conclusion_blocks_extracted():
@@ -176,3 +176,39 @@ def test_title_propagated():
     result = _result([], [], title="My Paper")
     llm_input = BUILDER.build(result)
     assert llm_input.title == "My Paper"
+
+
+class TestSparseRepresentatives:
+    """節が少ない論文（見出しの無い短報）では、本文全体から代表を足す（IK-1455）。"""
+
+    def _headingless(self, n=20):
+        blocks = [_typed("b0", "REPORT-97-1 preprint numbers accepted for publication", "body_paragraph", order=0, section_id="s1")]
+        blocks += [
+            _typed(f"b{i}", f"Paragraph {i} states a finding. " + "x" * 900, "body_paragraph", order=i, section_id="s1")
+            for i in range(1, n - 1)
+        ]
+        blocks.append(_typed(f"b{n - 1}", "We thank our colleagues for discussions.", "body_paragraph", order=n - 1, section_id="s1"))
+        return _result(blocks, [_section("s1", "")], title="A short letter")
+
+    def test_single_section_paper_gets_body_blocks(self):
+        llm_input = SkeletonInputBuilder().build(self._headingless())
+        reps = llm_input.representative_blocks
+        ids = [r["block_id"] for r in reps]
+        assert len(reps) >= 8
+        # 先頭と末尾（表紙・謝辞）だけにならず、本文の中ほどが入る。
+        assert any(i not in ("b0", "b19") for i in ids)
+        assert sum(1 for i in ids if i not in ("b0", "b19")) >= 6
+        # 文書の順を保つ。
+        assert ids == sorted(ids, key=lambda x: int(x[1:]))
+        # 足りない論文では本文を長めに渡す。
+        assert max(len(r["text"]) for r in reps) > 500
+
+    def test_many_sections_are_unchanged(self):
+        blocks, sections = [], []
+        for s in range(6):
+            sections.append(_section(f"s{s}", f"Section {s}"))
+            for k in range(3):
+                blocks.append(_typed(f"b{s * 3 + k}", "t" * 800, "body_paragraph", order=s * 3 + k, section_id=f"s{s}"))
+        reps = SkeletonInputBuilder().build(_result(blocks, sections)).representative_blocks
+        assert len(reps) == 12
+        assert all(len(r["text"]) <= 500 for r in reps)

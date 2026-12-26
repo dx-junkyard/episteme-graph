@@ -275,6 +275,12 @@ def _add_registry_entries(
     except Exception:  # noqa: BLE001 — DB 不達は空辞書（fail-soft・従来動作）
         logger.warning("concept dictionary: registry lookup failed (non-fatal)", exc_info=True)
         return 0
+    # 検証シミュレーション層の実験機部品（「平均化（N 回）」= averaging など）は、装置を組む
+    # ための部品で論文の概念の語彙ではない。短い一般語の別名を持つので、辞書に入れると
+    # 無関係な文（``group averaging``）に概念として接地される（IK-1503）。
+    entries = [
+        e for e in entries if e.get("entry_type") not in schema.INSTRUMENT_ENTRY_TYPES
+    ]
     if not entries:
         return 0
     try:

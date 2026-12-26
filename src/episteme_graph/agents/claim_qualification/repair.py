@@ -9,6 +9,10 @@ from .context_lint import apply_context_lint
 from .llm_client import ClaimQualificationLLMClient
 from .prompt import ClaimQualificationPromptFactory
 from .schema import (
+    CLAIM_TIERS,
+    EVIDENCE_ADEQUACY,
+    GRANULARITIES,
+    REVIEWABILITY,
     CartridgeContext,
     ClaimQualificationResult,
     QualificationLLMInput,
@@ -55,6 +59,35 @@ class ClaimQualificationRepairer:
         )
 
 
+#: 不採択の span では後段が読まない区分軸と、語彙外のときに置く慎重側の値（IK-1459）。
+_REJECTED_AXIS_DEFAULTS = (
+    ("claim_tier", CLAIM_TIERS, "meta"),
+    ("granularity", GRANULARITIES, "too_narrow"),
+    ("evidence_adequacy", EVIDENCE_ADEQUACY, "weak"),
+    ("reviewability", REVIEWABILITY, "poor"),
+)
+
+
+def _normalize_rejected_axes(qualification: dict) -> dict:
+    """``rejected`` の区分軸にある語彙外の値を決定論で置き換える。
+
+    不採択という結論は変わらないのに、補助の軸（granularity='unclear' 等）の語彙違反だけで同じ
+    span を LLM に出し直していた。元の値は ``llm_out_of_vocab`` に残す。採択・保留の span は後段が
+    軸を読むので対象にせず、従来どおり修復に回す。
+    """
+    if qualification.get("status") != "rejected":
+        return qualification
+    out = dict(qualification)
+    dropped: dict[str, str] = {}
+    for axis, vocab, default in _REJECTED_AXIS_DEFAULTS:
+        if axis in out and out[axis] not in vocab:
+            dropped[axis] = str(out[axis])
+            out[axis] = default
+    if dropped:
+        out["llm_out_of_vocab"] = dropped
+    return out
+
+
 def _parse_record(raw: dict, llm_input: QualificationLLMInput) -> QualifiedSpanRecord:
     qualification = raw.get("qualification")
     if not isinstance(qualification, dict):
@@ -66,6 +99,8 @@ def _parse_record(raw: dict, llm_input: QualificationLLMInput) -> QualifiedSpanR
             "evidence_adequacy": raw.get("evidence_adequacy", "weak"),
             "reviewability": raw.get("reviewability", "moderate"),
         }
+
+    qualification = _normalize_rejected_axes(qualification)
 
     edit_suggestions = raw.get("edit_suggestions")
     if not isinstance(edit_suggestions, dict):

@@ -608,3 +608,37 @@ class TestOrderingInvariants:
         result = _parse(tei)
         ids = [s.section_id for s in result.sections]
         assert len(ids) == len(set(ids))
+
+
+# ---------------------------------------------------------------------------
+# 式番号の割れ残り（IK-1489）
+# ---------------------------------------------------------------------------
+
+
+def _parse_after_formula(*paragraphs: str):
+    body = "".join(f"<p>{p}</p>" for p in paragraphs)
+    return _parse(
+        '<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body><div><head n="1.">Setup</head>'
+        f"<p>We have</p><formula>a = b ( 13</formula>{body}</div></body></text></TEI>"
+    )
+
+
+@pytest.mark.parametrize("text", ["(79)", "(101", "( 10", "(3.7a),", "79)", ")", "[12]"])
+def test_equation_number_only_paragraph_is_not_body(text):
+    result = _parse_after_formula(text, "The state is normalized.")
+    fragment = result.blocks[-2]
+    assert (fragment.block_type, fragment.text) == ("unknown", text)
+    assert fragment.raw["equation_number_fragment"] is True
+    assert result.metadata.structure_recovery["equation_number_fragments"] == 1
+
+
+@pytest.mark.parametrize("text", ["1995", "(12) So we may hope this works.", "(a)", "Yes."])
+def test_other_short_paragraphs_stay_body(text):
+    block = _parse_after_formula(text).blocks[-1]
+    assert (block.block_type, block.text) == ("body_paragraph", text)
+
+
+def test_closing_parenthesis_left_by_the_number_is_detached():
+    block = _parse_after_formula(") Therefore the equation holds.").blocks[-1]
+    assert block.text == "Therefore the equation holds."
+    assert block.raw["detached_equation_punctuation"] == ")"

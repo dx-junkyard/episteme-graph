@@ -162,3 +162,52 @@ def test_teaching_takeaway_is_not_a_step1_split_reason():
     assert quality["granularity_status"] == "good"
     assert quality["split_required"] is False
     assert not any("teaching" in reason for reason in quality["split_reasons"])
+
+
+def test_application_child_does_not_take_the_constraint_or_result_equations():
+    """IK-1500: 責務名の順で先頭になる application が、他の責務の式を全部取っていた。"""
+    component = _component(
+        component_id="comp_app",
+        responsibility_type="application",
+        primary_operation="diagnose",
+        secondary_operations=["evaluate condition"],
+        evidence_refs={
+            "claim_ids": ["claim_1"], "equation_ids": ["eq_con", "eq_other"],
+            "thesis_refs": [], "dsl_refs": {"node_ids": [], "edge_ids": []},
+        },
+        constraint_equation_ids=["eq_con"],
+        internal_flow=[{"from": "eq_other", "relation": "define", "to": "eq_con"}],
+    )
+    quality = ANALYZER.analyze(_result([component])).components[0].component_quality
+    suggested = {s["responsibility_type"]: s for s in quality["suggested_split"]}
+    assert {"application", "constraint"} <= set(suggested)
+    assert suggested["constraint"]["linked_equation_ids"] == ["eq_con"]
+    assert "eq_con" not in suggested["application"]["linked_equation_ids"]
+
+
+def test_routing_hint_follows_the_equation_role_before_the_analyzer_candidate():
+    """IK-1500: 低確度の式でも、役割に合う子が 1 つなら analyzer の候補より先にそれを示す。"""
+    import json
+
+    from episteme_graph.agents.component_assembly.component_refiner import _redistribute_links
+
+    seen: list[dict] = []
+
+    class _Client:
+        def generate(self, messages):
+            seen.append(json.loads(messages[-1]["content"]))
+            return "{}"
+
+    component = _component(evidence_refs={"claim_ids": [], "equation_ids": ["eq_def", "eq_res"]})
+    suggested = [
+        {"responsibility_type": "application", "linked_equation_ids": ["eq_def", "eq_res"]},
+        {"responsibility_type": "definition", "linked_equation_ids": []},
+    ]
+    index = {
+        "eq_def": {"role": "definition", "confidence": 0.1},
+        "eq_res": {"role": "result", "confidence": 0.1},
+    }
+    _redistribute_links(component, suggested, index, {}, llm_client=_Client())
+    hints = {a["artifact_id"]: a["suggested_responsibility"] for a in seen[0]["artifacts_to_route"]}
+    # 役割だけでは責務が決まらない result は analyzer の候補のまま。
+    assert hints == {"eq_def": "definition", "eq_res": "application"}

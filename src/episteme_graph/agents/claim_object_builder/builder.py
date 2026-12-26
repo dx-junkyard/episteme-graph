@@ -26,6 +26,7 @@ from episteme_graph.agents.content_normalization import (
 )
 
 from episteme_graph.agents.alias_matching import text_mentions_alias
+from episteme_graph.agents.claim_qualification.context_lint import find_unresolved_reference
 from episteme_graph.agents.sentence_split import split_sentences
 
 from .schema import (
@@ -212,8 +213,36 @@ class ClaimObjectBuilder:
                 )
                 continue
 
+            # The agent accepted the span but judged that it does not stand alone
+            # (e.g. "is anomaly-free." after a display equation; IK-1484).
+            supplied_reason: str | None = None
+            if self._judged_fragment(span):
+                supplied = self._supplied_wording(span)
+                if not supplied:
+                    self._emit_fallback_split(
+                        claims, issues, seen_claim_ids, counter, base_claim_id, ctx,
+                        "fragment of a sentence; its subject could not be supplied",
+                        fragment=True,
+                    )
+                    continue
+                supplied_reason = (
+                    "wording supplied from context by ClaimQualificationAgent, "
+                    f"not a quotation; source span: {text!r}"
+                )
+                text = supplied
+                # Rewritten wording is never fully source_backed on its own.
+                if support_status_base == "source_backed":
+                    support_status_base = "partially_source_backed"
+
             # No LLM rewrite available. Classify the span text deterministically.
             text_atomicity, text_qual_reason = self._analyze_atomicity(text)
+            if text_atomicity == "non_atomic" and (
+                supplied_reason or self._judged_single_proposition(span, text)
+            ):
+                # ClaimQualificationAgent owns the atomic judgement (issue #317);
+                # the surface heuristic must not overrule its explicit verdict and
+                # cut a noun coordination into fragments (IK-1461).
+                text_atomicity, text_qual_reason = "atomic", None
 
             # Non-atomic span with no LLM rewrite: the deterministic split is kept
             # only as a review suggestion (issue #317 criteria #4 / #6). Neither the
@@ -303,7 +332,7 @@ class ClaimObjectBuilder:
                 normalized_text=text,
                 atomicity="atomic",
                 is_atomic=True,
-                qualification_reason=None,
+                qualification_reason=supplied_reason,
                 parent_claim_id=None,
                 subclaim_ids=[],
                 concept_assignment_status=self._concept_assignment_status(
@@ -678,6 +707,7 @@ class ClaimObjectBuilder:
         base_claim_id: str,
         ctx: _BuildCtx,
         text_qual_reason: str | None,
+        fragment: bool = False,
     ) -> None:
         """Deterministic split kept as a review suggestion only (issue #317 #4/#6).
 
@@ -685,9 +715,12 @@ class ClaimObjectBuilder:
         The original span is kept as a non_atomic parent (review_required) and the
         mechanical split is attached as ``split_pending`` children (review_required).
         Neither is used as strong graph backing (is_atomic=False).
+
+        ``fragment=True``: the span is less than one proposition, so there is
+        nothing to split; only the review_required parent is kept (IK-1484).
         """
         parent_id = self._dedup_id(base_claim_id, counter, seen)
-        parts = self._split_into_atomic(ctx.text)
+        parts = [] if fragment else self._split_into_atomic(ctx.text)
         if len([p for p in parts if (p or "").strip()]) < 2:
             # No confident split point (IK-0797): a single "child" would just
             # repeat the parent, so the parent alone carries the review reason.
@@ -775,6 +808,14 @@ class ClaimObjectBuilder:
         self._add_issues_for_record(
             parent_id, ctx.evidence_ids, parent_concepts, ctx.claim_type, parent_eqs, issues
         )
+        if fragment:
+            issues.append(ValidationIssue(
+                rule_id="claim_fragment_review_required",
+                severity="warning",
+                message=f"claim {parent_id}: {text_qual_reason}",
+                field=parent_id,
+            ))
+            return
         issues.append(ValidationIssue(
             rule_id="claim_split_pending_review",
             severity="warning",
@@ -1031,6 +1072,43 @@ class ClaimObjectBuilder:
         "follows", "depend", "depends", "describe", "describes", "explain",
         "explains", "predict", "predicts", "assume", "assumes", "allow", "allows",
     }
+
+    @staticmethod
+    def _judged_fragment(span: object) -> bool:
+        """The agent accepted the span as less than one standalone proposition."""
+        qual = getattr(span, "qualification", {}) or {}
+        edits = getattr(span, "edit_suggestions", {}) or {}
+        return qual.get("granularity") == "too_narrow" and not edits.get("should_split")
+
+    @staticmethod
+    def _supplied_wording(span: object) -> str:
+        """The agent's standalone wording of a fragment, or "" when unusable."""
+        edits = getattr(span, "edit_suggestions", {}) or {}
+        hint = str(edits.get("normalized_text_hint") or "").strip()
+        source = str(getattr(span, "text", "") or "").strip()
+        if not hint or hint == source or find_unresolved_reference(hint):
+            return ""
+        sentences = [
+            s for s in split_sentences(hint, terminators=".!?") if len(s.split()) >= 3
+        ]
+        return hint if len(sentences) < 2 else ""
+
+    @staticmethod
+    def _judged_single_proposition(span: object, text: str) -> bool:
+        """The agent explicitly judged the span to be one minimal proposition.
+
+        Its contract: leave ``atomic_claims`` empty and set ``should_split=false``
+        (with ``granularity="good"``). A missing key is not a verdict. A span that
+        plainly holds two full sentences is still kept for review.
+        """
+        qual = getattr(span, "qualification", {}) or {}
+        edits = getattr(span, "edit_suggestions", {}) or {}
+        if qual.get("granularity") != "good" or edits.get("should_split") is not False:
+            return False
+        sentences = [
+            s for s in split_sentences(text, terminators=".!?") if len(s.split()) >= 3
+        ]
+        return len(sentences) < 2
 
     @classmethod
     def _analyze_atomicity(cls, text: str) -> tuple[str, str | None]:

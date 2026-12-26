@@ -56,7 +56,9 @@ _CONTEXT_BLOCK_TYPES = {"body_paragraph", "equation_block"}
 _DEFAULT_MAX_BLOCKS = 0
 _MAX_BLOCKS_ENV = "RHETORICAL_ROLE_MAX_BLOCKS"
 _MAX_CONTEXT_CHARS = 280
-_MAX_BLOCK_CHARS = 1800
+#: 1 ブロックの本文の上限。切った後ろの文は役割判定にも主張の採否にも届かないので、窓の字数の予算
+#: （``window.DEFAULT_WINDOW_MAX_CHARS``）と同じ大きさまで渡す（旧 1,800 字 — IK-1491）。
+_MAX_BLOCK_CHARS = 6000
 #: ``preceding_equation`` で渡す式の長さの上限。
 _MAX_PRECEDING_EQUATION_CHARS = 400
 #: 式の続きとして書かれた段落の書き出し（IK-0714 精密化・2026-10-17 X1 seq 3334/3361）。
@@ -215,6 +217,7 @@ class RhetoricalRoleInputBuilder:
                 backbone_block_type=backbone_by_section.get(block.section_id or ""),
                 headline_claim=headline_claim,
                 block_text=block_text,
+                block_text_truncated=text_truncated,
                 prev_text=self._neighbor_text(ordered_blocks, idx, direction=-1),
                 next_text=self._neighbor_text(ordered_blocks, idx, direction=1),
                 normalized_terms=normalized_terms,

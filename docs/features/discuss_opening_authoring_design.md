@@ -129,7 +129,8 @@ DM1〜DM8 / E1〜E8（二層説明）を継承したうえで、本件固有に�
   thesis / graph / derivation / narrative / 図解析が揃っている。
 - 入力（**不透明 ID を渡さず解決済みテキストに展開**する。二層説明 §5.1 の規約）:
   D層の未検証前提 + derivation の operation 列（`linearize_*` / `eliminate_*` =
-  著者が選んだ手）+ thesis の合成文。
+  著者が選んだ手）+ thesis の合成文。手は前後の式が両方そろう step だけを渡す。claim チェーンの step
+  （`reason` は主張採否の内部メモ）と連立操作の定型の `reason` は渡さない（2026-12-26・IK-1482）。
 - 出力: `discussion_seed`（立場を求める問い）を 2〜3 件、各件に
   `body` / `evidence_quote` / `reason` / `confidence`。
 - LLM は **1 document = 1 コール**。`core/llm_worker/`（BaseJSONLLMClient + run_with_repair +

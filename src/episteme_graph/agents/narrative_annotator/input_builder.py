@@ -19,8 +19,9 @@ of internal component / edge IDs.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
-from ..internal_id_text import contains_internal_id, strip_internal_ids
+from ..internal_id_text import INTERNAL_ID_RE, contains_internal_id, strip_internal_ids
 from .schema import NarrativeLLMInput
 
 _MAX_MAIN_NODES = 16
@@ -42,12 +43,35 @@ _MACHINE_SENTENCE_RE = re.compile(
 )
 
 
+#: The derivation_chain takeaway template. Its slots are equation IDs, so once
+#: they are stripped only "Derive from via define" is left (IK-1015).
+_DERIVE_TEMPLATE_RE = re.compile(r"^Derive\b.*\bfrom\b.*\bvia\s+[a-z_]+\.?$")
+
+_PAREN_GROUP_RE = re.compile(r"\s*\(([^()]*)\)")
+
+
+def _drop_id_lists(text: str) -> str:
+    """Drop parenthesised lists made only of IDs / equation numbers (IK-1015).
+
+    Stripping the IDs one by one would leave the separators behind
+    (``(,, eq_3,, )``).
+    """
+    def _sub(match: re.Match) -> str:
+        tokens = [t for t in re.split(r"[\s,;]+", match.group(1)) if t]
+        ids_only = tokens and all(
+            _PRINTED_EQUATION_ID_RE.match(t) or INTERNAL_ID_RE.fullmatch(t) for t in tokens
+        )
+        return "" if ids_only else match.group(0)
+
+    return _PAREN_GROUP_RE.sub(_sub, text)
+
+
 def human_text(text) -> str:
     """Return ``text`` as reader material, or "" when it is machine text (IK-0753)."""
     raw = " ".join(str(text or "").split())
-    if not raw or _MACHINE_SENTENCE_RE.search(raw):
+    if not raw or _MACHINE_SENTENCE_RE.search(raw) or _DERIVE_TEMPLATE_RE.match(raw):
         return ""
-    cleaned = strip_internal_ids(raw)
+    cleaned = strip_internal_ids(_drop_id_lists(raw))
     if not cleaned or contains_internal_id(cleaned):
         return ""
     return cleaned[:_MAX_TEXT_CHARS]
@@ -61,6 +85,58 @@ def printed_equation_label(equation_id: str) -> str:
     return "(" + match.group(1).replace("_", ".") + ")"
 
 
+def _printed_labels(equation_ids) -> list[str]:
+    labels: list[str] = []
+    for eq_id in equation_ids or []:
+        label = printed_equation_label(eq_id)
+        if label and label not in labels:
+            labels.append(label)
+        if len(labels) >= _MAX_EQUATIONS:
+            break
+    return labels
+
+
+def _distinctive_first(items, node_counts: Counter) -> list[str]:
+    """Items carried by the fewest main nodes first (stable within a tie, IK-1501).
+
+    Main nodes aggregate many steps, so the heads of their lists are often the same
+    few items; taking the first N showed identical material for every node.
+    """
+    return sorted(
+        dict.fromkeys(str(i) for i in items or [] if i),
+        key=lambda item: node_counts[item],
+    )
+
+
+def _node_counts(nodes, attr: str) -> Counter:
+    return Counter(
+        item for n in nodes for item in {str(i) for i in (getattr(n, attr, None) or []) if i}
+    )
+
+
+def _take_new_texts(texts, limit: int, known=()) -> list[str]:
+    kept: list[str] = []
+    for text in texts:
+        if len(kept) >= limit:
+            break
+        if text and text not in known and text not in kept:
+            kept.append(text)
+    return kept
+
+
+def _theory_object_text(node, description: str) -> str:
+    """The node's theory object, or "" when it says nothing new (IK-1015).
+
+    The graph falls back to the operation name ("apply definition") when no
+    object is known, and to the cut-off head of the description otherwise.
+    """
+    text = human_text(getattr(node, "theory_object", ""))
+    operation = str(getattr(node, "operation", "") or "")
+    if text.lower().replace("_", " ") == operation.lower().replace("_", " "):
+        return ""
+    return "" if text and description.startswith(text) else text
+
+
 class NarrativeInputBuilder:
     def build(
         self,
@@ -69,12 +145,23 @@ class NarrativeInputBuilder:
         derivations=None,
         cartridge=None,
         config: dict | None = None,
+        equations=None,
+        claim_objects=None,
     ) -> NarrativeLLMInput:
         cfg = config or {}
         takeaways = self._takeaways_by_derivation(derivations)
         main_nodes = self._main_nodes(
-            graph, takeaways, int(cfg.get("max_main_nodes", _MAX_MAIN_NODES))
+            graph, takeaways, int(cfg.get("max_main_nodes", _MAX_MAIN_NODES)),
+            claim_texts={
+                str(getattr(c, "claim_id", "") or ""): human_text(getattr(c, "text", ""))
+                for c in getattr(claim_objects, "claims", None) or []
+            },
+            equation_summaries={
+                str(r.equation_id): human_text(getattr(r.semantics, "summary", ""))
+                for r in getattr(equations, "equations", None) or []
+            },
         )
+        shared_concepts = self._split_shared_concepts(main_nodes)
         refs = {n["component_id"]: n["ref"] for n in main_nodes}
         main_edges = self._main_edges(
             graph, refs, int(cfg.get("max_main_edges", _MAX_MAIN_EDGES))
@@ -86,6 +173,7 @@ class NarrativeInputBuilder:
             main_nodes=main_nodes,
             main_edges=main_edges,
             normalized_terms=self._normalized_terms(cartridge) if cartridge else None,
+            shared_concepts=shared_concepts,
         )
 
     @staticmethod
@@ -107,7 +195,31 @@ class NarrativeInputBuilder:
         return takeaways
 
     @staticmethod
-    def _main_nodes(graph, takeaways: dict[str, str], limit: int) -> list[dict]:
+    def _split_shared_concepts(nodes: list[dict]) -> list[str]:
+        """Move the concepts every node carries out of the nodes (IK-1501).
+
+        They do not tell one stage from another. With a single node there is nothing
+        to compare, so the node keeps its own.
+        """
+        shared: list[str] = []
+        if len(nodes) > 1:
+            common = set(nodes[0]["concepts"]).intersection(*(n["concepts"] for n in nodes[1:]))
+            shared = [c for c in nodes[0]["concepts"] if c in common]
+        counts = Counter(c for n in nodes for c in set(n["concepts"]))
+        for node in nodes:
+            own = [c for c in node["concepts"] if c not in shared]
+            node["concepts"] = _distinctive_first(own, counts)[:_MAX_KEY_POINTS]
+        return shared[:_MAX_KEY_POINTS]
+
+    @staticmethod
+    def _main_nodes(
+        graph,
+        takeaways: dict[str, str],
+        limit: int,
+        claim_texts: dict[str, str] | None = None,
+        equation_summaries: dict[str, str] | None = None,
+    ) -> list[dict]:
+        claim_texts, equation_summaries = claim_texts or {}, equation_summaries or {}
         all_nodes = list(getattr(graph, "nodes", []) or [])
         by_id = {str(getattr(n, "component_id", "") or ""): n for n in all_nodes}
         children: dict[str, list] = {}
@@ -115,6 +227,13 @@ class NarrativeInputBuilder:
             parent = str(getattr(node, "parent_component_id", "") or "")
             if parent:
                 children.setdefault(parent, []).append(node)
+
+        main = [
+            n for n in all_nodes
+            if str(getattr(n, "graph_layer", "main") or "main") == "main"
+        ]
+        claim_counts = _node_counts(main, "linked_claim_ids")
+        equation_counts = _node_counts(main, "linked_equation_ids")
 
         nodes = []
         for node in all_nodes:
@@ -131,37 +250,39 @@ class NarrativeInputBuilder:
                     members.append(member)
 
             description = human_text(getattr(node, "description", ""))
-            key_points: list[str] = []
-            for text in (
+            # The aggregated steps' own texts are often ID templates that human_text
+            # drops; the claims and equations the node links to say what it does.
+            claim_ids = _distinctive_first(getattr(node, "linked_claim_ids", []), claim_counts)
+            equation_ids = _distinctive_first(
+                getattr(node, "linked_equation_ids", []), equation_counts
+            )
+            key_points = _take_new_texts(
                 [takeaways[d] for d in (getattr(node, "linked_derivation_ids", []) or []) if d in takeaways]
                 + [human_text(getattr(m, "description", "")) for m in members]
-            ):
-                if text and text != description and text not in key_points:
-                    key_points.append(text)
-                if len(key_points) >= _MAX_KEY_POINTS:
-                    break
-
-            equations: list[str] = []
-            for eq_id in getattr(node, "linked_equation_ids", []) or []:
-                label = printed_equation_label(eq_id)
-                if label and label not in equations:
-                    equations.append(label)
-                if len(equations) >= _MAX_EQUATIONS:
-                    break
+                + [claim_texts.get(c, "") for c in claim_ids],
+                _MAX_KEY_POINTS,
+                known=(description,),
+            )
+            summaries = _take_new_texts(
+                [equation_summaries.get(e, "") for e in equation_ids],
+                _MAX_KEY_POINTS,
+                known=(description, *key_points),
+            )
 
             nodes.append({
                 "component_id": component_id,
                 "label": strip_internal_ids(str(node.label or "")),
-                "theory_object": human_text(getattr(node, "theory_object", "")),
+                "theory_object": _theory_object_text(node, description),
                 "description": description,
                 "operation": str(getattr(node, "operation", "") or ""),
                 "source_backing_status": getattr(node, "source_backing_status", ""),
                 "teaching_takeaways": key_points,
-                "equations": equations,
+                "equation_summaries": summaries,
+                "equations": _printed_labels(getattr(node, "linked_equation_ids", [])),
                 "concepts": [
                     c for c in (human_text(c) for c in (getattr(node, "concepts", []) or []))
                     if c
-                ][:_MAX_KEY_POINTS],
+                ],
                 "display_order": int(getattr(node, "display_order", 0) or 0),
             })
             if len(nodes) >= limit:
@@ -188,9 +309,18 @@ class NarrativeInputBuilder:
                 "target_ref": refs[target],
                 "edge_type": getattr(edge, "edge_type", ""),
                 "reasoning": human_text(getattr(edge, "reasoning", "")),
+                "equations": _printed_labels(getattr(edge, "evidence_equation_ids", [])),
             })
             if len(edges) >= limit:
                 break
+        # Stage aggregation can join the same two nodes in both directions; say which
+        # edge runs against the reading order and which one is its counterpart (IK-1502).
+        by_pair = {(e["source"], e["target"]): e["ref"] for e in edges}
+        position = {component_id: i for i, component_id in enumerate(refs)}
+        for edge in edges:
+            source, target = edge["source"], edge["target"]
+            edge["direction"] = "forward" if position[source] <= position[target] else "back"
+            edge["opposite_ref"] = by_pair.get((target, source), "") if source != target else ""
         return edges
 
     @staticmethod
@@ -205,9 +335,10 @@ class NarrativeInputBuilder:
 #: Fields of a main node / edge shown to the LLM (internal IDs stay out).
 PROMPT_NODE_FIELDS = (
     "ref", "label", "theory_object", "description", "operation",
-    "source_backing_status", "teaching_takeaways", "equations", "concepts",
+    "source_backing_status", "teaching_takeaways", "equation_summaries", "equations", "concepts",
 )
-PROMPT_EDGE_FIELDS = ("ref", "source_ref", "target_ref", "edge_type", "reasoning")
+PROMPT_EDGE_FIELDS = ("ref", "source_ref", "target_ref", "direction", "opposite_ref", "edge_type", "reasoning",
+                      "equations")
 
 
 def prompt_nodes(llm_input: NarrativeLLMInput) -> list[dict]:

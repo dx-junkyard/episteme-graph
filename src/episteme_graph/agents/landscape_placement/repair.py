@@ -48,7 +48,7 @@ def build_repair_prompt(previous_raw: str, errors: list[str]) -> str:
         "上記のエラーをすべて直した JSON を返してください。特に:\n"
         "- `domain_key` / `node_id` は**提示された一覧の文字列をそのままコピー**する"
         "（創作しない・別ドメインの node_id を混ぜない）。\n"
-        "- `evidence_quote` は素材（paper / claims）の文字列を**そのままコピー**する"
+        "- `evidence_quote` は素材（paper の title 以外 / claims）の文字列を**そのままコピー**する"
         "（翻訳・要約・言い換えをしない）。\n"
         "- `weight` は 0.0〜1.0 の数値を必ず入れる。`perspective` は指定語彙から選ぶ。\n"
         "- `reason` は日本語の事実文で必ず書く。\n"

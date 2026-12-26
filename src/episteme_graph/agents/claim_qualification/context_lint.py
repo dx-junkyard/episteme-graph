@@ -73,6 +73,34 @@ _SELF_REFERENCE_PATTERN = re.compile(
     r"^(this|the present)\s+(?:" + _ALLOWED_SELF_REFERENCE + r")\b", re.IGNORECASE
 )
 
+# Expletive "it" ("It can be argued that…", "It is possible to…", "It follows that…"):
+# the pronoun has no referent to resolve (IK-1485). Closed vocabulary on purpose — the
+# that/whether clause is required after a participle ("It is expected to vanish" is
+# anaphoric), and adjectives that also take a real subject ("It is easy to compute") are
+# accepted with that/whether only.
+_EXPLETIVE_AUX = r"(?:is|was|has|had|can|could|may|might|must|should|will|would|cannot)"
+_EXPLETIVE_FILLER = r"(?:(?:not|been|be|also|then|now|still|well|a\s+priori|[a-z]+ly)\s+){0,4}"
+_EXPLETIVE_CLAUSE = r"\b[^.;]{0,80}?\b(?:that|whether)\b"
+_EXPLETIVE_PATTERNS = [
+    re.compile(
+        r"^it\s+" + _EXPLETIVE_AUX + r"\s+" + _EXPLETIVE_FILLER
+        + r"(?:argued|shown|known|believed|expected|found|suggested|speculated|assumed|"
+        r"noted|seen|proved|proven|conjectured|claimed|established|"
+        r"clear|unclear|possible|likely|unlikely|true|plausible|natural|important|easy)"
+        + _EXPLETIVE_CLAUSE,
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^it\s+" + _EXPLETIVE_AUX + r"\s+" + _EXPLETIVE_FILLER
+        + r"(?:possible|impossible|necessary|natural|convenient)\s+to\s+"
+        r"(?!(?:the|a|an|this|that|these|those)\b)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^it\s+(?:also\s+)?(?:follows|turns\s+out)" + _EXPLETIVE_CLAUSE, re.IGNORECASE
+    ),
+]
+
 # Intra-document references extracted into context_refs (not flagged).
 _CONTEXT_REF_PATTERNS = [
     ("equation", re.compile(
@@ -91,6 +119,8 @@ def find_unresolved_reference(text: str) -> str | None:
     if not candidate:
         return None
     if _SELF_REFERENCE_PATTERN.match(candidate):
+        return None
+    if any(pattern.match(candidate) for pattern in _EXPLETIVE_PATTERNS):
         return None
     for pattern in _UNRESOLVED_LEAD_PATTERNS:
         match = pattern.match(candidate)
@@ -122,6 +152,11 @@ def extract_context_refs(text: str) -> list[str]:
     return refs
 
 
+def _linted_text(claim: dict) -> str:
+    """The wording the lint judges — also the one a retry must quote (IK-1485)."""
+    return str(claim.get("normalized_text") or claim.get("text") or "")
+
+
 def apply_context_lint(atomic_claims: list[dict]) -> list[str]:
     """Lint atomic claim entries in place (issue #357).
 
@@ -133,7 +168,7 @@ def apply_context_lint(atomic_claims: list[dict]) -> list[str]:
     for claim in atomic_claims or []:
         if not isinstance(claim, dict):
             continue
-        text = str(claim.get("normalized_text") or claim.get("text") or "")
+        text = _linted_text(claim)
         claim["context_refs"] = extract_context_refs(text)
         if claim.get("atomicity") != "atomic" or claim.get("status") != "accepted":
             continue
@@ -157,5 +192,5 @@ def unresolved_fragments(atomic_claims: list[dict]) -> list[str]:
         if claim.get("status") == "review_required" and UNRESOLVED_REFERENCE_MARKER in str(
             claim.get("qualification_reason") or ""
         ):
-            fragments.append(str(claim.get("text") or "")[:80])
+            fragments.append(_linted_text(claim)[:80])
     return fragments

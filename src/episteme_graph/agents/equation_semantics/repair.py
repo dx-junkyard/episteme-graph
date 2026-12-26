@@ -12,6 +12,11 @@ from .llm_client import EquationSemanticsLLMClient
 from .normalizer import EquationNormalizer
 from .prompt import EquationSemanticsPromptFactory
 from .schema import (
+    DEFINITION_STATUSES,
+    EQUATION_TYPES,
+    LINKED_TEXT_RELATIONS,
+    REVIEW_FLAGS,
+    UNSPECIFIED_TEXT_RELATION,
     CartridgeContext,
     DefinedSymbol,
     EquationCandidate,
@@ -25,6 +30,7 @@ from .schema import (
     EquationSourceExtraction,
     ValidationIssue,
     demote_unverifiable_equation_label,
+    is_declared_unreconstructable,
 )
 
 logger = logging.getLogger(__name__)
@@ -63,6 +69,49 @@ def _resolve_label_and_id(
         audit["llm_rejected_equation_id"] = str(llm_eq_id)
 
     return final_label, final_eq_id, audit
+
+
+def _normalize_auxiliary_vocab(raw: dict) -> tuple[dict, dict]:
+    """補助欄の語彙外の値を決定論で外した写しと、外した値の一覧を返す（IK-1457）。
+
+    ``secondary_types`` / ``linked_text_spans[].relation`` / ``defined_symbols[].definition_status``
+    / ``review_flags`` は式の役割を補う注記で、語彙外の値 1 つのために式全体を LLM に出し直す
+    価値がない（出し直しても同じ値が返り、使い切って式の意味づけごと失うこともある）。
+    主の欄（``equation_type`` / ``semantic_status`` 等）は対象にしない — 従来どおり修復に回す。
+    形の誤り（dict でない span 等）も validator に任せる。
+    """
+    out = dict(raw)
+    dropped: dict[str, list[str]] = {}
+
+    def _drop(field: str, value: object) -> None:
+        dropped.setdefault(field, []).append(str(value))
+
+    for field, vocab in (("secondary_types", EQUATION_TYPES), ("review_flags", REVIEW_FLAGS)):
+        values = raw.get(field)
+        if not isinstance(values, list):
+            continue
+        kept = [v for v in values if v in vocab]
+        for value in values:
+            if value not in vocab:
+                _drop(field, value)
+        out[field] = kept
+
+    for field, key, vocab, neutral in (
+        ("linked_text_spans", "relation", LINKED_TEXT_RELATIONS, UNSPECIFIED_TEXT_RELATION),
+        ("defined_symbols", "definition_status", DEFINITION_STATUSES, "unknown"),
+    ):
+        items = raw.get(field)
+        if not isinstance(items, list):
+            continue
+        normalized = []
+        for item in items:
+            if isinstance(item, dict) and key in item and item[key] not in vocab:
+                name = item.get("handle") or item.get("symbol") or "?"
+                _drop(field, f"{name}: {item[key]}")
+                item = {**item, key: neutral}
+            normalized.append(item)
+        out[field] = normalized
+    return out, dropped
 
 
 class EquationSemanticsRepairer:
@@ -114,6 +163,7 @@ def _parse_record(
     candidate: EquationCandidate | None,
 ) -> EquationRecord:
     """LLM 生出力 + llm_input + candidate から EquationRecord を構築する。"""
+    raw, out_of_vocab = _normalize_auxiliary_vocab(raw)
     vision_meta = raw.get("_vision_ocr") if isinstance(raw, dict) else None
     if not isinstance(vision_meta, dict):
         vision_meta = None
@@ -141,6 +191,8 @@ def _parse_record(
     }
     # Preserve rejected LLM label / equation_id as audit metadata.
     source_location.update(label_audit)
+    if out_of_vocab:
+        source_location["llm_out_of_vocab"] = out_of_vocab
     if candidate and llm_input.source_is_trusted:
         source_location["symbolic_labels"] = list(candidate.source_location.get("symbolic_labels") or [])
         source_location["equation_group_labels"] = list(candidate.source_location.get("equation_group_labels") or [])
@@ -158,6 +210,19 @@ def _parse_record(
 
     # --- reconstruction ---
     rec_raw = raw.get("reconstruction") or {}
+    declared_unreconstructable = (
+        llm_input.needs_reconstruction
+        and not llm_input.source_is_trusted
+        and isinstance(rec_raw, dict)
+        and is_declared_unreconstructable(
+            status=rec_raw.get("status"),
+            latex=rec_raw.get("latex"),
+            plain_text=rec_raw.get("plain_text"),
+            review_reason=rec_raw.get("review_reason"),
+            semantic_status=raw.get("semantic_status"),
+            confidence=raw.get("confidence"),
+        )
+    )
     if llm_input.source_is_trusted:
         reconstruction = EquationReconstruction.make_none()
     elif rec_raw and rec_raw.get("status") not in (None, "none", ""):
@@ -180,6 +245,12 @@ def _parse_record(
         )
     else:
         reconstruction = EquationReconstruction.make_none()
+        if declared_unreconstructable:
+            reasons = rec_raw["review_reason"]
+            reconstruction.review_required = True
+            reconstruction.review_reason = (
+                [str(r) for r in reasons] if isinstance(reasons, list) else [str(reasons)]
+            )
 
     # --- semantics ---
     confidence = _safe_float(raw.get("confidence", 0.5))
@@ -204,7 +275,10 @@ def _parse_record(
         semantic_status = "source_backed"
     review_flags = list(raw.get("review_flags", []))
     if llm_input.needs_reconstruction:
-        for flag in ("needs_reconstruction", "reconstruction_only"):
+        flags = ("needs_reconstruction",) if declared_unreconstructable else (
+            "needs_reconstruction", "reconstruction_only"
+        )
+        for flag in flags:
             if flag not in review_flags:
                 review_flags.append(flag)
     if llm_input.source_is_trusted:

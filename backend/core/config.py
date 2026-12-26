@@ -944,6 +944,30 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("PAPER_SKELETON_MAX_SECTIONS"),
     )
 
+    # dsl_linking / component_assembly: 1 コールの入力に載せる素材の上限（文脈サンプリング）。
+    # 上の各ステージと違い**既定で上限がある**（0 = 上限なし）。中心命題・支持構造が参照する
+    # 主張と、載せた DSL の辺の両端のノードは、上限に数えず必ず載せる（IK-1460 / IK-1469）。
+    dsl_linking_max_claims: int = Field(
+        default=48,
+        validation_alias=AliasChoices("DSL_LINKING_MAX_CLAIMS"),
+    )
+    component_assembly_max_claims: int = Field(
+        default=48,
+        validation_alias=AliasChoices("COMPONENT_ASSEMBLY_MAX_CLAIMS"),
+    )
+    component_assembly_max_equations: int = Field(
+        default=24,
+        validation_alias=AliasChoices("COMPONENT_ASSEMBLY_MAX_EQUATIONS"),
+    )
+    component_assembly_max_dsl_nodes: int = Field(
+        default=48,
+        validation_alias=AliasChoices("COMPONENT_ASSEMBLY_MAX_DSL_NODES"),
+    )
+    component_assembly_max_dsl_edges: int = Field(
+        default=64,
+        validation_alias=AliasChoices("COMPONENT_ASSEMBLY_MAX_DSL_EDGES"),
+    )
+
     # --- M層（LLM モデル選択, core/llm_policy.py） ---
     # モデルカタログ (JSON) のパス。空/不在/パース不能なら catalog_models() は空リスト
     # を返す（M4: 選択肢を捏造しない）。正本: docs/features/llm_model_selection_design.md §5

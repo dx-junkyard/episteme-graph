@@ -9,7 +9,6 @@ from episteme_graph.agents.claim_qualification.schema import (
 )
 from episteme_graph.agents.claim_selection import (
     RULE_CLAIM_INPUT_LIMIT_EXCEEDED,
-    RULE_THESIS_REFERENCED_CLAIM_EXCLUDED,
 )
 from episteme_graph.agents.component_assembly.input_builder import (
     ComponentAssemblyInputBuilder,
@@ -164,19 +163,18 @@ def test_stages_share_the_same_selection_membership():
     assert thesis_ids == dsl_ids == comp_ids
 
 
-def test_thesis_referenced_exclusion_is_flagged_in_dsl_stage():
-    # claim_id for span s4 (meta, will be dropped) referenced by thesis.
-    dropped_claim_id = "claim:b_s4:s4"
-    llm_input = DSLLinkingInputBuilder().build(
-        _qualified(_SPANS),
-        thesis=_thesis([dropped_claim_id]),
-        config={"max_claims": 2},
-    )
-    flagged = [
-        e for e in llm_input.excluded_from_pipeline_input
-        if e["claim_id"] == dropped_claim_id
-    ]
-    assert flagged and flagged[0]["referenced_by_thesis"] is True
+def test_thesis_referenced_claim_is_never_dropped_by_the_limit():
+    """上限は thesis が参照しない主張にだけ掛かる（IK-1460）。"""
+    referenced = "claim:b_s4:s4"  # meta tier: ranked last
+    for builder in (DSLLinkingInputBuilder(), ComponentAssemblyInputBuilder()):
+        llm_input = builder.build(
+            _qualified(_SPANS),
+            thesis=_thesis([referenced]),
+            config={"max_claims": 2},
+        )
+        ids = [c["claim_id"] for c in llm_input.accepted_claims]
+        assert referenced in ids and len(ids) == 3
+        assert [e["referenced_by_thesis"] for e in llm_input.excluded_from_pipeline_input] == [False]
 
 
 def test_no_exclusions_under_limit():
@@ -190,7 +188,6 @@ def test_agent_records_exclusions_as_warnings():
     """除外があると result に excluded_from_pipeline_input + warning が付く."""
     llm_input = DSLLinkingInputBuilder().build(
         _qualified(_SPANS),
-        thesis=_thesis(["claim:b_s4:s4"]),
         config={"max_claims": 2},
     )
     result = DSLLinkingResult(
@@ -201,7 +198,6 @@ def test_agent_records_exclusions_as_warnings():
     assert len(result.excluded_from_pipeline_input) == 2
     rule_ids = [i.rule_id for i in result.validation_issues]
     assert RULE_CLAIM_INPUT_LIMIT_EXCEEDED in rule_ids
-    assert RULE_THESIS_REFERENCED_CLAIM_EXCLUDED in rule_ids
     assert all(i.severity == "warning" for i in result.validation_issues)
 
 

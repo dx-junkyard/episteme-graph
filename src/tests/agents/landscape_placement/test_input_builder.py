@@ -245,3 +245,14 @@ class TestExampleFile:
         again = LandscapePlacementResult.from_dict(payload)
         assert again.to_dict() == payload
         assert json.loads(result.to_json())["placements"]
+
+
+def test_prompt_and_repair_say_the_title_is_not_quotable():
+    """検査は題を照合対象に入れない。指示も題からの引用を許さない（IK-1470）。"""
+    from episteme_graph.agents.landscape_placement.prompt import LandscapePlacementPromptFactory
+    from episteme_graph.agents.landscape_placement.repair import build_repair_prompt
+
+    content = LandscapePlacementPromptFactory(BUILDER).build_content(_input(), None)
+    assert "title / 問い" not in content
+    assert "paper（title を除く）/ claims" in content
+    assert "paper の title 以外" in build_repair_prompt(None, ["e"])

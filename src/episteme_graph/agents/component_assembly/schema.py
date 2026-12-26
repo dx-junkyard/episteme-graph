@@ -328,6 +328,9 @@ class ComponentAssemblyLLMInput:
     available_dsl_nodes: list[dict] = field(default_factory=list)
     available_dsl_edges: list[dict] = field(default_factory=list)
     available_derivation_ids: list[str] = field(default_factory=list)
+    # What each chain in ``available_derivation_ids`` contains: its type, the
+    # equations / claims each step takes and gives, and the operation (IK-1498).
+    available_derivations: list[dict] = field(default_factory=list)
     claim_centered_plan: dict = field(default_factory=dict)
     # Claims dropped by the shared input limit (issue #356).
     excluded_from_pipeline_input: list[dict] = field(default_factory=list)
@@ -338,6 +341,14 @@ class ComponentAssemblyLLMInput:
     # Coverage report (coverage_report.build_coverage_report) of the prompt
     # budget: what was not rendered and why. Empty when nothing was cut.
     input_coverage: dict = field(default_factory=dict)
+    # Per-kind coverage reports (equations / dsl_nodes / dsl_edges) of the input
+    # limits. Only the kinds that were cut; empty when nothing was cut.
+    material_coverage: dict = field(default_factory=dict)
+    # Full rows for the ComponentRefiner's routing (IK-1479): every claim's whole
+    # text + confidence, every equation's semantics. Never rendered into the
+    # assembly prompt, whose lists are cut to a size budget.
+    routing_claims: list[dict] = field(default_factory=list)
+    routing_equations: list[dict] = field(default_factory=list)
 
 
 @dataclass

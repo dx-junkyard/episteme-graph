@@ -225,6 +225,20 @@ class TestClaimElement:
         assert any(u["text"] == "Central result" for u in claim_elements[0].upper_context)
         assert claim_elements[1].upper_context == []
 
+    def test_mechanical_split_fragments_are_not_given_as_atomic_subclaims(self, monkeypatch):
+        """機械分割の断片は確定した子主張として渡さない（IK-1468, seq 24345 / 24362）。"""
+        fragment = _claim(
+            "claim_x_sub01", text="If such trials were to turn out well.",
+            atomicity="split_required", is_atomic=False,
+        )
+        atomic = _claim("claim_x_sub02", text="Sub proposition", atomicity="atomic", is_atomic=True)
+        claim = _claim(
+            "claim_x", text="Main proposition", subclaim_ids=["claim_x_sub01", "claim_x_sub02"],
+        )
+        elements, _ = _build(monkeypatch, claims=[claim, fragment, atomic])
+        main = next(e for e in elements if e.element_id == "claim_x")
+        assert [entry["text"] for entry in main.lower_context] == ["Sub proposition"]
+
     def test_section_title_and_subclaims_and_equations(self, monkeypatch):
         sub = _claim("claim_sub", text="Sub proposition")
         eq = _equation("eq_1", semantics=_equation_semantics(summary="derives Z"))

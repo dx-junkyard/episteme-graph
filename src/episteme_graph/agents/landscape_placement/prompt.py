@@ -63,9 +63,10 @@ _INSTRUCTION = """\
    理由に足さない。足したい根拠があるなら、それを含む素材を引用する）。
 6. `evidence_quote` — 与えられた素材からの**逐語引用**。翻訳・要約・言い換えを一切せず、
    原文の文字列をそのままコピーする（英語素材なら英語のまま）。{max_quote} 文字以内。
-   素材に無い文字列を書いてはいけない。
+   素材に無い文字列を書いてはいけない。`paper.title`（論文の題）は文脈として渡すだけで、
+   引用元にしてはいけない。
 7. `claim_id` — 引用元が `claims` の1件なら、その `claim_id` を書く。
-   論文全体の記述（title / 問い / 命題 / goal）から引いた場合は null。
+   論文全体の記述（問い / 命題 / goal / headline_claim）から引いた場合は null。
 8. `confidence` — 0.0〜1.0。
 
 同じ `domain_key` の複数ノードに置いてよく、同じノードに違う観点で置いてもよい。
@@ -109,7 +110,7 @@ _GAP_BODY = """\
 5. `reason` — なぜこの地図では言い表せないかを日本語の事実文で1〜2文
    （{max_reason} 文字以内）。地図を欠陥として評価する言い方をせず、事実だけを書く。
 6. `evidence_quote` — 素材からの**逐語引用**（翻訳・要約・言い換えをしない、
-   {max_quote} 文字以内）。素材に無い文字列は書かない。
+   {max_quote} 文字以内）。素材に無い文字列と `paper.title` は書かない。
 7. `confidence` — 0.0〜1.0。
 """
 
@@ -186,7 +187,7 @@ class LandscapePlacementPromptFactory:
             # プロンプトは従来と1文字も変えない）。
             parts.append(_PREFILTER_NOTICE)
         parts.append(
-            "\n## 素材と配置先（`evidence_quote` は paper / claims の文字列だけから引用してよい）"
+            "\n## 素材と配置先（`evidence_quote` は paper（title を除く）/ claims の文字列だけから引用してよい）"
         )
         parts.append(json.dumps(prepared, ensure_ascii=False, indent=2))
         if cartridge is not None and getattr(cartridge, "aliases", None):

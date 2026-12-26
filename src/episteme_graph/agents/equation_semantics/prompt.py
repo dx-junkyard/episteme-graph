@@ -120,7 +120,9 @@ def _reconstruction_statuses_line(source_is_trusted: bool) -> str:
         )
     return (
         f"reconstruction statuses: {allowed} "
-        "(this equation is PDF-derived: do not use 'none'; a reconstruction is mandatory)"
+        "(this equation is PDF-derived: do not use 'none'; a reconstruction is mandatory. "
+        "Only exception: when the equation cannot be reconstructed at all, use 'none' with "
+        "latex=null, plain_text=null and the reason in reconstruction.review_reason)"
     )
 
 
@@ -221,7 +223,8 @@ class EquationSemanticsPromptFactory:
                 "The original equation text is shown under '## Equation Text' as untrusted source material: "
                 "read it for the actual symbols and relation, but never copy its corrupted glyphs verbatim. "
                 "Reconstruct LaTeX from that text together with the logical flow, variable definitions, equation label, surrounding prose, and neighboring equation references. "
-                "If the exact equation cannot be reconstructed, return latex=null/plain_text=null, set semantic_status='unknown', confidence<=0.3, and add review flags. "
+                "If the exact equation cannot be reconstructed, return latex=null/plain_text=null, set semantic_status='unknown', confidence<=0.3, "
+                "state why in reconstruction.review_reason, and add review flags; never invent an equation. "
                 "Never mark semantic_status='source_backed' for PDF-derived math. "
                 "Do NOT store reconstructed content in top-level source fields. **"
             )

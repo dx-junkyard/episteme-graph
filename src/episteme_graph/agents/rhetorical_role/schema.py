@@ -104,6 +104,8 @@ class RoleLLMInput:
     # 2026-10-17（X1 seq 3376）: 前後の文脈ブロックが別の節のものか。プロンプトの見出しで明示する。
     prev_text_other_section: bool = False
     next_text_other_section: bool = False
+    # ``block_text`` を上限で切り、末尾に「…」を付けたか。印は本文の字ではないので span に入れない（IK-1491）。
+    block_text_truncated: bool = False
 
 
 @dataclass

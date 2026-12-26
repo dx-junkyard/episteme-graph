@@ -179,6 +179,9 @@ PDF
 `max_spans`。agent の `summary_stats.coverage`。2026-09-19 追加）/ equation_semantics（母集合 =
 式ブロック **+ inline 候補**・unit `equation_candidates`・reasons `max_equations` / `max_inline_equations`）/
 **thesis_reconstruction**（文脈サンプリングの上限 32/16/16 を unit `context_items` で報告）/
+**dsl_linking** / **component_assembly**（母集合 = 入力に載せ得た主張・unit `claims`・reasons `max_claims`。上限は
+env `DSL_LINKING_MAX_CLAIMS` / `COMPONENT_ASSEMBLY_MAX_CLAIMS`（既定 48・0 = 上限なし）を節単位の層化で配り、
+**中心命題・支持構造が参照する主張は上限に数えず必ず載せる** — IK-1460）/
 figure_image_extraction / figure_table_semantics / apparatus_semantics / contextual_explanation /
 discuss_opening / landscape_placement / identity_candidates（母集合 = 当該 document の live 親 component 数。
 `core/library/identity_candidates.py` が組み立てる）。
@@ -289,6 +292,15 @@ resume 判定・前回 run の options 継承（orchestrator / `routes/admin.py`
   一致する判定済みブロックを問い直さない（`summary_stats.resumed_blocks`。提供元障害で `unknown` になったブロックは
   引き継がず問い直す）。artifact は従来どおり完了時に 1 回だけ書き（KO6）、チェックポイントは完了時と、引き継がない
   run（restart・新規）の最初に外す。
+- **主張の採否・式の意味づけの途中経過（2026-12-25・IK-1467）** — claim_qualification（span ごと）と equation_semantics
+  （式ごと）も、同じ `stage_outputs._stage_checkpoints.<stage>` に 1 件終えるごとに検証済みの結果を書く。形式と照合の正本は
+  `src/episteme_graph/agents/item_checkpoint.py`。照合のキーは**実際に送るメッセージ + 構造化した入力 + 式の画像**の内容ハッシュ
+  なので、プロンプト・本文・隣接する式・分野のどれかが変わった項目は呼び直す。採った結果はもう一度検証に通す。LLM の失敗や修復の
+  打ち切りで作った代替の記録は残さない（再開時に問い直す）。式の候補 ID は実行ごとに変わる乱数入りなので、照合と保存では置き換え、
+  復元のとき今回の ID に戻す。切り抜き画像は保存せず作り直す。使った件数は `resumed_spans`（agent の `summary_stats` と段の
+  payload）と `resumed_equations`（段の payload）に残す（`coverage.details` には入れない）。
+  対象は**完了していない run の再開**だけで、`start_stage` の作り直しは run の途中経過を最初に空にし、完了した run の再解析は
+  新しい run として全件呼ぶ。保存・読み出しの失敗では段を止めず、全件を呼ぶ。使用モデルは照合に含めない。
 
 ---
 

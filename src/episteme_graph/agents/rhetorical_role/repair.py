@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import replace
 
 from episteme_graph.agents.llm_step import MAX_REPAIR_ATTEMPTS, run_repair_loop
 from episteme_graph.agents.sentence_split import (
@@ -75,6 +76,14 @@ OFFSET_CORRECTION_ANCHOR = "head_tail_anchor"
 #: span の境界が数式（``$…$`` / ``\\(…\\)`` / ``\\[…\\]``）の内側に落ちていたので、
 #: 数式の外へ出した（2026-10-16, S2 seq 2750: ``$\\hat{N}_{ijk.`` で span が途切れた）。
 OFFSET_CORRECTION_MATH_BOUNDARY = "math_boundary"
+#: span を脚注の境目で分け、脚注の印を外した（IK-1490）。
+OFFSET_CORRECTION_FOOTNOTE = "footnote_boundary"
+#: TeX の取り込みが脚注に付ける印（正本は backend の ``tex_archive.FOOTNOTE_OPEN`` / ``FOOTNOTE_CLOSE``。
+#: agents は backend を import しないので写しを持ち、一致は backend のテストで固定する）。
+FOOTNOTE_OPEN = "（脚注: "
+FOOTNOTE_CLOSE = "）"
+FOOTNOTE_SPAN_NOTE = "footnote_text"
+_ELLIPSIS = "…"
 _MATH_TRAILING_PUNCT = ".,;:!?"
 
 
@@ -435,6 +444,11 @@ def _parse_block_annotation(raw: dict, llm_input: RoleLLMInput) -> BlockRoleAnno
         except (TypeError, ValueError):
             confidence = 0.5
         text = str(span.get("text", ""))
+        if llm_input.block_text_truncated and text.endswith(_ELLIPSIS):
+            # 上限で切った印は本文の字ではない（原文と一致しない span になる — IK-1491）。
+            text = text[: -len(_ELLIPSIS)].rstrip()
+            if not text:
+                continue
         char_start, char_end, correction = resolve_span_offsets(
             block_text,
             text,
@@ -483,6 +497,7 @@ def _parse_block_annotation(raw: dict, llm_input: RoleLLMInput) -> BlockRoleAnno
         ))
 
     spans = merge_abbreviation_splits(spans, block_text)
+    spans = split_spans_at_footnotes(spans, block_text)
     # block_id / section_id も入力の正本を使う（LLM の写しは読まない — IK-1178）。
     annotation = BlockRoleAnnotation(
         block_id=llm_input.block_id,
@@ -552,8 +567,72 @@ def merge_abbreviation_splits(spans: list[SpanAnnotation], block_text: str) -> l
     return out
 
 
+def footnote_regions(text: str) -> list[tuple[int, int, int, int]]:
+    """本文中の「（脚注: …）」の範囲。(印の始まり, 中身の始まり, 中身の終わり, 印の終わり) の並び。
+
+    入れ子の脚注と、脚注の中の全角括弧は外側の 1 つに含める。閉じが無ければ（上限で切れた本文）末尾まで。
+    """
+    regions: list[tuple[int, int, int, int]] = []
+    pos = 0
+    while (start := (text or "").find(FOOTNOTE_OPEN, pos)) >= 0:
+        inner = start + len(FOOTNOTE_OPEN)
+        depth, index = 1, inner
+        while index < len(text) and depth:
+            depth += {"（": 1, FOOTNOTE_CLOSE: -1}.get(text[index], 0)
+            index += 1
+        regions.append((start, inner, index if depth else index - 1, index))
+        pos = index
+    return regions
+
+
+def split_spans_at_footnotes(spans: list[SpanAnnotation], block_text: str) -> list[SpanAnnotation]:
+    """span を脚注の境目で分け、脚注の印（「（脚注: 」「）」）を span の本文から外す（IK-1490）。
+
+    印は取り込みが付けた目印で、論文の字ではない。本文の文と脚注は別の文なので、1 つの span に混ざって
+    いれば分ける（役割は両方に引き継ぐ — 落とさない）。脚注の部分には理由に印を残す。逐語の span だけを扱う。
+    """
+    regions = footnote_regions(block_text)
+    if not regions:
+        return spans
+    out: list[SpanAnnotation] = []
+    for span in spans:
+        touched = [r for r in regions if r[0] < span.char_end and span.char_start < r[3]]
+        if not touched or block_text[span.char_start:span.char_end] != span.text:
+            out.append(span)
+            continue
+        pieces: list[tuple[int, int, bool]] = []
+        cursor = span.char_start
+        for start, inner, inner_end, end in touched:
+            pieces.append((cursor, min(start, span.char_end), False))
+            pieces.append((max(inner, span.char_start), min(inner_end, span.char_end), True))
+            cursor = max(cursor, end)
+        pieces.append((cursor, span.char_end, False))
+        kept: list[SpanAnnotation] = []
+        for start, end, in_footnote in pieces:
+            while start < end and block_text[start].isspace():
+                start += 1
+            while end > start and block_text[end - 1].isspace():
+                end -= 1
+            if start >= end or not re.search(r"\w", block_text[start:end]):
+                continue
+            reasons = [r for r in (span.reason, FOOTNOTE_SPAN_NOTE if in_footnote else "") if r]
+            kept.append(replace(
+                span,
+                text=block_text[start:end],
+                char_start=start,
+                char_end=end,
+                role_labels=list(span.role_labels),
+                reason="; ".join(reasons),
+                offset_correction=OFFSET_CORRECTION_FOOTNOTE,
+            ))
+        out.extend(kept or [span])
+    return out
+
+
 def _fallback_annotation(llm_input: RoleLLMInput, reason: str) -> BlockRoleAnnotation:
     text = llm_input.block_text
+    if llm_input.block_text_truncated and text.endswith(_ELLIPSIS):
+        text = text[: -len(_ELLIPSIS)]
     annotation = BlockRoleAnnotation(
         block_id=llm_input.block_id,
         section_id=llm_input.section_id,

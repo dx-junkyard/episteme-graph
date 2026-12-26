@@ -29,6 +29,7 @@ from core.doubt.scope import document_scope_clause
 from core.llm_usage.context import bind_usage_context
 from core.llm_worker.cost_gate import CostGate, today_str
 from core.postgres import get_session
+from core.reconstruction.schema import APPROVED_REVIEW_STATUSES
 from core.schema import CLAIM_ORIGIN_EQUATION_SYNTHESIS, NON_SOURCE_TEXT_CLAIM_ORIGINS  # noqa: F401
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,33 @@ _SYNTHESIZED_CLAIM_PREDICATE = """
     )
 """
 
+#: 主張を機械で分けたままの断片（IK-1483）。「By expanding (1) at different orders in powers of $s$.」の
+#: ように命題になっていない文が混ざる。元の文（親の主張）は対象に残るので、情報は落ちない。
+SKIP_REASON_SPLIT_FRAGMENTS = "skipped_split_fragments"
+
+#: 台帳行のうち「未確定の分割片を指す claim 行」を表す述語。atomicity は列に無いが、ClaimObjectBuilder は
+#: 確定していない子にだけ ``support_status='review_required'`` を必ず付ける（根拠が壊れた子も同じ値になる）。
+#: 親が live に無い行と、教員が承認した行は外さない。
+_SPLIT_FRAGMENT_PREDICATE = """
+    target_type = 'claim' AND EXISTS (
+        SELECT 1 FROM theory_claims_live c
+        JOIN theory_claims_live p ON p.id = c.parent_claim_id
+        WHERE c.id::text = epistemic_ledger.target_id
+          AND c.support_status = 'review_required'
+          AND NOT (COALESCE(c.review_status, '') = ANY(:approved_statuses))
+    )
+"""
+
+#: 対象から外す理由 → (述語, 述語の束縛値)。対象選択と「外したものがあるか」の確認が同じ表を読む。
+_EXCLUSIONS: dict[str, tuple[str, dict]] = {
+    SKIP_REASON_SYNTHESIZED_CLAIMS: (
+        _SYNTHESIZED_CLAIM_PREDICATE, {"excluded_origins": list(_EXCLUDED_CLAIM_ORIGINS)},
+    ),
+    SKIP_REASON_SPLIT_FRAGMENTS: (
+        _SPLIT_FRAGMENT_PREDICATE, {"approved_statuses": list(APPROVED_REVIEW_STATUSES)},
+    ),
+}
+
 
 def _check_and_count_llm_call() -> bool:
     """日次上限内なら加算して True。上限超過なら False。
@@ -78,9 +106,11 @@ def _claim_pending_targets(
     """未解析の台帳行を claim し（analyzed_at を先に打つ）、対象リストを返す。"""
     filters = [
         "scope_candidates_analyzed_at IS NULL",
-        f"NOT ({_SYNTHESIZED_CLAIM_PREDICATE})",
+        *(f"NOT ({predicate})" for predicate, _ in _EXCLUSIONS.values()),
     ]
-    params: dict = {"limit": _BATCH_LIMIT, "excluded_origins": list(_EXCLUDED_CLAIM_ORIGINS)}
+    params: dict = {"limit": _BATCH_LIMIT}
+    for _, bound in _EXCLUSIONS.values():
+        params.update(bound)
     if document_id:
         filters.append("document_id = CAST(NULLIF(:doc, '') AS uuid)")
         params["doc"] = document_id
@@ -112,12 +142,13 @@ def _claim_pending_targets(
     return ledger_target_refs(rows)
 
 
-def _has_skipped_synthesized_targets(
-    session, document_id: str, document_ids: list[str] | None = None,
+def _has_skipped_targets(
+    session, reason: str, document_id: str, document_ids: list[str] | None = None,
 ) -> bool:
-    """未解析のまま対象選択から外れた合成主張の台帳行があるか（件数は返さない）。"""
-    filters = ["scope_candidates_analyzed_at IS NULL", _SYNTHESIZED_CLAIM_PREDICATE]
-    params: dict = {"excluded_origins": list(_EXCLUDED_CLAIM_ORIGINS)}
+    """``reason`` で対象選択から外れた、未解析のままの台帳行があるか（件数は返さない）。"""
+    predicate, bound = _EXCLUSIONS[reason]
+    filters = ["scope_candidates_analyzed_at IS NULL", predicate]
+    params: dict = dict(bound)
     if document_id:
         filters.append("document_id = CAST(NULLIF(:doc, '') AS uuid)")
         params["doc"] = document_id
@@ -210,11 +241,13 @@ def run_scope_candidate_mining(
 
     skipped_reasons: list[str] = []
     try:
-        if _has_skipped_synthesized_targets(session, document_id, document_ids):
-            skipped_reasons.append(SKIP_REASON_SYNTHESIZED_CLAIMS)
+        for reason in _EXCLUSIONS:
+            if not _has_skipped_targets(session, reason, document_id, document_ids):
+                continue
+            skipped_reasons.append(reason)
             logger.info(
                 "scope candidate targets excluded: reason=%s (document=%s)",
-                SKIP_REASON_SYNTHESIZED_CLAIMS, document_id or "-",
+                reason, document_id or "-",
             )
     except Exception:
         session.rollback()

@@ -29,6 +29,14 @@ Rules:
 - Ground every sentence in the provided node labels, descriptions, teaching
   takeaways (claim text of the steps a stage aggregates), equation numbers and
   thesis text. Do not invent results that are not in the material.
+- equation_summaries say what the equations of a stage state; use them like the
+  takeaways.
+- Nodes are listed in reading order (N1 first). An edge with
+  "direction": "back" hands something to a stage read earlier: describe it as
+  feedback to that stage, not as the next step. When "opposite_ref" is present the
+  two edges join the same pair of stages; write what each one hands over so that
+  they do not contradict each other.
+- "Shared Concepts" belong to the whole paper; do not use them to tell stages apart.
 - Reuse the provided teaching takeaways where they fit; rephrase for flow.
 - Nodes and edges are addressed by short handles (N1, E1, ...). Use a handle
   only in the "ref" field; never write handles, identifiers or counts into the
@@ -132,7 +140,10 @@ class NarrativePromptFactory:
         if llm_input.central_thesis_text:
             parts.append("\n## Central Thesis")
             parts.append(llm_input.central_thesis_text)
-        parts.append("\n## Main Nodes (fixed; annotate each)")
+        if llm_input.shared_concepts:
+            parts.append("\n## Shared Concepts (carried by every node)")
+            parts.append(json.dumps(llm_input.shared_concepts, ensure_ascii=False))
+        parts.append("\n## Main Nodes (fixed, in reading order; annotate each)")
         parts.append(json.dumps(prompt_nodes(llm_input), ensure_ascii=False, indent=2))
         parts.append("\n## Main Edges (fixed; annotate each)")
         parts.append(json.dumps(prompt_edges(llm_input), ensure_ascii=False, indent=2))

@@ -115,3 +115,5 @@ class NarrativeLLMInput:
     main_nodes: list[dict]
     main_edges: list[dict]
     normalized_terms: list[dict] | None = None
+    #: Concepts every main node carries: they describe the paper, not a stage (IK-1501).
+    shared_concepts: list[str] = field(default_factory=list)

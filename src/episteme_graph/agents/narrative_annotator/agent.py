@@ -46,6 +46,8 @@ class NarrativeAnnotator:
         cartridge_id: str | None = None,
         config: dict | None = None,
         language: str | None = None,
+        equations=None,
+        claim_objects=None,
     ) -> NarrativeAnnotationResult:
         # 解析 run の生成言語（IK-0571）。未指定なら prompt は従来と同一。
         self._prompt_factory.language = normalize_generation_language(language)
@@ -56,6 +58,7 @@ class NarrativeAnnotator:
         llm_input = self._input_builder.build(
             graph, thesis=thesis, derivations=derivations,
             cartridge=cartridge, config=config,
+            equations=equations, claim_objects=claim_objects,
         )
         if not llm_input.main_nodes:
             return NarrativeAnnotationResult.make_fallback(

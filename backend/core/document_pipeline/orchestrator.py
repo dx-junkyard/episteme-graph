@@ -337,11 +337,75 @@ def _default_thesis_input_builder() -> Any:
     return ThesisReconstructionInputBuilder()
 
 
+def _default_dsl_linking_input_builder() -> Any:
+    from episteme_graph.agents.dsl_linking.input_builder import DSLLinkingInputBuilder
+
+    return DSLLinkingInputBuilder()
+
+
+def _default_component_assembly_input_builder() -> Any:
+    from episteme_graph.agents.component_assembly.input_builder import (
+        ComponentAssemblyInputBuilder,
+    )
+
+    return ComponentAssemblyInputBuilder()
+
+
 _DEFAULT_INPUT_BUILDERS: dict[str, Any] = {
     "PaperSkeletonAgent": _default_paper_skeleton_input_builder,
     "EquationSemanticsAgent": _default_equation_semantics_input_builder,
     "ThesisReconstructionAgent": _default_thesis_input_builder,
+    "DSLLinkingAgent": _default_dsl_linking_input_builder,
+    "ComponentAssemblyAgent": _default_component_assembly_input_builder,
 }
+
+
+def _attach_claim_input_coverage(
+    ctx: "PipelineContext", payload: dict, agent_key: str, *, resumed: bool
+) -> dict:
+    """主張を入力に載せる後段ステージの「渡さなかった主張」を coverage で報告する（IK-1460）。"""
+    builder = _input_builder_for(ctx, agent_key, "compute_input_coverage")
+    if builder is None or getattr(ctx, "qualified", None) is None:
+        return payload
+    try:
+        extra: dict = {}
+        if agent_key == "ComponentAssemblyAgent":
+            # 式・DSL の落とした分も合算する（IK-1469）。DSLLinkingAgent はこの引数を受けない。
+            extra = {
+                "equations": getattr(ctx, "equations", None),
+                "dsl": getattr(ctx, "dsl", None),
+            }
+        base_kwargs = {
+            "thesis": getattr(ctx, "thesis", None),
+            "claim_objects": getattr(ctx, "claim_objects", None),
+        }
+        try:
+            facts = builder.compute_input_coverage(ctx.qualified, **base_kwargs, **extra)
+        except Exception:
+            if not extra:
+                raise
+            # 式・DSL の合算に失敗しても、主張だけの報告は落とさない（fail-soft）。
+            logger.warning("failed to merge material coverage for %s", agent_key, exc_info=True)
+            facts = builder.compute_input_coverage(ctx.qualified, **base_kwargs)
+        details = dict(facts.get("details") or {})
+        materials = details.pop("materials", None)
+        if isinstance(materials, dict):
+            # details に件数を入れない（coverage_report の規律）。種別ごとの理由だけ残す。
+            details["material_reasons"] = {
+                kind: list((row or {}).get("reasons") or []) for kind, row in materials.items()
+            }
+        facts = {**facts, "details": details}
+    except Exception:  # pragma: no cover - 防御的（報告でステージを止めない）
+        logger.warning("failed to compute %s coverage", agent_key, exc_info=True)
+        return payload
+    return _attach_coverage(
+        payload,
+        population=facts["population"],
+        processed=facts["processed"],
+        reasons=facts["reasons"],
+        unit=facts["unit"],
+        details=_coverage_details(facts.get("details"), resumed=resumed),
+    )
 
 
 def _blocks_of_type(structure: Any, block_type: str) -> list[Any]:
@@ -744,6 +808,9 @@ def run_document_pipeline(
                     if start_stage and target_stage is None
                     else {}
                 ),
+                # 作り直しは途中経過を引き継がない。作り直しの途中で止まった run を再開しても
+                # 作り直しより前の途中経過を使わないように、ここで外す（IK-1467）。
+                **({STAGE_CHECKPOINTS_KEY: {}} if start_stage else {}),
             },
             options=effective_options,
         )
@@ -1091,10 +1158,15 @@ def _stage_grobid_parse(ctx: PipelineContext) -> bool:
     else:
         ctx.report_start("grobid_parse", total=1, unit="document")
         ctx.tei_xml, fallback_reason, attempts = _grobid_parse_with_retry(ctx.pdf_bytes, ctx.document_id)
+        # 文字層で抜けた合字（"de ned" ← defined）を、同じ PDF の文字層を根拠に戻す（IK-1454）。
+        # チャンク・構造・主張はすべてこの TEI から作るので、ここで 1 回だけ直す。
+        from core.document_pipeline.pdf_ligatures import repair_tei_ligatures
+        ctx.tei_xml, ligature_repair = repair_tei_ligatures(ctx.tei_xml, ctx.pdf_bytes)
         ctx.save_artifact("grobid_parse", {
             "status": "ok" if ctx.tei_xml else "fallback",
             "tei_bytes": len(ctx.tei_xml.encode()) if ctx.tei_xml else 0,
             "tei_xml": ctx.tei_xml,
+            "ligature_repair": ligature_repair,
             # 落ちた理由を残す（IK-0421: 砂場の 4 論文中 3 本が理由不明の fallback で、題名・式・図の層が
             # 丸ごと PyMuPDF 経路になっていた）。secrets を含まない例外の型と先頭だけ
             "fallback_reason": fallback_reason,
@@ -1353,6 +1425,27 @@ def _write_stage_checkpoint(ctx: PipelineContext, stage: str, state: dict | None
         logger.warning("failed to write stage checkpoint for %s (non-fatal)", stage, exc_info=True)
 
 
+def _stage_checkpoint_kwargs(ctx: PipelineContext, stage: str, agent: Any) -> dict[str, Any]:
+    """agent.run に渡す ``checkpoint`` / ``checkpoint_callback``（受けない agent には渡さない）。
+
+    前回 run の状態が無いときは、restart で引き継がない run 行に残った古い状態を、
+    最初の LLM 呼び出しより前に外す。
+    """
+    try:
+        run_params = inspect.signature(agent.run).parameters
+    except (TypeError, ValueError):
+        return {}
+    if "checkpoint" not in run_params or "checkpoint_callback" not in run_params:
+        return {}
+    previous = (ctx.resume_stage_checkpoints or {}).get(stage)
+    if previous is None:
+        _write_stage_checkpoint(ctx, stage, None)
+    return {
+        "checkpoint": previous,
+        "checkpoint_callback": lambda state: _write_stage_checkpoint(ctx, stage, state),
+    }
+
+
 def _stage_rhetorical_role(ctx: PipelineContext) -> bool:
     # ── Stage 6: rhetorical_role ───────────────────────────────────────
     roles_artifact = ctx.artifact("rhetorical_role")
@@ -1364,19 +1457,9 @@ def _stage_rhetorical_role(ctx: PipelineContext) -> bool:
         ctx.report_start("rhetorical_role", total=_agent_input_count("rhetorical_role", ctx.agent_classes, ctx.structure, ctx.skeleton, ctx.cartridge_id), unit="blocks")
         try:
             rr_agent = _instantiate(ctx.agent_classes["RhetoricalRoleAgent"])
-            run_kwargs: dict[str, Any] = {}
             # IK-0710: ブロック（窓）ごとの結果をチェックポイントに残し、resume では
-            # 未処理のブロックだけを LLM に渡す。注入された agent が受けないなら渡さない。
-            try:
-                run_params = inspect.signature(rr_agent.run).parameters
-            except (TypeError, ValueError):
-                run_params = {}
-            if "checkpoint" in run_params and "checkpoint_callback" in run_params:
-                run_kwargs["checkpoint"] = (ctx.resume_stage_checkpoints or {}).get("rhetorical_role")
-                if run_kwargs["checkpoint"] is None:
-                    # restart で引き継がない run 行に残った古い状態を、最初の窓より前に外す。
-                    _write_stage_checkpoint(ctx, "rhetorical_role", None)
-                run_kwargs["checkpoint_callback"] = lambda state: _write_stage_checkpoint(ctx, "rhetorical_role", state)
+            # 未処理のブロックだけを LLM に渡す。
+            run_kwargs = _stage_checkpoint_kwargs(ctx, "rhetorical_role", rr_agent)
             ctx.roles = rr_agent.run(
                 structure=ctx.structure,
                 skeleton=ctx.skeleton,
@@ -1413,11 +1496,14 @@ def _stage_claim_qualification(ctx: PipelineContext) -> bool:
                 structure=ctx.structure, skeleton=ctx.skeleton, roles=ctx.roles,
                 cartridge_id=ctx.cartridge_id,
                 progress_callback=lambda processed, total: ctx.report_item("claim_qualification", processed, total, "spans"),
+                # IK-1467: span ごとの検証済みの結果を残し、再開では入力が同じ span を問い直さない。
+                **_stage_checkpoint_kwargs(ctx, "claim_qualification", cq_agent),
             )
         except Exception as exc:
             logger.exception("claim_qualification stage failed for document=%s material=%s", ctx.document_id, ctx.material_id)
             raise PipelineStageError("claim_qualification", str(exc), cause=exc) from exc
         ctx.save_artifact("claim_qualification", ctx.qualified)
+        _write_stage_checkpoint(ctx, "claim_qualification", None)
     claim_done_payload: dict[str, Any] = {
         "qualified_count": len(ctx.qualified.qualified_spans),
     }
@@ -1425,6 +1511,10 @@ def _stage_claim_qualification(ctx: PipelineContext) -> bool:
     claim_llm_calls = (getattr(ctx.qualified, "summary_stats", None) or {}).get("llm_calls")
     if isinstance(claim_llm_calls, int) and not isinstance(claim_llm_calls, bool):
         claim_done_payload["llm_calls"] = claim_llm_calls
+    # 中断した run の判定済みの結果を使い、LLM を呼ばなかった span の数（IK-1467）。
+    resumed_spans = (getattr(ctx.qualified, "summary_stats", None) or {}).get("resumed_spans")
+    if resumed_spans:
+        claim_done_payload["resumed_spans"] = resumed_spans
     # P0-10: 母集合 = rhetorical_role が出した採否判定対象の span。agent
     # （input_builder）が summary_stats["coverage"] に載せて来るので、それを
     # stage payload へ移す。前回 run の artifact に coverage が無い場合だけ、
@@ -1497,6 +1587,7 @@ def _stage_equation_semantics(ctx: PipelineContext) -> bool:
     # ── Stage 8: equation_semantics ────────────────────────────────────
     equations_artifact = ctx.artifact("equation_semantics")
     resumed_from_artifact = ctx.should_use_artifact("equation_semantics")
+    resumed_equations = 0
     if resumed_from_artifact:
         ctx.equations = _from_agent_dict("equation_semantics", equations_artifact)
         logger.info("Resuming document pipeline: loaded equation_semantics artifact for document %s", ctx.document_id)
@@ -1508,11 +1599,15 @@ def _stage_equation_semantics(ctx: PipelineContext) -> bool:
                 structure=ctx.structure, skeleton=ctx.skeleton, roles=ctx.roles,
                 cartridge_id=ctx.cartridge_id,
                 progress_callback=lambda processed, total: ctx.report_item("equation_semantics", processed, total, "equations"),
+                # IK-1467: 式ごとの検証済みの結果を残し、再開では入力が同じ式を問い直さない。
+                **_stage_checkpoint_kwargs(ctx, "equation_semantics", eq_agent),
             )
+            resumed_equations = getattr(eq_agent, "resumed_equations", 0)
         except Exception as exc:
             logger.exception("equation_semantics stage failed for document=%s material=%s", ctx.document_id, ctx.material_id)
             raise PipelineStageError("equation_semantics", str(exc), cause=exc) from exc
         ctx.save_artifact("equation_semantics", ctx.equations)
+        _write_stage_checkpoint(ctx, "equation_semantics", None)
         try:
             persist_equation_previews_to_chunks(ctx.document_id, ctx.equations)
         except Exception:
@@ -1524,6 +1619,8 @@ def _stage_equation_semantics(ctx: PipelineContext) -> bool:
     equation_done_payload: dict[str, Any] = {
         "equations": len(getattr(ctx.equations, "equations", []) or []),
     }
+    if isinstance(resumed_equations, int) and resumed_equations:
+        equation_done_payload["resumed_equations"] = resumed_equations
     # P0-10: 母集合 = **display の equation_block + inline 数式候補**、処理数 = 実際に
     # 候補化された件数。かつては式ブロックだけを母集合に数えていたため、上限 64 の枠を
     # 式ブロックと inline で分け合った論文（式ブロック 37 + inline 27 = 64）で inline の
@@ -2096,7 +2193,8 @@ def _stage_thesis_reconstruction(ctx: PipelineContext) -> bool:
 def _stage_dsl_linking(ctx: PipelineContext) -> bool:
     # ── Stage 10: dsl_linking ──────────────────────────────────────────
     dsl_artifact = ctx.artifact("dsl_linking")
-    if ctx.should_use_artifact("dsl_linking"):
+    resumed_from_artifact = ctx.should_use_artifact("dsl_linking")
+    if resumed_from_artifact:
         ctx.dsl = _from_agent_dict("dsl_linking", dsl_artifact)
         logger.info("Resuming document pipeline: loaded dsl_linking artifact for document %s", ctx.document_id)
     else:
@@ -2128,10 +2226,14 @@ def _stage_dsl_linking(ctx: PipelineContext) -> bool:
         ctx.save_artifact("dsl_linking", ctx.dsl)
     ctx.result.dsl_node_count = len(ctx.dsl.nodes)
     ctx.result.dsl_edge_count = len(ctx.dsl.edges)
-    ctx.report_done("dsl_linking", {
+    dsl_done_payload: dict[str, Any] = {
         "nodes": len(ctx.dsl.nodes), "edges": len(ctx.dsl.edges), "total": 1, "processed": 1,
-    })
-    return ctx.finish_target_stage("dsl_linking", {"nodes": len(ctx.dsl.nodes), "edges": len(ctx.dsl.edges), "total": 1, "processed": 1})
+    }
+    _attach_claim_input_coverage(
+        ctx, dsl_done_payload, "DSLLinkingAgent", resumed=resumed_from_artifact
+    )
+    ctx.report_done("dsl_linking", dsl_done_payload)
+    return ctx.finish_target_stage("dsl_linking", dsl_done_payload)
 
 
 _CLAIM_CONCEPT_GROUNDING_ARTIFACT = "claim_concept_grounding"
@@ -2274,6 +2376,9 @@ def _stage_component_assembly(ctx: PipelineContext) -> bool:
             fallback_info["fallback_component_count"],
         )
         component_done_payload.update(fallback_info)
+    _attach_claim_input_coverage(
+        ctx, component_done_payload, "ComponentAssemblyAgent", resumed=reuse_component_artifact
+    )
     ctx.report_done("component_assembly", component_done_payload)
     return ctx.finish_target_stage("component_assembly", component_done_payload)
 
@@ -2475,6 +2580,8 @@ def _stage_narrative_annotator(ctx: PipelineContext) -> bool:
                 thesis=ctx.thesis,
                 derivations=ctx.derivations,
                 cartridge_id=ctx.cartridge_id,
+                equations=ctx.equations,
+                claim_objects=ctx.claim_objects,
                 **_language_run_kwargs(narrative_agent, ctx),
             )
             ctx.save_artifact("narrative_annotator", ctx.narrative)

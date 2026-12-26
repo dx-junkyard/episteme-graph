@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from episteme_graph.agents.validation import ValidationIssue
 
@@ -105,6 +106,46 @@ NON_CLAIMABLE_ROLE_LABELS = frozenset({
 DETERMINISTIC_REJECT_REASON = "reject_candidate_from_rhetorical_role"
 
 
+#: 役割が ``unknown`` だけの reject 候補で、本文に語が 1 つも無い span（式番号「(54)」・
+#: 組版の残り「= 24pt」等）の理由（IK-1459）。
+NO_PROSE_REJECT_REASON = "reject_candidate_without_words"
+
+_MATH_SEGMENT_RE = re.compile(r"\$|\\\(|\\\[")
+_WORD_RE = re.compile(r"[^\W\d_]{3,}")
+
+
+def has_no_words(text: str) -> bool:
+    """数式の区間も 3 文字以上の語も含まない文字列か（決定論）。
+
+    CJK は 1〜2 文字で語になるので、ASCII 以外の文字を含むものは対象にしない。
+    """
+    value = text or ""
+    if not value.isascii() or _MATH_SEGMENT_RE.search(value):
+        return False
+    return not _WORD_RE.search(value)
+
+
+def deterministic_reject_reason(span) -> str | None:
+    """LLM を呼ばずに reject する理由。LLM に回す span は None。
+
+    どちらの理由も rhetorical_role の reject 印が前提（印の無い span は落とさない）。
+    箇条書きの項目・式の導入文・指示語で始まる span は対象にしない — 実運転ではその多くが
+    採択され、原子主張を生んでいる（IK-1459）。
+    """
+    if is_deterministic_reject(
+        span.role_labels, span.is_claim_candidate, span.is_reject_candidate
+    ):
+        return DETERMINISTIC_REJECT_REASON
+    if (
+        span.is_reject_candidate
+        and not span.is_claim_candidate
+        and set(span.role_labels or []) == {"unknown"}
+        and has_no_words(span.text)
+    ):
+        return NO_PROSE_REJECT_REASON
+    return None
+
+
 def is_deterministic_reject(
     role_labels, is_claim_candidate: bool, is_reject_candidate: bool
 ) -> bool:
@@ -142,6 +183,8 @@ class QualificationLLMInput:
     # 各要素 = {position: before|after, block_id, label, printed_number, latex}。
     # latex は TeX 由来の式だけ（PDF 由来は None — 信頼境界 TB1）。
     adjacent_equations: list[dict] | None = None
+    # LLM を呼ばずに reject する理由（決定論 reject の入力だけに付く。IK-1459）
+    deterministic_reject_reason: str | None = None
 
 
 @dataclass

@@ -295,6 +295,11 @@ def collect_author_choices(
 
     各要素は ``{operation, operation_subtype, reason, from_label, to_label}``。
     式 id は表示ラベルへ解決してから渡す（不透明 ID を agent に見せない）。
+
+    素材にするのは**どの式からどの式へ、が両方そろう手だけ**（IK-1482）。claim チェーンの step は
+    主張の出現順の並びで、``reason`` は主張採否の内部メモ（「PDF の合字が落ちている」等）であり、
+    著者の選択ではない。``reason`` は引用の照合先にもなるので、渡すとメモが学習者に「引用」として
+    届きうる。連立の一括操作（``system_level``）の ``reason`` も機械の定型文なので渡さない。
     """
     equation_labels = build_equation_label_index(equations)
 
@@ -313,16 +318,18 @@ def collect_author_choices(
     seen: set[tuple[str, str, str]] = set()
 
     for chain in _get(derivations, "chains") or []:
+        machine_reason = str(_get(chain, "chain_type") or "") == "system_level"
         for step in _get(chain, "steps") or []:
             operation = str(_get(step, "operation") or "").strip()
             subtype = str(_get(step, "operation_subtype") or "").strip()
-            reason = _text(_get(step, "reason"))
+            reason = "" if machine_reason else _text(_get(step, "reason"))
             from_label = label_for(_get(step, "input_equation_ids") or [])
             to_label = label_for(_get(step, "output_equation_ids") or [])
-            if not operation:
+            if not operation or not from_label or not to_label:
                 continue
             # 同じ手が何度も出てくる論文で素材が単調になるのを避ける（決定論的な重複除去）。
-            key = (operation, subtype, reason)
+            # 説明の無い手は、式の組で見分ける。
+            key = (operation, subtype, reason or f"{from_label} -> {to_label}")
             if key in seen:
                 continue
             seen.add(key)

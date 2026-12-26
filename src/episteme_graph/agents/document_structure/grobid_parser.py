@@ -66,6 +66,16 @@ _APPENDIX_DIV_TYPES = frozenset(
 _RUN_IN_HEADING_RE = re.compile(r"^([A-Z][^.\n]{1,58}?)\.\s*[-–—]{1,2}\s*(?=[^\sa-z])")
 _RUN_IN_HEADING_MAX_WORDS = 8
 
+#: 式番号の割れ残りだけの段落（「(79)」「(101」「( 10」「79)」「)」）。括弧の無い数字だけの段落は
+#: 式番号と言い切れないので含めない（IK-1489）。
+_EQUATION_NUMBER_FRAGMENT_RE = re.compile(
+    r"[(\[]\s*\d{1,4}(?:\.\d{1,3})*[a-z]?\s*[)\]]?[\s.,;:]*"
+    r"|\d{1,4}(?:\.\d{1,3})*[a-z]?\s*[)\]][\s.,;:]*"
+    r"|[\s()\[\]{}.,;:]+"
+)
+#: 式の直後の段落の頭に残った、前の式の閉じ括弧・句読点。
+_LEADING_CLOSING_PAREN_RE = re.compile(r"^([)\].,;:])\s+(?=[^\s)\].,;:])")
+
 # 見出し番号: ``3`` / ``3.1`` / ``A.2``（付録）。@n が無い TEI では head 本文の
 # 先頭からも読む。単独大文字は ``A.`` のように明示のピリオドがある場合だけ採る
 # （``A new formalism ...`` のような普通の見出しを付録 A と誤認しないため）。
@@ -705,10 +715,23 @@ class GROBIDTEIParser:
         if is_appendix:
             raw["in_appendix"] = True
             state.bump("appendix_blocks")
+        block_type = "body_paragraph"
+        if _EQUATION_NUMBER_FRAGMENT_RE.fullmatch(text):
+            # 式番号の割れ残り（「(79)」「(101」「)」）だけの段落。本文の文ではないので役割判定・主張採否の
+            # 母集合（body_paragraph）に入れず、理由を付けて残す（IK-1489）。
+            block_type = "unknown"
+            raw["equation_number_fragment"] = True
+            state.bump("equation_number_fragments")
+        elif state.blocks and state.blocks[-1].block_type == "equation_block":
+            # 「( 13」までが式に入り、閉じ括弧だけが次の段落の頭に残った形（「) Therefore …」）。
+            detached = _LEADING_CLOSING_PAREN_RE.match(text)
+            if detached:
+                raw["detached_equation_punctuation"] = detached.group(1)
+                text = text[detached.end():]
         self._append_block(
             state,
             text=text,
-            block_type="body_paragraph",
+            block_type=block_type,
             section_id=section_id,
             raw=raw,
         )

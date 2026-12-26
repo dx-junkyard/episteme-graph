@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from .schema import EquationCandidate
+from .schema import LATEX_RELATION_COMMANDS, EquationCandidate
 
 # --- heuristic patterns ---
 
@@ -22,7 +22,20 @@ _LABEL_ONLY_RE = re.compile(
 
 # 関係・代入・等式演算子の存在 (式本体があることの証拠)
 # ただし operator-only チェックの後で使うため、LHS/RHS を伴う文脈で判定する
-_RELATION_RE = re.compile(r"[<>≤≥≠≈∝]|\\(?:leq|geq|neq|approx|equiv|sim|propto)\b|(?<=[A-Za-z0-9\s])=(?=[A-Za-z0-9\s])")
+# TeX の関係命令は別名・複合形（\le / \simeq / \lesssim …）と写像・極限の矢印も含める。欠けていると、
+# 完全な TeX 式が「何も合致しない → unparsed」に落ちる（IK-1458）。命令名の終わりは \b で判定しない
+# （``\simeq_0`` の ``_`` は語の文字なので \b が立たない）。
+_DISPLAY_RELATION_COMMANDS = LATEX_RELATION_COMMANDS + (
+    "cong", "asymp", "lessapprox", "gtrapprox",
+    "rightarrow", "longrightarrow", "Rightarrow", "Longrightarrow",
+    "leftrightarrow", "Leftrightarrow", "mapsto", "longmapsto", "to",
+    # 所属・包含だけで書かれた条件（``j \in \{…\}``）も完結した式（IK-1475）。
+    "in", "notin", "ni", "subset", "subseteq", "supset", "supseteq",
+)
+_RELATION_RE = re.compile(
+    r"[<>≤≥≠≈∝]|\\(?:" + "|".join(_DISPLAY_RELATION_COMMANDS) + r")(?![A-Za-z])"
+    r"|(?<=[A-Za-z0-9\s])=(?=[A-Za-z0-9\s])"
+)
 
 # 演算子のみ (断片の証拠) — = を含む単独演算子も fragment として扱う
 # 注意: LaTeX コマンド名の文字 (s, u, m, ...) を誤って含めないよう、Unicode 演算子のみを指定する
@@ -37,6 +50,13 @@ _OPERATOR_ONLY_RE = re.compile(
 # 単独の LaTeX コマンドのみ (例: \sum, \int, \lim) → fragment
 _LATEX_ONLY_RE = re.compile(r"^\s*\\[A-Za-z]+(?:\[[^\]]*\])?(?:\{[^}]*\})?\s*$")
 
+# 括弧と句読点だけ（``)`` など）。式番号「(10)」の閉じ括弧が別ブロックに割れた残りで、
+# 復元の手掛かりになる記号・演算子・番号を 1 つも持たない（IK-1474）。
+_BARE_DELIMITER_RE = re.compile(r"[\s()\[\]{}.,;:]+")
+
+# 文章の箱（``\hbox{\rm if … type i)}``）。中の括弧は式の括弧の対応に数えない（IK-1475）。
+_TEXT_BOX_RE = re.compile(r"\\(?:hbox|mbox|text|textrm|textit|textbf|mathrm)\s*\{[^{}]*\}")
+
 # 明らかに短すぎる (<=3 文字で関係演算子なし → fragment)
 _MAX_FRAGMENT_LEN = 3
 
@@ -46,6 +66,11 @@ _EQUATION_BODY_RE = re.compile(
     r".*"
     r"[=<>≤≥≠≈∝]"                              # relation
 )
+
+
+def is_bare_delimiter_fragment(text: str | None) -> bool:
+    """括弧・句読点だけの断片か。演算子や番号が残る断片（``+ + = 0`` / ``(76)``）は含めない。"""
+    return bool(_BARE_DELIMITER_RE.fullmatch(text or ""))
 
 
 class EquationAcceptanceGate:
@@ -66,6 +91,12 @@ class EquationAcceptanceGate:
 
         if not text:
             return self._mark(candidate, "missing", "context_only", True, ["equation_body_missing"])
+
+        # 分類の確度が高くても、括弧だけの断片からは式を復元できない。候補としては残し、
+        # LLM の復元には回さない（IK-1474）。
+        if not candidate.matched_label and is_bare_delimiter_fragment(text):
+            return self._mark(candidate, "fragment_only", "needs_merge", True,
+                              ["fragment_only_candidate", "needs_merge"])
 
         # Issue #368: a candidate with table provenance (or one strongly matching
         # a coefficient table) must not auto-confirm as a standalone equation.
@@ -209,6 +240,7 @@ class EquationAcceptanceGate:
         issue #245 注記: `x = 0`, `m = 1`, `a = b` のように短くても式本体として
         成立しているものは suspicious にしない。構造破損（括弧不一致）のみ検知。
         """
+        text = _TEXT_BOX_RE.sub("", text)
         open_parens = text.count("(") - text.count(")")
         open_braces = text.count("{") - text.count("}")
         if abs(open_parens) >= 2 or abs(open_braces) >= 2:

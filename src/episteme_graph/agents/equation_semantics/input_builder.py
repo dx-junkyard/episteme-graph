@@ -43,8 +43,10 @@ from episteme_graph.agents.stratified_sampling import (
     unprocessed_section_entries,
 )
 
+from .acceptance_gate import is_bare_delimiter_fragment
 from .normalizer import EquationNormalizer
 from .schema import (
+    LATEX_RELATION_COMMANDS,
     CartridgeContext,
     EquationCandidate,
     EquationLLMInput,
@@ -108,8 +110,7 @@ _TEX_INLINE_MATH_RE = re.compile(
 
 # 関係演算子（波括弧の深さ 0 でのみ分割する）。
 _RELATION_TOKEN_RE = re.compile(
-    r"\\(?:leq|le|geq|ge|neq|ne|approx|simeq|sim|equiv|propto|lesssim|gtrsim|ll|gg"
-    r"|coloneqq|doteq|leqslant|geqslant)(?![A-Za-z])"
+    r"\\(?:" + "|".join(LATEX_RELATION_COMMANDS) + r")(?![A-Za-z])"
     r"|:=|<=|>=|!=|[=<>≤≥≠≈∼≃≡∝]"
 )
 # 数値リテラル（符号・小数・``\times 10^{n}``・べき）。
@@ -120,7 +121,9 @@ _NUMBER_HEAD_RE = re.compile(
 )
 # 数値の後ろに続いてよい単位・空白の字句（これだけで尽きれば「単位付き数値」）。
 _UNIT_TOKEN_RE = re.compile(
-    r"\s+|\\[,;:! ]|~|/|\\%|%|[()]"
+    # 誤差（``73.8\pm2.4``）・分数（``1/2``）・角度（``60^\circ``）。``/`` 単独より先に試す。
+    r"(?:\\pm|±|/)\s*(?:\d+(?:\.\d*)?|\.\d+)"
+    r"|\s+|\\[,;:! ]|~|/|\\%|%|[()]|\^\s*(?:\{\s*\\circ\s*\}|\\circ(?![A-Za-z]))"
     r"|\^\s*(?:\{\s*[+\-−]?\s*\d+(?:\.\d+)?\s*\}|[+\-−]?\d)"
     r"|M_\{?\s*\\(?:odot|sun)\s*\}?|\\(?:odot|msun|Msun|degree|circ|AA)(?![A-Za-z])"
     r"|\\(?:mathrm|rm|text|textrm|mbox|unit|mathit)\s*\{[A-Za-z\s.]*\}"
@@ -128,9 +131,29 @@ _UNIT_TOKEN_RE = re.compile(
     r"|(?:h|Mpc|kpc|pc|Gpc|km|s|Gyr|Myr|yr|K|eV|keV|MeV|GeV|TeV|cm|mm|nm|m|g|kg|Hz|kHz|MHz|GHz"
     r"|deg|arcmin|arcsec|sr|Jy|erg|W|J|dex)(?![A-Za-z])"
 )
+# 辺の前後に付く字間の調整（``\sim\,1`` / ``k\!\!=\!\!0``）。値の判定には関係しない。
+_EDGE_SPACING_RE = re.compile(
+    r"^(?:\s|~|\\[,;:! ]|\\q?quad(?![A-Za-z]))+|(?:\s|~|\\[,;:!]|\\q?quad(?![A-Za-z]))+$"
+)
+# 符号だけの辺（``s_\pm=\pm$1`` のように値が数式の外に出た断片・``s=+``）。
+_SIGN_ONLY_RE = re.compile(r"\\pm|\\mp|[+\-−±∓]")
+_ONE_NUMBER = r"[+\-−]?\s*\d+(?:\.\d+)?"
+_LIST_SEPARATOR = r"(?:\s|\\[,;:! ])*,(?:\s|\\[,;:! ])*"
+# 値の列挙・添字の範囲（``\{1,2\}`` / ``1,2,3`` / ``1,...,N``）。記号で終わってよいのは
+# 省略記号の後だけ（``0, x^2`` のような別の式の並びを含めない）。
+_VALUE_LIST_RE = re.compile(
+    rf"{_ONE_NUMBER}(?:{_LIST_SEPARATOR}{_ONE_NUMBER})*"
+    rf"(?:{_LIST_SEPARATOR}(?:\.{{2,}}|…|\\[lc]?dots)"
+    rf"(?:{_LIST_SEPARATOR}(?:{_ONE_NUMBER}|[A-Za-z](?:_(?:\w|\{{[^{{}}]*\}}))?))?)?"
+)
+_SUBSCRIPT_RE = re.compile(r"_(?:\{[^{}]*\}|\\[A-Za-z]+|[0-9A-Za-z])")
 # 候補から除いた inline 数式を coverage の details に挙げる上限（件数ではなく列挙の上限）。
 _MAX_EXCLUDED_INLINE_LISTED = 40
 INLINE_EXCLUSION_VALUE_SPECIFICATION = "value_specification"
+#: 表の本体のセル（見出しの ``n=\{1,2\}`` など）。本文の主張の式ではない（IK-1474）。
+INLINE_EXCLUSION_TABLE_BODY = "table_body"
+#: 同じ段落に同じ TeX がもう一度出たもの。最初の出現の候補に含める（IK-1474）。
+INLINE_EXCLUSION_REPEATED_IN_BLOCK = "repeated_in_block"
 
 
 def _split_relation_sides(expr: str) -> list[str]:
@@ -181,11 +204,34 @@ def _strip_outer_braces(text: str) -> str:
     return text
 
 
+def _strip_edge_spacing(text: str) -> str:
+    return _EDGE_SPACING_RE.sub("", text)
+
+
+def _is_symbol_value_assignment(expr: str, sides: list[str]) -> bool:
+    """``\\phi=\\phi_o`` のように、記号を同じ記号の添字付きの値に置いただけの等式か。
+
+    添字（``_``）が付いただけの場合に限る。上付きは含めない — ``P=P^2`` / ``z=z^*`` は
+    べき等・実数条件という内容のある等式で、値の代入と字面で区別できない。
+    """
+    if len(sides) != 2:
+        return False
+    left, right = (_strip_edge_spacing(s) for s in sides)
+    if expr.count("=") != 1 or not left or "_" in left or not right.startswith(left):
+        return False
+    return _SUBSCRIPT_RE.fullmatch(right[len(left):]) is not None
+
+
 def is_numeric_value_side(side: str) -> bool:
     """辺が数値リテラル（単位付きを含む）だけで尽きるか。``3R_{\\rm vir}`` は数値ではない。"""
-    text = _strip_outer_braces(side)
+    text = _strip_outer_braces(_strip_edge_spacing(side))
     if not text:
         return False
+    if _SIGN_ONLY_RE.fullmatch(text):
+        return True
+    if _VALUE_LIST_RE.fullmatch(re.sub(r"^\\\{(.*)\\\}$", r"\1", text).strip()):
+        return True
+    text = re.sub(r"^(?:\\pm|\\mp|±|∓)\s*(?=[\d.])", "", text)
     m = _NUMBER_HEAD_RE.match(text)
     if not m or m.end() == 0:
         return False
@@ -203,10 +249,13 @@ def classify_inline_relation(expr: str) -> str | None:
 
     戻り値 ``None`` = 候補（記号どうしの等式・関係式）、``"no_relation"`` = 関係式でない、
     ``"value_specification"`` = 値の代入・パラメータ指定・閾値（``z=0`` / ``a=5`` /
-    ``M>10^{12}M_\\odot`` / ``0<z<1``）。値の言及を式にすると後段（DSL・部品グラフ・
+    ``M>10^{12}M_\\odot`` / ``0<z<1`` / ``n=\\{1,2\\}`` / ``k=1,...,N`` /
+    ``\\phi=\\phi_o``）。値の言及を式にすると後段（DSL・部品グラフ・
     二層説明）に偽の依存ができ、LLM 呼び出しも増える。
     """
-    sides = [s for s in _split_relation_sides(expr or "")]
+    # ``\\!`` は字間を詰めるだけで意味を持たない。残すと ``\\!=`` を ``!=`` と読む。
+    expr = (expr or "").replace(r"\!", "")
+    sides = [s for s in _split_relation_sides(expr)]
     if len(sides) < 2:
         return "no_relation"
     non_empty = [s for s in sides if s.strip()]
@@ -216,7 +265,7 @@ def classify_inline_relation(expr: str) -> str | None:
             is_numeric_value_side(s) for s in non_empty
         ) else "no_relation"
     numeric = sum(1 for s in non_empty if is_numeric_value_side(s))
-    if numeric >= len(non_empty) - 1:
+    if numeric >= len(non_empty) - 1 or _is_symbol_value_assignment(expr, non_empty):
         return INLINE_EXCLUSION_VALUE_SPECIFICATION
     return None
 
@@ -602,6 +651,8 @@ class EquationSemanticsInputBuilder:
             if block.block_type != "equation_block":
                 continue
             equation = self._normalizer.normalize(block)
+            if not equation.label and is_bare_delimiter_fragment(block.text):
+                continue  # 式の記録にならないので、指せる ID として見せない（IK-1474）
             latex_head = None
             if self._is_trusted_tex_block(block):
                 head = " ".join((equation.latex or block.text or "").split())
@@ -741,7 +792,8 @@ class EquationSemanticsInputBuilder:
         ``table_id`` / ``table_cell`` / ``in_table`` / ``from_table`` /
         ``container_type == 'table'`` / ``parent_block_type == 'table_*'``.
         """
-        raw = block.raw if isinstance(block.raw, dict) else {}
+        raw = getattr(block, "raw", None)
+        raw = raw if isinstance(raw, dict) else {}
         provenance: dict = {}
         for key in ("table_id", "table_cell", "row", "col"):
             value = raw.get(key)
@@ -766,14 +818,29 @@ class EquationSemanticsInputBuilder:
         テキスト層を正規表現で拾う。どちらも値の代入・パラメータ指定は候補にしない。
         """
         if self._is_trusted_tex_block(block):
-            return self._tex_inline_candidates(block, document_id)
-        return self._pdf_inline_candidates(block, document_id)
+            candidates, excluded = self._tex_inline_candidates(block, document_id)
+        else:
+            candidates, excluded = self._pdf_inline_candidates(block, document_id)
+        if self._table_provenance(block):
+            excluded = excluded + [
+                {
+                    "block_id": block.block_id,
+                    "text": c.raw_text,
+                    "reason": INLINE_EXCLUSION_TABLE_BODY,
+                }
+                for c in candidates
+            ]
+            candidates = []
+        return candidates, excluded
 
     def _tex_inline_candidates(
         self, block: TypedBlock, document_id: str
     ) -> tuple[list[EquationCandidate], list[dict]]:
         candidates: list[EquationCandidate] = []
         excluded: list[dict] = []
+        # 原文が同じ式だけを 1 件にまとめる。PDF 経路の断片は文字が同じでも別の式の
+        # 切れ端であることが多い（``A) = d``）ため、まとめない。
+        seen: set[str] = set()
         for match in _TEX_INLINE_MATH_RE.finditer(block.text):
             latex = " ".join((match.group("d") or match.group("p") or "").split())
             if len(latex) < 3 or len(latex) > 300:
@@ -784,6 +851,14 @@ class EquationSemanticsInputBuilder:
             if verdict:
                 excluded.append({"block_id": block.block_id, "text": latex, "reason": verdict})
                 continue
+            if latex in seen:
+                excluded.append({
+                    "block_id": block.block_id,
+                    "text": latex,
+                    "reason": INLINE_EXCLUSION_REPEATED_IN_BLOCK,
+                })
+                continue
+            seen.add(latex)
             candidates.append(EquationCandidate(
                 candidate_id=f"eqcand_inline_{block.block_id}_{match.start()}_{uuid.uuid4().hex[:8]}",
                 document_id=document_id,

@@ -15,11 +15,13 @@ from .schema import (
     RECONSTRUCTION_STATUSES,
     REVIEW_FLAGS,
     SEMANTIC_STATUSES,
+    UNSPECIFIED_TEXT_RELATION,
     CartridgeContext,
     EquationCandidate,
     EquationRecord,
     EquationSemanticsResult,
     ValidationIssue,
+    is_declared_unreconstructable,
 )
 
 
@@ -249,6 +251,15 @@ class EquationSemanticsValidator:
                 field=f"{eid}.source_extraction.source_location.llm_rejected_equation_id",
             ))
 
+        # IK-1457: 補助欄の語彙外の値は修復に回さず外し、元の値をここで知らせる。
+        for field_name, values in (src_loc.get("llm_out_of_vocab") or {}).items():
+            issues.append(ValidationIssue(
+                rule_id="llm_out_of_vocab_value_dropped",
+                severity="warning",
+                message=f"{eid} LLM value(s) outside the vocabulary of {field_name}: {values}",
+                field=f"{eid}.semantics.{field_name}",
+            ))
+
         # source_extraction.block_id must exist
         block_id = record.source_extraction.source_location.get("block_id", "")
         if not block_id:
@@ -323,7 +334,7 @@ class EquationSemanticsValidator:
                 ))
                 continue
             relation = span.get("relation")
-            if relation not in LINKED_TEXT_RELATIONS:
+            if relation not in LINKED_TEXT_RELATIONS and relation != UNSPECIFIED_TEXT_RELATION:
                 issues.append(ValidationIssue(
                     rule_id="invalid_linked_text_relation",
                     severity="error",
@@ -460,7 +471,21 @@ class EquationSemanticsValidator:
                 field=f"{eid}.reconstruction.status",
             ))
 
-        if record.source_extraction.needs_math_review and rec.status == "none":
+        if is_declared_unreconstructable(
+            status=rec.status,
+            latex=rec.latex,
+            plain_text=rec.plain_text,
+            review_reason=rec.review_reason,
+            semantic_status=record.semantics.semantic_status,
+            confidence=record.semantics.confidence,
+        ):
+            issues.append(ValidationIssue(
+                rule_id="equation_not_reconstructable",
+                severity="warning",
+                message=f"{eid} could not be reconstructed: {'; '.join(map(str, rec.review_reason))}",
+                field=f"{eid}.reconstruction",
+            ))
+        elif record.source_extraction.needs_math_review and rec.status == "none":
             issues.append(ValidationIssue(
                 rule_id="missing_mandatory_reconstruction",
                 severity="error",

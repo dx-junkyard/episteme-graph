@@ -41,6 +41,7 @@ import re
 from dataclasses import asdict, is_dataclass
 from typing import Any, Callable, Iterable
 
+from episteme_graph.agents.claim_object_builder.downstream_claims import claim_is_non_atomic
 from episteme_graph.agents.contextual_explanation.schema import ElementExplanationInput
 
 from .persistence import _claim_thesis_ref_index, _thesis_ref_nodes
@@ -394,6 +395,9 @@ def _claim_lower_context(claim: Any, claim_map: dict, equation_map: dict) -> lis
     lower: list[dict] = []
     for sub_id in getattr(claim, "subclaim_ids", []) or []:
         sub = claim_map.get(str(sub_id))
+        # 機械分割の断片（split_required / split_pending）は確定した子主張ではない（IK-1468）。
+        if sub is not None and claim_is_non_atomic(sub):
+            continue
         text = str(getattr(sub, "text", "") or "").strip() if sub is not None else ""
         if text:
             lower.append({"relation": "atomic_subclaim", "text": _clip(text), "kind": "claim"})

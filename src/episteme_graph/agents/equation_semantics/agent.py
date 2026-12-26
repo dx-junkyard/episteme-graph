@@ -5,12 +5,14 @@ Issue #245: candidates → EquationAcceptanceGate → LLM semantics の3段パ�
 from __future__ import annotations
 
 import logging
+from dataclasses import asdict
 
 from episteme_graph.agents.content_normalization import (
     CONTENT_HASH_VERSION,
     equation_content_hash,
 )
 from episteme_graph.agents.document_structure.schema import DocumentStructureResult
+from episteme_graph.agents.item_checkpoint import ItemCheckpoint, item_fingerprint
 from episteme_graph.agents.paper_skeleton.schema import PaperSkeletonResult
 from episteme_graph.agents.rhetorical_role.schema import RhetoricalRoleResult
 
@@ -36,6 +38,7 @@ from .schema import (
     EquationSemantics,
     EquationSemanticsResult,
     EquationSourceExtraction,
+    _record_from_dict,
     derive_role_in_argument,
 )
 from .validator import (
@@ -127,6 +130,8 @@ class EquationSemanticsAgent:
         self._llm_client = EquationSemanticsLLMClient(model=llm_model)
         self._validator = EquationSemanticsValidator()
         self._repairer = EquationSemanticsRepairer()
+        #: 直近の run() で前回の状態から採り、LLM を呼ばなかった式の数（IK-1467）。
+        self.resumed_equations = 0
 
     def run(
         self,
@@ -136,7 +141,16 @@ class EquationSemanticsAgent:
         cartridge_id: str | None = None,
         config: dict | None = None,
         progress_callback=None,
+        checkpoint: dict | None = None,
+        checkpoint_callback=None,
     ) -> EquationSemanticsResult:
+        """Recover the semantics of every accepted / provisional equation.
+
+        ``checkpoint`` / ``checkpoint_callback`` (IK-1467): validated records are handed
+        out after every equation, and equations whose input is unchanged in a state passed
+        back are not asked again. The format is owned by ``item_checkpoint.py``.
+        """
+        self.resumed_equations = 0
         cartridge = self._load_cartridge(cartridge_id)
 
         # Step 1: 候補生成 (全 equation_block から EquationCandidate を作る)
@@ -186,6 +200,7 @@ class EquationSemanticsAgent:
         records: list[EquationRecord] = []
         neighbor_issues: list = []
         total = len(llm_inputs)
+        done = ItemCheckpoint(checkpoint, checkpoint_callback)
 
         for idx, llm_input in enumerate(llm_inputs, start=1):
             candidate = candidate_by_id.get(llm_input.candidate_id)
@@ -201,60 +216,85 @@ class EquationSemanticsAgent:
                     "Use the image as the primary source for LaTeX reconstruction; "
                     "use surrounding text only for disambiguation."
                 )
-            try:
-                raw_output = self._llm_client.generate(
-                    messages,
-                    image=image.__dict__ if image else None,
-                )
-                if not image and llm_input.needs_reconstruction:
-                    raw_output["_vision_ocr"] = {
-                        "attempted": False,
-                        "used": False,
-                        "provider": None,
-                        "model": None,
-                        "reason": "equation_image_unavailable",
-                    }
-            except Exception as exc:
-                logger.exception(
-                    "Equation semantics failed for document=%s block_id=%s",
-                    structure.document_id,
-                    llm_input.block_id,
-                )
-                fallback = _fallback_record(llm_input, candidate, str(exc))
-                _attach_source_image(fallback, image)
-                records.append(fallback)
-                if progress_callback:
-                    progress_callback(idx, total)
-                continue
-
-            record = _parse_record(raw_output, llm_input, candidate)
-            _attach_source_image(record, image)
-            partial = EquationSemanticsResult(
-                document_id=structure.document_id,
-                cartridge_id=llm_input.cartridge_id,
-                equation_candidates=[],
-                equations=[record],
+            # candidate_id は実行のたびに変わる乱数入りの番地で、本文中の式では equation_id にも
+            # 入る。照合・保存では置き換え記号にし、復元のとき今回の値に戻す。
+            run_local_id = candidate.candidate_id if candidate else None
+            fingerprint = item_fingerprint(
+                messages,
+                asdict(llm_input),
+                asdict(candidate) if candidate else None,
+                image.__dict__ if image else None,
+                run_local_id=run_local_id,
             )
-            issues = self._validator.validate(partial, cartridge)
-            if [i for i in issues if i.severity == "error"]:
-                logger.warning(
-                    "Equation semantics validation repair for document=%s block_id=%s errors=%d",
-                    structure.document_id,
-                    llm_input.block_id,
-                    len([i for i in issues if i.severity == "error"]),
-                )
-                record = self._repairer.repair(
-                    llm_input=llm_input,
-                    candidate=candidate,
-                    raw_output=raw_output,
-                    validation_issues=issues,
-                    cartridge=cartridge,
-                    llm_client=self._llm_client,
-                    prompt_factory=self._prompt_factory,
-                    validator=self._validator,
-                    image=image.__dict__ if image else None,
-                )
+            record = done.restore(
+                fingerprint,
+                lambda data: self._load_validated(data, llm_input, image, cartridge),
+                run_local_id,
+            )
+            if record is None:
+                try:
+                    raw_output = self._llm_client.generate(
+                        messages,
+                        image=image.__dict__ if image else None,
+                    )
+                    if not image and llm_input.needs_reconstruction:
+                        raw_output["_vision_ocr"] = {
+                            "attempted": False,
+                            "used": False,
+                            "provider": None,
+                            "model": None,
+                            "reason": "equation_image_unavailable",
+                        }
+                except Exception as exc:
+                    logger.exception(
+                        "Equation semantics failed for document=%s block_id=%s",
+                        structure.document_id,
+                        llm_input.block_id,
+                    )
+                    fallback = _fallback_record(llm_input, candidate, str(exc))
+                    _attach_source_image(fallback, image)
+                    records.append(fallback)
+                    if progress_callback:
+                        progress_callback(idx, total)
+                    continue
+
+                record = _parse_record(raw_output, llm_input, candidate)
                 _attach_source_image(record, image)
+                partial = EquationSemanticsResult(
+                    document_id=structure.document_id,
+                    cartridge_id=llm_input.cartridge_id,
+                    equation_candidates=[],
+                    equations=[record],
+                )
+                issues = self._validator.validate(partial, cartridge)
+                if [i for i in issues if i.severity == "error"]:
+                    logger.warning(
+                        "Equation semantics validation repair for document=%s block_id=%s errors=%d",
+                        structure.document_id,
+                        llm_input.block_id,
+                        len([i for i in issues if i.severity == "error"]),
+                    )
+                    record = self._repairer.repair(
+                        llm_input=llm_input,
+                        candidate=candidate,
+                        raw_output=raw_output,
+                        validation_issues=issues,
+                        cartridge=cartridge,
+                        llm_client=self._llm_client,
+                        prompt_factory=self._prompt_factory,
+                        validator=self._validator,
+                        image=image.__dict__ if image else None,
+                    )
+                    _attach_source_image(record, image)
+                # 代替の記録（LLM の失敗・修復の打ち切り）は残さず、再開時に問い直す。
+                fallback = _fallback_record(llm_input, candidate, record.semantics.reason)
+                _attach_source_image(fallback, image)
+                if record != fallback:
+                    # 後段の後処理より前の姿を残す（再利用時も同じ後処理と指摘を通す）。
+                    # 切り抜き画像は再開時に作り直せるので状態に入れない。
+                    stored = asdict(record)
+                    stored["source_extraction"]["source_image"] = None
+                    done.record(fingerprint, stored, run_local_id)
             neighbor_issues.extend(
                 restrict_io_links_to_neighbors(record, llm_input.neighbor_equations)
             )
@@ -268,6 +308,8 @@ class EquationSemanticsAgent:
             records.append(record)
             if progress_callback:
                 progress_callback(idx, total)
+
+        self.resumed_equations = done.reused
 
         # Issue #416: guarantee completeness — every accepted/provisional candidate
         # must resolve to a final EquationRecord. A candidate can be silently lost
@@ -303,6 +345,25 @@ class EquationSemanticsAgent:
         fidelity_issues = apply_fidelity_guards(result)
         result.validation_issues = self._validator.validate(result, cartridge) + fidelity_issues + neighbor_issues
         return result
+
+    def _load_validated(
+        self,
+        data: dict,
+        llm_input,
+        image: object | None,
+        cartridge: CartridgeContext | None,
+    ) -> EquationRecord | None:
+        """Rebuild a checkpointed record; ``None`` if it no longer validates."""
+        record = _record_from_dict(data)
+        _attach_source_image(record, image)
+        partial = EquationSemanticsResult(
+            document_id=llm_input.document_id,
+            cartridge_id=llm_input.cartridge_id,
+            equation_candidates=[],
+            equations=[record],
+        )
+        issues = self._validator.validate(partial, cartridge)
+        return None if any(i.severity == "error" for i in issues) else record
 
     @staticmethod
     def _recover_dropped_candidates(

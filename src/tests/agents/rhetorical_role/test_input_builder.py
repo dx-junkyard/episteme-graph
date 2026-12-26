@@ -11,7 +11,7 @@ from episteme_graph.agents.paper_skeleton.schema import (
     PaperSkeletonResult,
     SKELETON_VERSION,
 )
-from episteme_graph.agents.rhetorical_role.input_builder import RhetoricalRoleInputBuilder
+from episteme_graph.agents.rhetorical_role.input_builder import _MAX_BLOCK_CHARS, RhetoricalRoleInputBuilder
 from episteme_graph.agents.rhetorical_role.schema import CartridgeContext
 
 BUILDER = RhetoricalRoleInputBuilder()
@@ -277,13 +277,13 @@ def test_no_table_bodies_means_no_exclusion_detail():
 
 
 def test_long_block_text_is_cut_at_a_sentence_boundary_and_recorded():
-    """O0 seq 2220: 1,800 字の上限で語の途中（「in th」）で切らない。切った事実は coverage に残す。"""
+    """O0 seq 2220: 上限で語の途中（「in th」）で切らない。切った事実は coverage に残す。"""
     sentence = "The kinetic description reproduces the fluid limit at large scales. "
-    text = sentence * 40 + "Finally we discuss the behaviour in the strongly coupled regime"
+    text = sentence * 120 + "Finally we discuss the behaviour in the strongly coupled regime"
     structure = _structure([_typed("b1", text, "body_paragraph", order=1)])
     inputs, coverage = BUILDER.build_with_coverage(structure, _skeleton())
     block_text = inputs[0].block_text
-    assert len(block_text) <= 1800
+    assert len(block_text) <= _MAX_BLOCK_CHARS
     assert block_text.endswith("scales.…")
     assert text.startswith(block_text[:-1])  # 元の本文の先頭と同じ（span オフセットは不変）
     assert coverage["details"]["truncated_text_block_ids"] == ["b1"]
@@ -291,10 +291,10 @@ def test_long_block_text_is_cut_at_a_sentence_boundary_and_recorded():
 
 
 def test_long_block_without_sentence_end_is_cut_at_a_word_boundary():
-    text = "word " * 600
+    text = "word " * 2000
     structure = _structure([_typed("b1", text, "body_paragraph", order=1)])
     block_text = BUILDER.build(structure, _skeleton())[0].block_text
-    assert len(block_text) <= 1800
+    assert len(block_text) <= _MAX_BLOCK_CHARS
     assert block_text.endswith("word…")
 
 
@@ -308,7 +308,7 @@ def test_short_block_text_is_not_marked_truncated():
 def test_truncated_blocks_carry_a_reason_and_neighbor_context_is_marked():
     """IK-0808: 切ったブロックは理由付き、近傍の文脈も語境界で切って「…」を付ける。"""
     long_prev = "alpha beta gamma " * 40 + "the subject sentence ends here."
-    text = "The kinetic description reproduces the fluid limit at large scales. " * 40
+    text = "The kinetic description reproduces the fluid limit at large scales. " * 120
     structure = _structure([
         _typed("b0", long_prev, "body_paragraph", order=0),
         _typed("b1", text, "body_paragraph", order=1),

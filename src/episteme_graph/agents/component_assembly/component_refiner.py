@@ -472,12 +472,12 @@ class ComponentRefiner:
             children.append(child)
 
         # Chain the children sequentially so the derivation order is preserved.
-        for prev, nxt in zip(children, children[1:]):
-            nxt.dependencies.append({
-                "dependency_type": "depends_on",
-                "component_refs": [prev.component_id],
-                "reason": "Sequential theory-unit dependency from ComponentRefiner.",
-            })
+        _chain_siblings(
+            children,
+            eq_index,
+            "Sequential theory-unit dependency from ComponentRefiner.",
+            io_from_steps=True,
+        )
 
         report.split_actions.append(RefinementAction(
             parent_component_id=component.component_id,
@@ -577,12 +577,12 @@ class ComponentRefiner:
         _assign_introduced_reused_children(children, component)
 
         # Sequential dependency so the original derivation/explanation order is kept.
-        for prev, nxt in zip(children, children[1:]):
-            nxt.dependencies.append({
-                "dependency_type": "depends_on",
-                "component_refs": [prev.component_id],
-                "reason": "Sequential responsibility dependency from ComponentRefiner.",
-            })
+        _chain_siblings(
+            children,
+            eq_index,
+            "Sequential responsibility dependency from ComponentRefiner.",
+            io_from_steps=False,
+        )
 
         review_reasons: list[str] = []
         for child in children:
@@ -668,7 +668,9 @@ class ComponentRefiner:
                 step_eqs = set(_step_field(step, "input_equation_ids")) | set(
                     _step_field(step, "output_equation_ids")
                 )
-                if not chain_linked and not (step_eqs & component_eqs):
+                if not chain_linked and (
+                    _is_system_level(chain) or not (step_eqs & component_eqs)
+                ):
                     continue
                 operation = str(getattr(step, "operation", "") or "").strip()
                 if not operation:
@@ -1419,7 +1421,11 @@ def _equation_index(llm_input: ComponentAssemblyLLMInput | None) -> dict[str, di
     index: dict[str, dict] = {}
     if not llm_input:
         return index
-    for eq in list(llm_input.equations or []) + list(llm_input.available_equations or []):
+    for eq in (
+        list(getattr(llm_input, "routing_equations", None) or [])
+        + list(llm_input.equations or [])
+        + list(llm_input.available_equations or [])
+    ):
         eq_id = str(eq.get("equation_id") or "")
         if not eq_id:
             continue
@@ -1526,6 +1532,66 @@ def _item_is_equation_like(item: object) -> bool:
     return text.startswith("eq_") or text.lower().startswith("equation ")
 
 
+def _is_system_level(chain) -> bool:
+    """式群全体への一括操作か。
+
+    論文のほぼ全式を入力に持つので、式を 1 本共有することは「この部品の操作」である
+    根拠にならない。部品が導出 ID で明示的に指したときだけ部品の step として扱う
+    （IK-1478。理論モジュール層も同じ chain を成員に数えない）。
+    """
+    return str(getattr(chain, "chain_type", "") or "") == "system_level"
+
+
+def _chain_siblings(
+    children: list[ComponentRecord],
+    eq_index: dict[str, dict],
+    reason: str,
+    *,
+    io_from_steps: bool,
+) -> None:
+    """隣り合う子を依存で 1 列につなぐ。向きは式のつながりに従う（IK-1478）。
+
+    並び順は「最初に出た操作の種類」や分割案の順で、導出の順ではない。後の子の式が
+    前の子の式の入力になっていて、その逆が無いときは、前の子を後の子に依存させる。
+    隣どうしだけを結ぶので循環はできない。
+
+    ``io_from_steps``: 子の入出力式が導出の step から来ているか。分割案の子の入出力は
+    式の並び順で置いただけなので、向きの根拠には使わない（式自身の
+    ``from_equations`` だけを見る）。
+    """
+    for prev, nxt in zip(children, children[1:]):
+        dependent, base = nxt, prev
+        if _feeds(nxt, prev, eq_index, io_from_steps) and not _feeds(
+            prev, nxt, eq_index, io_from_steps
+        ):
+            dependent, base = prev, nxt
+        dependent.dependencies.append({
+            "dependency_type": "depends_on",
+            "component_refs": [base.component_id],
+            "reason": reason,
+        })
+
+
+def _feeds(
+    source: ComponentRecord,
+    target: ComponentRecord,
+    eq_index: dict[str, dict],
+    io_from_steps: bool,
+) -> bool:
+    """``source`` の式が ``target`` の式の入力になっているか。"""
+    if io_from_steps and set(source.output_equation_ids or []) & set(
+        target.input_equation_ids or []
+    ):
+        return True
+    own = set(source.linked_equation_ids or [])
+    other = set(target.linked_equation_ids or [])
+    return any(
+        str(src) in own - other
+        for eq_id in other - own
+        for src in (eq_index.get(eq_id) or {}).get("from_equations") or []
+    )
+
+
 def _step_key(step) -> tuple:
     """Identity of a derivation step for de-duplication across parents (IK-0728).
 
@@ -1571,7 +1637,7 @@ def _assign_step_owners(components: list[ComponentRecord], chains: list) -> dict
                     _step_field(step, "output_equation_ids")
                 )
                 overlap = len(step_eqs & component_eqs)
-                if not chain_linked and not overlap:
+                if not chain_linked and (_is_system_level(chain) or not overlap):
                     continue
                 score = (1 if chain_linked else 0, overlap, -order)
                 key = _step_key(step)
@@ -1673,6 +1739,15 @@ def _claim_index(llm_input) -> dict[str, dict]:
             "support_status": str(row.get("support_status") or ""),
             "review_status": str(row.get("review_status") or ""),
         })
+    # 一覧の行は本文が短く切られ確度を持たない。全文と確度は別の表から補う（IK-1479）。
+    for row in getattr(llm_input, "routing_claims", None) or []:
+        entry = index.get(str(row.get("claim_id") or ""))
+        if entry is None:
+            continue
+        if row.get("text"):
+            entry["text"] = str(row["text"])
+        if entry.get("confidence") is None:
+            entry["confidence"] = row.get("confidence")
     return index
 
 
@@ -1770,6 +1845,7 @@ _EQUATION_ROLE_TO_RESPONSIBILITY = {
     "consistency_relation": "constraint",
     "transformation": "equation_system",
     "relation": "equation_system",
+    "approximation": "equation_system",
 }
 
 
@@ -2244,7 +2320,11 @@ def _redistribute_links(
                 specs, category, preferred=_equation_responsibility(eq)
             )
         if target is None:
-            hint = candidate_equation_hints.get(eq_id)
+            # The equation's own role comes before the analyzer's candidate, which is
+            # read off the parent's input/output lists (IK-1500).
+            own = _equation_responsibility(eq)
+            own_specs = [s for s in specs if own and s["responsibility_type"] == own]
+            hint = own_specs[0] if len(own_specs) == 1 else candidate_equation_hints.get(eq_id)
             pending.append({
                 "artifact_type": "equation",
                 "artifact_id": eq_id,
@@ -2498,11 +2578,16 @@ def _assign_introduced_reused_children(
 def _suggested_io(direction: str, spec: dict, eq_ids: list[str], parent: ComponentRecord) -> list[dict]:
     name = str(spec.get("name") or "")
     if eq_ids:
-        return [{
+        # 同じ式を入力と出力の両方に書かない（IK-1478）。式が 1 本なら出力にだけ置き、
+        # 入力は式を持たない項目として残す。
+        ids = eq_ids[:1] if direction == "input" else eq_ids[1:]
+        if len(eq_ids) == 1:
+            ids = [] if direction == "input" else list(eq_ids)
+        item = {
             "name": f"{name} {'inputs' if direction == 'input' else 'outputs'}".strip(),
             "role": f"responsibility_{direction}",
-            "equation_ids": list(eq_ids) if direction == "output" else eq_ids[:1],
-        }]
+        }
+        return [{**item, "equation_ids": ids}] if ids else [item]
     fallback = list(parent.inputs if direction == "input" else parent.outputs)
     if fallback:
         return fallback[:1]

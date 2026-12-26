@@ -25,6 +25,13 @@ EXTRACTION_STATUSES = [
     "unparsed",
 ]
 
+#: TeX の関係命令（先頭のバックスラッシュを除いた名前）。受理判定（acceptance_gate）と inline 候補の分割
+#: （input_builder）が共有する正本 — 別々に持つと片方だけが知らない命令が生まれる（IK-1458）。
+LATEX_RELATION_COMMANDS = (
+    "leq", "le", "geq", "ge", "neq", "ne", "approx", "simeq", "sim", "equiv", "propto",
+    "lesssim", "gtrsim", "ll", "gg", "coloneqq", "doteq", "leqslant", "geqslant",
+)
+
 ACCEPTANCE_STATUSES = ["accepted", "rejected", "needs_merge", "context_only", "provisional"]
 
 RECONSTRUCTION_STATUSES = [
@@ -185,6 +192,11 @@ LINKED_TEXT_RELATIONS = [
     "qualified_by",
     "normalized_by_text",
 ]
+
+#: LLM が語彙に無い関係を返した span の関係（IK-1457）。システムだけが置く値で、prompt の
+#: 許容値には出さない。span との対応は残し、元の値は ``source_location`` の
+#: ``llm_out_of_vocab`` に残す。
+UNSPECIFIED_TEXT_RELATION = "unspecified"
 
 REVIEW_FLAGS = [
     "broken_context",
@@ -411,6 +423,39 @@ class EquationReconstruction:
         )
 
 
+#: 「復元できない」と申告するときの semantics.confidence の上限（prompt の指示と同じ値）。
+UNRECONSTRUCTABLE_MAX_CONFIDENCE = 0.3
+
+
+def is_declared_unreconstructable(
+    *,
+    status: object,
+    latex: object,
+    plain_text: object,
+    review_reason: object,
+    semantic_status: object,
+    confidence: object,
+) -> bool:
+    """PDF 由来の式を「復元できない」と理由つきで申告した出力か（IK-1457）。
+
+    式の項が図だけで文字層に無い等、復元しようのない式がある。prompt は latex / plain_text を
+    null にして unknown・低確度で返すよう求めるので、validator も同じ形を受け入れる
+    （受け入れないと修復が架空の式を書かせる）。理由の無い ``none`` は従来どおり誤り。
+    """
+    try:
+        low = float(confidence) <= UNRECONSTRUCTABLE_MAX_CONFIDENCE  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    return (
+        status == "none"
+        and not latex
+        and not plain_text
+        and bool(review_reason)
+        and semantic_status == "unknown"
+        and low
+    )
+
+
 # ---------------------------------------------------------------------------
 # EquationConsistency — raw/source ↔ reconstructed math consistency
 # ---------------------------------------------------------------------------
@@ -495,7 +540,11 @@ class EquationConsistency:
         raw_numbers = set(re.findall(r"\((\d+[A-Za-z]?)\)", raw_text))
         label_text = str(label or "").strip()
         label_number = label_text.strip("()") if label_text else ""
-        if raw_numbers and label_number:
+        if source_extraction.extraction_source == "tex_source":
+            # TeX の原文には印字番号が入らない。本文の ``\delta^{(2)}`` のような括弧つきの
+            # 数を番号と読んで ``\label`` と突き合わせない（IK-1475）。
+            label_match = "uncertain"
+        elif raw_numbers and label_number:
             label_match = "match" if label_number in raw_numbers else "mismatch"
         elif raw_numbers or label_number:
             label_match = "uncertain"

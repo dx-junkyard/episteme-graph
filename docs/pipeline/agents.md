@@ -69,6 +69,13 @@
   題の脚注（`\title{…\footnote{…}}`）は題から外す（`tex_archive._clean_title`。本文の脚注は不変・既存の題は再取り込みまで変わらない。
   IK-1443）。節の見出しが 1 つも無い論文（レター形式）は、本文のブロックを見出しなしの 1 つの節に入れる（見出しのブロックは作らない。
   `tex_archive._attach_implicit_section`。節単位で入力を組む paper_skeleton・論文の順へ本文が届かなかった — IK-1444）（2026-12-12）
+  `eqnarray` の番号の付かない行の `\label` は次に付く番号を指す（`align` 系は直前の参照先 — IK-1486）。著者の括弧の中に並ぶ式の参照には
+  括弧を足さない（IK-1487）。式の直後の段落の頭に残った句読点は外して `raw.detached_equation_punctuation` に残す（IK-1488）。
+  走り込み見出し（「Introduction.—The …」）は `paragraph_heading` + `run_in` の見出しブロックに分け、節は作らない（IK-1492）（2026-12-26）
+  GROBID 経路の式番号の割れ残りだけの段落（「(79)」「(101」）は `unknown` + `raw.equation_number_fragment` で残し、本文に数えない（IK-1489）
+  寸法の代入（`\baselineskip = 24pt`）・本文中のマクロ定義・図環境の外の画像命令は値ごと外し、位置指定つきの図の別名は開き、箱で組んだ
+  記号は標準の命令へ寄せ、最初の節より前の手組みの表紙は前付け（`raw.front_matter`）にする（IK-1463）。「et al.」の直後の引用は `[ref]` だけを
+  置く（IK-1464）（2026-12-25）
 - 出力: `DocumentStructureResult`（blocks, sections, metadata）
 - 設計上は「曖昧なブロックのみ LLM 補助」だが**その補助は未実装**で、実態は完全に決定論的
   （`_PIPELINE_STEPS` の宣言も `llm_kind="none"`。orchestrator の当該行のコメントが正）。
@@ -97,7 +104,9 @@
   span の境界は数式（`$…$` / `\(…\)` / `\[…\]`）の内側に置かない — 内側に落ちた境界は
   `repair.snap_span_out_of_math` が数式の外へ出し `offset_correction="math_boundary"` を記録する。
   共有の文分割器 `agents/sentence_split.py` も数式の内側の句点では切らない（2026-10-16）
-- 対象ブロック（1,800 字）・前後の文脈（280 字）は `agents/text_truncation.py::truncate_text`（文境界 → 語境界・`$…$` の外・切った側に「…」）で切り、対象を切ったブロックは coverage `details.truncated_blocks`（`reason=block_text_over_char_limit`）に残す（IK-0808, 2026-10-17）
+- 対象ブロック（6,000 字 = 窓の字数の予算 `window.DEFAULT_WINDOW_MAX_CHARS` と同じ。旧 1,800 字では後ろの文が一度も判定されなかった — IK-1491）・前後の文脈（280 字）は `agents/text_truncation.py::truncate_text`（文境界 → 語境界・`$…$` の外・切った側に「…」）で切り、対象を切ったブロックは coverage `details.truncated_blocks`（`reason=block_text_over_char_limit`）に残す（IK-0808, 2026-10-17）。切った印「…」は `RoleLLMInput.block_text_truncated` で見分けて span に入れない（IK-1491）
+- span は脚注の印「（脚注: …）」の境目で分け、印そのものは span に入れない（`repair.split_spans_at_footnotes`・`offset_correction="footnote_boundary"`・
+  脚注の部分は `reason` に `footnote_text`。ブロックの本文は変えない — IK-1490, 2026-12-26）
 
 ### ClaimQualificationAgent（#219, #317）— LLM-first
 `claim_qualification/agent.py`。役割付き span の **採否・区分（paper_core/supporting/background）・粒度**を判定し、**atomic rewrite**（1 claim = 1 最小命題への再構成）を実施。
@@ -106,10 +115,13 @@
   （`repair._parse_record`。2026-11-07・利用者の規則「変わってはならない ID は LLM に写させない」）。
 - atomic 化できない箇所は `atomicity="non_atomic"` / `status="review_required"` で保持。
 - 役割判定が reject 候補にし、役割が主張になり得ない語彙（`schema.NON_CLAIMABLE_ROLE_LABELS` = section_meta / meta_discourse / citation_context）だけの span は LLM を呼ばず `status="rejected"` / `qualification_reason="reject_candidate_from_rhetorical_role"`（confidence は役割判定の値）で記録し、`summary_stats.skipped_reject_candidates` と coverage `details.skipped_reject_candidates` に残す。先行研究（`prior_work`）は reject 候補にしない — rhetorical_role が reject 印を外し、採否判定の母集合に残す（IK-0803, 2026-10-17）。役割判定で reject=True だった span が採否判定の入力で False になるのは prior_work を含む span だけで、印は artifact を経て保たれる（`background_general` を含む reject 候補は主張を含み得るので LLM に回る。回帰 `test_reject_flag_flow_x1.py`）。
+- 先頭の代名詞・指示語の検査（`context_lint.py`）は `normalized_text`（空なら `text`）を見て、1 回だけ聞き直す。聞き直しの要求に載せるのも同じ欄。形式主語の it（It can be argued that / It is possible to / It follows that など。語は閉じた一覧）は照応に数えない（IK-1485）
 - 先頭の接続詞の禁止語彙は `schema.ATOMIC_CLAIM_LEADING_CONNECTOR_WORDS` が唯一の正本で、prompt と違反メッセージ（修復要求）はこれを全列挙する（部分列挙を書かない）。
 - 因果の span「Because X, Y」は接続詞を剥がして X を `qualification_reason` に移さない（主張の内容を落とす）。主語から始まる 1 関係主張（「Y because X」）に言い直し（X 単独の主張を足してよい）、言い直せなければ `non_atomic` / `review_required` で保持する（2026-10-16）。
 - 原文ブロック（`source_block_text`・1,800 字）は先頭で語の途中に切らず、対象 span を切らずに含む窓を `text_truncation.excerpt_around` で作って両端に「…」を付け、coverage `details.truncated_blocks`（`reason=source_block_over_char_limit`）に残す（IK-0808, 2026-10-17）。
 - 式の導入文・続き文には隣接式 `adjacent_equations`（同じ小節の直前・直後の式ブロック 1 つずつ・ラベルと印字番号付き・式本文は TeX 由来のみで PDF 由来は印だけ）を添える。前はブロック先頭の span で本文が続き語か直前の式の名指し（「The last factor」）で始まるとき（判定の正本は rhetorical_role `refers_to_preceding_equation`）、後はブロック末尾の span で本文が文末記号で閉じていないとき（`ends_as_equation_intro`）だけ。prompt は「隣接式を参照先として採否を判断・式そのものは主張にしない」。LLM 呼び出し数は不変（IK-0714, 2026-10-17）。
+
+- 役割が `unknown` だけの reject 候補で、数式も語も含まない span（式番号「(54)」・組版の残り「= 24pt」）も LLM を呼ばず `reason=reject_candidate_without_words` で同じ 2 箇所に残す（`schema.deterministic_reject_reason`）。箇条書きの項目・式の導入文・指示語で始まる span は、採択されて原子主張を生むことが多いので落とさない。`status="rejected"` の区分軸（claim_tier / granularity / evidence_adequacy / reviewability）の語彙外の値は修復に回さず慎重側の値に置き、元の値を `qualification.llm_out_of_vocab` に残す（採択・保留は従来どおり修復）（IK-1459, 2026-12-25）。
 
 ### EquationSemanticsAgent（#220）— LLM-first
 `equation_semantics/agent.py`。数式ブロックの意味役割（equation_type、定義/使用シンボル、仮定、入出力式）を復元。`to_equations_export()` で `equations.json` 化。受理判定は `EquationAcceptanceGate`。
@@ -128,6 +140,13 @@
   （`source_is_trusted`）は復元しないので `none`、PDF 由来の式は復元必須なので `none` を選ばない
   （validator `missing_mandatory_reconstruction`）。プロンプトの許容値の行と出力スキーマの例も
   この語彙に揃える（2026-10-16 まで経路を問わず「exclude 'none'」と書き、TeX 方針と矛盾していた）
+- 復元しようのない PDF 式（項が図だけ等）は、`none`・latex / plain_text なし・`unknown`・確度 0.3 以下・理由ありの形
+  （`schema.is_declared_unreconstructable`）なら修復に回さず warning `equation_not_reconstructable` で受け、理由を
+  `reconstruction.review_reason` に残す。理由の無い `none` は従来どおり誤り（IK-1457, 2026-12-25）
+- 補助欄（`secondary_types` / `linked_text_spans[].relation` / `defined_symbols[].definition_status` / `review_flags`）の
+  語彙外の値は修復に回さず外し（関係は `unspecified`・定義の状態は `unknown`）、元の値を
+  `source_location.llm_out_of_vocab` と warning `llm_out_of_vocab_value_dropped` に残す。主の欄は従来どおり修復（IK-1457）
+- 関係命令の語彙の正本は `schema.LATEX_RELATION_COMMANDS`（受理判定と inline 候補の分割が共有。受理判定は矢印等を足す）（IK-1458）
 - **条件付き vision**: PDF の数式テキスト層は inline / display を問わず信用しないため、
   `source_is_trusted` でない候補だけ `image_extractor.py` が該当領域を切り出して画像を添付し、
   「画像を LaTeX 復元の一次ソースとせよ」と指示する。画像が取れなければ捏造せず
@@ -135,9 +154,16 @@
   （`_PIPELINE_STEPS` の `vision_optional=True`。`VISION_STAGE_NAMES` には入らない）
 - **inline 式候補**（`input_builder._scan_inline_block`）: TeX 経路の本文は `$…$` / `\(…\)` の原文境界で切り出し `tex_source`（再構成なし・文脈は伏せず `[INLINE_MATH_TARGET]` で位置を示す）、PDF 経路だけが正規表現で拾い `inline_pdf_text_layer`（小数点・べきの途中で切らない）。2026-10-16 まで TeX 本文も PDF 向け正規表現で切り直し、添字・小数の途中で切れた断片を再構成に回していた
 - 値の代入・パラメータ指定・閾値（`z=0` / `a=5` / `M>10^{12}M_\odot` / `0<z<1`、`classify_inline_relation`）は式候補にせず、coverage の `details.excluded_inline`（`reason=value_specification`）に残す。母集合には数えない（値の言及は後段の DSL・部品グラフ・二層説明に偽の依存を作り、LLM 呼び出しも増やす）
+- 値の判定は、字間の命令（`\,` / `\!`）・誤差（`\pm`）・分数・角度・値の列挙や範囲（`n=\{1,2\}` / `k=1,...,N`）・符号だけの辺・同じ記号に添字を付けただけの代入（`\phi=\phi_o`）も値と読む。べき等・共役（`P^2=P` / `A=A^\dagger`）と注の中の定義は候補に残す（IK-1496）
+- 同じ `excluded_inline` に、表の本体のセル（`table_body`）と、TeX 経路で同じ段落に同じ式がもう一度出たもの（`repeated_in_block`）も残す。段落が違う出現と PDF 経路の断片はまとめない（IK-1474）
+- 括弧・句読点だけの式ブロック（式番号の閉じ括弧の割れ残り）は `needs_merge` の候補として残し、LLM に回さず近傍の式一覧にも出さない。演算子や番号が残る断片は、本文から復元できることがあるので回す（IK-1474）
+- TeX 経路では本文の括弧つきの数を印字番号と読まず、`\in` / `\subset` 等も関係として受け、`\hbox{…}` の中の括弧は対応の検査に数えない（IK-1475）
 
 ### ClaimObjectBuilder（#237, #317）— 決定論
 `claim_object_builder/builder.py`。ClaimQualification の atomic 候補 + EvidenceRegistry から **最終 claims.json** を組立。atomic rewrite はせず、変換・リンク・検証に責務を限定。`source_evidence_ids` を付与し atomicity を検証。**最終 claim_id の真実の源**（ID 正規化の基準）。
+採否が `granularity="too_narrow"`（単独では一文にならない）とした span は、採否が文脈から補った文 `edit_suggestions.normalized_text_hint` を主張の本文にする。
+原文ではないので `qualification_reason` に元の span を残し、`support_status` は `partially_source_backed` 止まり・根拠の参照は変えない。補った文が無い・代名詞で
+始まる・二文以上のときは断片のまま `split_required` / `review_required` で保持する。`good` の span の hint は使わない（IK-1484）。
 claim 種別の語彙 `schema.CLAIM_TYPE_ONTOLOGY` は、claim_qualification のプロンプトが許す
 `CORE_CLAIM_TYPE_FALLBACKS` を全て受ける（`relation` / `correction` / `uncertainty` / `diagnostic_claim` は
 2026-10-17 に追加。いずれも正本 `backend/core/schema.py::CLAIM_TYPES` に在り、語彙外は `unknown` に丸まる）。
@@ -159,7 +185,8 @@ claim を作る。
   または本文が 300 字より長く束ねるときは `split_required` / `is_atomic=False` / `review_required` +
   `review_reasons=["non_atomic_system_claim"]` に落とす（根拠件数では判定しない — IK-0798）。
 
-決定論分割（LLM の atomic 候補が無いときの review suggestion）は、助動詞の直後（`can therefore`）・
+採否の段が「分割不要」と明示した span（`granularity="good"` かつ `should_split=false`）は、文が 2 つ以上ある場合を除き
+決定論分割に掛けず一つの命題として扱う（IK-1461）。決定論分割（LLM の atomic 候補が無いときの review suggestion）は、助動詞の直後（`can therefore`）・
 節頭以外の接続副詞・述語の出ていない関係節の内側（`where A and B are …`）では切らず、動詞の無い断片は
 接続語ごと戻して連結する。2 つに割れなければ子主張を作らない（IK-0797）。
 
@@ -276,14 +303,20 @@ claim を作る。
 `dsl_linking/agent.py`。Claim/Equation/Thesis を **DSL グラフ**（predicate 付きノード・エッジ）に接続。`DSLGraphCleanup` で整形。
 - 出力: `DSLLinkingResult`（nodes, edges with predicate, source_ids）
 - 入力の式（上限 24）も `equation_selection.py` で選ぶ（thesis・主張が参照する式を優先。2026-10-16・IK-0722）。
-- `accepted_claims` は claim object を母集合に組み、ID を claim object の `claim_id` 一系統に揃える。原子化された親（atomic な子を持つ親）は子に置き換え、親は子が無いときだけ渡す。全行に `atomicity` / `is_atomic` を明示し、thesis_nodes の `claim_ids` も同じ名前空間に揃えて親を子へ展開する（IK-0807, 2026-10-17。dsl_linking 側のみ — IK-0719 の他段は未是正）。
+- `accepted_claims` は claim object を母集合に組み、ID を claim object の `claim_id` 一系統に揃える。原子化された親（atomic な子を持つ親）は子に置き換え、親は子が無いときだけ渡す。全行に `atomicity` / `is_atomic` を明示し、thesis_nodes の `claim_ids` も同じ名前空間に揃えて親を子へ展開する（IK-0807, 2026-10-17。component_assembly も同じ規則 — IK-1462）。
+- atomic な子を持たない親の、非 atomic な子（機械分割の断片）は行にしない（親の `split_suggestions` に残る。IK-1461）。上限は thesis が参照しない主張にだけ掛かり（env `DSL_LINKING_MAX_CLAIMS`・既定 48・0 = 上限なし・節単位の層化）、渡さなかった主張は stage の `coverage` に出る（IK-1460）。
 
 ### ComponentAssemblyAgent（#223）— LLM-first + cartridge-aware
 `component_assembly/agent.py`。claims/equations/thesis/DSL から **再利用可能コンポーネント**を生成（粒度のリファイン、決定論的フォールバックあり）。
 - 出力: `ComponentAssemblyResult`
-- 入力の採択主張（`accepted_claims`、上限 48）は節ごとに層化して選ぶ（`claim_selection.select_claim_rows(...,
+- `thesis_nodes[].claim_ids` は `accepted_claims` と同じ atomic な子の ID に展開する。atomic な子の無い主張は `non_atomic_claim_ids` に分け、根拠に引かせない（IK-1462）。
+- 入力の採択主張（`accepted_claims`、上限は thesis が参照しない主張にだけ掛かり env `COMPONENT_ASSEMBLY_MAX_CLAIMS`・既定 48・0 = 上限なし）は節ごとに層化して選ぶ（`claim_selection.select_claim_rows(...,
   section_key_of=)` → `stratified_sampling.select_indices`。各節に最低 1 枠・残りは節の大きさに比例・節内は重要度順）。
   結果の節の paper_core 主張が枠を埋めて定式化・モデルの節が 0 件になる偏りの是正（2026-10-17・頭脳 W1 seq 3283）。
+- 入力の式・DSL ノード・DSL エッジの上限は env `COMPONENT_ASSEMBLY_MAX_EQUATIONS`（24）/ `COMPONENT_ASSEMBLY_MAX_DSL_NODES`（48）/
+  `COMPONENT_ASSEMBLY_MAX_DSL_EDGES`（64）で、0 = 上限なし。先頭切り捨てではなく節単位の層化で配る（DSL の節は根拠の主張・式の節）。
+  中心命題・DSL が指す式と、載せたエッジの両端のノードは必ず載せる。渡さなかった分は
+  `diagnostics.component_assembly_material_coverage` に種別ごとの coverage 形式で残す（IK-1469）。
 - 入力の文字数上限はコード定数 `input_builder.MAX_INPUT_CHARS`（200,000 字・indent=2 の JSON）。超えたときは
   プロンプトに出す `available_claims` だけを間引き（accepted_claims と重複する行 → 非 atomic 行 → 節で層化した
   部分集合の順）、`available_claims` 本体は ID の許可リストとして全件のまま。間引いた事実は
@@ -302,6 +335,18 @@ claim を作る。
     ComponentGraph の入力上限（`max_components` 32）は元の親ごとに round-robin で選び
     （`component_graph.input_builder.select_components_within_limit`）、後半の親が子の列に押し出されて辺候補から
     消える（IK-0765）ことを防ぐ。入り切らなかった部品は `last_component_coverage` に残る。
+  - `chain_type="system_level"` の step は、部品が導出 ID で明示的に指したときだけその部品の操作に数える。式の共有では
+    結び付けない。隣り合う子の依存の向きは式のつながりに従い、分からなければ並び順のまま。責務分割の子は同じ式を
+    入力と出力の両方に書かない（IK-1478）。
+  - 振り分けの LLM には主張の全文・確度と全式の要約を渡す（`routing_claims` / `routing_equations`。組み立ての
+    プロンプトには載せない。IK-1479）。
+- `available_derivation_ids` は重複のない chain の ID だけ（IK-1476）。LLM が付けた `concepts` / `prerequisite_concepts` は、
+  決定論で拾った名前の後ろに残す（記号は従来どおり除く。IK-1477）。
+- `available_equations` のうち詳細な `equations` に載らない行には、ラベル・LaTeX の頭・短い要約を添える。導出は
+  `available_derivations` に型と各 step の「入力 -> 出力 (操作)」を渡す（主張の並びは 1 行）。予算で `available_claims` が空に
+  なったときは欄ごと出さず、`accepted_claims` の `claim_id` を使うよう書く（IK-1498 / IK-1499）。
+- 振り分けの `suggested_responsibility` は、式の役割に合う子が 1 つならその責務、無ければ analyzer の候補。analyzer の割り当てで
+  `application` は最後に回る（IK-1500）。
 
 ### ComponentGraphAgent（#266, #302）— 決定論 + LLM エッジ
 `component_graph/agent.py` + `normalizer.py`。DerivationChain から **理論操作グラフ（TheoryOperationGraph）** を構築。ノード生成は決定論的、エッジ推論に LLM。詳細は [DSL と理論操作グラフ](theory-graph.md)。
@@ -319,6 +364,11 @@ claim を作る。
 
 ### NarrativeAnnotator（#360）— LLM-first（構造非変更）
 `narrative_annotator/agent.py`。main graph に reader 向けの narrative（`narrative_role`, `transition_text`, `graph_summary`）を**注釈として**付与。グラフ構造は一切変更しない（スナップショット比較で検証、違反は hard error）。出力はすべて `llm_proposed`。
+入力の材料から、差し込み欄が式 ID だけの定型文（「Derive … from … via …」）・ID だけの括弧・操作名や説明文の頭と同じ
+`theory_object` を外し、辺の式は印字番号の一覧 `equations` で渡す（IK-1015）。
+各ノードには、紐づく主張の本文（`teaching_takeaways`）と式の要約（`equation_summaries`）を、ほかのノードに無いものから順に渡す。
+全ノードに共通の概念は `Shared Concepts` に分ける（IK-1501）。辺には読む順に対する向き（`direction`）と、同じ 2 ノードを結ぶ
+逆向きの辺（`opposite_ref`）を添える。グラフの辺は変えない（IK-1502）。
 
 ### ContextualExplanationAgent（二層説明）— LLM-first
 `contextual_explanation/agent.py`。パイプライン要素（figure / theory_component / theory_claim /
@@ -330,6 +380,7 @@ equation）に **2 層の説明**を生成する（正本:
   解決しない（設計原則 E4）
 - 出力: `ContextualExplanationResult`。要素ごとに `contextual_explanation`（**この論文の中での役割**）と
   `generic_explanation`（**一般に何であるか**）
+- 主張の下位文脈 `atomic_subclaim` に載せるのは atomic な子だけ。機械分割の断片（`split_required` / `split_pending`）は載せない（IK-1468）
 - **E3 幻覚ガード**: `generic_explanation` は L層ライブラリの確定リンク（`library_excerpt`）が
   供給された要素にだけ生成する。リンクが無ければ、モデルが「知っていても」生成しない（validator の hard error）
 - バッチ: 既定 8 要素 = 1 コール（`DEFAULT_MAX_ELEMENTS_PER_CALL`）。repair は検証に落ちた要素だけを
@@ -367,7 +418,8 @@ equation）に **2 層の説明**を生成する（正本:
   （論文タイトル / thesis / goal / claim テキスト）+ 各ドメインの骨格ノード一覧
 - 出力: `LandscapePlacementResult`（`PlacementCandidate`: `node_id` / `perspective` / `reason` /
   `evidence_quote` ほか。配置できなかったドメインは理由付きで `unplaced_domains` に申告）
-- validator の hard error: `node_id` が供給された骨格に実在すること・`evidence_quote` の verbatim・
+- validator の hard error: `node_id` が供給された骨格に実在すること・`evidence_quote` の verbatim（論文の題は
+  照合対象に入れず、プロンプトも題からの引用を許さない — IK-1470）・
   perspective 語彙。**地図を勝手に増やさない**（LS7）
 - **「置けない」は失敗ではなく信号**（LS10）。無理に当てはめず `unplaced_domains` に残す
 - agent は status を出さない。`builder.py` が `status='inferred'` で書き、確定は教員のみ（LS3）

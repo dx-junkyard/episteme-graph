@@ -355,7 +355,12 @@ def _fill_concepts(
     混ぜるのをやめた。記号の正本は symbol_registry artifact であり、component
     からは ``linked_equation_ids`` 経由で式に辿れるので情報は失われない
     （F-6 / K-2）。
+
+    IK-1477: LLM が部品に付けた概念名は、決定論で拾った名前の後ろに残す。以前は
+    上書きして捨てたうえで「概念が 0 個」と警告し、修復の LLM に出し直させていた。
     """
+    proposed = concept_name_list(component.concepts)
+    proposed_prerequisites = concept_name_list(component.prerequisite_concepts)
     concepts: list[str] = []
     for cid in _component_claim_ids(component):
         info = claim_index.get(cid)
@@ -368,14 +373,14 @@ def _fill_concepts(
     for canonical, names in concept_vocab.items():
         if text_mentions_any(body, names):
             concepts.append(canonical)
-    component.concepts = concept_name_list(concepts)
+    component.concepts = concept_name_list(concepts + proposed)
 
     prereq_text = _precondition_text(component)
     prerequisites = [
         canonical for canonical, names in concept_vocab.items()
         if text_mentions_any(prereq_text, names)
     ]
-    component.prerequisite_concepts = concept_name_list(prerequisites)
+    component.prerequisite_concepts = concept_name_list(prerequisites + proposed_prerequisites)
 
 
 def _assign_introduced_reused(components: list[ComponentRecord]) -> None:

@@ -108,6 +108,19 @@ class TestDictionaryMaterials:
         dictionary = cd.build_concept_dictionary(cartridge_id=None)
         assert "FF factor" in dictionary.entries["form factor"]["names"]
 
+    def test_simulation_instrument_parts_are_not_concepts(self, registry_entries):
+        """IK-1503: 「平均化（N 回）」の別名 averaging が ``group averaging`` に当たっていた。"""
+        registry_entries["entries"] = [
+            {"id": "p1", "name": "平均化（N 回）", "entry_type": "signal_processing",
+             "aliases": ["平均化", "averaging"]},
+            {"id": "p2", "name": "ドリフト", "entry_type": "noise_source", "aliases": ["drift"]},
+            {"id": "p3", "name": "検出器（量子効率）", "entry_type": "instrument_model",
+             "aliases": ["detector"]},
+            {"id": "e1", "name": "Group averaging", "entry_type": "method", "aliases": []},
+        ]
+        dictionary = cd.build_concept_dictionary(cartridge_id=None)
+        assert list(dictionary.entries) == ["group averaging"]
+
     def test_cartridge_aliases_are_added_when_a_cartridge_resolves(self, registry_entries, monkeypatch):
         monkeypatch.setattr(
             cd, "cartridge_ontology_for",

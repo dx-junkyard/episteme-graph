@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import asdict
 
 from episteme_graph.agents.document_structure.schema import DocumentStructureResult
 from episteme_graph.agents.paper_skeleton.schema import PaperSkeletonResult
@@ -9,6 +10,7 @@ from episteme_graph.agents.rhetorical_role.schema import RhetoricalRoleResult
 
 from episteme_graph.agents.cartridge_loader import load_cartridge_or_none
 from episteme_graph.agents.coverage_report import COVERAGE_REPORT_KEY
+from episteme_graph.agents.item_checkpoint import ItemCheckpoint, item_fingerprint
 
 from .cartridge_loader import CartridgeLoader
 from .context_lint import unresolved_fragments
@@ -33,6 +35,7 @@ def _deterministic_reject_record(llm_input) -> QualifiedSpanRecord:
     rhetorical_role が reject 候補にし、役割が主張になり得ない語彙だけの span。
     confidence は rhetorical_role の値を引き継ぐ（判断の出所を偽らない）。
     """
+    reject_reason = llm_input.deterministic_reject_reason or DETERMINISTIC_REJECT_REASON
     confidence = llm_input.role_confidence
     try:
         confidence = max(0.0, min(1.0, float(confidence)))
@@ -51,7 +54,7 @@ def _deterministic_reject_record(llm_input) -> QualifiedSpanRecord:
             "granularity": "good",
             "evidence_adequacy": "weak",
             "reviewability": "good",
-            "qualification_reason": DETERMINISTIC_REJECT_REASON,
+            "qualification_reason": reject_reason,
         },
         edit_suggestions={
             "should_split": False,
@@ -59,7 +62,7 @@ def _deterministic_reject_record(llm_input) -> QualifiedSpanRecord:
             "should_merge_with_next": False,
             "normalized_text_hint": "",
         },
-        reason=DETERMINISTIC_REJECT_REASON,
+        reason=reject_reason,
         confidence=confidence,
     )
 
@@ -87,7 +90,15 @@ class ClaimQualificationAgent:
         cartridge_id: str | None = None,
         config: dict | None = None,
         progress_callback=None,
+        checkpoint: dict | None = None,
+        checkpoint_callback=None,
     ) -> ClaimQualificationResult:
+        """Qualify every target span.
+
+        ``checkpoint`` / ``checkpoint_callback`` (IK-1467): validated records are handed
+        out after every span, and spans whose input is unchanged in a state passed back
+        are not asked again. The format is owned by ``item_checkpoint.py``.
+        """
         cartridge = self._load_cartridge(cartridge_id)
         llm_inputs, skipped_inputs, coverage = self._input_builder.build_partitioned(
             structure, skeleton, roles, cartridge=cartridge, config=config
@@ -108,8 +119,18 @@ class ClaimQualificationAgent:
 
         records: list[QualifiedSpanRecord] = list(deterministic_records)
         total = len(llm_inputs)
+        done = ItemCheckpoint(checkpoint, checkpoint_callback)
         for idx, llm_input in enumerate(llm_inputs, start=1):
             messages = self._prompt_factory.build_messages(llm_input, cartridge)
+            fingerprint = item_fingerprint(messages, asdict(llm_input))
+            restored = done.restore(
+                fingerprint, lambda data: self._load_validated(data, llm_input, cartridge)
+            )
+            if restored is not None:
+                records.append(restored)
+                if progress_callback:
+                    progress_callback(idx, total)
+                continue
             try:
                 raw_output = self._llm_client.generate(messages)
             except Exception as exc:
@@ -153,6 +174,9 @@ class ClaimQualificationAgent:
                     validator=self._validator,
                 )
             records.append(record)
+            # 代替の記録（LLM の失敗・修復の打ち切り）は残さず、再開時に問い直す。
+            if record != _fallback_record(llm_input, record.reason):
+                done.record(fingerprint, asdict(record))
             if progress_callback:
                 progress_callback(idx, total)
 
@@ -163,11 +187,22 @@ class ClaimQualificationAgent:
             coverage=coverage,
         )
         result.summary_stats["skipped_reject_candidates"] = len(deterministic_records)
+        # 前回の状態から採り、LLM を呼ばなかった span の数（IK-1467）。
+        result.summary_stats["resumed_spans"] = done.reused
         calls_after = getattr(self._llm_client, "calls", None)
         if isinstance(calls_after, int):
             result.summary_stats["llm_calls"] = max(calls_after - calls_before, 0)
         result.validation_issues = self._validator.validate(result, cartridge)
         return result
+
+    def _load_validated(
+        self, data: dict, llm_input, cartridge: CartridgeContext | None
+    ) -> QualifiedSpanRecord | None:
+        """Rebuild a checkpointed record; ``None`` if it no longer validates."""
+        record = QualifiedSpanRecord(**data)
+        partial = self._build_result(llm_input.document_id, llm_input.cartridge_id, [record])
+        issues = self._validator.validate(partial, cartridge)
+        return None if any(i.severity == "error" for i in issues) else record
 
     def _retry_unresolved_references(
         self,
